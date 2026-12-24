@@ -95,7 +95,7 @@ from ..ssh import runner
 from ..status.lines import github_app_on
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import adoption, aliases, claims, fleet, record, report, routes
+from . import adoption, aliases, claims, fleet, record, report, routes, runlocks
 
 if TYPE_CHECKING:
     import asyncio
@@ -197,6 +197,11 @@ BECOME_REFUSED = (
     "{name}: sudo on it did not take {account}'s password, the vault's vm_password, in this run, so layer 1 was not"
     " started"
 )
+LISTED_SUDO_OFF = (
+    "{name}: common_user_passwordless_sudo is false, so its sudo would ask {account} the fleet's VM password and"
+    " layer 1 would set it there, and a control VM sends that password to no machine machines.yml lists, so layer 1"
+    " was not started: set common_user_passwordless_sudo true, or keep it in a fleet with no control VM"
+)
 TRUE = ("true",)
 NO_RECAP = (
     "{name}: layer 1 ended well but no event of the product's own callback was heard, so what it did is not known: a"
@@ -213,6 +218,10 @@ UNREAD = (
     " until {line} runs whole again: {why}"
 )
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
+REKEY_AT_CONTROLLER = (
+    "run {release} at a computer of the fleet, which gives the machine up and the key this control VM files with it,"
+    " then {deploy} there, which adopts it again and hands it over"
+)
 KEY_NOT_HELD = "{name}: no line of {files} holds the key {fingerprint}: there was nothing to take off."
 KEY_STAYED = "{name}: the key {fingerprint} was not taken out of every file sshd reads: {left}; {line} tries it again."
 KEY_UNREAD = "{name}: {why}; {line} tries it again."
@@ -445,6 +454,16 @@ def home_of(lines: Sequence[str], user: str) -> str:
     raise ValueError("getent gave no line for it with an absolute home")
 
 
+def unsent(host: fleet.Host, target: fleet.Target) -> bool:
+    """Whether target's sudo is sent no password in host's run (runlocks.unsent, review 703's M2)."""
+    return runlocks.unsent(host, target.identity)
+
+
+def sudo_password(host: fleet.Host, target: fleet.Target) -> remote.Password:
+    """target's remote.Password for one run: the vault's vm_password, none where unsent."""
+    return remote.Password((lambda: None) if unsent(host, target) else (lambda: host.password))
+
+
 @dataclasses.dataclass(frozen=True)
 class Configured:
     """One VM's configure as it ended: its name and identity, its outcome (succeeded, failed or left stopped), the
@@ -482,12 +501,16 @@ class Failures:
 # ---------------------------------------------------------------- one VM ----
 
 
-def rekey_way(name: str) -> str:
+def rekey_way(name: str, controller: bool = False) -> str:
     """status/lines.py's REKEY_WAY for the listed machine name: the one road by which its changed host key is put in
-    place of the old, here and in the fleet's vault (deploy.py's _rekeyed; §16.4)."""
+    place of the old, here and in the fleet's vault (deploy.py's _rekeyed; §16.4); at a controller, which replaces no
+    machine's key, REKEY_AT_CONTROLLER (card L46s)."""
     from ..status import lines
 
-    return said(lines.REKEY_WAY, {"deploy": Line("deploy", {"names": [name]}, host_flag="")})
+    deploy = Line("deploy", {"names": [name]}, host_flag="")
+    if controller:
+        return said(REKEY_AT_CONTROLLER, {"release": Line("release", {"name": name}, host_flag=""), "deploy": deploy})
+    return said(lines.REKEY_WAY, {"deploy": deploy})
 
 
 def listed_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
@@ -593,7 +616,8 @@ def settings_of(
 class Configuring:
     """One VM's configure in one run: the run's context, the host, the route, what the run asks, the target as the
     run's read found it, the failures heard, the rules its alias is written by (None: none is), and the run's line on
-    it (claims.this); as_root, what layer 2's acts as root go through where not the account's own (card L20d)."""
+    it (claims.this); as_root, what layer 2's acts as root go through where not the account's own (card L20d); person,
+    the account its other acts run as through as_root's sudo where none other is reached (a controller's, card L46s)."""
 
     ctx: Context
     host: fleet.Host
@@ -616,6 +640,7 @@ class Configuring:
     after: tuple[str, str] | None = None
     cloud_init_failed: tuple[str, ...] = ()
     as_root: runner.Target | None = None
+    person: str = ""
 
     @property
     def name(self) -> str:
@@ -843,12 +868,14 @@ class Configuring:
         that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
         Tailscale last, never sent the store's key, its home, its marker's configured line (_finished), and its alias
         (card J12); one that opts in to aw-auto (card L20d) reached as it for the system layer, the keys, the marker and
-        layer 2's acts as root, and as its own account for the rest. No record, no claim, no Proxmox (§16.4)."""
+        layer 2's acts as root, the rest as its own (by sudo at a controller, L46s). No record, no Proxmox (§16.4)."""
         if self.rules is None:
             self.step("alias", "skipped")
         automation = self.target.automation
         reached = await self._reach(automation)
-        person = await self._reach() if automation else reached
+        through = bool(automation) and self.host.home.handed is not None
+        person = await self._reach() if automation and not through else reached
+        self.person = self.target.user if through else ""
         holds = await self._holding(reached, person)
         await self._remove_key(reached, *holds, person=person)
         await self._system(reached, self.plan.system_parts)
@@ -1009,7 +1036,8 @@ class Configuring:
                     break
                 why = getattr(result, "said", "") or "it did not answer"
             held = (reached.known_hosts or runner.KNOWN_HOSTS, self.key)
-            way = rekey_way(self.name) if runner.LISTED_IDENTITY.fullmatch(str(self.key)) else ""
+            listed = runner.LISTED_IDENTITY.fullmatch(str(self.key))
+            way = rekey_way(self.name, self.host.home.handed is not None) if listed else ""
             if told := runner.ended_at_once(self.name, self.target.address, why, held, way):
                 raise Failed(told + ".")
             if time.monotonic() > end:
@@ -1080,7 +1108,8 @@ class Configuring:
 
         key = self.host.tokens.get(self.host.name)
         values = self._settings()
-        chosen = desired.choices(self.name, values, password=self.host.password, key=key)
+        password = None if unsent(self.host, self.target) else self.host.password
+        chosen = desired.choices(self.name, values, password=password, key=key)
         return desired.digest(values, chosen, desired.version(), self._profile(), self._taken())
 
     def _ask(self) -> desired.Ask:
@@ -1119,17 +1148,23 @@ class Configuring:
 
     # ------------------------------------------------------------ step 4: a key taken off ----
 
+    def _accounts(self, reached: runner.Target, person: runner.Target | None) -> list[tuple[runner.Target, str]]:
+        """--remove-key's accounts, each the Target reached and the account acted as through its sudo ("" its own): the
+        person's first where layer 1's account, reached, is another (card F23); at a controller, the person's through
+        reached's sudo (Configuring.person, card L46s)."""
+        if self.person:
+            return [(reached, self.person), (reached, "")]
+        return [(reached, "")] if person is None or person is reached else [(person, ""), (reached, "")]
+
     async def _holding(self, reached: runner.Target, person: runner.Target | None = None) -> list[keylines.Holding]:
-        """--remove-key's key's lines on each of the VM's accounts, read before layer 1 is decided on
-        (keylines.holding): the person's first where layer 1's account, reached, is another (person, card F23), then
-        reached's; none without the flag."""
+        """--remove-key's key's lines on each of the VM's accounts (_accounts), read before layer 1 is decided on
+        (keylines.holding); none without the flag."""
         if not self.plan.remove_key:
             return []
         self.step("key")
         listed = self.values.get("vm_ssh_public_keys") or ()
         assert isinstance(listed, (list, tuple))
         env = dict(self.host.environ)
-        accounts = [reached] if person is None or person is reached else [person, reached]
         return [
             await keylines.holding(
                 self.ctx.job,
@@ -1140,8 +1175,9 @@ class Configuring:
                 listed=listed,
                 password=self.password(),
                 become_exe=SUDO,
+                person=acting,
             )
-            for account in accounts
+            for account, acting in self._accounts(reached, person)
         ]
 
     async def _remove_key(
@@ -1154,12 +1190,13 @@ class Configuring:
         lines stay or an account's removal was refused."""
         if not holds:
             return
-        accounts = [reached] if person is None or person is reached else [person, reached]
+        accounts = self._accounts(reached, person)
         fingerprint, many = holds[0].fingerprint, len(accounts) > 1
         taken: list[str] = []
         said: list[str] = []
         left: list[str] = []
-        for account, held in zip(accounts, holds, strict=True):
+        for (account, acting), held in zip(accounts, holds, strict=True):
+            named = acting or account.account
             said += held.listed.said(self.name)
             if not held.lines:
                 continue
@@ -1173,17 +1210,18 @@ class Configuring:
                     env=dict(self.host.environ),
                     password=self.password(),
                     become_exe=SUDO,
+                    person=acting,
                 )
             except keylines.Refused as refused:
-                left.append(f"the key lines of {account.account} were not changed ({one_line(str(refused), None)})")
+                left.append(f"the key lines of {named} were not changed ({one_line(str(refused), None)})")
                 continue
             if isinstance(removed, keylines.NotReached):
-                left.append(f"the key lines of {account.account} were not changed as asked ({removed.why})")
+                left.append(f"the key lines of {named} were not changed as asked ({removed.why})")
                 continue
             stayed: list[str] = []
             for each in removed.files:
                 if each.state == "removed":
-                    where = _keys_file(each.file, account.account, many)
+                    where = _keys_file(each.file, named, many)
                     taken.append(f"{each.count} {'line' if each.count == 1 else 'lines'} of {where}")
                 elif each.state in ("refused", "failed"):
                     stayed.append(each.said(self.name))
@@ -1195,8 +1233,8 @@ class Configuring:
             report.say(self.ctx, self.key, "configure", text, "")
         elif not any(held.lines for held in holds):
             places = [
-                _keys_file(each.file, account.account, many)
-                for account, held in zip(accounts, holds, strict=True)
+                _keys_file(each.file, acting or account.account, many)
+                for (account, acting), held in zip(accounts, holds, strict=True)
                 for each in held.listed.files
             ]
             text = KEY_NOT_HELD.format(**filled, files=" or ".join(dict.fromkeys(places)))
@@ -1224,7 +1262,12 @@ class Configuring:
 
         document = self._variables(parts, wait=wait)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
-        become = self.host.password
+        listed = unsent(self.host, self.target)
+        if listed and document.get(system.PASSWORDLESS) is False:
+            sentence = said(LISTED_SUDO_OFF, {"name": self.name, "account": reached.account})
+            self.step(key.removesuffix("-again"), "failed", sentence)
+            raise Failed(sentence, own=True)
+        become = None if listed else self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
         if reached.hop is not None:
             await self.route.ready()
@@ -1293,7 +1336,8 @@ class Configuring:
         password = self.password()
         if not (password.taken or password.refused or self.become_proved):
             env = dict(self.host.environ)
-            await remote.run_as_root(self.ctx.job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
+            job = self.ctx.job
+            await remote.run_as_root(job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
             self.become_proved = True
         if password.refused:
             sentence = BECOME_REFUSED.format(name=self.name, account=reached.account)
@@ -1343,7 +1387,7 @@ class Configuring:
     def password(self) -> remote.Password:
         """The VM's own remote.Password, the vault's vm_password, made once for the run."""
         if self.sudo_password is None:
-            self.sudo_password = remote.Password(lambda: self.host.password)
+            self.sudo_password = sudo_password(self.host, self.target)
         return self.sudo_password
 
     def context(self, reached: runner.Target) -> steps.Context:
@@ -1352,6 +1396,7 @@ class Configuring:
         cancelled, env, root = self.ctx.cancelled, dict(self.host.environ), self.as_root
         password = self.password()
         made = layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
+        made = dataclasses.replace(made, person=self.person) if self.person else made
         return dataclasses.replace(made, root=root) if root is not None else made
 
     async def _steps(self, reached: runner.Target, ran: Sequence[steps.AnyStep]) -> None:

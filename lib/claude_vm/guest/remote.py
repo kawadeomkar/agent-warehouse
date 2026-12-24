@@ -821,12 +821,13 @@ async def helper(
     become_exe: str = SUDO,
     started: Callable[[Process], None] | None = None,
     installed: Installed | None = None,
+    person: str = "",
 ) -> Outcome:
-    """verb run with its words on target by the helper's script, a child of job's run under limits, as root unless
-    as_root is false: asked, what the verb is given ({} unless given), inside the script; stdin, the verb's own input,
-    after it. password, the run's, is asked for its secret only where sudo -n refused for want of one, and sends it once
-    at most; started(process) for each ssh started; installed, the run's, the installed program run where usable.
-    Refused (runner's) where a value is not one the call takes, before anything starts."""
+    """verb run with its words on target by the helper's script under limits, as root unless as_root is false, then as
+    person where given (person_command, card L46s): asked, what the verb is given, inside the script; stdin after it.
+    password, the run's, is sent once at most where sudo -n refused for want of one; started(process) for each ssh;
+    installed, the run's, the installed program run where usable. Refused (runner's) where a value is not one the call
+    takes, before anything starts."""
     if isinstance(stdin, Secret) or not isinstance(stdin, bytes):
         raise runner.Refused(
             "a verb's standard input is bytes, never a Secret: a secret goes on the standard input of the one plain"
@@ -836,6 +837,8 @@ async def helper(
         raise runner.Refused("a helper verb is a word, and its words a list of them")
     if not isinstance(as_root, bool):
         raise runner.Refused("whether a verb runs as root is True or False")
+    if not isinstance(person, str) or (person and as_root):
+        raise runner.Refused("a verb runs as another account by its name, never as root as well")
     if not isinstance(limits, runner.Limits):
         raise runner.Refused("limits is a Limits")
     if password is not None and not isinstance(password, Password):
@@ -859,6 +862,7 @@ async def helper(
             return NotAnswered(f"it took longer than {limits.seconds:g} s", reached=True)
         given = dataclasses.replace(limits, seconds=left)
     run = command(python, become, installed=path, verb=verb)
+    run = person_command(run, person, become_exe) if person else run
     first = await runner.run(job, target, run, [script, stdin], given, env, started)
     outcome = _outcome(first, limits, as_root, until, () if password is None else password.forms())
     wants = as_root and _wants_a_password(first)
@@ -921,7 +925,9 @@ async def held(
         raise
     forms = () if password is None else password.forms()
     if not (_wants_a_password(result) and password is not None and password.secret() is not None):
-        return _outcome(result, limits, True, until, forms)
+        outcome = _outcome(result, limits, True, until, forms)
+        wants = _wants_a_password(result) and isinstance(outcome, NotRun)
+        return dataclasses.replace(outcome, asked=True) if wants else outcome
     try:
         first_send = await password._turn(until)
     except TimeoutError:

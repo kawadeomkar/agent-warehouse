@@ -20,13 +20,13 @@ import stat
 import struct
 import sys
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_urlsafe
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from claude_vm import checks
 from claude_vm.control import names
@@ -74,8 +74,10 @@ HOST_KEY: Final = "host.key"
 STATUS_FACTS: Final = "status.facts"
 STATUS_KEYED: Final = "status.keyed"
 SETTING_GET: Final = "setting.get"
+KEY_PUBLIC: Final = "key.public"
 COMPUTER_KEEP: Final = "computer.keep"
 WRAP: Final = "store.wrap"
+REKEY_APPROVED: Final = "rekey.approved"
 PASSWORD: Final = "vm_password"
 TOKEN: Final = "token"
 START: Final = "start"
@@ -86,25 +88,26 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
             {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
-            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY}
+            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY, REKEY_APPROVED}
         ),
-        Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
+        Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT, REKEY}),
         Role.JOB: frozenset({REDEEM}),
         Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE, HOST_FILE, COMPUTER_KEEP}),
     }
 )
 DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
     {
-        Kind.COMPUTER: frozenset({UNLOCK, PUT, INPUT_PUT}),
+        Kind.COMPUTER: frozenset({UNLOCK, PUT, INPUT_PUT, REKEY}),
         Kind.AGENT: frozenset({INPUT_PUT}),
         Kind.EDITOR: frozenset(),
     }
 )
 GRANTED: Final = frozenset(
     {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED, SETTING_GET}
+    | {KEY_PUBLIC}
 )
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
-WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP})
+WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP, REKEY})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         UNLOCK: frozenset({"slot", "secret"}),
@@ -112,6 +115,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         REMOVE: frozenset({"name"}),
         INPUT_PUT: frozenset({"job_id", "name", "value"}),
         APPROVED: frozenset({"device", "name"}),
+        REKEY_APPROVED: frozenset({"device"}),
         STATUS: frozenset(),
         LOCK: frozenset(),
         OPEN: frozenset({"job_id", "kind", "target", "unit"}),
@@ -135,6 +139,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         STATUS_FACTS: frozenset({"host"}),
         STATUS_KEYED: frozenset({"host"}),
         SETTING_GET: frozenset({"name"}),
+        KEY_PUBLIC: frozenset(),
         COMPUTER_KEEP: frozenset({"device", "recipient"}),
     }
 )
@@ -198,6 +203,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "secret.kept": Error(LIVE, "that secret is never taken out"),
         "secret.device": Error(LIVE, "a device puts or takes out only a secret of the vault's list for the fleet"),
         "secret.unapproved": Error(LIVE, "a secret is put only once, after a passkey approved its entry"),
+        "rekey.unapproved": Error(LIVE, "a computer's re-key is taken only once, after a person approved it"),
         "grant.kind": Error(LIVE, "no kind of job the key holder grants"),
         "grant.unknown": Error(LIVE, "no grant of that ID waits to be redeemed"),
         "grant.unit": Error(LIVE, "the peer is not in the unit the grant names"),
@@ -209,7 +215,12 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "host.differs": Error(LIVE, "another key is filed for that host, and a host's key is never replaced"),
         "host.elsewhere": Error(LIVE, "that key is filed for another host, and a key is filed for one host alone"),
         "host.unfiled": Error(LIVE, "no key is filed for that host"),
-        "wrap.unkept": Error(LIVE, "no computer's key is kept to wrap the store's identity for: a hand-over keeps it"),
+        "wrap.unkept": Error(
+            LIVE,
+            "no computer's key is kept to wrap the store's identity for: a control or control --rebuild stopped before"
+            " it kept one is run again at the computer that ran it, and a controller made already keeps one again"
+            " when it is rebuilt from its last export with its control VM stopped (control --rebuild)",
+        ),
         "wrap.device": Error(LIVE, "the computer whose key is kept did not ask, or is no computer now, or is revoked"),
     }
 )
@@ -218,10 +229,10 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
 @dataclass(frozen=True)
 class Allowed:
     """What a grant of a kind may have: names to get, put and sign with, a host's own only for its target (every_host:
-    any; hosted: the hosts it was opened with), the store's ciphertext, signing with the fleet key through the relay
-    (host.key for its target, and where handed each machine it was opened with), filing a VM's host key and taking one
-    out, facts, status's names and the VMs' password keyed, never a value, settings to read (setting.get), and wrap,
-    the identity sealed to the computer root kept (§16.11)."""
+    any; hosted: the hosts it was opened with), the store's ciphertext, signing through the relay (host.key for its
+    target, and where handed each machine it was opened with, listed: a listed machine's too), filing a VM's host key
+    and taking one out, facts, status's names and the VMs' password keyed, settings (setting.get), wrap (the identity
+    sealed to the computer root kept) and public (key.public, the fleet key's line, a VM-making kind's; §16.11)."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -236,6 +247,8 @@ class Allowed:
     facts: bool = False
     settings: frozenset[str] = frozenset()
     wrap: bool = False
+    listed: bool = False
+    public: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -253,6 +266,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.RETIRE_KEYED: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.START_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.CHECK_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.CANCEL_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
@@ -282,16 +296,18 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_STARTED}),
             put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY, store.GITHUB_APP_STARTED}),
         ),
-        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
+        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True, public=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
         names.RETIRE_HANDED: Allowed(frozenset(), export=True, wrap=True),
         names.DEPLOY: Allowed(
-            frozenset(row.name for row in ROWS) - TAILSCALE_API,
+            frozenset(row.name for row in ROWS) - TAILSCALE_API | {store.HOP_KEY},
             agent=True,
             file=True,
             handed=True,
             settings=frozenset({store.MANAGED}),
+            listed=True,
+            public=True,
         ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
@@ -412,6 +428,13 @@ def group_of(pid: int, root: Path = CGROUP) -> str | None:
     return None
 
 
+def _handed(identity: str, listed: bool) -> bool:
+    """Whether identity is one a grant may be handed: a VM's, or where listed a listed machine's (card L44c)."""
+    from claude_vm.ssh import runner
+
+    return bool(checks.HOST_KEY_ALIAS_RE.fullmatch(identity) or (listed and runner.LISTED_IDENTITY.fullmatch(identity)))
+
+
 def instance(unit: str) -> bool:
     """Whether unit is an instance of the job's template unit, named as the system manager names a socket's
     per-connection instance; which job it runs is the service's to say."""
@@ -442,7 +465,8 @@ class Holder:
     """The key holder over the store in folder: accounts gives each peer's role by uid, group a job's control group by
     pid, and kinds what each kind of job may be granted; fault is given each failure answered internal, keep the
     identity to carry across a restart, or None to drop it (kept), and agent the fleet key while unsealed. The service
-    gives it the devices the bridge may attach."""
+    gives it the devices the bridge may attach. Each connection's handler that serve starts is held in handling until
+    it ends."""
 
     def __init__(
         self,
@@ -455,8 +479,10 @@ class Holder:
         fault: Callable[[str, BaseException], None] | None = None,
         keep: Callable[[store.Identity | None], None] | None = None,
         agent: Agent | None = None,
+        credentials: str | Path | None = None,
     ) -> None:
         self.accounts = accounts
+        self.credentials = credentials
         self.folder = folder
         self.group = group
         self.kinds = kinds
@@ -472,6 +498,9 @@ class Holder:
         self.approved: dict[tuple[str, str], float] = {}
         self._said: dict[tuple[str, str], float] = {}
         self._lock: asyncio.Lock | None = None
+        self.handling: set[asyncio.Task[None]] = set()
+        self._released: set[str] | None = None
+        self._wrapped: set[str] = set()
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
             PUT: self._put,
@@ -501,7 +530,9 @@ class Holder:
             STATUS_FACTS: self._status_facts,
             STATUS_KEYED: self._status_keyed,
             SETTING_GET: self._setting_get,
+            KEY_PUBLIC: self._key_public,
             COMPUTER_KEEP: self._computer_keep,
+            REKEY_APPROVED: self._rekey_approved,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -606,6 +637,8 @@ class Holder:
         async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             peer = self.peer(writer.get_extra_info("socket"))
             peer.connection = writer.transport
+            handler = cast("asyncio.Task[None]", asyncio.current_task())
+            self.handling.add(handler)  # §16.11
             try:
                 if peer.role is Role.BRIDGE:
                     try:
@@ -634,6 +667,7 @@ class Holder:
                     self._failed(CLOSE, error)
                 finally:
                     writer.close()
+                    self.handling.discard(handler)
 
         return await asyncio.start_unix_server(
             connected, sock=sock, limit=api.LINE_MOST, backlog=socket.SOMAXCONN, cleanup_socket=False
@@ -947,7 +981,24 @@ class Holder:
             "refused": [] if held is None else held.refused(),
             "grants": len(self.grants),
             "exported": None if held is None else await self._handed(held),
+            "identity": None if held is None else held.named(),
+            "rekey": await self._owed(held),
         }
+
+    async def _owed(self, held: Store | None) -> bool:
+        """Whether a hand-back released held's identity (a store.wrap line of the release log naming it, no refusal)
+        and no re-key has made another since (§16.11's rule 5); true where the log cannot be read."""
+        import asyncio
+
+        named = None if held is None else held.named()
+        if named is None:
+            return False
+        if self._released is None:
+            try:
+                self._released = await asyncio.to_thread(_released, self.folder / LOG)
+            except (OSError, store.Unreadable):
+                return True
+        return named in self._released or named in self._wrapped
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         async with self._serial():
@@ -963,8 +1014,8 @@ class Holder:
 
     async def _open(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """A grant of given's kind for its target and unit, and, where the kind is handed machines (Allowed.handed),
-        the VMs' identities given's hosts names, comma-separated, HOSTS_MOST at most, or where it reads hosts
-        (Allowed.hosted), those hosts' names: the grant's ident."""
+        the VMs' identities given's hosts names (and listed machines', where it may: Allowed.listed), comma-separated,
+        HOSTS_MOST at most, or where it reads hosts (Allowed.hosted), those hosts' names: the grant's ident."""
         job_id, kind, target, unit = given["job_id"], given["kind"], given["target"], given["unit"]
         if not (api._ID.fullmatch(job_id) and patterns.full("vm_name", target) and "," not in target):
             raise Refused("arguments")
@@ -983,7 +1034,7 @@ class Holder:
         if allowed.hosted:
             named = all(patterns.full("current_host", each) for each in hosts)
         else:
-            named = all(checks.HOST_KEY_ALIAS_RE.fullmatch(each) for each in hosts)
+            named = all(_handed(each, allowed.listed) for each in hosts)
         if not named:
             raise Refused("arguments")
         grant = Grant(token_urlsafe(24), job_id, kind, target, unit, allowed, frozenset(hosts))
@@ -1042,6 +1093,17 @@ class Holder:
         self.log(grant, SETTING_GET, entry, version)
         return {"value": json.loads(value.reveal()), "version": version}
 
+    async def _key_public(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (Allowed.public), whose
+        first boot's keys take it (card L81): a line of the release log by its name and version, never a value."""
+        grant = self._grant(peer)
+        if not grant.allowed.public:
+            raise Refused("grant.refused")
+        key, version = self._made().get(store.FLEET_KEY)
+        line = store.public(key)
+        self.log(grant, KEY_PUBLIC, store.FLEET_KEY, version)
+        return {"key": line, "version": version}
+
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, name = self._grant(peer), given["name"]
         self._sweep()
@@ -1090,7 +1152,10 @@ class Holder:
                     raise
                 document = held.exported()
                 filed = await self._filed()
-            self.log(grant, WRAP, into=log, device=device, recipient=fingerprint(recipient))
+            named = held.named()
+            self.log(grant, WRAP, into=log, device=device, recipient=fingerprint(recipient), identity=named)
+            if named is not None:
+                self._wrapped.add(named)
         return {"store": document, "hosts": filed, "wrap": wrap, "recipient": recipient}
 
     def _computer(self) -> tuple[str, str]:
@@ -1123,8 +1188,9 @@ class Holder:
         return device, recipient
 
     async def _computer_keep(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        """Root's word at the hand-over's saves step: the computer's device and the recipient its saves are sealed to,
-        kept as COMPUTER in the holder's folder, the one recipient the hand-back's wrap is sealed to (§16.11)."""
+        """Root's word at the hand-over's saves step and the rebuild's restore step: the computer's device and the
+        recipient its saves are sealed to, kept as COMPUTER in the holder's folder, the one recipient the hand-back's
+        wrap is sealed to (§16.11)."""
         import asyncio
 
         from claude_vm.control.service.keyfiles import DEVICE
@@ -1210,9 +1276,9 @@ class Holder:
 
     async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file or root
-        asks (the hand-over's import, card L19c), a listed machine's only by a grant that names it and a proof's grant
-        its own machine alone (card L20f), the grant's own once written (Grant.filed), and the agent given the key again
-        for every host filed, this one now or before: whether it was filed now."""
+        asks (the hand-over's import, card L19c), a listed machine's only by a proof's grant for its own machine, which
+        may unfile it too (card L20f, review 703's L5), the grant's own once written (Grant.filed), and the agent given
+        the key again for every host filed, this one now or before: whether it was filed now."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1221,7 +1287,8 @@ class Holder:
         grant, host, key = None if peer.role is Role.ROOT else self._grant(peer), given["host"], given["key"]
         if grant is not None and not grant.allowed.file:
             raise Refused("grant.refused")
-        if grant is not None and runner.LISTED_IDENTITY.fullmatch(host) and host not in {grant.target, *grant.hosts}:
+        proof = grant is not None and grant.kind == names.PROVE_MACHINE and host == grant.target
+        if grant is not None and runner.LISTED_IDENTITY.fullmatch(host) and not proof:
             raise Refused("arguments")
         if grant is not None and grant.kind == names.PROVE_MACHINE and host != grant.target:
             raise Refused("grant.refused")
@@ -1332,8 +1399,8 @@ class Holder:
     async def _status_facts(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """What a status read is told for host, one of the hosts its grant was opened with (Allowed.facts): which of
         status's names (status/held.py) the store holds, those held empty, whether the Tailscale key is an OAuth
-        client's secret, and the identities the fleet key's known-hosts file files a key under (relay.filed); never a
-        value or a key."""
+        client's secret, the identities the fleet key's known-hosts file files a key under (relay.filed) and each with
+        its public host key (relay.known, card L66); never a value or a private key."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1350,8 +1417,9 @@ class Holder:
                 if refused.code != "secret.unset":
                     raise
         filed = () if self.agent is None else await asyncio.to_thread(relay.filed, self.agent.known_hosts)
+        known = () if self.agent is None else await asyncio.to_thread(relay.known, self.agent.known_hosts)
         self.log(grant, STATUS_FACTS, host)
-        return {**held.of(found).said(), "filed": list(filed)}
+        return {**held.of(found).said(), "filed": list(filed), "known": list(known)}
 
     async def _status_keyed(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The VMs' password as a status read of host, one of the hosts its grant was opened with, compares it: its
@@ -1374,16 +1442,109 @@ class Holder:
         return {"keyed": desired.keyed(*found)}
 
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """A new identity, every secret sealed again, logged with its name, so the hand-back's wrap opens nothing
+        sealed after (§16.11's rule 5): root's, refused while the machine slot exists; a computer's, its passphrase
+        relayed by its bridge, once the service said a person approved it (rekey.approved), only where it opens the
+        passphrase's slot, the machine slot kept by the credential systemd hands the key holder."""
         import asyncio
 
         if not KINDS["password"].allows(given["secret"]):
             raise Refused("arguments")
-        async with self._serial():
-            if store.MACHINE in self._made().slots:
-                raise Refused("slot.machine")
-            await asyncio.to_thread(self._made().rekey, Secret(given["secret"]))
-            self.kept(REKEY)
+        secret = Secret(given["secret"])
+        with self._opened() as log:
+            async with self._serial():
+                self._still(REKEY, peer)
+                held = self._made()
+                if held.sealed:
+                    raise Refused("store.sealed")
+                others = await self._rekeying(held, secret, peer)
+                await asyncio.to_thread(held.rekey, secret, others)
+                self.kept(REKEY)
+            self.log(None, REKEY, into=log, device=peer.device, role=peer.role, identity=held.named())
         return {}
+
+    async def _rekeying(self, held: Store, secret: Secret, peer: Peer) -> dict[str, Secret]:
+        """The slots a re-key keeps beside the passphrase's, by their secrets; Refused as _rekey says, a computer's
+        refused unlock.wait while the passphrase's slot waits and its wrong passphrase counted as an unlock's."""
+        import asyncio
+
+        if peer.role is not Role.BRIDGE:
+            if store.MACHINE in held.slots:
+                raise Refused("slot.machine")
+            return {}
+        now = self.clock()
+        failures, until = self._attempts(now).get(PASSPHRASE, (0, 0.0))
+        if now < until:
+            raise Refused("unlock.wait", seconds=str(math.ceil(until - now)))
+        self._sweep()
+        if self.approved.pop((str(peer.device), REKEY), None) is None:
+            raise Refused("rekey.unapproved")
+        if await asyncio.to_thread(held.opened, PASSPHRASE, secret) is None:
+            now = self.clock()
+            self._count(PASSPHRASE, now, (failures + 1, now + delay(failures + 1)))
+            raise Refused("unlock.refused")
+        if failures:
+            self._count(PASSPHRASE, now, None)
+        if store.MACHINE not in held.slots:
+            return {}
+        machine = await asyncio.to_thread(self._machine, held)
+        if machine is None:
+            raise Refused("slot.machine")
+        return {store.MACHINE: machine}
+
+    def _machine(self, held: Store) -> Secret | None:
+        """The machine slot's secret from the credential systemd hands the key holder, where it opens that slot."""
+        from claude_vm.control.keys import slots
+
+        try:
+            found = slots.credential(self.credentials)
+        except OSError:
+            return None
+        machine = None if found is None else Secret(found)
+        return machine if machine is not None and held.opened(store.MACHINE, machine) is not None else None
+
+    async def _rekey_approved(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The service's word that a person approved device's re-key, which its bridge then asks once, within
+        APPROVED_LIFE."""
+        device = given["device"]
+        if not api._ID.fullmatch(device):
+            raise Refused("arguments")
+        self._sweep()
+        self.approved[device, REKEY] = self.clock() + APPROVED_LIFE
+        return {}
+
+
+def _released(path: Path) -> set[str]:
+    """The name of each identity a store.wrap line of the release log at path released, none where it is not made yet;
+    store.Unreadable where it is no regular file."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        handle = os.open(path, flags)
+    except FileNotFoundError:
+        return set()
+    with os.fdopen(handle, "rb") as file:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise store.Unreadable("the release log is not a regular file")
+        return _wraps(file)
+
+
+def _wraps(lines: Iterable[bytes]) -> set[str]:
+    # §16.8
+    return {named for line in lines if (named := _wrapped(line)) is not None}
+
+
+def _wrapped(line: bytes) -> str | None:
+    """The identity a store.wrap line of the release log released, None where line is no such line or refused."""
+    if WRAP.encode() not in line:
+        return None
+    try:
+        said = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(said, dict) or said.get("verb") != WRAP or "refused" in said:
+        return None
+    named = said.get("identity")
+    return named if isinstance(named, str) else None
 
 
 def _arguments(method: str, params: object) -> dict[str, Any]:

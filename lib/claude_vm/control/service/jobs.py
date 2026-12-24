@@ -55,6 +55,9 @@ INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
 HOLD: Final = restore.HELD
+RETIRED: Final = "retire.retired"  # §16.11
+RELEASED: Final = "retire.released"  # §16.11
+REKEY: Final = "retire.rekey"  # §16.11
 KEYED: Final = names.RETIRE_KEYED
 ASKER: Final = "device"
 DEPLOYS_MOST: Final = 20  # §16.11
@@ -946,6 +949,8 @@ def _admit(
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
     if busy is not None and busy():
         return refused(api.BUSY)
+    if rekeying(connection) is not None and method != names.EXPORT_BACKUP:
+        return refused(api.REKEYING)
     if not _held_admits(method, caller, connection):
         return refused(api.HELD)
     creates = _creates(capped, device, connection)
@@ -956,6 +961,11 @@ def _admit(
     held = _holders(locks, connection)
     if held:
         return refused("lock.held", holder=held[0][0], resource=held[0][1], kind=held[0][2])
+    if method == names.RETIRE_HANDED:
+        released(connection, caller.device, now)
+        if holder(connection) is None:
+            held = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
+            connection.execute(held, (HOLD, caller.device, now))
     connection.execute(
         "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, creates, created_at) "
         "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?, ?)",
@@ -972,7 +982,10 @@ def _admit(
 def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
     """Whether method, asked by caller, is admitted as the controller's hold stands: any job where none does; while
     one does, an export, and the retire's own hand-back again inside the window where the store changed and its key job
-    (KEYED) where the holding computer asks them over its bridge, and no other job (review 673's L1)."""
+    (KEYED) where the holding computer asks them over its bridge, and no other job (review 673's L1); none once told
+    it is retired (RETIRED, card L68b)."""
+    if retired(connection):
+        return False
     held = holder(connection)
     if held is None or method == names.EXPORT_BACKUP:
         return True
@@ -982,6 +995,43 @@ def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection
         return False
     kind = connection.execute("SELECT kind FROM devices WHERE name = ?", (held,)).fetchone()
     return kind is not None and kind[0] == Kind.COMPUTER
+
+
+def rekeying(connection: sqlite3.Connection) -> str | None:
+    """The computer the controller is held for the re-key a hand-back's release owes by (REKEY, §16.11's rule 5): the
+    one that gave its retire up, was revoked, or rebuilt it; None where it is not."""
+    found = connection.execute("SELECT value FROM settings WHERE name = ?", (REKEY,)).fetchone()
+    return None if found is None else str(found[0])
+
+
+def release(connection: sqlite3.Connection) -> tuple[str, str | None] | None:
+    """The release a hand-back made (RELEASED): the device it went to and the name of the store's identity it
+    released, None until it is read from the key holder; None where none stands."""
+    found = connection.execute("SELECT value FROM settings WHERE name = ?", (RELEASED,)).fetchone()
+    if found is None:
+        return None
+    try:
+        said = json.loads(found[0])
+    except ValueError:
+        said = None
+    said = said if isinstance(said, dict) else {}
+    device, identity = said.get("device"), said.get("identity")
+    return str(device or ""), identity if isinstance(identity, str) else None
+
+
+def released(connection: sqlite3.Connection, device: str | None, now: int, identity: str | None = None) -> None:
+    """RELEASED kept for device, the store's identity named where known (§16.11's rule 5): at the hand-back's
+    admission, before the key holder can release, and once the key holder names what it released."""
+    connection.execute(
+        "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
+        " ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at",
+        (RELEASED, json.dumps({"device": device, "identity": identity}), now),
+    )
+
+
+def retired(connection: sqlite3.Connection) -> bool:
+    """Whether the controller was told it is retired (RETIRED, retiring.TOLD), as the store connection reads it."""
+    return connection.execute("SELECT 1 FROM settings WHERE name = ?", (RETIRED,)).fetchone() is not None
 
 
 def holder(connection: sqlite3.Connection) -> str | None:

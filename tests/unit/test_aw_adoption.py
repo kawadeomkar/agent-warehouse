@@ -12,7 +12,8 @@ whose fleet names no control VM.
   as called: a workflow of engine/ that holds a listed machine past J3's refusal, or writes a marker, calls decide
   before its first change; and no function that reaches a marker's read, itself or through a helper, reaches a write of
   fleet.json through what it calls after it, in any module, but the adopted machines' hand-over (card L20b, its
-  functions named in HANDING_OVER). Each names the roads it does not follow.
+  functions named in HANDING_OVER, a client's adoption of one machine among them: card L44b). Each names the roads
+  it does not follow.
 All in this process: the function is pure, and the reader's verb runs as the test's own account.
 """
 
@@ -1114,7 +1115,7 @@ READS = {
 HANDING_OVER = {
     "claude_vm.control.bootstrap.control": ["_half(half)", "on.control(run, values, os.environ, PROGRAM_ROOT)"],
     "claude_vm.control.on._body": [
-        "_made(ctx, half, (machine, target, key), (host, reached, reaching), enrolling)",
+        "_made(ctx, half, (machine, target, key), (host, reached, reaching, signed), enrolling)",
         "b._half(half)",
     ],
     "claude_vm.control.bootstrap._half": [
@@ -1127,7 +1128,14 @@ HANDING_OVER = {
         "adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock)",
         "asyncio.to_thread(_unlisted, home, controller, listed)",
     ],
+    "claude_vm.control.client.adopting.AtClient.handed": [
+        "adopted.one(self.home, decision, read, self.relayed, over, say=say, lock=unlocked)",
+    ],
+    "claude_vm.control.client.adopting.run": [
+        "AtClient(where, record, relayed, key, held)",
+    ],
     "claude_vm.control.client.remote.client": [
+        "adopting.run(where, record, controller, run, values, environ)",
         "bootstrap.adopted_again(run, where, record, environ)",
         "bootstrap.control(run, **values)",
     ],

@@ -11,7 +11,8 @@ import json
 import os
 import socket
 import sqlite3
-from collections.abc import AsyncIterator, Mapping
+import tempfile
+from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -113,10 +114,11 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     assert inputs == {layer.INPUT: given, layer.OWN: own, layer.FILES: files}
     assert record.handed(files[layer.RECORD]) == record.read(where) and TOKEN not in layer.text(files)
     fields = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
-    assert files[layer.HOSTS]["lab"] == {layer.FIELDS: fields, layer.ANCHOR: None} and files[layer.HOSTS]["bad"] is None
+    lab_files = {layer.FIELDS: fields, layer.ANCHOR: None, layer.HOP_KEYS: []}
+    assert files[layer.HOSTS]["lab"] == lab_files and files[layer.HOSTS]["bad"] is None
     assert (files[layer.LISTED], files[layer.UNLISTED], files[layer.ALIASES], files[layer.TAKEN]) == ("", "", "", [])
     nothing = {layer.RECORD: None, layer.HOSTS: {}, layer.LISTED: "", layer.UNLISTED: "", layer.ALIASES: ""}
-    assert layer.files(None, ENV) == {**nothing, layer.TAKEN: []}
+    assert layer.files(None, ENV) == {**nothing, layer.TAKEN: [], layer.SELF: ""} and files[layer.SELF] == ""
     # Cards L46q and L58: machines.yml's text (its reader's sentence where it cannot be read), the managed SSH config's
     # text, which the job reads in place of the files (paths.Handed), and the VMs taken.
     listed = "pi:\n  address: 192.0.2.40\n  user: me\n"
@@ -283,6 +285,95 @@ async def test_every_job_is_handed_the_layer_and_a_kept_row_a_kind_last_read_oth
         job_main.Context(cast("Any", SimpleNamespace(layer=None, controller={}))).settings()
     with pytest.raises(job_main.Refused, match="host bad"):
         ctx.settings("bad")
+
+
+def test_the_controller_s_own_route_for_a_host_and_its_hop_s_host_keys_are_handed_and_read_as_a_run_s(
+    tmp_path: Path,
+) -> None:
+    """Card L59b: client.yml's vm_ssh_route for a host (its hosts map), the controller's own, is handed beside ROWS
+    (own's HOSTS) and is that host's run's (layers); a host without one, and a run of no host, take auto. Each host's
+    hop's host keys (fleet/hopkeys.py) are handed with its host.yml (HOP_KEYS), another host's never."""
+    from claude_vm.control.keys import service
+    from claude_vm.control.keys import store as kept
+    from claude_vm.fleet import hopkeys
+
+    where = _home(tmp_path / "fleet")
+    client = paths.client_file(where)
+    hosted = "hosts:\n  lab:\n    vm_ssh_route: host\n"
+    client.write_text(client.read_text() + hosted)
+    line = kept.public(Secret(service._ed25519()))
+    hopkeys.path(where).write_text(f"lab {line}\nlabs {line}\n")
+    own = layer.own(where, ENV)
+    assert own[layer.HOSTS] == {"lab": {"vm_ssh_route": "host"}}, own
+    given = json.loads(layer.text(layer.of(where, {}, ENV)))
+    routes = [layer.resolved(given, host, environ=ENV, controller=own)["vm_ssh_route"].value for host in ("lab", None)]
+    assert routes == ["host", "auto"]
+    assert layer.files(where, ENV)[layer.HOSTS]["lab"][layer.HOP_KEYS] == [line]
+
+
+@pytest.fixture
+def short() -> Iterator[Path]:
+    """The test's own sockets' folder: a hop's socket past route.SOCKET_MOST is refused, and tmp_path's length is the
+    lane's (its account, xdist's worker)."""
+    with tempfile.TemporaryDirectory(prefix="l80-", dir="/tmp") as folder:
+        yield Path(folder)
+
+
+def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_deploy_s_the_same(
+    tmp_path: Path, short: Path
+) -> None:
+    """Review 695's L5: the controller's own vm_ssh_options, client.yml's for every machine and for one, are handed to
+    a deploy job (own's ROWS and MACHINES) and read from that layer alone (routes.own_options); the line a deploy job
+    builds for a VM and the one a sign-in builds from its place (service/opened.py's place, reach.Machines) are the
+    same, the person's IdentityAgent put aside in both (layer.unsigned): the sign-in names the job's relay, the deploy
+    signs through it (SSH_AUTH_SOCK). Through the host, the VM's hop the same, naming the hop's agent (review 696's
+    L-A)."""
+    import asyncio
+    import dataclasses
+
+    from claude_vm import route
+    from claude_vm.control.job import reach
+    from claude_vm.engine import routes
+    from claude_vm.ssh import runner
+
+    where, identity, address, relay = _home(tmp_path / "fleet"), f"agent-warehouse-{UUID}", "192.0.2.21", "/relay"
+    client = paths.client_file(where)
+    every = "vm_ssh_options:\n  ServerAliveInterval: '15'\n  identityagent: /elsewhere\n"
+    one = "machines:\n  lab/alpha:\n    vm_ssh_options:\n      Compression: 'yes'\n"
+    client.write_text(client.read_text() + every + one)
+    service = opened.Opened(where, cast("Any", None), cast("Any", None), ENV)
+    service.held = {"lab": (opened.Found("lab", "alpha", identity, 101, "running", address),)}
+    place = reach.placed(service.place(identity))
+    own = json.loads(layer.text(layer.own(where, ENV)))
+    given = json.loads(layer.text(layer.of(where, {}, ENV)))
+    assert own[layer.MACHINES] == {"lab/alpha": {"vm_ssh_options": {"Compression": "yes"}}}, own
+    assert own["vm_ssh_options"] == {"ServerAliveInterval": "15"}, own
+    handed = paths.Handed("", "", "", lambda host: layer.layers(given, host, ENV, controller=own))
+    home = dataclasses.replace(paths.held(tmp_path / "job"), handed=handed)
+    values = layer.resolved(given, "lab", environ=ENV, controller=own)
+    vm = fleet.Target(
+        kind=fleet.KIND, name="alpha", identity=identity, host="lab", node="pve", vmid=101, user="dev", address=address
+    )
+    deploying = routes.own_options(home, "lab", values, ENV, vm)
+    signing = {**layer.unsigned(place.options), reach.AGENT_OPTION: relay}
+
+    async def line(options: Mapping[str, str]) -> list[str]:
+        target = await routes.controller_target(
+            cast("Any", None), identity, address, "dev", str(short), known_hosts=str(tmp_path / "known"), ssh="ssh",
+            settled={"route": "direct", "hop": {}, "policy": "yes"}, given=options, environ=ENV,
+        )  # fmt: skip
+        return runner.options(target)
+
+    signed, deployed = asyncio.run(line(signing)), asyncio.run(line(deploying))
+    assert " ".join(signed).replace(f" -o {reach.AGENT_OPTION}={relay}", "") == " ".join(deployed), (signed, deployed)
+    assert "Compression=yes" in deployed, deployed
+    assert not any(each.lower().startswith("identityagent=") for each in deployed), deployed
+    # Through the host, each road as its own code settles it around the hop reach.hopped makes, its agent named.
+    hop_agent = str(tmp_path / "hop-agent")
+    hop = dict(route.hop_settings("ssh", "root", "192.0.2.5", 22, "", str(short), "lab", agent=hop_agent))
+    at_sign_in = route.vm_hop({"route": "host", "hop": hop, "policy": "yes"}, address)
+    at_deploy = route.vm_hop({**routes._direct("host"), "route": "host", "hop": hop}, address)
+    assert at_sign_in == at_deploy and f"IdentityAgent={hop_agent}" in at_deploy["option"], (at_sign_in, at_deploy)
 
 
 def test_a_job_takes_the_layer_from_its_inputs(tmp_path: Path) -> None:

@@ -287,9 +287,10 @@ class Store:
             raise Refused("slot.unknown")
         self._write(slots={name: wrapped for name, wrapped in self.slots.items() if name != slot})
 
-    def rekey(self, secret: Secret) -> None:
+    def rekey(self, secret: Secret, others: Mapping[str, Secret] = MappingProxyType({})) -> None:
         """A new identity: every secret sealed again to its recipient at its version, the passphrase's slot wrapped by
-        secret and every other slot taken out, in one write; Refused store.sealed."""
+        secret, each slot of others by its own secret and every other slot taken out, in one write; Refused
+        store.sealed."""
         old = self._held()
         identity = sealed.age().x25519.Identity.generate()
         recipient = str(identity.to_public())
@@ -297,8 +298,14 @@ class Store:
             entry: Kept(each.version, _sealed(recipient, entry, each.version, _opened(old, entry, each).reveal()))
             for entry, each in self.kept.items()
         }
-        self._write(recipient=recipient, slots={PASSPHRASE: _wrapped(identity, secret)}, kept=kept)
+        slots = {slot: _wrapped(identity, each) for slot, each in {**others, PASSPHRASE: secret}.items()}
+        self._write(recipient=recipient, slots=slots, kept=kept)
         self._identity = identity
+
+    def named(self) -> str | None:
+        """The SHA-256 of the store's recipient in hex, which names its identity and changes at a re-key (§16.11's
+        rule 5); None where it keeps none yet."""
+        return None if self.recipient is None else hashlib.sha256(self.recipient.encode()).hexdigest()
 
     def exported(self) -> str:
         """The store's document as its file holds it but its recipient, the machine slot and GitHub's login with its
@@ -370,6 +377,13 @@ def exported_document(data: bytes) -> tuple[dict[str, str], dict[str, Kept]]:
     it is not one this code wrote."""
     _, slots, kept = _parsed(data, exported=True)
     return slots, kept
+
+
+def exported_secrets(data: bytes, identity: Identity) -> dict[str, Secret]:
+    """Each secret of data, a store's document as Store.exported gives it, opened with identity, the store's, by its
+    entry: the retire's import at the computer (card L63). Unreadable where data is no such document or an entry does
+    not open with identity."""
+    return {entry: _opened(identity, entry, kept) for entry, kept in exported_document(data)[1].items()}
 
 
 def _parsed(data: bytes, exported: bool = False) -> tuple[str | None, dict[str, str], dict[str, Kept]]:

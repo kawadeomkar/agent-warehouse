@@ -222,6 +222,8 @@ class Fleet(Protocol):
 
     async def relist(self, text: str) -> str: ...
 
+    async def widens(self, text: str) -> tuple[str, ...]: ...
+
     async def changed(self) -> None: ...
 
 
@@ -308,6 +310,9 @@ class Unopened:
 
         raise api.Refused(controls.UNOPENED)
 
+    async def widens(self, text: str) -> tuple[str, ...]:
+        return ()
+
     async def changed(self) -> None:
         import asyncio
 
@@ -326,6 +331,7 @@ def granting() -> Mapping[str, Granting]:
         github_app,
         github_manifest,
         images,
+        keyed,
         prove,
         status_read,
         tailscale,
@@ -351,6 +357,7 @@ def granting() -> Mapping[str, Granting]:
         names.DEPLOY: verbs.grant,
         names.DESTROY: verbs.grant,
         names.TAKE_MACHINE: take.grant,
+        names.RETIRE_KEYED: keyed.grant,
         names.SCAN_MACHINE: prove.grant,
         names.PROVE_MACHINE: prove.grant,
         names.START_TAILSCALE: tailscale.grant,
@@ -433,6 +440,7 @@ def parts(
         github_app,
         github_manifest,
         images,
+        keyed,
         prove,
         status_read,
         tailscale,
@@ -533,6 +541,7 @@ def parts(
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
         _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
+        _naming(_placing(made.operation(names.RETIRE_KEYED, None, keyed.PLAN, mint), read.place), read),
         _placing(made.operation(names.SCAN_MACHINE, None, prove.SCAN_PLAN, adopted), read.listed),
         _placing(made.operation(names.PROVE_MACHINE, None, prove.PROVE_PLAN, proving), read.listed),
         *(
@@ -546,8 +555,14 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
-        held.then(verbs.operation(made, read.hosts, machines=read.machines)),
-        verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
+        held.then(verbs.operation(made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed)),
+        verbs.operation(
+            made,
+            read.hosts,
+            names.DESTROY,
+            waiting.recipients,
+            opens=work is not None or names.DESTROY not in job.UNBUILT_KINDS,
+        ),
         backed.operation(made),
         backed.handback(made),
     )
@@ -584,7 +599,7 @@ def parts(
     operations = (
         api.Operation(api.FLEET_OPTED, None, fleet_opted),
         _taken_read(read),
-        controls.listed(trail.act, read.relist),
+        controls.listed(trail.act, read.relist, approving, read.widens),
         made.follower(),
         made.canceller(cancel),
         scheduler.operation(),
@@ -604,8 +619,9 @@ def parts(
         *waiting.operations(),
         *tasks.operations(),
         *told.operations(),
-        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job),
-        retiring.lift(approving, opened),
+        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting),
+        retiring.lift(approving, opened, keys.owed),
+        retiring.rekey(approving, opened, keys.owed, keys.rekey_approved),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked, audit=trail.job)

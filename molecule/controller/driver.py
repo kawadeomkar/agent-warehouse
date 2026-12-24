@@ -1099,10 +1099,10 @@ def _environ(scratch: Path) -> dict[str, str]:
 
 def _fleet(container: str, address: str, scratch: Path) -> dict[str, Any]:
     """A fleet made as a person makes one (tests/unit/fleet_fixture.py's initialised): host.yml's port, token and
-    address and the route pinned direct, written through their writers before aw init runs with no prompt against the
-    fake, its storage, bridge, node and pool set where init left them unset; then the fleet's export, sealed with
-    EXPORT_PASSPHRASE as control writes it (bootstrap.exported), and the host's read-only token, as control makes it
-    (outside.audit_token)."""
+    address and the route pinned direct, written before aw init runs with no prompt against the fake, its storage,
+    bridge, node and pool set where init left them unset; the export, sealed with EXPORT_PASSPHRASE as control writes
+    it, the host's read-only token as control makes it (outside.audit_token), and the pool's mark naming a control VM's
+    ID, as control's names it, before the firewall's reload shuts this side out of the fake."""
     from claude_vm import trust
     from claude_vm.fleet import export, hosts, mark, overrides, paths, record, vaultkey
     from claude_vm.pve import access, outside, pin
@@ -1142,8 +1142,12 @@ def _fleet(container: str, address: str, scratch: Path) -> dict[str, Any]:
         audit = outside.audit_token(admin, USER, TOKEN)
     finally:
         admin.close()
+    controller = record.new_id()
+    _pve(base, "PUT", "pools", poolid=POOL, comment=mark.Mark(fleet, controller).line)
     sh(container, f"systemctl reload {names.FIREWALL_UNIT}")
-    return {"fleet": fleet, "secret": pki["secret"], "audit": audit.reveal(), "export": target.read_bytes()}
+    exported = target.read_bytes()
+    found = {"fleet": fleet, "secret": pki["secret"], "audit": audit.reveal(), "export": exported}
+    return found | {"controller": controller}
 
 
 def _step(
@@ -1212,18 +1216,25 @@ def stores(container: str, address: str, fleet: dict[str, Any], failed: list[str
     return said
 
 
+def import_asked(data: bytes, controller: str) -> dict[str, object]:
+    """The import's first request for the export data, as control sends it (bootstrap's imported): no passphrase yet,
+    the control VM's ID controller (card L66)."""
+    digest = hashlib.sha256(data).hexdigest()
+    return {"digest": digest, "export": len(data), "passphrase": None, "controller": controller}
+
+
 def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
     """L19c: the export imported over the tailnet as control sends it, its passphrase asked of a first request with
     none; a passphrase that does not open it refused, nothing imported; stopped part way by the key holder not
     reached, its socket closed (its secrets not put, no fleet folder in the service's state folder, the import's
     staging left there, which the run again sweeps); after control's run again of the store, the export's own
-    imported, the fleet's files in the service's state folder, the service's, the staging gone; run again, held
-    already."""
+    imported, the fleet's files in the service's state folder, the service's, the staging gone, its record naming the
+    control VM and that ID kept beside it (L66); run again, held already."""
     from claude_vm.control import handover
     from claude_vm.fleet import paths, record
 
     data = fleet["export"]
-    request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
+    request = import_asked(data, fleet["controller"])
     said = {"unsealed": _step(container, address, handover.IMPORT, request, data, at)}
     if said["unsealed"] != {"ok": True, "asked": True, "said": handover.UNSEALED}:
         failed.append(f"the import with no passphrase: {said['unsealed']}")
@@ -1257,8 +1268,12 @@ def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed
     if sh(container, staging) == "there":
         failed.append(f"the import's staging is still in {names.SERVICE_STATE} after the run again")
     found = _json(docker(container, "cat", str(record.path(held)), check=False))
-    if found.get("fleet") != fleet["fleet"]:
+    if found.get("fleet") != fleet["fleet"] or found.get("controller") != fleet["controller"]:
         failed.append(f"the service's fleet record after the import: {found}")
+    own = f"{names.SERVICE_STATE}/{record.SELF_FILE}"
+    kept = {"id": sh(container, f"cat {own} 2>&1"), "stat": _stat(container, own)}
+    if kept != {"id": fleet["controller"], "stat": f"{names.SERVICE} {names.SERVICE} 600"}:
+        failed.append(f"the control VM's own ID after the import: {kept}")
     owner = _stat(container, str(paths.fleet_dir(held))).split()[:1]
     if owner != [names.SERVICE]:
         failed.append(f"the imported fleet folder's owner: {owner}")
@@ -1809,40 +1824,59 @@ def _export(folder: Path) -> tuple[bytes, str]:
 
     from claude_vm.control.job import backup as exporting
     from claude_vm.control.keys import store as keys_store
-    from claude_vm.control.service import audit
+    from claude_vm.control.service import audit, saves
     from claude_vm.fleet import export, sealed
     from claude_vm.secret import Secret
 
     added = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'computer', ?, ?, 1)"
 
+    key = sealed.age().x25519.Identity.generate()
+    saved = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 1)"
+
     async def made() -> None:
         async with await service_store.Store.open(folder / "store.sqlite") as opened:
             await opened.write(lambda each: each.execute(added, (REBUILDER, f"ssh-ed25519 {REBUILDER}", "SHA256:r")))
+            await opened.write(lambda each: each.execute(saved, (saves.RECIPIENTS, str(key.to_public()))))
             entry = audit.Entry(1, REBUILDER, "scenario.rebuild", audit.ADMITTED, "a row of the trail")
             await opened.write(lambda each: audit.append(entry, 1, each))
 
     asyncio.run(made())
     store = (folder / "store.sqlite").read_bytes()
     holder = keys_store.Store.create(folder / "keys", {keys_store.PASSPHRASE: Secret(REBUILD_PASSPHRASE)})
-    key = sealed.age().x25519.Identity.generate()
     plain = exporting.archive(export.packed(store), holder.exported(), dict(exporting.head(store)), time.time())
     return exporting.sealed(plain, (str(key.to_public()),)), str(key)
+
+
+def restore_asked(found: Any, controller: str, computer: str) -> tuple[dict[str, Any], bytes]:
+    """The restore's request for the export found and the bytes after its line, as control sends it (bootstrap's
+    restored): the scenario's rebuilder its device, the control VM's own ID controller (card L72), and computer the
+    recipient of the key that opened the export (card L73)."""
+    from claude_vm.control import rebuilt
+
+    request = {"passphrase": REBUILD_PASSPHRASE, "machine": False, "secrets": {}, "device": REBUILDER}
+    return rebuilt.framed({**request, "controller": controller, "computer": computer}, found)
 
 
 def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
     """L46o: control --rebuild's restore onto a control VM whose service never started, its state folder never made
     by the unit's StateDirectory= (the service and the key holder stopped and their state folders taken off): the
-    restore makes the folder as the unit does and writes the export's store there, and the service starts on it."""
+    restore makes the folder as the unit does and writes the export's store there, and the control VM's own ID the
+    import kept (card L72), and the service starts on it; the key holder keeps the rebuilding computer and the
+    recipient of its key, which opened the export (card L73)."""
     import tempfile
 
     from claude_vm.control import rebuilt, restore
+    from claude_vm.control.keys import service as keys_service
+    from claude_vm.fleet import record, sealed
     from claude_vm.secret import Secret
 
     with tempfile.TemporaryDirectory(prefix="rebuild-") as scratch:
         data, key = _export(Path(scratch))
     found = restore.opened(data, [Secret(key)])
-    request = {"passphrase": REBUILD_PASSPHRASE, "machine": False, "secrets": {}, "device": REBUILDER}
-    sized, tail = rebuilt.framed(request, found)
+    own = f"{names.SERVICE_STATE}/{record.SELF_FILE}"
+    controller = sh(container, f"cat {own} 2>&1")
+    computer = str(sealed.age().x25519.Identity.from_str(key).to_public())
+    sized, tail = restore_asked(found, controller, computer)
     # The key holder stopped once the service is: a service stopping may ask it, its socket starting it again.
     stopped = (names.SERVICE_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT)
     sh(container, f"systemctl stop {' '.join(stopped)}; systemctl stop {names.KEYS_UNIT}")
@@ -1859,13 +1893,17 @@ def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
         failed.append(f"the rebuild's restore: {said} {done.stderr.decode(errors='replace')[-600:]}")
     # Read before the start: StateDirectory= chowns and chmods the folder at each start, which would hide the restore's.
     seen = {"folder": _stat(container, names.SERVICE_STATE), "store": _stat(container, str(service_store.PATH))}
+    seen |= {"id": sh(container, f"cat {own} 2>&1"), "own": _stat(container, own)}
     sh(container, f"systemctl start {names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT} {names.SERVICE_UNIT}")
     seen |= {
         "active": sh(container, f"systemctl is-active {names.SERVICE_UNIT}"),
         "imported": docker(container, python, "-I", "-c", READ_IMPORTED, str(service_store.PATH), check=False),
+        "computer": _json(sh(container, f"cat {names.KEYS_STATE}/{keys_service.COMPUTER}")),
     }
     owner = f"{names.SERVICE} {names.SERVICE}"
     wanted = {"folder": f"{owner} 700", "store": f"{owner} 600", "active": "active", "imported": found.digest}
+    wanted |= {"id": controller, "own": f"{owner} 600"}
+    wanted["computer"] = {"format": keys_service.COMPUTER_FORMAT, "device": REBUILDER, "recipient": computer}
     if seen != wanted:
         failed.append(f"after the rebuild, the service's folder, store and unit: {seen}, not {wanted}")
     return {"restore": said, "seen": seen}

@@ -195,11 +195,11 @@ def _made(folder: int, base: str, data: bytes) -> dict[str, object]:
 
 
 def added(words: list[str], home: str, account: str, line: str) -> dict[str, object]:
-    """line, one key's line in the product's form, put on the account: held, or declined (its owner's no), where a file
-    a word names holds a line of its key, or a copy of one commented out; else added at the end of the first word's
-    file, under a lock on its folder, a newline given to its last line first, the file made 0600 and ~/.ssh 0700 where
-    missing. The answer: the file and its state (absent where its folder is missing), refused and why, or failed and the
-    errno's name."""
+    """line, one key's line in the product's form or a person's (adding), put on the account: held, or declined (its
+    owner's no), where a file a word names holds a line of its key, or a copy of one commented out; else added at the
+    end of the first word's file, under a lock on its folder, a newline given to its last line first, the file made 0600
+    and ~/.ssh 0700 where missing. The answer: the file and its state (absent where its folder is missing), refused and
+    why, or failed and the errno's name."""
     blob = parsed(line)
     assert blob is not None
     printed, data = fingerprint(blob[0]), line.encode("utf-8") + b"\n"
@@ -261,19 +261,20 @@ def keeping(asked: object) -> tuple[str, list[str], str] | None:
 
 def adding(asked: object) -> tuple[str, list[str], str] | None:
     """What keylines-add was asked, held to its shape: the account, the files (one at least) and the line, one key's
-    with no options and the product's comment; None for anything else."""
-    if not isinstance(asked, dict) or set(asked) != {"account", "files", "line"}:
+    with no options and the product's comment, or with person true a person's key with a comment of its own that is
+    never the product's, every character printable or a tab; None for anything else."""
+    if not isinstance(asked, dict) or set(asked) - {"person"} != {"account", "files", "line"}:
         return None
-    account, line = asked["account"], asked["line"]
+    account, line, person = asked["account"], asked["line"], asked.get("person", False)
     words = _held(asked["files"], file_word, FILES_MOST)
-    if not isinstance(account, str) or not ACCOUNT.fullmatch(account) or not words:
+    if not isinstance(account, str) or not ACCOUNT.fullmatch(account) or not words or not isinstance(person, bool):
         return None
-    if not isinstance(line, str) or len(line) > LINE_MOST or "\n" in line or "\r" in line:
+    if not isinstance(line, str) or len(line) > LINE_MOST or not line.replace("\t", " ").isprintable():
         return None
     key = parsed(line)
-    if key is None or key[1] or not COMMENT.fullmatch(key[2]) or line != line.strip(" \t"):
+    if key is None or key[1] or line != line.strip(" \t") or "person" in asked and not person:
         return None
-    return account, words, line
+    return (account, words, line) if bool(COMMENT.fullmatch(key[2])) is not person else None
 
 
 def address(given: object) -> str | None:

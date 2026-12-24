@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
-verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
-collected (client/saves.py); cancel as job.cancel (UNNAMED with no job); logs <job> --follow as job.follow; status,
-control, settings, vault, host, login, mcp and the logs' list as their modules ask them; code run here (client/code.py);
-any other verb refused. An agents' server asks as its agent device or is refused, and is refused code (AGENTS_CODE)."""
+verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a deploy's listed machines
+adopted here first (client/adopting.py), a destroy's saves collected (client/saves.py); cancel as job.cancel; logs <job>
+--follow as job.follow; status, control, settings, vault, host, login, mcp and the logs' list as their modules ask them;
+code run here (client/code.py); any other verb refused. An agents' server asks as its agent device, never code."""
 
 from __future__ import annotations
 
@@ -29,6 +29,8 @@ JOB_OWN: Final = "job."
 DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy"})
+READS: Final = frozenset({"status"})
+DEPLOY: Final = "deploy"
 CONTROL: Final = "control"
 MCP: Final = "mcp"
 CODE: Final = "code"
@@ -141,6 +143,15 @@ def client(
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
+    if verb.name == DEPLOY:
+        from claude_vm.control.client import adopting
+
+        whole = adopting.refused(where, controller, values, environ)
+        if whole is not None:
+            return whole
+    unsent = None if agents_device(controller) else relisted(where, record, verb, values, environ)
+    if unsent is not None:
+        return unsent
     if verb.name == CONTROL and values.get(control.WORD) == control.TAKE:
         from claude_vm.control.client import taken
 
@@ -153,7 +164,51 @@ def client(
 
         return code.word(where, controller, paths.control_dir(environ), run, values, environ)
     browse = None if agents_device(controller) else control.browse
+    if verb.name == DEPLOY:
+        from claude_vm.control.client import adopting
+
+        here = adopting.run(where, record, controller, run, values, environ)
+        if here is not None:
+            status, rest = here
+            if rest is None:
+                return status
+            there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse)
+            return _worse(status, there)
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+
+
+def relisted(
+    where: Home, record: FleetRecord, verb: Verb, values: Mapping[str, object], environ: Mapping[str, str]
+) -> int | None:
+    """Before verb at the controller, where its words name a machine (vm_name) and it is no read (--check, READS),
+    the fleet's machines.yml sent where it differs from what the controller took (bootstrap._relisted; card L44c,
+    review 703's M1, M3, L7): None to go on; the exit status where it was not sent, its why said."""
+    from claude_vm.control import bootstrap
+    from claude_vm.text import one_line
+
+    words = verb.words
+    if words is None or words.pattern != "vm_name" or values.get("check") is True or verb.name in READS:
+        return None
+    given = values.get(words.field)
+    named = [given] if isinstance(given, str) else list(given) if isinstance(given, (list, tuple)) else []
+    if not any(isinstance(each, str) and each for each in named):
+        return None
+    try:
+        sent = bootstrap._relisted(where, record.controller, environ)
+    except bootstrap.Refused as refused:
+        print(f"error: {one_line(str(refused), None)}", file=sys.stderr)
+        return EXITS["failed"]
+    if sent:
+        print(sent, file=sys.stderr)
+    return None
+
+
+def _worse(here: int, there: int) -> int:
+    """The worse of a deploy's two exit statuses, its adoption here and its job at the controller (J6's order)."""
+    for meaning in ("cancelled", "failed", "refused", "machine_refused", "left_out"):
+        if EXITS[meaning] in (here, there):
+            return EXITS[meaning]
+    return EXITS["done"]
 
 
 def handing_adopted(record: FleetRecord) -> bool:

@@ -378,7 +378,7 @@ def test_a_wrong_password_costs_one_failure_through_a_take_as_through_helper(tmp
     assert alpha.failures() == ["wrong"] and asked == [1] and wrong.refused
     words = [unbounded(call["argv"][-1]) for call in alpha.calls()]
     assert " -S " in words[1] and words[2].startswith("/bin/sh -c 'kill -s KILL "), words[:3]
-    assert again == runlock.NotReached("sudo: a password is required"), again
+    assert again == runlock.NotReached("sudo: a password is required", asked=True), again
     assert isinstance(taken, runlock.Lease) and alpha.failures() == ["wrong"]
     assert WRONG not in " ".join(words) and RIGHT not in " ".join(words)
 

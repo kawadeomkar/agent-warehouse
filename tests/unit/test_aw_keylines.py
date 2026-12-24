@@ -344,6 +344,31 @@ def test_add_takes_one_key_s_line_in_the_product_s_form_and_nothing_else() -> No
         assert verb.adding(bad) is None, bad
 
 
+def test_add_takes_a_person_s_line_by_its_own_comment_never_the_product_s_or_options() -> None:
+    """The retire's step 6 puts the person's own lines on (card L68b): person true takes a key with no options and its
+    own comment; the product's comment under person, person false or not a flag, and options in front are refused, at
+    the verb and before anything is asked at the engine (keylines.person_line); so is a line of a character neither
+    printable nor a tab, which sshd reads as one line where Python and YAML split it (review 697's L4), and the
+    product's own line asked with person false (L3), which the verb takes with no person named."""
+    good = {"account": ACCOUNT, "files": [WORD], "line": P, "person": True}
+    assert verb.adding(good) == (ACCOUNT, [WORD], P) and keylines.person_line(P) == P
+    bare = _key(PERSON)
+    assert verb.adding({**good, "line": bare}) == (ACCOUNT, [WORD], bare) and keylines.person_line(bare) == bare
+    for line in (C, _key(PERSON, "me", "restrict"), f"{P}\n{C}", f" {P}"):
+        assert verb.adding({**good, "line": line}) is None and keylines.person_line(line) is None, line
+    for flag in (False, "yes", 1):
+        assert verb.adding({**good, "person": flag}) is None, flag
+    product = {"account": ACCOUNT, "files": [WORD], "line": C}
+    assert verb.adding(product) == (ACCOUNT, [WORD], C) and verb.adding({**product, "person": False}) is None
+    tabbed = f"{bare}\tme@desk"
+    assert verb.adding({**good, "line": tabbed}) is not None and keylines.person_line(tabbed) == tabbed
+    for split in ("\v", "\f", "\0", "\x85", "\u2028", "\u2029", "\x1b"):
+        line = f"{P}{split}{C}"
+        assert verb.adding({**good, "line": line}) is None and keylines.person_line(line) is None, repr(split)
+    with pytest.raises(keylines.Refused):
+        asyncio.run(keylines.add_person(None, None, C, env={}))  # type: ignore[arg-type]
+
+
 def test_only_leaves_the_kept_key_s_lines_alone_and_changes_nothing_where_no_file_holds_one(tmp_path) -> None:
     """L19c: keylines-only takes every other key's line out of each file, comments and blank lines kept, once a file
     holds a line of the key to keep; where none does (none at all, or a copy commented out), nothing changes."""
@@ -1069,6 +1094,17 @@ def test_add_puts_the_fleet_s_line_beside_the_person_s_once(tmp_path, engine_gua
         found = asyncio.run(keylines.add(job, target(alpha), _public(CTL), fleet=FLEET, controller=CONTROLLER, **on))
         assert found == keylines.Added(WORD, state, keylines.SSHD), found
     assert path.read_text() == f"{P}\n{C}\n"
+
+
+def test_add_person_puts_the_person_s_own_line_beside_the_fleet_s_once(tmp_path, engine_guard, job) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    path = _keys_in(alpha, WORD, f"{C}\n")
+    sshd, _ = _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys")
+    on = {"env": _env(), "python": "python3", "become_exe": "sudo", "stand_in": str(sshd)}
+    for state in ("added", "held"):
+        found = asyncio.run(keylines.add_person(job, target(alpha), P, **on))
+        assert found == keylines.Added(WORD, state, keylines.SSHD), found
+    assert path.read_text() == f"{C}\n{P}\n"
 
 
 def test_only_leaves_the_fleet_s_line_alone_on_the_account(tmp_path, engine_guard, job) -> None:

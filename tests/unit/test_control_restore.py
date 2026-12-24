@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hashlib
 import io
 import json
@@ -21,26 +22,32 @@ import stat
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_control_admission import ME, _attach, _Connection, _request, _service
 from test_control_approvals import Soft, _Read, _unsealed
 from test_control_controller_page import _control
 from test_control_handover import KEY, NAME, Tailscale, _asking
+from test_control_keys import DEVICES, _call, _log
+from test_control_opening import CONTROLLER as OWN_ID
 from test_control_passkeys import _code
+from test_control_retire_wrap import _handing, _unsummed
 
-from claude_vm.control import handover, names, rebuilt, restore
+from claude_vm.control import handover, layer, names, rebuilt, restore
 from claude_vm.control.client import control as later
 from claude_vm.control.client import state, transport
 from claude_vm.control.job import backup as exporting
+from claude_vm.control.job import opening
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.keys.service import Holder
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, attention, audit, controls
+from claude_vm.control.service import admission, api, attention, audit, controls, jobs
+from claude_vm.control.service import saves as saves_service
 from claude_vm.control.service import store as service_store
 from claude_vm.control.service.page import control as page_control
-from claude_vm.fleet import export, sealed
+from claude_vm.fleet import export, mark, paths, record, sealed
 from claude_vm.schema import printer
 from claude_vm.secret import Secret
 
@@ -102,11 +109,15 @@ def _rows(connection: sqlite3.Connection) -> None:
         audit.append(audit.Entry(1, "laptop", "test.act", audit.ADMITTED, f"row {each}"), 1 + each, connection)
 
 
-async def _store(folder: Path, computer: str = "laptop") -> bytes:
-    """_rows in a store of the service's, with computer a computer device of its own where it is not laptop."""
+async def _store(folder: Path, computer: str = "laptop", saves: str = "") -> bytes:
+    """_rows in a store of the service's, with computer a computer device of its own where it is not laptop, and saves
+    the recipients its saves are sealed to where given (saves.recipients, which the restore's keep reads: card L73)."""
     folder.mkdir(parents=True)
     async with await service_store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_rows)
+        if saves:
+            kept = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 1)"
+            await opened.write(lambda connection: connection.execute(kept, (saves_service.RECIPIENTS, saves)))
         if computer != "laptop":
             added = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at)"
             added += " VALUES (?, 'computer', ?, ?, 1)"
@@ -133,10 +144,12 @@ def _sealed(store: bytes, document: str, to: object, head: Mapping[str, object] 
 
 @pytest.fixture
 def exported(tmp_path: Path) -> tuple[bytes, object, str, bytes]:
-    """A control VM's export sealed to a computer's key: the export, the key, the old recipient and its store."""
-    store = asyncio.run(_store(tmp_path / "service-old"))
+    """A control VM's export sealed to a computer's key, _laptop's, which its saves are sealed to with a recovery key's:
+    the export, the key, the old recipient and its store."""
+    key = _laptop()
+    recovery = sealed.age().x25519.Identity.generate().to_public()
+    store = asyncio.run(_store(tmp_path / "service-old", saves=f"{key.to_public()} {recovery}"))
     document, recipient = _document(tmp_path / "keys-old")
-    key = sealed.age().x25519.Identity.generate()
     return _sealed(store, document, key), key, recipient, store
 
 
@@ -244,28 +257,35 @@ class Units:
 
 
 async def _restored(units: Units, request: dict, document: bytes, packed: bytes, folder: Path) -> dict:
-    """The restore step run with units and the key holder they restart, the service's store its own (STORE)."""
+    """The restore step run with units and the key holder they restart, the service's store its own (STORE), a machine
+    slot made where the request asks one, as test_control_handover.py's _stored makes it."""
     loop = asyncio.get_running_loop()
 
     def ask(method: str, params: Mapping[str, str]) -> object:
         return _asking(units.holder, loop)[0](method, params)
 
+    def make() -> str:
+        ask("slot.add", {"slot": keys_store.MACHINE, "secret": "a made up machine secret"})
+        (folder / "slot-key").write_text("tpm2\n")
+        return "tpm2"
+
     return await asyncio.to_thread(
-        handover.restored,
-        request,
-        document,
-        packed,
-        ask,
-        lambda: "never",
-        str(folder / "slot-key"),
-        units,
-        units.folder,
+        handover.restored, request, document, packed, ask, make, str(folder / "slot-key"), units, units.folder
     )
 
 
-def _framed(found: restore.Restored, passphrase: str = PASSPHRASE) -> tuple[dict, bytes, bytes]:
-    request = {"passphrase": passphrase, "machine": False, "secrets": {"audit_token@lab": NEW_AUDIT}}
-    request["device"] = "laptop"
+@functools.cache
+def _laptop() -> sealed.Identity:
+    """The rebuilding computer's key to the saves, whose recipient the restore step's request names (card L73)."""
+    return sealed.age().x25519.Identity.generate()
+
+
+def _framed(
+    found: restore.Restored, passphrase: str = PASSPHRASE, computer: str | None = None, machine: bool = False
+) -> tuple[dict, bytes, bytes]:
+    request = {"passphrase": passphrase, "machine": machine, "secrets": {"audit_token@lab": NEW_AUDIT}}
+    request |= {"device": "laptop", "controller": OWN_ID}
+    request["computer"] = str(_laptop().to_public()) if computer is None else computer
     sized, tail = rebuilt.framed(request, found)
     return sized, tail[: sized["document"]], tail[sized["document"] :]
 
@@ -292,8 +312,10 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
     tmp_path: Path, exported, monkeypatch
 ) -> None:
     """A passphrase that does not open the export's document stops the step with the service's store as it was and the
-    service never stopped; the right one opens it, puts the new token, and only then replaces the service's store,
-    stopped, by the export's cleared one; a run again changes nothing, and another export's is refused."""
+    service never stopped; the right one opens it, re-keys it (review 704's M1, probe P1: so no wrap of the export's
+    identity, though handed back after the export was taken, opens what the rebuilt controller seals), puts the new
+    token, and only then replaces the service's store, stopped, by the export's cleared one, held by nothing; a run
+    again changes nothing, and another export's is refused."""
     data, key, recipient, _ = exported
     found = restore.opened(data, [Secret(str(key))])
     units = Units(_folders(tmp_path, monkeypatch))
@@ -308,10 +330,20 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
     assert units.calls[1:] == [("stop", names.SERVICE_UNIT)]
     assert not service_store.PATH.with_name("store.sqlite-journal").exists()
     held = units.holder.store
-    assert held is not None and held.recipient == recipient
+    assert held is not None and held.recipient not in (None, recipient)
     token, version = held.get("audit_token@lab")
     assert (token.reveal(), version) == (NEW_AUDIT, 2) and keys_store.GITHUB_LOGIN not in held.kept
+    old = keys_store.Store.load(tmp_path / "keys-old")
+    released = hashlib.sha256(recipient.encode()).hexdigest()
+    assert (units.folder / handover.REKEYED).read_text().split() == [found.digest, released, handover.DONE]
+    _, secrets = keys_store.exported_document(held.exported().encode())
+    exported_identity = None if old is None else old.opened(keys_store.PASSPHRASE, Secret(PASSPHRASE))
+    assert exported_identity is not None
+    with pytest.raises(keys_store.Unreadable):
+        keys_store._opened(exported_identity, "audit_token@lab", secrets["audit_token@lab"])
     taken = _service_store()
+    unheld = [restore.setting(taken, each) for each in (restore.HELD, "retire.rekey", "retire.released")]
+    assert unheld == [None, None, None]
     assert restore.setting(taken, restore.IMPORTED) == found.digest
     assert restore.setting(taken, restore.REVIEW) == "laptop"
     again = await _restored(units, *_framed(found), tmp_path)
@@ -370,22 +402,60 @@ def test_the_service_s_state_folder_is_taken_off_where_it_cannot_be_set_and_one_
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("machine", [False, True])
 @pytest.mark.parametrize("failing", ["restart", "stop"])
 async def test_a_restore_stopped_at_each_unit_s_call_is_finished_by_running_it_again(
-    tmp_path: Path, exported, failing: str, monkeypatch
+    tmp_path: Path, exported, failing: str, machine: bool, monkeypatch
 ) -> None:
     """The key holder's restart or the service's stop refused ends the step; the same request again goes on from what
     was done and leaves the export's store in place, its key holder opened, the service stopped for the tailnet's
-    step to start."""
+    step to start; with a machine slot made before the stop, the run again re-keys nothing (review 710's L2)."""
     data, key, _, _ = exported
     found = restore.opened(data, [Secret(str(key))])
     units = Units(_folders(tmp_path, monkeypatch), failing)
     with pytest.raises(handover.Unhanded, match=f"systemctl {failing} ended with exit 1"):
-        await _restored(units, *_framed(found), tmp_path)
-    answer = await _restored(units, *_framed(found), tmp_path)
+        await _restored(units, *_framed(found, machine=machine), tmp_path)
+    first = None if units.holder.store is None else units.holder.store.recipient
+    answer = await _restored(units, *_framed(found, machine=machine), tmp_path)
+    assert units.holder.store is not None and (units.holder.store.recipient == first or failing == "restart")
     assert answer["ok"] and restore.setting(_service_store(), restore.IMPORTED) == found.digest
     assert units.calls.count(("stop", names.SERVICE_UNIT)) == (2 if failing == "stop" else 1)
     assert ("start", names.SERVICE_UNIT) not in units.calls
+
+
+@pytest.mark.anyio
+async def test_a_rebuild_stopped_after_its_re_key_keeps_the_name_it_read_and_names_the_export_s_release_by_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Review 710's L1 and L2 (probe P1b): the rebuild writes the identity it is about to re-key away before the
+    re-key, so one stopped before its word that the re-key is done re-keys again on the run again, yet keeps that
+    first name; and an export whose service store records a release with no identity is named by it."""
+    taken = sqlite3.connect(":memory:")
+    key = _laptop()
+    taken.deserialize(await _store(tmp_path / "service-old", saves=str(key.to_public())))
+    jobs.released(taken, "laptop", 1)
+    taken.commit()
+    document, recipient = _document(tmp_path / "keys-old")
+    found = restore.opened(_sealed(taken.serialize(), document, key), [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    kept = handover._written
+    stopped: list[bytes] = []
+
+    def written(path: Path, data: bytes, account: str | None = None) -> None:
+        if path.name == handover.REKEYED and data.endswith(b"done\n") and not stopped:
+            stopped.append(data)
+            raise handover.Unhanded("stopped")
+        kept(path, data, account)
+
+    monkeypatch.setattr(handover, "_written", written)
+    with pytest.raises(handover.Unhanded, match="stopped"):
+        await _restored(units, *_framed(found), tmp_path)
+    await _restored(units, *_framed(found), tmp_path)
+    released = hashlib.sha256(recipient.encode()).hexdigest()
+    assert (units.folder / handover.REKEYED).read_text().split() == [found.digest, released, handover.DONE]
+    release = restore.setting(_service_store(), jobs.RELEASED)
+    assert release is not None and json.loads(release) == {"device": "laptop", "identity": released}
+    assert restore.setting(_service_store(), jobs.REKEY) == "laptop"
 
 
 @pytest.mark.anyio
@@ -402,6 +472,10 @@ async def test_a_store_whose_trail_is_not_its_head_s_is_refused_with_the_service
         await _restored(units, {**sized, "seq": 1}, document, packed, tmp_path)
     with pytest.raises(handover.Unhanded, match="no computer nobody not revoked"):
         await _restored(units, {**sized, "device": "nobody"}, document, packed, tmp_path)
+    for computer in (None, "age1short", str(_laptop())):
+        with pytest.raises(handover.Unhanded) as unformed:
+            await _restored(units, {**sized, "computer": computer}, document, packed, tmp_path)
+        assert str(unformed.value) == handover.UNRESTORED
     service_store.PATH.write_bytes(b"no store of the service's " * 64)
     with pytest.raises(handover.Unhanded, match="is not read"):
         await _restored(units, sized, document, packed, tmp_path)
@@ -412,6 +486,152 @@ async def test_a_store_whose_trail_is_not_its_head_s_is_refused_with_the_service
     with pytest.raises(handover.Unhanded) as refused:
         await _restored(unloaded, sized, document, packed, tmp_path)
     assert str(refused.value) == handover.UNLOADED and unloaded.calls == [("restart", names.KEYS_UNIT)]
+
+
+@pytest.mark.anyio
+async def test_the_restore_keeps_the_control_vm_s_own_id_by_which_a_job_after_the_rebuild_judges_the_mark(
+    tmp_path: Path, exported, monkeypatch
+) -> None:
+    """Card L72: the restore keeps its request's controller as the control VM's own ID beside the service's store
+    (record.SELF_FILE, where the hand-over's import keeps it), 0600 and the service's, on a first run and a run again;
+    a request naming none, or no ID, is refused with nothing done; a job handed the fleet's files there judges the
+    hand-over's mark by that ID, and with the file gone refuses it in may_change's words, never passes."""
+    data, key, _, _ = exported
+    found = restore.opened(data, [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    sized, document, packed = _framed(found)
+    root = service_store.PATH.parent
+    for given in ({**sized, "controller": "c0c0"}, {name: sized[name] for name in sized if name != "controller"}):
+        with pytest.raises(handover.Unhanded) as refused:
+            await _restored(units, given, document, packed, tmp_path)
+        assert str(refused.value) == handover.UNRESTORED and units.calls == []
+    assert not (root / record.SELF_FILE).exists()
+    written: list[tuple[str, str | None]] = []
+    real = handover._written
+
+    def kept(path: Path, data: bytes, account: str | None = None) -> None:
+        written.append((path.name, account))
+        real(path, data, account)
+
+    monkeypatch.setattr(handover, "_written", kept)
+    for _ in range(2):
+        assert (await _restored(units, sized, document, packed, tmp_path))["ok"]
+    home = paths.held(root)
+    assert record.own_id(home) == OWN_ID and stat.S_IMODE((root / record.SELF_FILE).stat().st_mode) == 0o600
+    assert written.count((record.SELF_FILE, names.SERVICE)) == 2
+    fleet = record.new_id()
+    held = record.FleetRecord(record.CONTROLLED, fleet, record.KNOWN, controller=OWN_ID)
+    record.write(home, held)
+    marked = mark.Mark(fleet, OWN_ID)
+
+    def judged() -> str | None:
+        files = layer.files(home, {"HOME": str(tmp_path / "person")})
+        handed = opening._handed(SimpleNamespace(files=files, layers=lambda name: None))
+        return mark.refusal(marked.line, record.handed(files[layer.RECORD]), handed.controller)
+
+    assert judged() is None
+    (root / record.SELF_FILE).unlink()
+    assert judged() == mark.may_change(marked, held) and judged() is not None
+
+
+async def _handed_back(units: Units) -> dict:
+    """The rebuilt controller's hand-back asked by the computer that rebuilt it, laptop, the service's device table the
+    key holder's (test_control_keys.py's DEVICES): store.export's reply on a retire.handed grant."""
+    units.holder.devices = dict(DEVICES)
+    return await _call(units.holder, await _handing(units.holder), "store.export")
+
+
+@pytest.mark.anyio
+async def test_a_rebuilt_controller_keeps_the_computer_that_rebuilt_it_and_its_hand_back_is_wrapped_for_it(
+    tmp_path: Path, exported, monkeypatch
+) -> None:
+    """Card L73: the restore step keeps, as root, the device and the recipient its request names, the computer that
+    rebuilt the controller and its key to the saves, which opened the export; a run again keeps them again; the rebuilt
+    controller's hand-back is answered the store's identity sealed to that key alone, which opens its secrets."""
+    data, key, _, _ = exported
+    found = restore.opened(data, [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    computer = str(key.to_public())
+    answer = await _restored(units, *_framed(found, computer=computer), tmp_path)
+    assert answer["ok"] and "keeps this computer's key for the retire's hand-back" in answer["said"]
+    again = await _restored(units, *_framed(found, computer=computer), tmp_path)
+    assert again["ok"] and again["imported"] is False
+    kept = json.loads((units.folder / keys_service.COMPUTER).read_text())
+    assert kept == {"format": keys_service.COMPUTER_FORMAT, "device": "laptop", "recipient": computer}
+    lines = [line for line in _log(units.folder) if line["verb"] == keys_service.COMPUTER_KEEP]
+    assert [(line["device"], line.get("refused"), line["role"]) for line in lines] == [("laptop", None, "root")] * 2
+    said = (await _handed_back(units))["result"]
+    assert said["recipient"] == computer
+    age = sealed.age()
+    identity = age.x25519.Identity.from_str(age.decrypt(str(said["wrap"]).encode(), [key]).decode())
+    _, secrets = keys_store.exported_document(str(said["store"]).encode())
+    assert keys_store._opened(identity, "audit_token@lab", secrets["audit_token@lab"]).reveal() == NEW_AUDIT
+    with pytest.raises(age.DecryptError):
+        age.decrypt(str(said["wrap"]).encode(), [age.x25519.Identity.generate()])
+
+
+@pytest.mark.anyio
+async def test_a_rebuild_that_kept_no_computer_is_refused_its_hand_back_as_unkept_with_the_way_on(
+    tmp_path: Path, exported, monkeypatch
+) -> None:
+    """Card L73: a restore whose computer the key holder refuses (a recipient whose checksum fails, which the export's
+    saves name beside this computer's) stops at the keep, the service's store the export's already, so the rebuilt
+    controller keeps none and its hand-back is refused
+    wrap.unkept, the sentence naming the roads that exist (review 698's M1): a making stopped before its keep run again
+    at the computer that ran it, and a made controller's rebuild from its last export with its control VM stopped; that
+    run again keeps the computer, and the hand-back is wrapped."""
+    _, key, _, _ = exported
+    computer = str(key.to_public())
+    store = await _store(tmp_path / "service-unsummed", saves=f"{computer} {_unsummed(computer)}")
+    data = _sealed(store, _document(tmp_path / "keys-unsummed")[0], key)
+    found = restore.opened(data, [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    with pytest.raises(handover.Unhanded) as stopped:
+        await _restored(units, *_framed(found, computer=_unsummed(computer)), tmp_path)
+    assert str(stopped.value) == "The key holder refused computer.keep: arguments."
+    assert restore.setting(_service_store(), restore.IMPORTED) == found.digest
+    assert not (units.folder / keys_service.COMPUTER).exists()
+    refused = await _handed_back(units)
+    assert _code(refused) == "wrap.unkept"
+    sentence = refused["error"]["message"]
+    assert "stopped before it kept one is run again at the computer that ran it" in sentence
+    assert "rebuilt from its last export with its control VM stopped (control --rebuild)" in sentence
+    assert (await _restored(units, *_framed(found, computer=computer), tmp_path))["imported"] is False
+    assert (await _handed_back(units))["result"]["recipient"] == computer
+
+
+@pytest.mark.anyio
+async def test_the_restore_keeps_only_a_computer_and_a_key_the_export_holds_on_a_first_run_and_a_run_again(
+    tmp_path: Path, exported, monkeypatch
+) -> None:
+    """Review 698's L1, its probes P1 and P2: a device the export's store holds as no computer not revoked and keyed, or
+    a recipient its saves are not sealed to, is refused once the key holder is open (review 609's M2) and before the
+    service's store or the keep, on a first run (the service never stopped, its store as it was, nothing kept) and on a
+    run again, the store the export's already (the kept computer left as it was)."""
+    data, key, _, _ = exported
+    found = restore.opened(data, [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    other = str(sealed.age().x25519.Identity.generate().to_public())
+    unreviewed = restore.UNREVIEWED.format(device="nobody").removeprefix("error: ") + "."
+    unsaved = restore.UNSAVED.removeprefix("error: ") + "."
+    sized, document, packed = _framed(found)
+    empty = _service_store()
+
+    async def refused(request: dict) -> str:
+        with pytest.raises(handover.Unhanded) as said:
+            await _restored(units, request, document, packed, tmp_path)
+        return str(said.value)
+
+    assert await refused({**sized, "device": "nobody"}) == unreviewed
+    assert await refused({**sized, "device": "phone"}) == unreviewed.replace("nobody", "phone")
+    assert await refused({**sized, "computer": other}) == unsaved
+    assert units.calls == [("restart", names.KEYS_UNIT)] and _service_store() == empty
+    assert not (units.folder / keys_service.COMPUTER).exists()
+    assert (await _restored(units, sized, document, packed, tmp_path))["imported"]
+    kept = (units.folder / keys_service.COMPUTER).read_bytes()
+    assert await refused({**sized, "device": "nobody"}) == unreviewed  # P1: on a run again
+    assert await refused({**sized, "computer": other}) == unsaved  # P2: on a run again
+    assert (units.folder / keys_service.COMPUTER).read_bytes() == kept
 
 
 def test_the_restore_s_request_is_its_line_then_exactly_the_sizes_it_names(monkeypatch, capsys) -> None:
@@ -608,7 +828,7 @@ def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: 
             rebuilt.read(path, client)
     found = restore.opened(data, [Secret(str(key))])
     monkeypatch.setattr(rebuilt, "controller_of", lambda _home, _record: client)
-    monkeypatch.setattr(rebuilt, "read", lambda _path, _client: found)
+    monkeypatch.setattr(rebuilt, "read", lambda _path, _client: (found, str(key.to_public())))
 
     def never(_client: object, _dir: object) -> bool:
         raise AssertionError("the old controller was asked")

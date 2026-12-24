@@ -50,6 +50,7 @@ class Hop(TypedDict):
     label: str
     pinned: NotRequired[bool]
     known_hosts: NotRequired[str]
+    agent: NotRequired[str]
 
 
 class Ended(TypedDict):
@@ -260,6 +261,7 @@ def hop_settings(
     sized: bool = True,
     pinned: bool = False,
     known_hosts: object = "",
+    agent: object = "",
 ) -> Hop:
     """The hop's settings, each held: ``{ssh, user, host, port, key, socket, label}``. ``socket`` is its shared
     connection's path in ``control_dir``, named by a digest of the hop; ``label`` names it in the words a run says, with
@@ -269,7 +271,9 @@ def hop_settings(
     ssh is run with pin ForwardX11=no and PermitLocalCommand=no first (_common), as the new engine pins them for a
     machine, kept as ``pinned`` in the settings, so that the hop's command a machine is given and the one it is held to
     are the same. ``known_hosts``, where given, makes every line of the hop's read no ssh configuration (``-F none``)
-    and check the host's key in that file alone, and offer ``key`` alone where one is given: a job's hop (§16.11)."""
+    and check the host's key in that file alone, and offer ``key`` alone where one is given: a job's hop (§16.11).
+    ``agent``, where given, is the agent every line of the hop's signs with (``IdentityAgent``), whatever agent its
+    process names: a controller's deploy's hop, whose machines sign through another (§16.11)."""
     account = "" if user is None else str(user)
     if account and not _USER.fullmatch(account):
         raise _refused(f"the hop's user {account!r} is not an account name", "user")
@@ -288,6 +292,7 @@ def hop_settings(
     program = _path(ssh or "ssh", "the ssh program", "ssh")
     directory = _path(control_dir or "~/.ansible/cp", "the control directory", "control_dir").rstrip("/") or "/"
     known = _path(known_hosts, "the hop's known-hosts file", "control_dir") if known_hosts else ""
+    signer = _path(agent, "the hop's agent", "control_dir") if agent else ""
     digest = hashlib.sha256(f"{account} {address} {number or ''}".encode()).hexdigest()[:12]
     path = f"{directory}/awh-{digest}"
     if sized and not socket_fits(path):
@@ -311,6 +316,8 @@ def hop_settings(
         settings["pinned"] = True
     if known:
         settings["known_hosts"] = known
+    if signer:
+        settings["agent"] = signer
     return settings
 
 
@@ -377,7 +384,9 @@ def _unconfigured(hop: Fact) -> list[str]:
 
 def _place(hop: Fact) -> list[str]:
     alone = ["-o", "IdentitiesOnly=yes"] if hop["key"] and hop.get("known_hosts") else []  # §16.11
-    return [*(["-p", str(hop["port"])] if hop["port"] else []), *(["-i", hop["key"]] if hop["key"] else []), *alone]
+    signer = ["-o", f"IdentityAgent={hop['agent']}"] if hop.get("agent") else []  # §16.11
+    port = ["-p", str(hop["port"])] if hop["port"] else []
+    return [*port, *(["-i", hop["key"]] if hop["key"] else []), *alone, *signer]
 
 
 def _shared(hop: Fact, master: str = "auto") -> list[str]:

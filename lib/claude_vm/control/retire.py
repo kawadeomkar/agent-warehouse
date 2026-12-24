@@ -1,14 +1,15 @@
 """control --retire at the person's computer (card L25, §16.11): where this computer's record stands (`planned`), then
 in order the hand-back and the import, each VM's keys put back and proved, the controller held, its saves collected, the
-record then the pool's mark, each VM's fleet key taken out by this computer, the tokens and the control VM (`retired`);
-a stop anywhere is finished by a run again. The controller's acts (`Held`), the administrator's (`Admin`) and this
-computer's (`Over`) are handed in; nothing here reads the terminal, and nothing reads a machine's marker."""
+record then the pool's mark, each VM's fleet key taken out, the tokens and the control VM (`retired`), a stop finished
+by a run again; before the record, the retire given up (`given_up`, card L74). The controller's acts (`Held`), the
+administrator's (`Admin`) and this computer's (`Over`) are handed in; nothing here reads the terminal or a marker."""
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -22,6 +23,7 @@ from .client import state
 
 if TYPE_CHECKING:
     from ..fleet.paths import Home
+    from ..secret import Secret
 
 FRESH: Final = "fresh"
 LISTED: Final = "listed"
@@ -50,6 +52,11 @@ UNKEYED: Final = (
     "error: {file} keeps no key line for the control VM {controller}, so this computer would not know which key to take"
     " out of the fleet's VMs: nothing was asked of any machine"
 )
+KEYLESS: Final = (
+    "error: the fleet's settings.yml lists no key of yours in vm_ssh_public_keys (unset, it is this computer's"
+    " ~/.ssh/id_ed25519.pub, which the controller cannot read), so the controller has none to put on the VMs in place"
+    " of the fleet key: {line} lists yours, through its approval; nothing was asked of any machine"
+)
 MOVED: Final = (
     "error: {file} names the control VM {found} now, where this retire retires {controller}: nothing more was changed"
 )
@@ -58,8 +65,8 @@ UNPROVED: Final = (
     " again goes on from here"
 )
 UNREACHED: Final = (
-    "{name} was not reached: {said} It stays on the retire's list and takes your keys at its next start; {retire} run"
-    " again then finishes it."
+    "{name} was not reached: {said} It stays on the retire's list, and no aw run starts it: start it in Proxmox itself,"
+    " and {retire} run again then finishes it."
 )
 RECORDED: Final = (
     "{file} names no control VM now, and keeps {controller} as retired, with {count} VM(s) of the fleet on its list."
@@ -89,6 +96,19 @@ EARLIER: Final = (
 )
 LEFT: Final = "Still to finish, on the retire's list: {names}. {retire} run again goes on from them."
 DONE: Final = "The control VM {controller} is retired: this computer is the fleet's again, its every verb its own."
+GIVEN_UP: Final = (
+    "The retire of the control VM {controller} is given up, and nothing of its store was released: its hold is lifted,"
+    " and it starts jobs again."
+)
+GIVEN_UP_OWED: Final = (
+    "The retire of the control VM {controller} is given up, but its hand-back released every secret of its store to"
+    " this computer: the controller stays held, starting no job but its export and taking no secret, until its store"
+    " is re-keyed at a person's approval."
+)
+PAST: Final = (
+    "error: {file} names no control VM now: the retire of {controller} is past its record, so it is finished, not given"
+    " up; {retire} run again goes on"
+)
 
 
 class Refused(Exception):
@@ -113,12 +133,21 @@ class Plan:
 
 
 @dataclasses.dataclass(frozen=True)
-class Export:
-    """The fleet's export the hand-back wrote, sealed to this computer's key, and the hand-back's digest (its store's
-    document and the VMs' host keys, keys/store.py's handed)."""
+class Imported:
+    """What the import of the hand-back said, and the digest of what it opened (its store's document and the VMs' host
+    keys, keys/store.py's handed; ruling 694): the one the hold's is compared with."""
 
-    path: Path
+    said: str
     digest: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Rekeyed:
+    """The store re-keyed at a person's approval (§16.11's rule 5): what was said, and whether the retire was then
+    given up at the controller."""
+
+    said: str
+    given_up: bool
 
 
 @dataclasses.dataclass(frozen=True)
@@ -166,11 +195,25 @@ class Held(Protocol):
 
     async def synced(self) -> str: ...
 
-    async def handed_back(self) -> Export: ...
+    async def handed_back(self) -> Path:
+        """The hand-back asked, approved and collected, never opened: its file, sealed to this computer's key."""
+        ...
 
     async def keyed(self, vm: str) -> Keyed: ...
 
     async def told(self) -> str: ...
+
+    async def given_up(self, rekey: bool) -> bool:
+        """The retire given up at the controller, rekey this computer's word that its hand-back was asked: whether the
+        controller is held for the re-key (retiring.GIVEN_UP)."""
+        ...
+
+
+class Rekeying(Protocol):
+    async def rekeyed(self, secret: Secret) -> Rekeyed:
+        """The controller's store re-keyed with the passphrase, secret, then the retire given up; Refused where it was
+        not re-keyed."""
+        ...
 
 
 class Admin(Protocol):
@@ -186,7 +229,7 @@ class Admin(Protocol):
 class Over(Protocol):
     """This computer's acts on its own folders and on the fleet's VMs (machines.proved and machines.unkeyed)."""
 
-    async def imported(self, export: Path) -> str: ...
+    async def imported(self, export: Path) -> Imported: ...
 
     async def proved(self, vms: Sequence[str]) -> tuple[Proof, ...]: ...
 
@@ -232,10 +275,11 @@ def _closing(home: Home, found: records.FleetRecord) -> records.Controller | Non
     return None
 
 
-def planned(home: Home, listed: Callable[[], Sequence[str]]) -> Plan:
+def planned(home: Home, listed: Callable[[], Sequence[str]], *, environ: Mapping[str, str] | None = None) -> Plan:
     """The retire's plan from home's record: FRESH where it names a control VM (its VMs those listed gives), LISTED
     where its retire is under way, CLOSING where a retired controller's client folder is left. Refused (exit 1) where
-    there is no record, a hand-over or an earlier retire's list is under way, no key is kept for it or there is none."""
+    there is no record, a hand-over or an earlier retire's list is under way, no key is kept for it, a fresh one's
+    fleet settings set no vm_ssh_public_keys (KEYLESS), or there is none."""
     found = records.read(home)
     file = _file(home)
     if found is None:
@@ -251,6 +295,7 @@ def planned(home: Home, listed: Callable[[], Sequence[str]]) -> Plan:
             raise Refused(printer.said(EARLIER, filled), EXITS["refused"])
         if found.controller not in keyed:
             raise Refused(UNKEYED.format(file=file, controller=found.controller), EXITS["refused"])
+        _listed_keys(home, keyed[found.controller], environ)
         names = tuple(listed())
         return Plan(found.fleet, found.controller, keyed[found.controller], names, FRESH)
     retire = found.retiring
@@ -260,6 +305,24 @@ def planned(home: Home, listed: Callable[[], Sequence[str]]) -> Plan:
     if closing is None:
         raise Refused(NOTHING.format(file=file), EXITS["refused"])
     return Plan(found.fleet, closing.controller, closing.key, (), CLOSING)
+
+
+def _listed_keys(home: Home, fleet_key: str, environ: Mapping[str, str] | None) -> None:
+    """Refused, KEYLESS, where the fleet's settings.yml, the one file that may set it, leaves vm_ssh_public_keys at
+    its default, as importing.key_said reads it, or lists no person's key but fleet_key's line (keyed.persons; review
+    697 M1)."""
+    from ..fleet import overrides
+    from ..schema.words import PLACEHOLDER
+    from .job import keyed
+
+    try:
+        found = overrides.resolve(home, None, environ=environ)["vm_ssh_public_keys"]
+    except overrides.Refused as refused:
+        raise Refused(f"error: {one_line(str(refused), 300)}", EXITS["refused"]) from None
+    key = ssh_keys.parsed(fleet_key)
+    if found.layer == overrides.DEFAULT or key is None or not keyed.persons({keyed.KEYS: found}, key):
+        line = Line("settings", {"name": "vm_ssh_public_keys", "value": PLACEHOLDER}, host_flag="")
+        raise Refused(printer.said(KEYLESS, {"line": line}), EXITS["refused"])
 
 
 def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
@@ -316,14 +379,14 @@ async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) ->
 
 
 async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> None:
-    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), its
-    digest once imported."""
+    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), the
+    digest of what the import opened kept once imported (ruling 694)."""
     import asyncio
 
     await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True})
-    export = await held.handed_back()
-    say(await over.imported(export.path))
-    await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: export.digest})
+    imported = await over.imported(await held.handed_back())
+    say(imported.said)
+    await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: imported.digest})
 
 
 async def _keyed(
@@ -379,6 +442,66 @@ async def _unappeared(plan: Plan, over: Over) -> None:
     appeared = [name for name in await over.listed() if name.casefold() not in planned_]
     if appeared:
         raise Refused(printer.said(APPEARED, {"names": ", ".join(appeared), "retire": RETIRE}))
+
+
+async def given_up(home: Home, held: Held, *, say: Callable[[str], None]) -> Ended:
+    """The retire under way given up before its record (§16.11's rule 5): the controller told, with this computer's
+    word from retire.json that a hand-back was asked, and held for the re-key where one is owed; then retire.json
+    taken out, the retire to begin afresh. Ended, exit 0, or 1 where the record no longer names the controller (PAST)
+    or none is to retire, 2 where the controller did not answer."""
+    import asyncio
+
+    try:
+        controller = await asyncio.to_thread(_giving_up, home)
+        kept = await asyncio.to_thread(_kept, home, controller)
+        owed = await held.given_up(kept.get(REKEY) is True)
+        await asyncio.to_thread((state.folder(home) / FILE).unlink, missing_ok=True)
+    except Refused as refused:
+        return Ended(refused.status, (refused.sentence,))
+    except OSError as error:
+        why = one_line(error.strerror or str(error), 300)
+        return Ended(EXITS["failed"], (printer.said(UNWRITTEN, {"file": _file(home), "why": why, "retire": RETIRE}),))
+    line = (GIVEN_UP_OWED if owed else GIVEN_UP).format(controller=controller)
+    say(line)
+    return Ended(EXITS["done"], (line,))
+
+
+def _giving_up(home: Home) -> str:
+    """The control VM home's record names, whose retire is given up; Refused (exit 1) where there is no record, or it
+    names none (PAST where its retire is past the record, as planned says where nothing is to retire)."""
+    found = records.read(home)
+    file = _file(home)
+    if found is None:
+        raise Refused(UNRECORDED.format(file=file), EXITS["refused"])
+    if found.controller != records.NONE:
+        return found.controller
+    gone = found.retiring or _closing(home, found)
+    if gone is None:
+        raise Refused(NOTHING.format(file=file), EXITS["refused"])
+    raise Refused(printer.said(PAST, {"file": file, "controller": gone.controller, "retire": RETIRE}), EXITS["refused"])
+
+
+async def rekeyed(home: Home, held: Rekeying, secret: Secret, *, say: Callable[[str], None]) -> Ended:
+    """The controller's store re-keyed (§16.11's rule 5), then its retire given up: retire.json taken out where it
+    was, its word that a re-key is owed set false where another's retire holds, the re-key made. Ended, exit 0 once
+    re-keyed, 1 where the record names no controller, else the refusal's."""
+    import asyncio
+
+    try:
+        controller = await asyncio.to_thread(_giving_up, home)
+        done = await held.rekeyed(secret)
+        file = state.folder(home) / FILE
+        if done.given_up:
+            await asyncio.to_thread(file.unlink, missing_ok=True)
+        elif await asyncio.to_thread(file.exists):
+            await asyncio.to_thread(functools.partial(_keep, home, controller, **{REKEY: False}))
+    except Refused as refused:
+        return Ended(refused.status, (refused.sentence,))
+    except OSError as error:
+        why = one_line(error.strerror or str(error), 300)
+        return Ended(EXITS["failed"], (printer.said(UNWRITTEN, {"file": _file(home), "why": why, "retire": RETIRE}),))
+    say(done.said)
+    return Ended(EXITS["done"], (done.said,))
 
 
 async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:

@@ -9,10 +9,11 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import os
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import layer
 from claude_vm.control.service.opened import AUTOMATION, HOP_KEYS
 from claude_vm.control.service.signins import PLACE
 
@@ -35,7 +36,7 @@ SSH_PORT: Final = 22
 LISTEN_STEP: Final = 0.02
 LISTEN_MOST: Final = 5.0
 RELAY: Final = "SSH_AUTH_SOCK"
-AGENT_OPTION: Final = "IdentityAgent"
+AGENT_OPTION: Final = layer.AGENT_OPTION
 ACCOUNT: Final = "vm_user"
 UNGRANTED: Final = (
     "{account} on {name} may not become {person} through sudo -n, so no step of {person}'s runs there; the automation"
@@ -173,11 +174,10 @@ class Machines:
         env = {**os.environ, "SHELL": status_read.SHELL}
         dialled = await asyncio.to_thread(route.addresses_of, where.hop_address, LISTEN_MOST)
         if route.route_rule(where.route, dialled) == "host":
-            hop, agent = await _hopped(ctx, await ctx.secret(store.HOP_KEY), where, control)
-            settled, env = {**settled, "route": "host", "hop": hop}, {**env, RELAY: agent}
+            hop, _ = await _hopped(ctx, await ctx.secret(store.HOP_KEY), where, control)
+            settled = {**settled, "route": "host", "hop": hop}
         run = run_of(ctx, identity, where.name, where.host)
-        given = {option: value for option, value in where.options.items() if option.lower() != AGENT_OPTION.lower()}
-        given[AGENT_OPTION] = relay
+        given = {**layer.unsigned(where.options), AGENT_OPTION: relay}
         target = await routes.controller_target(
             run, identity, where.address, hosted.user, control, port=hosted.vm_port, known_hosts=known,
             ssh=runner.SSH_PROGRAM, settled=settled, given=given, environ=env,
@@ -227,10 +227,24 @@ def run_of(ctx: Context, identity: str, name: str, host: str) -> Job:
 
 
 async def _hopped(ctx: Context, hop: Secret, place: Place, control: str) -> tuple[dict[str, object], str]:
-    """The hop's settings for place's host (route.hop_settings), its key's public half offered alone, its host's keys
-    the place's lines alone, written in the job's own file, and the socket of the job's own ssh-agent for that host,
-    given the private half held to the hop's host key, once a job: Refused where the place carries none, and where the
-    agent did not take the key, that agent ended and its socket gone, never reused."""
+    """hopped for place's host, its hop and the hop's key lines the place carries."""
+    hop_at = (place.hop_address, place.hop_account, place.hop_port)
+    return await hopped(ctx, hop, place.host, hop_at, place.hop_keys, control)
+
+
+async def hopped(
+    ctx: Context,
+    hop: Secret,
+    host: str,
+    hop_at: tuple[str, str, int],
+    hop_keys: Sequence[str],
+    control: str,
+) -> tuple[dict[str, object], str]:
+    """The hop's settings for host (route.hop_settings), reached at hop_at (its address, account and port), its key's
+    public half offered alone, its host's keys hop_keys' lines alone, written in the job's own file, and the socket of
+    the job's own ssh-agent for that host, given the private half held to the hop's host key, once a job, named in
+    every line of the hop's (IdentityAgent; review 696's L-A): Refused where hop_keys holds none, and where the agent
+    did not take the key; that agent, or one whose ask was cancelled first, ended and its socket gone, never reused."""
     import asyncio
     import contextlib
 
@@ -240,16 +254,16 @@ async def _hopped(ctx: Context, hop: Secret, place: Place, control: str) -> tupl
     from claude_vm.control.keys import store
     from claude_vm.ssh import hostkeys, runner
 
-    host = place.host
-    name = place.hop_address if place.hop_port == SSH_PORT else f"[{place.hop_address}]:{place.hop_port}"
-    lines = "".join(f"{name} {text}\n" for text in place.hop_keys if text.isprintable())
+    address, account, port = hop_at
+    name = address if port == SSH_PORT else f"[{address}]:{port}"
+    lines = "".join(f"{name} {text}\n" for text in hop_keys if text.isprintable())
     held = hostkeys.keys_in(lines.encode(), name)
     if not held:
         raise Refused(f"No host key of {host}'s is kept for its hop, so no machine on it is reached.")
     public, socket, hosts = (hop_file(ctx.home, each, host) for each in (HOP_PUBLIC, HOP_AGENT, HOP_HOSTS))
     settings = route.hop_settings(
-        runner.SSH_PROGRAM, place.hop_account, place.hop_address, place.hop_port, public, control, host, pinned=True,
-        known_hosts=hosts,
+        runner.SSH_PROGRAM, account, address, port, public, control, host, pinned=True, known_hosts=hosts,
+        agent=socket,
     )  # fmt: skip
     if os.path.exists(socket):
         return dict(settings), socket
@@ -257,21 +271,27 @@ async def _hopped(ctx: Context, hop: Secret, place: Place, control: str) -> tupl
     labelled = "".join(f"{HOP_LABEL.format(n)} {key.text}\n" for n, key in enumerate(held))
     Path(hosts).write_text(labelled + "".join(f"{name} {key.text}\n" for key in held))
     agent = await ctx.start([SSH_AGENT, "-D", "-a", socket])
-    for _ in range(int(LISTEN_MOST / LISTEN_STEP)):
-        if os.path.exists(socket) or agent.returncode is not None:
-            break
-        await asyncio.sleep(LISTEN_STEP)
-    if not os.path.exists(socket):
-        raise Refused("The job's ssh-agent for the hop did not listen.")
-    added = await ctx.start([SSH_ADD, *hop_words(len(held), hosts)], piped=True, env={**os.environ, RELAY: socket})
-    with contextlib.suppress(TimeoutError):
-        await asyncio.wait_for(added.communicate(hop.reveal().encode()), LISTEN_MOST)
-    if added.returncode == 0:
-        return dict(settings), socket
-    for child in (added, agent):
-        with contextlib.suppress(ProcessLookupError):
-            child.kill()
-        await child.wait()
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(socket)
-    raise Refused("The job's ssh-agent for the hop did not take the hop's key.")
+    started = [agent]
+    try:
+        for _ in range(int(LISTEN_MOST / LISTEN_STEP)):
+            if os.path.exists(socket) or agent.returncode is not None:
+                break
+            await asyncio.sleep(LISTEN_STEP)
+        if not os.path.exists(socket):
+            raise Refused("The job's ssh-agent for the hop did not listen.")
+        words = [SSH_ADD, *hop_words(len(held), hosts)]
+        started.append(await ctx.start(words, piped=True, env={**os.environ, RELAY: socket}))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(started[-1].communicate(hop.reveal().encode()), LISTEN_MOST)
+        if started[-1].returncode == 0:
+            return dict(settings), socket
+        raise Refused("The job's ssh-agent for the hop did not take the hop's key.")
+    except BaseException:
+        for child in started:
+            with contextlib.suppress(ProcessLookupError):
+                child.kill()
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(socket)
+        for child in started:
+            await child.wait()
+        raise

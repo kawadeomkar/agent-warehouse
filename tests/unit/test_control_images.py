@@ -16,7 +16,8 @@ refuses, why is given in its place. Then the golden of the key is built, as a de
 VM taking the fleet key; a golden that fails fails the job. A collection deletes the goldens past their age and the
 build VMs runs left; an error on one host is that host's line, and it goes on to the next. No job of these kinds is
 granted anything but the change token, a build its own host's alone, only a build may sign through the key holder's
-relay, and none reaches the hypervisor as root.
+relay, and none reaches the hypervisor as root. Each judges its host's pool's mark before anything, as a changing run's
+requested judges it at a controller (card L79): a mark that is not its own control VM's fails it, nothing written.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import dataclasses
 import os
 import threading
 from collections.abc import Mapping
@@ -32,11 +34,13 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
-from harness import _pve
+from fleet_fixture import mark_pool
+from harness import ENGINE_POOL, _pve
 from test_aw_create import DIGEST
 from test_aw_engine_golden import BUILD_PREFIX, PREFIX, THIS_KEY, Lab, lab, pki, where  # noqa: F401
 from test_aw_engine_template import API_GRANTS, FREE, Api, _ApiRun, api  # noqa: F401
 from test_control_keys import HOST_UUID, _kept
+from test_control_opening import CONTROLLER
 from test_control_relay import SERVICE, _call, _code, _group, _ok, _unit
 from test_control_schedule import Read, _service
 
@@ -49,7 +53,8 @@ from claude_vm.control.service import api as served
 from claude_vm.control.service import attention, schedule
 from claude_vm.engine import golden, template
 from claude_vm.engine.record import Record
-from claude_vm.fleet import secrets
+from claude_vm.fleet import mark, paths, secrets
+from claude_vm.fleet import record as fleet_record
 from claude_vm.fleet.overrides import Value
 from claude_vm.pve import privileges
 from claude_vm.pve import record as block
@@ -61,6 +66,27 @@ LONG = "l" * 31
 OLD = "2026-11-01T00:00:00Z"
 BUILD, COLLECT = names.BUILD_IMAGES, names.COLLECT_IMAGES
 FLEET = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7FleetsTestKeyDoNotUse0000000000000000000 aw-fleet"
+FLEET_ID = "f1ee7000-0000-4000-8000-00000000f1ee"
+OTHER = "0be70000-0000-4000-8000-0000000000be"
+HANDED_RECORD = dataclasses.replace(fleet_record.first(FLEET_ID), format=fleet_record.CONTROLLED, controller=CONTROLLER)
+
+
+@pytest.fixture(autouse=True)
+def handed_over(request: pytest.FixtureRequest) -> None:
+    """The pool's mark of a test's fake naming the control VM, as a hand-over leaves it, since these jobs run only at
+    a controller (test_control_opening.py's CONTROLLER, card L72); its host given the record the import writes, naming
+    it, and the own ID the service hands (paths.Handed.controller), by which the job judges that mark (card L79)."""
+    for name, base in (("lab", lambda found: found.base), ("api", lambda found: found.fleet.base)):
+        if name in request.fixturenames:
+            found = request.getfixturevalue(name)
+            mark_pool(base(found), FLEET_ID, controller=CONTROLLER)
+            host = found.host
+            host.fleet, host.home = HANDED_RECORD, _home(CONTROLLER)
+
+
+def _home(own: str) -> SimpleNamespace:
+    """A job's fleet's home as the images' work reads it: what the service handed, the control VM's own ID own."""
+    return SimpleNamespace(handed=paths.Handed("", "", "", lambda name: None, (), own))
 
 
 class Ctx:
@@ -250,7 +276,9 @@ async def test_a_build_alone_may_sign_through_the_relay_and_is_granted_its_own_h
     through the relay, which forwards to a build's unit and refuses a collection's. The job's table runs both kinds:
     a build takes its host alone and a collection nothing, and until the controller's fleet is opened from a job each
     ends with that sentence."""
-    assert service.GRANTS[BUILD] == service.Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True)
+    assert service.GRANTS[BUILD] == service.Allowed(
+        frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True, public=True
+    )
     assert service.GRANTS[COLLECT] == service.Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True)
     holder = service.Holder({os.getuid(): Role.JOB}, tmp_path, group=lambda pid: "", kinds=service.GRANTS)
     holder.store = store.Store.create(tmp_path, {})
@@ -339,17 +367,20 @@ def test_on_the_root_ssh_route_the_build_job_compares_by_gets_and_builds_the_gol
     """The base template as its settings would build it, judged by GETs alone; then the golden of its key built from
     it in a build VM, as a deploy's last link builds it, the job's run registered on its ladder, its build VM taking the
     fleet key beside the person's; no road of the template's that reaches the host as root is taken, and a repair
-    listed for that template is no longer offered."""
+    listed for that template is no longer offered; a key given under two comments taken once (review 711's L2)."""
     _recorded(lab)
     baked, run = _baked(monkeypatch, lab, files=BUILD_VM), Run()
     _no_root(monkeypatch)
+    [pool] = _pve(lab.base, "GET", "pools", poolid=ENGINE_POOL)["data"]
+    assert mark.parse(pool["comment"]) == mark.Mark(FLEET_ID, CONTROLLER)
     _set(lab.host, **{golden.SETTING: True})
-    ctx, ended = _built(lab.host, run=run, keys=(FLEET,), route=SHARED)
+    other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEw4MTogdGhlIGZsZWV0IGtleSBvZiBhIHRlc3QuLi4u"
+    ctx, ended = _built(lab.host, run=run, keys=(FLEET, f"{other} a", f"{other} b"), route=SHARED)
     assert ended == images.SUCCEEDED and ctx.runs == [run.job], ctx.events
     # The build VM it filed is taken out again once the build has ended (review 623's M3).
     assert ctx.unfiled == [BUILD_VM]
     [(_, keys)] = baked
-    assert keys.splitlines() == [THIS_KEY, FLEET], keys
+    assert keys.splitlines() == [THIS_KEY, FLEET, f"{other} a"], keys
     [made] = lab.named(PREFIX)
     assert made["template"] == 1 and not lab.named(BUILD_PREFIX)
     assert any("is made: the next VMs of its key clone it" in text for text in ctx.said()), ctx.said()
@@ -414,9 +445,21 @@ def test_a_template_the_job_may_not_build_waits_for_a_computer_said_whole_within
     offered = [asyncio.run(images.offered([item], lab.host, kind)) for kind in ("computer", "agent", "editor")]
     assert offered == [item, None, None]
     assert asyncio.run(images.offered([item], SimpleNamespace(**{**vars(lab.host), "name": "nuc"}), "computer")) is None
+    # Card L59b, Q8: a deploy job never offers it; it says it as the template's line with its command, at any kind.
+    assert _said_at_a_job([item], lab.host) == [("report", why), ("next", "aw deploy --only template")]
+    assert _said_at_a_job([], lab.host) == []
     with monkeypatch.context() as patched:
         patched.setattr(template, "compare", _unread)
         assert asyncio.run(images.offered([item], lab.host, "computer")) == item
+        assert _said_at_a_job([item], lab.host) == [("report", why), ("next", "aw deploy --only template")]
+
+
+def _said_at_a_job(items: list[attention.Item], host: object) -> list[tuple[str, str]]:
+    """What images.said says on a deploy job's run of host, each event's kind and text."""
+    said: list[tuple[str, str]] = []
+    run = SimpleNamespace(emit=lambda kind, machine, text, **data: said.append((kind, text)))
+    asyncio.run(images.said(run, items, host))
+    return said
 
 
 def test_a_template_refused_unread_or_without_its_drive_a_golden_that_fails_and_an_error_fail_the_job_on_either_route(
@@ -443,6 +486,7 @@ def test_a_template_refused_unread_or_without_its_drive_a_golden_that_fails_and_
         failed(ctx, ended, "the base template on lab is refused.")
         why = asyncio.run(images.offered([listed], lab.host, "computer"))
         assert isinstance(why, str) and "holds a VM, not the finished template" in why and why in ctx.said(), ctx.said()
+        assert _said_at_a_job([listed], lab.host) == [("report", why), ("next", "")]
         with monkeypatch.context() as patched:
             patched.setattr(template, "compare", _unread)
             failed(*_built(lab.host), "could not be read: the host did not answer")
@@ -531,6 +575,52 @@ def test_on_the_seed_route_the_job_builds_through_the_grant_and_without_it_leave
     [said] = [text for text in ctx.said() if "lacks the seed route's grant" in text]
     assert api.writes() == [] and FREE not in api.guests()
     assert all(f"{name} on " in said for _, held in privileges.SEED_ROUTE for name in held), said
+
+
+def test_an_image_job_changes_nothing_on_a_pool_whose_mark_is_not_its_control_vm_s_and_runs_on_one_that_is(
+    lab: Lab,  # noqa: F811
+    monkeypatch,
+) -> None:
+    """Card L79: before anything on its host, a build and a collection judge the pool's mark as requested judges a
+    changing run's at a controller (mark.at_control, by the own ID the service hands, never the record's): another
+    control VM's mark, a mark of none, none at all, another fleet's, and the hand-over's mark where the job's own ID is
+    another's each fail the job in the mark's words, the template neither read nor built (review 702's L1), no write to
+    the host; the hand-over's mark of its own ID lets the collection delete what it would have."""
+    _recorded(lab)
+    _no_root(monkeypatch)
+    baked = _baked(monkeypatch, lab, files=BUILD_VM)
+    _set(lab.host, **{golden.SETTING: True})
+    old = {"kind": "golden", "uuid": "{uuid}", "job": JOB, "key": "e" * 64, "built": OLD, "build": "1"}
+    lab.plant(9300, PREFIX + "e" * 12, old, template=True)
+    refused = (
+        (mark.Mark(FLEET_ID, OTHER).line, CONTROLLER, "which holds the pool: change the fleet at that control VM"),
+        (mark.Mark(FLEET_ID, mark.NONE).line, CONTROLLER, "names no control VM: the hand-over to it"),
+        ("", CONTROLLER, "the pool's comment carries no mark of a fleet"),
+        (mark.Mark(OTHER, CONTROLLER).line, CONTROLLER, f"the pool's mark names another fleet, {OTHER}"),
+        (mark.Mark(FLEET_ID, CONTROLLER).line, OTHER, f"this fleet has a control VM ({CONTROLLER}): change it there"),
+    )
+
+    def read(*given: object, **named: object) -> None:
+        raise AssertionError("the template was read or built before the mark was judged")
+
+    for comment, own, words in refused:
+        _pve(lab.base, "PUT", "pools", poolid=ENGINE_POOL, comment=comment)
+        lab.host.home = _home(own)
+        with monkeypatch.context() as unread:
+            unread.setattr(template, "judged", read)
+            unread.setattr(template, "ensure", read)
+            build, ended = _built(lab.host, route=SHARED)
+            collect = Ctx(COLLECT)
+            swept = asyncio.run(images.Collect(_opened(lab.host))(collect))  # type: ignore[arg-type]
+        assert (ended, swept) == (images.FAILED, images.FAILED), (words, build.events, collect.events)
+        for ctx, unworked in ((build, images.UNBUILT), (collect, images.UNTENDED)):
+            [said] = ctx.said()
+            assert said.startswith(unworked.format(why="")) and words in said, (words, said)
+        assert lab.writes() == [] and baked == [] and 9300 in lab.vms(), words
+    mark_pool(lab.base, FLEET_ID, controller=CONTROLLER)
+    lab.host.home = _home(CONTROLLER)
+    assert asyncio.run(images.Collect(_opened(lab.host))(Ctx(COLLECT))) == images.SUCCEEDED  # type: ignore[arg-type]
+    assert 9300 not in lab.vms() and lab.writes() != []
 
 
 def test_the_collection_job_deletes_the_goldens_past_their_age_and_the_build_vms_left(

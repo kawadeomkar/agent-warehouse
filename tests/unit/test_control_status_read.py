@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -37,20 +38,20 @@ from typing import Any, cast
 import pytest
 import test_control_schedule as scheduled
 from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, planted, ssh_stand_in
-from fleet_fixture import Template, recorded
+from fleet_fixture import Template, mark_pool, recorded
 from harness import ENGINE_TOKEN, ENGINE_USER, REPO, _pve
 from pki import proxmox_pki
 from test_aw_status_pool import API_ONLY, FLEET_VMS, _aw, _made, _report
 
 from claude_vm import route
 from claude_vm.cli import status_given, status_inputs, status_pool
-from claude_vm.control import layer, names
-from claude_vm.control.job import main, status_read
+from claude_vm.control import handover, layer, names
+from claude_vm.control.job import main, status_read, verbs
+from claude_vm.control.keys import relay, store
 from claude_vm.control.keys import service as keys_service
-from claude_vm.control.keys import store
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, jobs, starter
-from claude_vm.fleet import hopkeys, hosts, overrides, paths, sealed, vaultkey
+from claude_vm.fleet import export, hopkeys, hosts, overrides, paths, record, sealed, vaultkey
 from claude_vm.guest import reader, system
 from claude_vm.pve import access, outside, pin
 from claude_vm.pve.client import Proxmox
@@ -281,8 +282,10 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     report = _report(_aw(held, home, tmp_path, "--json", "--only", API_ONLY))
     assert set(document) == set(report)
     assert [vm["unapplied"] for vm in report["vms"]] == ["no", "yes", status_pool.NOT_KNOWN]
-    assert document["vms"] == report["vms"]
-    assert _todos(document) == _todos(report)
+    # Review 684's D3: aliases are each computer's, so the controller's read judges none.
+    assert all(vm["alias"] is None for vm in document["vms"]), document["vms"]
+    assert document["vms"] == [{**vm, "alias": None} for vm in report["vms"]]
+    assert _todos(document) == [todo for todo in _todos(report) if todo[1] != "it has no SSH alias"]
     changed = [vm for vm, text, _ in _todos(report) if text == status_pool.CHANGED_SINCE.format(name=vm)]
     assert changed == ["beta"]
 
@@ -363,6 +366,127 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     [unread] = [item for item in report["attention"] if item["vm"] == "alpha" and item["level"] == "unread"]
     assert "(said under PROXMOX)" in unread["text"], report["attention"]
     assert len(alpha.calls()) == dialled
+
+
+CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
+EXPORT_PASSPHRASE = "unit-test-export-passphrase-0"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a job's control folder is a Linux unit's (Context.control)")
+@pytest.mark.anyio
+async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_filed_and_its_record_is_the_mark_s(
+    held, home, tmp_path, short, engine_guard, pki
+) -> None:
+    """Card L66 (X25a's F7, F8) and review 684's D1, D3, D4, D7: the export imported as the hand-over imports it, the
+    VMs' host keys filed by the key holder, the record and the controller's own ID naming the control VM, the mark too;
+    the read dials alpha and beta by the keys the key holder files (beta's filed key another's), says no line of the
+    mark and no alias, beta's changed key as the key holder's, and gamma, running and filed nowhere, never dialled;
+    every line with no command or one the controller takes. Card L46s (review 684's D2): pi and nas, machines its
+    machines.yml lists, read beside them (LISTED), pi's key filed by the key holder, nas's nowhere: pi dialled by that
+    file alone, the job's own (status_read._listed_known), nas never, said as the key holder's (status_pool.UNFILED),
+    with no deploy line."""
+    from claude_vm.ssh import runner
+
+    where = paths.home(REPO)
+    key = vaultkey.open(where, key_file="", key_command=())
+    made = {vmid: machine(tmp_path / "machines", name) for vmid, name in FLEET_VMS.items()}
+    listed = {name: machine(tmp_path / "machines", name) for name in ("pi", "nas")}
+    _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
+    _pve(held.base, "POST", "nodes/pve/qemu/9012/status/start")
+    for vmid, vm in made.items():
+        also_takes(tmp_path / "machines", vm, reader.ACCOUNT)
+        planted(held.base, vmid, vm)
+    sealed.keep_host_keys(where, key, made[9010].identity, [made[9010].key])
+    sealed.keep_host_keys(where, key, made[9011].identity, [made[9012].key])
+    recorded(held.base, list(made))
+    engine_guard.first_on_path(ssh_stand_in(tmp_path / "ssh", [*made.values(), *listed.values()]))
+    target = tmp_path / "fleet.age"
+    export.write(where, key, target, passphrase=Secret(EXPORT_PASSPHRASE), environ={"HOME": str(home)})
+    data = target.read_bytes()
+    known = tmp_path / "keys" / "known_hosts"
+    known.parent.mkdir()
+
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        return {"filed": relay.file(known, params["host"], params["key"])} if method == "host.file" else {}
+
+    digest = _digest(data)
+    request = {"digest": digest, "export": len(data), "passphrase": EXPORT_PASSPHRASE, "controller": CONTROLLER}
+    (tmp_path / "service").mkdir()
+    (tmp_path / "marks").mkdir()
+    handover.imported(request, data, ask, tmp_path / "service", tmp_path / "marks", None)
+    ours = paths.held(tmp_path / "service")
+    named = record.read(ours)
+    assert named is not None and named.controller == CONTROLLER and named.handing_over is None
+    assert record.own_id(ours) == CONTROLLER
+    lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in listed.values())
+    (paths.fleet_dir(ours) / "machines.yml").write_text(lines)
+    assert relay.file(known, runner.listed_identity("pi"), listed["pi"].key)
+    mark_pool(held.base, named.fleet, controller=CONTROLLER)
+    settings = status_given.settings(ours, held.host, environ=os.environ)
+    settings["fleet"]["route"] = "direct"
+    settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
+    holder = _holder(short, held.host, _audited(held, pki))
+    holder.facts = {**holder.facts, "filed": list(relay.filed(known)), "known": list(relay.known(known))}
+    adopted = status_given.settings(ours, status_read.LISTED, environ=os.environ)
+    adopted["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
+    given = status_read.arguments({held.host: settings, status_read.LISTED: adopted})
+    job, ctx = _context(tmp_path / "jobs", short, given, holder, "o", _layered(ours))
+    assert await status_read.work(_child(short))(ctx) == "succeeded"
+    _ended(job, short)
+    documents = await status_read.Documents(tmp_path / "jobs").read(JOB)
+    report, machines_read = documents[held.host], documents[status_read.LISTED]
+    assert isinstance(report, dict) and isinstance(machines_read, dict), machines_read
+    nas = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == "nas"]
+    assert (f"not read: {status_pool.UNFILED.format(name='nas')}", "") in nas and not listed["nas"].calls(), nas
+    assert all(_taken(command) for _, command in nas), nas
+    checked = {option for call in listed["pi"].calls() for option in _options(call["argv"]) if "KnownHosts" in option}
+    assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, (checked, machines_read["attention"])
+    said = [(item["vm"], item["text"], item["command"]) for item in report["attention"]]
+    assert [vm.name for vm in made.values() if vm.calls()] == ["alpha", "beta"], said
+    assert not [item for item in said if item[0] == "proxmox" and "control VM" in item[1]], said
+    assert not [item for item in said if "alias" in item[1]], said
+    beta = model.FILED_CHANGED.format(address=made[9011].address, name="beta", alias=made[9011].identity)
+    assert [item for item in said if "SSH host key at" in item[1]] == [("beta", beta, "")], said
+    gamma = [item for item in said if item[0] == "gamma"]
+    assert ("gamma", f"not read: {status_pool.UNFILED.format(name='gamma')}", "") in gamma, gamma
+    assert all(_taken(command) for _, _, command in said), said
+    for vm in (made[9010], made[9011]):
+        checked = {option for call in vm.calls() for option in _options(call["argv"]) if "KnownHosts" in option}
+        assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, checked
+
+
+def test_with_no_host_s_facts_the_listed_machines_read_is_unread_for_that_cause_never_each_unfiled() -> None:
+    """Card L46s, review 708's L4: where no host's read was handed the key holder's host keys (each refused, or none
+    asked), the listed machines' read is unread, saying so (status_read.UNFACTED), never each machine UNFILED by a file
+    of none; a host's facts are the file it is handed."""
+    written: list[dict[str, Any]] = []
+    ctx = SimpleNamespace(write=lambda name, text: written.append(json.loads(text)), emit=lambda *given, **more: None)
+    assert status_read._listed_known({"pve": api.Refused("grant.refused")}) is None
+    assert status_read._listed_known({}) is None
+    handed = {status_read.JOB_KNOWN: "/run/known-pve"}
+    assert status_read._listed_known({"pve": (cast("Any", None), handed)}) == "/run/known-pve"
+    unread = status_read._one(cast("Any", ctx), (), status_read.LISTED, {}, None, 0.0, "", None)
+    assert asyncio.run(unread) is False
+    assert [each["host"] for each in written] == [status_read.LISTED], written
+    assert status_read.UNFACTED in json.dumps(written[0]["report"]), written
+
+
+def _taken(command: str) -> bool:
+    """Whether a read's command is none, or a verb the controller runs that its job takes: no deploy --only ssh-config
+    (verbs.ALIASES), no --adopt (verbs.ADOPTING), no --set a job refuses (verbs.SETTABLE) and no listed machine
+    (verbs.LISTED: the fleet lists none here)."""
+    words = shlex.split(command)
+    if not words:
+        return True
+    settable = verbs.SETTABLE.get(words[1], frozenset())
+    named = [word.partition("=")[0] for at, word in enumerate(words) if at and words[at - 1] == "--set"]
+    return bool(settable) and set(named) <= settable and "ssh-config" not in words and "--adopt" not in words
+
+
+def _digest(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
 
 
 @pytest.mark.anyio
