@@ -63,6 +63,12 @@ HOSTING: Final[Mapping[str, str]] = MappingProxyType(
 
 
 # §16.11
+HOSTLESS: Final = (
+    "the controller's fleet has no Proxmox host, so a deploy there names only machines machines.yml lists: any other"
+    " name is a VM, which needs a host"
+)
+ALONE: Final = "machines"
+# §16.11
 WAITS: Final = (
     "the base template of the deploy's host waits for its repair, which a computer makes with the administrator's"
     " credential: the computer builds it first, then asks the deploy again"
@@ -75,6 +81,7 @@ def refusals(method: str) -> dict[str, api.Error]:
     found = {f"{method}.{code}": api.Error(api.LIVE, sentence) for code, sentence in HOSTING.items()}
     if method == names.DEPLOY:
         found[f"{method}.{REPAIR}"] = api.Error(api.LIVE, WAITS, REPAIR_FACTS)
+        found[f"{method}.hostless"] = api.Error(api.LIVE, HOSTLESS)
     return found
 
 
@@ -376,8 +383,8 @@ def plan() -> jobs.Plan:
     """What a deploy holds, as a run at a computer does (runs/lock_sets.py): its host's VMs (VMS) exclusively where it
     names none and for --only template, else shared beside each VM it names, exclusively, and each listed machine the
     service fixed at the ask (NAMED_MACHINES) by its identity (jobs.machine), as a sign-in and a proof lock it; its
-    host's base template, shared as a clone holds it, exclusively for --only template, which may build it; --check, a
-    dry run, nothing. Its stages, its links' (engine/deploy.py's LINKS)."""
+    host's base template, shared, exclusively for --only template; --check nothing; on no host (ALONE), each listed
+    machine's row alone. Its stages, its links' (engine/deploy.py's LINKS)."""
     from claude_vm.engine import deploy, template
 
     def locks(arguments: Mapping[str, object]) -> jobs.Locks:
@@ -391,6 +398,8 @@ def plan() -> jobs.Plan:
         mine = [str(each) for each in fixed] if isinstance(fixed, list) and typed else []
         vms = [_taken(name) for name in typed if _listed_identity(name) not in mine]
         exclusive, shared = jobs.Mode.EXCLUSIVE, jobs.Mode.SHARED
+        if host == ALONE:
+            return {jobs.machine(identity): exclusive for identity in mine}
         held = {
             VMS.format(host=host): shared if typed else exclusive,
             images.TEMPLATE.format(host=host): exclusive if stage == template.STAGE else shared,
@@ -459,10 +468,10 @@ def operation(
     repaired: Repaired | None = None,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
-    host named at the ask (HOSTED: --host's, else the fleet's one), MANY where it holds several; a destroy given the
-    recipients sealed reads (SEALED), never the client's; a deploy the VMs machines reads (NAMED_VMS), the listed ones
-    listed knows fixed at the ask (NAMED_MACHINES), its repairs (REPAIRS) and a computer offered its repair first
-    (_offered, repaired marking one made); refused with refusals(method)'s codes."""
+    host named at the ask (HOSTED: ALONE for listed machines alone; else --host's, else the fleet's one), MANY where
+    it holds several; a destroy given the recipients sealed reads (SEALED); a deploy the VMs machines reads
+    (NAMED_VMS), the listed ones listed knows fixed at the ask (NAMED_MACHINES), its repairs (REPAIRS) and a computer
+    offered its repair first (_offered, repaired marking one made); refused with refusals(method)'s codes."""
     planned = plan() if method == names.DEPLOY else destroying()
     if method == names.DEPLOY and machines is not None:
         inputs = functools.partial(named, machines, repairs)
@@ -479,19 +488,25 @@ def operation(
         if found is None:
             raise api.Refused(f"{method}.unopened")
         named = given.get(HOST)
-        if isinstance(named, str):
+        alone = method == names.DEPLOY and _listed_alone(listed, given)
+        if alone:
+            host = ALONE
+        elif isinstance(named, str):
             if named not in found:
                 raise api.Refused(f"{method}.host_unknown")
             host = named
         elif len(found) == 1:
             host = found[0]
-        else:
+        elif found or method != names.DEPLOY:
             raise api.Refused(f"{method}.unhosted" if found else f"{method}.unopened")
+        else:
+            raise api.Refused(f"{method}.hostless")
         if method == names.DEPLOY:
             await _offered(repairs, repaired, listed, given, host, caller)
         own = {name: value for name, value in given.items() if name not in (MANY, SEALED, NAMED_MACHINES, OFFERED)}
         keys = await sealed() if sealed is not None and method == names.DESTROY else None
-        given = {**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {}), **({SEALED: keys} if keys else {})}
+        many = {MANY: True} if len(found) > 1 and not alone else {}
+        given = {**own, HOSTED: host, **many, **({SEALED: keys} if keys else {})}
         if method == names.DEPLOY and listed is not None:
             fixed: list[str] = [] if reaches_none(given) else listed_of(listed, given)
             given[NAMED_MACHINES] = fixed

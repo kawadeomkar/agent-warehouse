@@ -148,7 +148,9 @@ machine that takes `aw-auto` (below) the job reaches as that account alone, and 
 the job says the line that hands it over at your computer. A machine whose sudo asks for a password is never handed
 over, and the control VM never sends one the fleet's sudo password: one whose sudo starts asking later fails its
 deploy, which names it, and with `common_user_passwordless_sudo` false its configure is not started. Give the account
-sudo with no password, or keep the machine in a fleet with no control VM.
+sudo with no password, or keep the machine in a fleet with no control VM. In a fleet with no Proxmox host the control
+VM deploys the machines you name the same way; a deploy there that names anything else is refused, since a VM needs a
+host.
 
 Your computer keeps `machines.yml`, and sends it to the control VM before a command that names a VM or a machine
 (`aw deploy pi`, `aw login pi`, and the rest, but not `aw status` or a `--check`) where it changed since the control

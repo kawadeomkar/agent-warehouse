@@ -635,10 +635,15 @@ grace waits on while the run holds a shield (`Context.shield`: a clone or a dele
 grace does, the unit's own limits bounding it. An agent's job (the service writes `agent` into its inputs, beside an
 approval's) runs as an agents' server's run does (starter `mcp`), so a VM it makes is marked as an agent's. The service
 names the host at the ask (`hosted`): the one `--host` gives, else the fleet's one host, refused `deploy.unhosted` where
-it holds several and `deploy.unopened` where it holds none, and says `many` where the fleet holds several, so the run's
-header and summary name the host as at a computer. The job takes the base's locks (`runs/lock_sets.py`) under names of
-the host's: its VMs (`vms:<host>`) exclusively where it names none and for `--only template`, else shared beside each
-VM it names, exclusively (`vm:<host>/<name>`, case, `-` and `_` alike); the host's base template, shared as a clone
+it holds several and `deploy.unopened` where it holds no fleet, and says `many` where the fleet holds several, so the
+run's header and summary name the host as at a computer. A deploy whose every typed name is a listed machine runs on
+no Proxmox host whatever hosts the fleet holds, as a computer's does (`verbs.ALONE`, the
+computer's `machines`; L43's fourth round): its job opens the machines alone as `fleet.open_machines` does
+(`opening.Fleet.opened`), its locks are each machine's row alone, and its grant is `machines`'s, to which the key
+holder gives no host's row (`Holder._granted`: an owner no host may be named is nobody's); in a fleet with no host, a
+deploy naming any other name, a VM's, is refused in words (`deploy.hostless`). The job takes the base's locks
+(`runs/lock_sets.py`) under names of the host's: its VMs (`vms:<host>`) exclusively where it names none and for
+`--only template`, else shared beside each VM it names, exclusively (`vm:<host>/<name>`, case, `-` and `_` alike); the host's base template, shared as a clone
 holds it and exclusive for `--only template`; and a `--check`, as the base's dry run, nothing. Its grant is that host's:
 its change token and every value of the vault a deploy reads, never the Tailscale API's credentials, which only a
 release reads; nothing else of the key holder's. A job takes by `--set` only the settings of its verb's allow-list

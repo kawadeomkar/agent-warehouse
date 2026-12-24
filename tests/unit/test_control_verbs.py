@@ -40,7 +40,19 @@ from test_control_client import JOB, Fake, _asked
 from test_control_client import _ended as _job_ended
 from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
-from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redeemed, _unsealed
+from test_control_keys import (
+    AUDIT,
+    HOST_UUID,
+    SERVICE,
+    _call,
+    _code,
+    _group,
+    _kept,
+    _ok,
+    _redeemed,
+    _unit,
+    _unsealed,
+)
 
 from claude_vm.control import names
 from claude_vm.control.client import remote, transport
@@ -894,7 +906,7 @@ class Made:
     ("hosts", "given", "answer"),
     [
         (None, {}, "deploy.unopened"),
-        ([], {}, "deploy.unopened"),
+        ([], {}, "deploy.hostless"),
         (["lab"], {}, "lab"),
         (["lab", "nuc"], {}, "deploy.unhosted"),
         (["lab", "nuc"], {"host": "nuc"}, "nuc"),
@@ -914,6 +926,82 @@ def test_the_service_names_the_host_at_the_ask_and_refuses_where_it_cannot(hosts
     else:
         assert reply["result"][verbs.HOSTED] == answer  # type: ignore[index]
         assert reply["result"].get(verbs.MANY, False) is (len(hosts) > 1)  # type: ignore[index]
+
+
+def _alone(hosts: list[str] | None) -> api.Api:
+    """The deploy's operation over a fleet of hosts whose machines.yml lists pi alone, as the service serves it."""
+    from claude_vm.ssh import runner
+
+    async def found() -> list[str] | None:
+        return hosts
+
+    def listed(identity: str) -> dict[str, object] | None:
+        return {"name": "pi"} if identity == runner.listed_identity("pi") else None
+
+    return api.Api("3.1.0", (verbs.operation(Made(), found, listed=listed),))  # type: ignore[arg-type]
+
+
+def test_a_deploy_of_listed_machines_alone_runs_on_no_host_and_one_naming_a_vm_with_none_is_refused_in_words() -> None:
+    """L43's fourth round (L21a's gap): a deploy whose every typed name machines.yml lists runs on no Proxmox host
+    (verbs.ALONE, the computer's fleet.LISTED) whatever hosts the fleet holds, never MANY, its locks each machine's row
+    alone and its grant ALONE's; where the fleet holds no host, a name it does not
+    list (a VM's, beside listed ones or not) is refused, said (deploy.hostless); no fleet at all stays unopened."""
+    from claude_vm.ssh import runner
+
+    pi = runner.listed_identity("pi")
+    caller = api.Caller(frozenset({names.DEPLOY}))
+    rows: list[tuple[list[str] | None, dict[str, object], object]] = [
+        ([], {"names": ["pi"]}, verbs.ALONE),
+        (["lab"], {"names": ["pi"]}, verbs.ALONE),
+        (["lab", "nuc"], {"names": ["Pi"]}, verbs.ALONE),
+        (["lab"], {"names": ["pi"], "host": "nuc"}, verbs.ALONE),
+        (["lab"], {"names": ["pi"], "only": "configure"}, verbs.ALONE),
+        (["lab"], {"names": ["pi", "alpha"]}, "lab"),
+        ([], {"names": ["pi", "alpha"]}, "deploy.hostless"),
+        ([], {"names": ["alpha"]}, "deploy.hostless"),
+        (None, {"names": ["pi"]}, "deploy.unopened"),
+    ]
+    assert verbs.ALONE == fleet.LISTED
+    for hosts, given, answer in rows:
+        reply = asyncio.run(_alone(hosts).dispatch(api.Request(names.DEPLOY, given), caller))
+        if answer in verbs.refusals(names.DEPLOY):
+            assert reply["error"]["data"] == {"code": answer}, (given, reply)  # type: ignore[index]
+            continue
+        result = reply.get("result")
+        assert isinstance(result, dict) and result[verbs.HOSTED] == answer, (hosts, given, reply)
+        assert result.get(verbs.MANY, False) is (answer != verbs.ALONE and len(hosts or ()) > 1), (given, result)
+        assert verbs.grant(names.DEPLOY, result) == (names.DEPLOY, answer)
+        if answer == verbs.ALONE:
+            assert dict(verbs.plan().locks(result)) == {f"machine:{pi}": jobs.Mode.EXCLUSIVE}, result
+    said = verbs.refusals(names.DEPLOY)["deploy.hostless"].message
+    assert said == verbs.HOSTLESS and "no Proxmox host" in said and "machines.yml" in said
+
+
+@pytest.mark.anyio
+async def test_the_grant_of_a_deploy_of_listed_machines_alone_holds_no_host_s_secret(tmp_path: Path) -> None:
+    """L43's fourth round: the key holder opens the grant the service names for a deploy of listed machines alone in a
+    fleet with a host (verbs.grant of the ask's arguments, ALONE) with the machine's identity, and it gives the fleet's
+    own values and pi's host key, never the host's token or any host's other row."""
+    from claude_vm.ssh import runner
+
+    caller = api.Caller(frozenset({names.DEPLOY}))
+    reply = await _alone(["lab"]).dispatch(api.Request(names.DEPLOY, {"names": ["pi"]}), caller)
+    result = reply["result"]
+    assert isinstance(result, dict)
+    grant = verbs.grant(names.DEPLOY, result)
+    assert grant is not None
+    kind, target = grant
+    holder = _unsealed(tmp_path / "keys")
+    _kept(holder, {"token@lab": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
+    hosts = ",".join(verbs.reached({verbs.NAMED_MACHINES: result[verbs.NAMED_MACHINES]}))
+    assert hosts == runner.listed_identity("pi")
+    given = {"job_id": "job-1", "kind": kind, "target": target, "unit": _unit("job-1"), "hosts": hosts}
+    opened = await _ok(holder, SERVICE, "grant.open", **given)
+    peer = service.Peer(103, names.Role.JOB, _group("job-1"))
+    await _ok(holder, peer, "grant.redeem", grant=opened["grant"])
+    assert await _ok(holder, peer, "secret.get", name="vm_password") == {"value": PASSWORD, "version": 1}
+    for entry in ("token@lab", "audit_token@lab", f"token@{target}"):
+        assert _code(await _call(holder, peer, "secret.get", name=entry)) == "grant.refused", entry
 
 
 def test_the_service_fixes_a_deploy_s_listed_machines_at_the_ask_and_refuses_a_caller_s_own() -> None:
