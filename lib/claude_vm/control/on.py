@@ -122,7 +122,8 @@ SECOND: Final = (
 SECOND_ALONE: Final = (
     "  Never start a second copy of the controller beside one that runs, from a backup or on another machine: no"
     " marker tells two copies apart, so each machine would have two drivers. Nothing rebuilds a lost controller of a"
-    " fleet of machines alone yet."
+    " fleet of machines alone: once it is stopped for good, init --import <export> --take-over gives the fleet back to"
+    " your computer from its last export, and control --retire then takes it off each machine."
 )
 PERSON: Final = (
     '  "Only a person" means a person at a terminal: what is asked at a terminal (a typed name, a yes, and an approval'
