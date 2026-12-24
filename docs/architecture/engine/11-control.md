@@ -1465,7 +1465,15 @@ re-key, done at another computer, leaves the lift (review 723's L4). `--give-up`
 computer's client folder before their run, and `rekey` reads the passphrase as `unlock` does (`client/control.py`'s
 `passphrase`: no core dump, a Ctrl-C or text not UTF-8 said); a refusal that stops `retired` is said at the terminal
 and in the run's log (review 717's H1), and so is a VM name two hosts' pools list, before the plan (`TWICE`), or one
-pool lists twice (`TWICE_ONE`).
+pool lists twice (`TWICE_ONE`). A fleet of machines alone (card L95: no host's folder, so `bootstrap.places` with
+`alone` gives none) retires the same way with no host: `retire_run.py`'s `Alone` stands for the administrators, no
+pool's mark or host's token to change (each said: `UNMARKED_ALONE`, `TOKENS_ALONE`), `Here` lists no pool, the vault is
+opened by the listed machines' settings (`engine/fleet.py`'s `alone_key`) and the tailnet's API by the fleet opened
+with no Proxmox host (`open_machines`), and the plan says it in its own words (`PLAN_ALONE`). Step 10 deletes nothing of
+the machine `control --on` put the controller on: it names it with what is left there for the person to remove
+(`ON_MACHINE`: the controller's accounts, units, folders, sshd settings and the key holder's store), and deletes its
+tailnet device by its node's ID as a control VM's. Since nothing removes that controller, a tell that fails is owed
+(`retired`'s `removes`): the run ends 2 before step 9, its client folder kept, and a run again tells it first.
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
 `BY_FLAG` routes to beside `--import` alone (rule `init.5` refuses it without; an empty `--import` beside it is

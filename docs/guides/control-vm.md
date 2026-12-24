@@ -464,6 +464,15 @@ again (it then says what is left, and asks for the fleet's ID again):
 7. This computer forgets the control VM: its folder of the controller's address, keys and record goes. If you
    registered the agents' server with an agent device, `aw mcp` registers it again without one.
 
+A fleet of machines alone, whose controller runs on a machine of yours (`aw control --on <machine>`), retires the same
+way with no host to sign in to: its plan names each machine whose key goes, and says that no pool's mark or host's
+token changes and nothing of the controller's machine is deleted. The machines take steps 3 and 4 as the VMs do, the
+marker of each set to none; at step 6 the controller's device is deleted from your tailnet, and the retire names what
+`aw control --on` left on its machine: the controller's accounts, units, folders and sshd settings, and the key
+holder's store, which holds the fleet's secrets sealed. No `aw` run removes them: reinstall that machine's system to be
+rid of them. Since nothing deletes the controller there, a retire whose telling it fails stops before step 5, and run
+again tells it first.
+
 Until the fleet's record says it has no control VM (step 3), `aw control --retire --give-up` gives the retire up: the
 controller's hold is lifted, and it runs as before. Once the hand-back has released the controller's store to this
 computer, the give-up holds it instead for a re-key, starting no job but an export: run `aw control rekey`, which reads
