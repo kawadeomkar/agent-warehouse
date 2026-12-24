@@ -384,7 +384,10 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   hold.py, the retire's hold asked until the controller's jobs end (L25a);
                                   handback.py, the retire's import of the hand-back and this computer standalone
                                   again (L63); retire_hosts.py, the retire as each host's administrator: the mark,
-                                  the tokens, the control VM's removal (L25b, L63)
+                                  the tokens, the control VM's removal (L25b, L63); retire_run.py, control --retire
+                                  at the computer: the plan, the fleet's ID typed, the run over each host, the
+                                  give-up and rekey (L25c); take_over.py, init --import --take-over: a dead
+                                  controller's fleet taken back from its last export (L25d)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
@@ -431,6 +434,12 @@ molecule/
   controller/                     the add-on's controller role converged in a container that boots systemd: driver.py
                                   lays a release there and checks the accounts, folders, tree, units, sockets, sshd,
                                   the updater's key files and the kick live
+  on/                             aw control --on run whole from a container standing in for the computer, at a
+                                  pseudo-terminal: driver.py lays it, the controller's machine and three adopted
+                                  machines in containers that boot systemd, the release's repository and the tailnet
+                                  stood in, then checks M-4's and X72's cases (the second machine off, the third
+                                  refusing the controller's login, the run again) and the controller's machine as the
+                                  controller scenario checks its own
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .github/                          CI, releases and the sections of their notes (release.yml), the labels
                                   pull requests get from their titles, the docs site, the composite setup

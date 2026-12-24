@@ -64,7 +64,6 @@ NO_SCREEN: Final = (
     "error: control shows the first passkey's link and the recovery key at the terminal alone, and standard output is"
     " none: nothing was made"
 )
-UNBUILT: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 UNSAID: Final = "error: control makes the control VM at its static address: give {flags}; nothing was made"
 LEFT: Final = "Stopped before anything was made: the administrator's login or the yes was left."
 LACKING: Final = (
@@ -262,6 +261,7 @@ LISTED_HELD: Final = (
 LISTED_WIDER: Final = "it gives {names} a machine, user, automation or repos the controller's copy does not"
 LISTED_WIDENS: Final = "it adds a machine, or widens one's user, automation or repos"
 LISTING: Final = "listing.json"
+LISTING_TAKEN: Final = "taken"
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
     "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
@@ -269,6 +269,10 @@ UNLISTED_NOW: Final = (
 )
 HANDED_WHOLE: Final = "No machine is left on the hand-over's list: the VMs' take goes on."
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
+RULE_GONE: Final = (
+    "The control VM's sudo refuses the bootstrap account, whose rule the hand-over removed in an earlier run: the"
+    " updater's next start removes its key and expires it."
+)
 UNMARKED: Final = (
     "error: the login of the host {host}'s administrator was left, and the last step names the controller in each"
     " host's pool mark as its administrator: what was made stays, and control run again goes on"
@@ -1048,10 +1052,10 @@ def _imported(folder: Path, digest: object) -> None:
 
 def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], connect: Any = None) -> str:
     """The fleet's machines.yml sent to controller (machines.listed, over this computer's session) where it is not the
-    copy the controller took last (imported_machines, the digest kept; review 682's M1), its digest then kept:
-    LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not, one that widens a machine said
-    as waiting for its approval (LISTED_HELD), its request_id one ask's, kept in LISTING while that text waits (_ask;
-    card L44c, review 703's H1)."""
+    copy the controller took last (_taken: imported_machines, else LISTING's taken; review 682's M1, card L44d), its
+    digest then kept: LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not, one that
+    widens a machine said as waiting for its approval (LISTED_HELD), its request_id one ask's, kept in LISTING while
+    that text waits (_ask; card L44c, review 703's H1)."""
     import hashlib
 
     from ..fleet import export, paths
@@ -1061,7 +1065,7 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     from .service import controls
 
     folder = state.folder(home)
-    taken = (recorded(folder) or {}).get("imported_machines", "")
+    taken = _taken(folder)
     if taken == _listed_digest(home):
         return ""
     try:
@@ -1111,6 +1115,19 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     return LISTED_SENT
 
 
+def _taken(folder: Path) -> str:
+    """The digest of the machines.yml the controller took last from here: the bootstrap record's imported_machines,
+    else LISTING's taken, a joined computer's (card L44d); "" where neither keeps one."""
+    said = recorded(folder)
+    if said is not None:
+        return str(said.get("imported_machines", ""))
+    try:
+        found: object = json.loads((folder / LISTING).read_text())
+    except (OSError, ValueError):
+        return ""
+    return str(found.get(LISTING_TAKEN, "")) if isinstance(found, dict) else ""
+
+
 def _ask(folder: Path, digest: str) -> dict[str, str]:
     """LISTING's state for a send of the text of digest: the request kept while that text waits, else a new one,
     kept before the call so a lost answer is asked again under it; and the text the controller took last (sent)."""
@@ -1128,9 +1145,13 @@ def _ask(folder: Path, digest: str) -> dict[str, str]:
 
 
 def _asked(folder: Path, kept: Mapping[str, str]) -> None:
+    """kept written as LISTING, the digest taken there (_taken's, a joined computer's) kept where kept names none."""
     from .. import store as atomic
 
-    atomic.replace(folder / LISTING, json.dumps(dict(kept), indent=2) + "\n", 0o600)
+    written = dict(kept)
+    if LISTING_TAKEN not in written and (taken := _taken(folder)) and recorded(folder) is None:
+        written[LISTING_TAKEN] = taken
+    atomic.replace(folder / LISTING, json.dumps(written, indent=2) + "\n", 0o600)
 
 
 def _wider(home: paths.Home, sent: str, text: str) -> tuple[str, ...]:
@@ -1154,12 +1175,19 @@ def _wider(home: paths.Home, sent: str, text: str) -> tuple[str, ...]:
 
 def _listed_taken(folder: Path, digest: str) -> None:
     """digest, of the machines.yml the controller now holds, kept in folder's record as imported_machines (card
-    L69), where there is a record."""
+    L69), where there is a record; else in LISTING as taken, a joined computer's (card L44d)."""
     from .. import store as atomic
 
     said = recorded(folder)
     if said is not None:
         atomic.replace(folder / RECORD, json.dumps({**said, "imported_machines": digest}, indent=2) + "\n", 0o600)
+        return
+    try:
+        found: object = json.loads((folder / LISTING).read_text())
+    except (OSError, ValueError):
+        found = None
+    kept = {str(key): str(value) for key, value in found.items()} if isinstance(found, dict) else {}
+    _asked(folder, {**kept, LISTING_TAKEN: digest})
 
 
 def _export_kept(folder: Path, vault: str, listed: str = "") -> dict[str, Any] | None:
@@ -2734,8 +2762,9 @@ class Where:
 class Half:
     """What control's half after the controller answers takes from its run (card L60): the run's context, where it
     runs, the plan, the state folder, ssh's program, the run's values and what it says, the fleet's record, a rebuild's
-    parts (restoring, rebuild_of, freed), the passphrases typed, the body's own list, which its export adds to, and how
-    its words name the machine and the run again (worded: control --on's, card L20g)."""
+    parts (restoring, rebuild_of, freed), the passphrases typed, the body's own list, which its export adds to, how its
+    words name the machine and the run again (worded: control --on's, card L20g), and closed[0], true once the last
+    step's HAND answered (control --on's OPEN, review 722's L6)."""
 
     ctx: Context
     where: Where
@@ -2751,6 +2780,7 @@ class Half:
     sealed_with: list[Secret]
     noun: str = VM_NOUN
     again: Line | None = None
+    closed: list[bool] = field(default_factory=lambda: [False])
 
 
 @dataclass(frozen=True)
@@ -2766,14 +2796,16 @@ class Halves:
 
 def worded(text: str, noun: str = VM_NOUN, again: Line | None = None, signed: bool = False, name: str = "") -> str:
     """text, one of control's sentences, as control --on says it (review 687's L2): the control VM named as noun (the
-    control VM name as the controller name on noun, review 699's L1), a run of control again as again's line, no VMID,
-    and no administrator's login but where the run signs in to a host (signed, card L20h); text where noun is
-    VM_NOUN."""
+    control VM name as the controller name on noun, review 699's L1), a run of control again as again's line
+    (adopted.py's own line too, card L20i), no VMID, and no administrator's login but where the run signs in to a host
+    (signed, card L20h); text where noun is VM_NOUN."""
     if noun == VM_NOUN or again is None:
         return text
     named = [(f"The control VM {name}", f"The controller {name} on {noun}")] if name else []
     named += [(f"the control VM {name}", f"the controller {name} on {noun}")] if name else []
+    spoken = printer.said("{control}", {"control": Line("control", {}, host_flag="")})
     pairs = [*named, ("The control VM", noun[:1].upper() + noun[1:]), ("the control VM", noun), (" (VMID 0)", "")]
+    pairs += [(f"{spoken} run again", "{line} run again"), (f"{spoken} goes on", "{line} goes on")]
     pairs += [(" (VMID None)", ""), ("control run again", "{line} run again")]
     pairs += [("run control again", "run {line} again"), ("control's run again", "{line} run again")]
     pairs += [] if signed else [("the administrator's login or the yes", "the yes")]
@@ -3104,9 +3136,14 @@ def _half(half: Half) -> Halves:
             try:
                 answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
             except Unanswered as refusal:
-                if not (before and DENIED in str(refusal)):
+                from ..guest.remote import WANTS_A_PASSWORD
+
+                ruled = WANTS_A_PASSWORD.search(str(refusal))
+                gone = KEY_GONE if DENIED in str(refusal) else RULE_GONE if ruled else ""
+                if not (before and gone):
                     raise
-                answer = {"said": KEY_GONE}
+                answer = {"said": gone}
+            half.closed[0] = True
 
             async def pools_named() -> None:
                 for each, admin in zip(at_fleet.every, admins, strict=True):
@@ -3158,7 +3195,8 @@ def _half(half: Half) -> Halves:
         vmid = (kept or {}).get("vmid")
         filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
         filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
-        said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
+        again = KEY_GONE in handed_said or RULE_GONE in handed_said
+        said.append(printer.said(REHANDED if again else NOW_HANDED, filled))
         return ended_as()
 
     async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
@@ -3284,10 +3322,10 @@ def _half(half: Half) -> Halves:
 
 def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) where the fleet names no controller: under the fleet's lock, every host's
-    login and privileges, the template judged, the yes, the export of a fleet with machines, the
-    control VM made, the release, store and tailnet, this computer enrolled; then the last step as the administrator:
-    the record handing over, the hand ssh, every host's pool mark then the record naming the controller, the key removed
-    (§16.11). A record handing over sends the last step alone (client/control.py's later words). The exit status."""
+    login and privileges, the template judged, the yes, the export of a fleet with machines, the control VM made, the
+    release, store and tailnet, this computer enrolled; then as the administrator the record handing over, the hand ssh,
+    every pool mark then the record naming the controller, the key removed (§16.11). A record handing over sends the
+    last step alone (client/control.py's later words); --retire goes to retire_run.py. The exit status."""
     import sys
 
     from .. import runs
@@ -3298,6 +3336,14 @@ def control(run: Any, **values: object) -> int:
     from . import rebuilt
     from .client import control as later
 
+    if values.get("retire") is True or values.get("give_up") is True:
+        from . import retire_run
+
+        try:
+            home = paths.home(PROGRAM_ROOT, os.environ)
+        except paths.Refused as refused:
+            return _refused(str(refused))
+        return retire_run.control(run, home, values, os.environ)
     rebuilding = values.get(rebuilt.REBUILD) not in (None, "")
     if rebuilding and any(values.get(field) not in (None, False, "") for field in rebuilt.OTHERS):
         return _refused(rebuilt.ALONE)
@@ -3306,8 +3352,6 @@ def control(run: Any, **values: object) -> int:
         for field in (*later.FIELDS, later.JOIN, later.APPROVE, later.REPLACE)
     ):
         return later.computer(run, **values)
-    if values.get("retire") is True:
-        return _refused(UNBUILT)
     if values.get("on") not in (None, ""):
         from . import on
 

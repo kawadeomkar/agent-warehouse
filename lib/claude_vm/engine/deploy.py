@@ -255,9 +255,12 @@ class Asked:
 class Handing(Protocol):
     """At a client (card L44b, §16.11), a listed machine's adopt by its controller: seen before its question (the
     sentence that stops it, or ""), then handed in place of the marker's write (its exit status, J6's); the run
-    configures nothing, which is the controller's, and tells it the names it did not stop on (going)."""
+    configures nothing, which is the controller's, and tells it the names it did not stop on (going); finished, the
+    run's exit status once its walk has ended, inside the run (card L44d)."""
 
     def going(self, names: tuple[str, ...]) -> None: ...
+
+    async def finished(self, ctx: Context, status: int) -> int: ...
 
     async def seen(self, target: fleet.Target, at: runner.Target, key: hostkeys.Key | None) -> str: ...
 
@@ -1617,7 +1620,8 @@ def _deployed(
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
         with host:
-            return await walk(ctx, host, asked)
+            status = await walk(ctx, host, asked)
+        return status if handing is None else await handing.finished(ctx, status)
 
     draft = runs.Draft(
         paths.jobs_dir(home),
@@ -1633,7 +1637,7 @@ def _deployed(
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, run, part=_log_part(values)),
         detached_limit=detached.limit_of(settings["run_detached_limit"].value),
-        ready=fleet.key_ready(home, settings, environ),
+        ready=None if handing is not None else fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)
 

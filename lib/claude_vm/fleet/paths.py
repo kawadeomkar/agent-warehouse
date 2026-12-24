@@ -579,6 +579,12 @@ def bootstrap_record(where: Home) -> Path:
     return where.state / "controller" / "bootstrap.json"
 
 
+def retire_record(where: Home) -> Path:
+    """control's record of a retire's steps (control/retire.py's FILE in client/state.py's folder), which init --rekey
+    reads for a take-over's list (engine/rekey.py's taken_over) with no import of control's."""
+    return where.state / "controller" / "retire.json"
+
+
 def state(where: Home) -> Path:
     """What can be made again, which a cleanup may remove: the jobs, the locks, the logs, the status cache, this
     computer's own ID."""

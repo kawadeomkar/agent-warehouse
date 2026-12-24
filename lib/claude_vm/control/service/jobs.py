@@ -1054,6 +1054,12 @@ def retired(connection: sqlite3.Connection) -> bool:
     return connection.execute("SELECT 1 FROM settings WHERE name = ?", (RETIRED,)).fetchone() is not None
 
 
+def revoked(connection: sqlite3.Connection, device: str | None) -> bool:
+    """Whether device is a device the controller revoked, as the store connection reads it; False for None."""
+    query = "SELECT 1 FROM devices WHERE name = ? AND revoked_at IS NOT NULL"
+    return device is not None and connection.execute(query, (device,)).fetchone() is not None
+
+
 def holder(connection: sqlite3.Connection) -> str | None:
     """The computer device that holds the controller for its retire (HOLD), as the store connection reads it; None
     where none does."""

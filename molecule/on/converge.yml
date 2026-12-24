@@ -1,0 +1,20 @@
+---
+# control --on's first run, whole, at a pseudo-terminal with every question answered, the second machine off.
+- name: Run control --on
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run driver.py converge
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - converge
+          - "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/on"
+      register: on_ran
+      changed_when: true
+
+    - name: Show how the run ended
+      ansible.builtin.debug:
+        msg: "{{ on_ran.stdout_lines | last | default('') }}"

@@ -15,15 +15,17 @@ from ..guest import bundle, keylines, remote
 from ..guest import keys as ssh_keys
 from ..pve import outside
 from ..pve.answers import ProxmoxError
+from ..schema import printer
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
-from .retire import Proof
+from .retire import RETIRE, Proof
 
 if TYPE_CHECKING:
     from ..fleet.opened import Host
     from ..pve.access import Administrator
     from ..runs.attached import Context
+    from ..schema.words import Line
 
 PYTHON: Final = bundle.PYTHON
 SUDO: Final = remote.SUDO
@@ -61,6 +63,7 @@ RELISTED: Final = (
     "error: {why}; the retire lists the fleet's VMs again once the controller is held, so neither the record nor the"
     " pool's mark was changed, and control --retire run again goes on"
 )
+RELISTED_TAKING: Final = "error: {why}: what was done stays, and {retire} run again goes on"
 UNOWNED: Final = "no line of a key this computer's ssh offers stands in a file sshd reads for {account}"
 UNSHOWN: Final = (
     "its sshd did not say which files it reads, or names an AuthorizedKeysCommand, so no file shows your key's line"
@@ -70,6 +73,10 @@ UNREMOVED: Final = (
     " --retire run again goes on from it."
 )
 REMOVED: Final = "{name}: the retired controller's key is out of every file sshd reads for {account}, read back so."
+MIXED: Final = (
+    "{name}: a line naming the retired controller was left at {lines}, as its key has a line of another form there too,"
+    " which may be a person's: take it out by hand where it is not."
+)
 RETIRE_STOPPED: Final = (
     "error: the run stopped: the retire's list keeps the VMs left, and control --retire run again goes on"
 )
@@ -331,27 +338,58 @@ async def proved(ctx: Context, host: Host, names: Sequence[str]) -> tuple[Proof,
     return tuple(told)
 
 
-def listed(host: Host) -> tuple[str, ...]:
+def listed(host: Host, again: Line | None = None) -> tuple[str, ...]:
     """The name of every VM of host's pool the fleet owns now, in the pool's order (fleet.members, fleet.refusal), as
-    control --retire lists them again once the hold has drained: Refused, RELISTED, where the pool or a member of it
-    could not be read, which may be a VM made since the plan."""
+    control --retire lists them again once the hold has drained: Refused, RELISTED (RELISTED_TAKING naming again,
+    the take-over's line, card L25d), where the pool or a member of it could not be read."""
+    said = RELISTED if again is None or again == RETIRE else RELISTED_TAKING
     try:
         found = fleet.members(host)
     except fleet.Refused as refused:
-        raise Refused(RELISTED.format(why=one_line(str(refused), 300).removeprefix("error: "))) from None
+        why = one_line(str(refused), 300).removeprefix("error: ")
+        raise Refused(printer.said(said, {"why": why, "retire": again or RETIRE})) from None
     unread = [each.unread for each in found if each.unread]
     if unread:
-        raise Refused(RELISTED.format(why=one_line(unread[0], 300)))
+        raise Refused(printer.said(said, {"why": one_line(unread[0], 300), "retire": again or RETIRE}))
     return tuple(each.name for each in found if not fleet.refusal(each))
 
 
+def by_record(
+    listed: keylines.Listed, fleet: str, controller: str, keys: Collection[str] = ()
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The fingerprints whose every line listed has no options and a comment naming fleet and controller in the
+    product's form (keylines.PRODUCT), found by the record's IDs, never by a public half this computer holds or one its
+    ssh offers (card L25c); and the file:line of each such line left, its key not of keys (taken whole) and with a line
+    of another form (review 717's L8). A reader's line has options, its writer's to take out. None where either is "".
+    """
+    if not fleet or not controller:
+        return (), ()
+    ids = (fleet, controller)
+    named = [each.form and not each.own and (each.fleet, each.controller) == ids for each in listed.lines]
+    kinds: dict[str, set[bool]] = {}
+    for each, held in zip(listed.lines, named, strict=True):
+        kinds.setdefault(each.fingerprint, set()).add(held)
+    taken = tuple(sorted(found for found, held in kinds.items() if held == {True}))
+    mixed = {found for found, held in kinds.items() if held == {True, False} and found not in keys}
+    left = [each for each, held in zip(listed.lines, named, strict=True) if held and each.fingerprint in mixed]
+    return taken, tuple(f"{each.file}:{each.line}" for each in left)
+
+
 async def unkeyed(
-    ctx: Context, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+    ctx: Context,
+    host: Host,
+    names: Sequence[str],
+    keys: Sequence[ssh_keys.Key],
+    done: Callable[[str], None],
+    *,
+    fleet: str = "",
+    controller: str = "",
 ) -> tuple[str, ...]:
-    """Each VM of names, in turn, its keys taken out of every file sshd reads for the fleet key's account by this
-    computer, once its login is proved as proved proves it (keylines.remove over that listing), done(name) called once
-    its files read back without them or no VM of the pool is name now (step 8): what each says. Refused, RETIRE_STOPPED,
-    where the run stops before a VM; one not proved or reached, or a file left, keeps its place on the list, said."""
+    """Each VM of names, in turn, keys and each key whose every line names fleet and controller in the product's form
+    (by_record) taken out of every file sshd reads for the fleet key's account by this computer, once its login is
+    proved as proved proves it, done(name) once its files read back without them or no VM of the pool is name now
+    (step 8): what each says. Refused, RETIRE_STOPPED, where the run stops before a VM; one not proved or reached, or a
+    file left, keeps its place on the list, said."""
     import asyncio
 
     if not names:
@@ -373,12 +411,14 @@ async def unkeyed(
         if isinstance(found, str):
             told.append(UNREMOVED.format(name=name, why=found))
             continue
+        recorded, mixed = by_record(found[1], fleet, controller, {each.fingerprint for each in keys})
         try:
             removed = await keylines.remove(
                 ctx.job,
                 found[0],
                 keys,
                 name=name,
+                given=keylines.Given(recorded) if recorded else None,
                 listed=found[1],
                 env=dict(host.environ),
                 password=remote.Password(lambda: host.password),
@@ -395,6 +435,7 @@ async def unkeyed(
         if left:
             told.append(UNREMOVED.format(name=name, why="; ".join(left)))
             continue
-        told.append(" ".join((REMOVED.format(name=name, account=found[0].account), *removed.said(name))))
+        kept = (MIXED.format(name=name, lines=", ".join(mixed)),) if mixed else ()
+        told.append(" ".join((REMOVED.format(name=name, account=found[0].account), *removed.said(name), *kept)))
         await asyncio.to_thread(done, name)
     return tuple(told)

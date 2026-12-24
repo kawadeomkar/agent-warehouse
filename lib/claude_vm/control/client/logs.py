@@ -17,6 +17,7 @@ from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, Line
 
 if TYPE_CHECKING:
+    from claude_vm.fleet.paths import Home
     from claude_vm.runs.textlog import Held
 
 LOGS: Final = "logs"
@@ -35,6 +36,7 @@ UNSAVED: Final = "error: job {id}'s copy cannot be kept on this computer: {why}"
 NO_FOLDER: Final = "LOG_DIR is empty, so this computer keeps no log"
 LOST_LOST: Final = "error: the connection to the controller ended while job {id}'s log was read ({why}): read it again"
 INTERRUPTED: Final = "{command}: interrupted"
+OWN: Final = "This computer's own runs:"
 
 Connect = Callable[[state.Controller, Path], transport.Session]
 
@@ -92,6 +94,27 @@ def asked(
     if save:
         return _saved(job, kept, lines, controller, run, out, err)
     return EXITS["done"]
+
+
+def own(where: Home, out: IO[str] | None = None) -> None:
+    """This computer's own runs, every job of its jobs folder (a deploy's adoption among them: card L44d, review 700's
+    L8), listed after the controller's jobs, under OWN, as aw logs lists a computer's; nothing where there are none."""
+    from claude_vm.fleet import paths
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import listing
+
+    out = out or sys.stdout
+    rows: list[tuple[str, ...]] = [listing.COLUMNS]
+    now = time.time()
+    for job in jobs.listed(paths.jobs_dir(where)):
+        state_, _ = listing._state(job)
+        if state_ is not None:
+            rows.append(listing._row(job, state_, now))
+    if len(rows) == 1:
+        return
+    print(f"\n{OWN}", file=out)
+    for line in listing._table(rows, listing._columns()):
+        print(line, file=out)
 
 
 def _listed(answer: object, controller: state.Controller, out: IO[str], err: IO[str]) -> int:

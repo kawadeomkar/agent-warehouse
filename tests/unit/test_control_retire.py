@@ -60,6 +60,9 @@ def _line(seed: int, comment: str = "") -> str:
 
 FLEET_KEY, PERSON = _line(64), _line(128, "me@laptop")
 PRODUCT = f"{FLEET_KEY} agent-warehouse:fleet={FLEET}:controller={CONTROLLER}"
+PROBE = f"{_line(160)} agent-warehouse:fleet={FLEET}:controller={CONTROLLER}"
+ANOTHER = f"{_line(176)} agent-warehouse:fleet={FLEET}:controller={SECOND}"
+MIXED, PLAIN = f"{_line(208)} agent-warehouse:fleet={FLEET}:controller={CONTROLLER}", f"{_line(208)} me@other"
 
 
 def _controlled(**more: object) -> records.FleetRecord:
@@ -123,7 +126,8 @@ def test_a_retire_between_its_record_and_its_mark_is_said_refused_and_left_alone
     assert mode.left(_controlled()) is None and fleet.retire_refusal(_controlled(), ["alpha"]) is None
     assert fleet.retire_refusal(held, ["beta", "Alpha"]) == (
         f"error: Alpha: this computer's retire of the control VM {CONTROLLER} has still to take its key out there, so"
-        " nothing changes it but aw control --retire run again at this computer, which finishes it"
+        " nothing changes it but aw control --retire run again at this computer, which finishes it (and, where a"
+        " take-over made the list, aw init --rekey Alpha, which puts this computer's key on it first)"
     )
     assert fleet.retire_refusal(held, ["beta"]) is None
 
@@ -772,7 +776,9 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
     gone. Once beta holds your line, the fleet key comes out of every file, your line kept, each off the list; a file
     left as it was (a hard link) keeps beta on the list, said. A changing run is refused beta while it is listed.
     Review 665's M1: where sshd names an AuthorizedKeysCommand, or does not say its files, beta is not proved
-    (UNSHOWN) and keeps the key and its place on the list.
+    (UNSHOWN) and keeps the key and its place on the list. Card L25c: a probe key's line in the product's form naming
+    this fleet and the retired controller goes too, found by the record's IDs; another controller's stays, and so
+    does a key with a plain line beside one naming them, said as MIXED (review 723's L2).
     L25b's check: a VM whose host key this computer never filed (one the controller made after the hand-over) is not
     proved, its key not taken at first use; L63's: once the hand-back that carries its key is imported, it is."""
     from harness import _executable
@@ -797,7 +803,8 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             _record(fake, vmid, name=name, automation=automation)
             filed(made[name], Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
             (made[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
-        (made["alpha"].home / ".ssh" / "authorized_keys").write_text(f"{PERSON}\n{PRODUCT}\n")
+        alpha_keys = f"{PERSON}\n{PRODUCT}\n{PROBE}\n{ANOTHER}\n{MIXED}\n{PLAIN}\n"
+        (made["alpha"].home / ".ssh" / "authorized_keys").write_text(alpha_keys)
         (made["beta"].home / ".ssh" / "authorized_keys").write_text(f"{PRODUCT}\n")
         (made["alpha"].home / ".ssh" / "authorized_keys2").write_text(f"{FLEET_KEY} copied\n")
         offered(made["alpha"], PERSON)
@@ -834,12 +841,15 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             [refused_login] = asyncio.run(machines.proved(ctx, host, ("beta",)))
             assert "Permission denied (publickey)" in refused_login.why, refused_login
             offered(made["beta"], PERSON)
-            said = asyncio.run(machines.unkeyed(ctx, host, ("alpha", "beta"), (key,), done.append))
+            named = {"fleet": FLEET, "controller": CONTROLLER}
+            said = asyncio.run(machines.unkeyed(ctx, host, ("alpha", "beta"), (key,), done.append, **named))
             assert done == ["alpha", "beta"], said
             assert said[0].startswith(machines.REMOVED.format(name="alpha", account="aw")), said
             assert said[1].startswith(machines.REMOVED.format(name="beta", account="dev")), said
-            for name in ("alpha", "beta"):
-                assert (made[name].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n", name
+            kept = f"{PERSON}\n{ANOTHER}\n{MIXED}\n{PLAIN}\n"
+            assert (made["alpha"].home / ".ssh" / "authorized_keys").read_text() == kept
+            assert machines.MIXED.format(name="alpha", lines=".ssh/authorized_keys:5") in said[0], said
+            assert (made["beta"].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n"
             assert FLEET_KEY.split()[1] not in (made["alpha"].home / ".ssh" / "authorized_keys2").read_text()
             (beta / "linked").write_text(f"{FLEET_KEY} linked\n")
             os.link(beta / "linked", beta / "authorized_keys2")

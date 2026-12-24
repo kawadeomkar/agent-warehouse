@@ -30,6 +30,7 @@ LISTED: Final = "listed"
 CLOSING: Final = "closing"
 STAGES: Final = (FRESH, LISTED, CLOSING)
 FILE: Final = "retire.json"
+BEHIND: Final = "behind"
 TOKENS: Final = "tokens"
 REMOVED: Final = "removed"
 MARKED: Final = "marked"
@@ -227,7 +228,8 @@ class Admin(Protocol):
 
 
 class Over(Protocol):
-    """This computer's acts on its own folders and on the fleet's VMs (machines.proved and machines.unkeyed)."""
+    """This computer's acts on its own folders and on the fleet's VMs (machines.proved, listed and unkeyed; at the
+    command line retire_run.py's Here): each refusal a Refused, machines.Refused never escaping (review 665's M3)."""
 
     async def imported(self, export: Path) -> Imported: ...
 
@@ -504,14 +506,41 @@ async def rekeyed(home: Home, held: Rekeying, secret: Secret, *, say: Callable[[
     return Ended(EXITS["done"], (done.said,))
 
 
+def behind(home: Home, controller: str) -> tuple[str, ...]:
+    """The hosts a take-over of controller left behind, as retire.json keeps them (BEHIND, card L25d): no run of the
+    retire's or the take-over's asks anything of them."""
+    left = _kept(home, controller).get(BEHIND, [])
+    return tuple(each for each in left if isinstance(each, str)) if isinstance(left, list) else ()
+
+
+async def unmarked(
+    home: Home, plan: Plan, admin: Admin, told: Callable[[str], None], again: Line = RETIRE
+) -> list[str]:
+    """Step 7's mark: every pool's mark rewritten to name no control VM (Admin.unnamed), what it says told, then the
+    mark written copied into the record (J18's mark_copied) and kept as done (MARKED): the copy's lines. Refused,
+    MARK_LEFT naming again (the take-over's line, card L25d), where the mark was not rewritten."""
+    import asyncio
+
+    from ..engine import init
+
+    try:
+        line, written = await admin.unnamed(marks.Mark(plan.fleet, plan.controller))
+    except Refused as refused:
+        why = one_line(refused.sentence, 300).removeprefix("error: ")
+        filled = {"why": why, "file": _file(home), "controller": plan.controller, "retire": again}
+        raise Refused(printer.said(MARK_LEFT, filled)) from None
+    told(line)
+    copied = await asyncio.to_thread(init.mark_copied, home, written, "retire's")
+    await asyncio.to_thread(_keep, home, plan.controller, **{MARKED: True})
+    return copied
+
+
 async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:
     """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
     mark and its copy (J18) unless kept, each after the hold is read again (still), or run again the VMs listed; step 8
     for each VM on the list, the controller told (a failure said), and once the list is empty the tokens (9), the
     control VM (10) and standalone. Ended, its status J6's: 0 once all ran, 2 where a VM is left or a step refused."""
     import asyncio
-
-    from ..engine import init
 
     said: list[str] = []
 
@@ -530,15 +559,7 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
         kept = await asyncio.to_thread(_kept, home, plan.controller)
         if not kept.get(MARKED):
             await (held.still() if fresh else _unappeared(plan, over))
-            try:
-                line, written = await admin.unnamed(marks.Mark(plan.fleet, plan.controller))
-            except Refused as refused:
-                why = one_line(refused.sentence, 300).removeprefix("error: ")
-                filled = {"why": why, "file": file, "controller": plan.controller, "retire": RETIRE}
-                raise Refused(printer.said(MARK_LEFT, filled)) from None
-            told(line)
-            said.extend(await asyncio.to_thread(init.mark_copied, home, written, "retire's"))
-            await asyncio.to_thread(_keep, home, plan.controller, **{MARKED: True})
+            said.extend(await unmarked(home, plan, admin, told))
         key = ssh_keys.parsed(plan.key)
         if key is None:
             raise Refused(UNKEYED.format(file=file, controller=plan.controller))
@@ -570,11 +591,11 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             await asyncio.to_thread(_keep, home, plan.controller, **{REMOVED: True})
         told(await over.standalone())
     except Refused as refused:
-        said.append(refused.sentence)
+        told(refused.sentence)
         return Ended(refused.status, tuple(said))
     except (ValueError, OSError) as error:
         why = one_line(str(error) if isinstance(error, ValueError) else error.strerror or str(error), 300)
-        said.append(printer.said(UNWRITTEN, {"file": file, "why": why.removeprefix("error: "), "retire": RETIRE}))
+        told(printer.said(UNWRITTEN, {"file": file, "why": why.removeprefix("error: "), "retire": RETIRE}))
         return Ended(EXITS["failed"], tuple(said))
     told(DONE.format(controller=plan.controller))
     return Ended(EXITS["done"], tuple(said))

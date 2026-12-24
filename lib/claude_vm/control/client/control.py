@@ -29,15 +29,18 @@ REBOOT: Final = "reboot"
 APPROVAL: Final = "approval"
 APPROVE: Final = "approve"
 REPLACE: Final = "replace"
-FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT, APPROVAL)
+LIFT: Final = "lift"
+FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT, APPROVAL, LIFT)
 JOIN: Final = "join"
 UNLOCK: Final = "unlock"
 SYNC: Final = "sync"
 REVIEWED: Final = "reviewed"
 APP: Final = "app"
 TAKE: Final = "take"
-WORDS: Final = (UNLOCK, SYNC, REVIEWED, APP, TAKE)
+REKEY: Final = "rekey"
+WORDS: Final = (UNLOCK, SYNC, REVIEWED, APP, TAKE, REKEY)
 TAKE_HERE: Final = "error: take runs at the computer that handed the fleet over to the controller {controller}"
+REKEY_HERE: Final = "error: rekey runs at the computer whose retire of the controller {controller} owes it"
 ENDED_REVIEW: Final = "devices.reviewed"
 REVIEW_ENDED: Final = (
     "The controller {controller} answers every device again: the review its rebuild owed is ended. A device revoked or"
@@ -66,7 +69,15 @@ NAME: Final = re.compile(r"[a-z0-9]{1,40}")
 LINK: Final = re.compile(r"https://([a-z0-9][a-z0-9.-]{0,252})/join/([0-9a-f]{32})/#([A-Za-z0-9_-]{22})")
 HOST_KEY: Final = re.compile(r"ssh-ed25519 [A-Za-z0-9+/]{68}")
 JOINED_KINDS: Final = frozenset({"phone", "computer"})
-METHODS: Final = {UPDATE: "controller.update", REBOOT: "controller.reboot", ADD_DEVICE: "device.add"}
+METHODS: Final = {
+    UPDATE: "controller.update",
+    REBOOT: "controller.reboot",
+    ADD_DEVICE: "device.add",
+    LIFT: "retire.lift",
+}
+HOLDER: Final = "holder"
+LIFTED: Final = "The controller {controller}'s hold for the retire of {holder} is lifted: it starts jobs again."
+UNLIFTED: Final = "The controller {controller} is not held for a retire of {holder}: nothing was lifted."
 ENROL: Final = "device.enrol"
 KEYED: Final = frozenset({"agent", "editor"})
 POLL: Final = 3.0
@@ -117,7 +128,6 @@ MADE: Final = (
     "error: this fleet's controller {controller} is made already, and control makes a control VM only at a computer"
     " whose fleet names none: nothing was asked"
 )
-RETIRING: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 WAITS: Final = "Approval {approval} waits for a person on the controller {controller}'s page. Ctrl-C stops waiting."
 OPENED: Final = (
     "Approval {approval} waits for a person on the controller {controller}'s page, opened in this computer's browser"
@@ -298,9 +308,6 @@ def asked(
     being made already."""
     out, err = out or sys.stdout, err or sys.stderr
     named = {"controller": controller.controller}
-    if values.get("retire") is True:
-        print(RETIRING, file=err)
-        return EXITS["refused"]
     if any(values.get(name) not in (None, False, "") for name in MAKING):
         print(MADE.format(**named), file=err)
         return EXITS["refused"]
@@ -316,8 +323,8 @@ def asked(
     if values.get(APPROVE) and values.get(ADD_DEVICE) != "agent":
         print(UNAPPROVED, file=err)
         return EXITS["refused"]
-    if given == [WORD] and values[WORD] == TAKE:
-        print(TAKE_HERE.format(**named), file=err)
+    if given == [WORD] and values[WORD] in (TAKE, REKEY):
+        print((TAKE_HERE if values[WORD] == TAKE else REKEY_HERE).format(**named), file=err)
         return EXITS["refused"]
     if given == [WORD] and values[WORD] == SYNC:
         return _synced(controller, control_dir, err)
@@ -338,7 +345,9 @@ def asked(
         print(HELD.format(path=controller.folder / state.EDITOR_KEY), file=err)
         return EXITS["refused"]
     params: dict[str, object] = {REQUEST_ID: secrets.token_hex(16)}
-    if word == UPDATE:
+    if word == LIFT:
+        params[HOLDER] = values[word]
+    elif word == UPDATE:
         params["version"] = values[word]
     elif word == ADD_DEVICE:
         params["kind"] = values[word]
@@ -357,6 +366,10 @@ def asked(
         return EXITS["failed"]
     if word == REBOOT:
         print(SAID.format(said=_field(answer, "said"), **named), file=out)
+        return EXITS["done"]
+    if word == LIFT:
+        lifted = isinstance(answer, Mapping) and answer.get(HOLDER) == values[word]
+        print((LIFTED if lifted else UNLIFTED).format(holder=values[word], **named), file=out)
         return EXITS["done"]
     return _added(acting, str(values[word]), answer, out, err, params.get("name"))
 
@@ -447,28 +460,10 @@ def _refused(answered: transport.Answered, named: Mapping[str, str], err: IO[str
 def _unlock(
     controller: state.Controller, control_dir: Path, opened: Opened, read: Read, out: IO[str], err: IO[str]
 ) -> int:
-    from claude_vm.fleet import vaultkey
-
     named = {"controller": controller.controller}
-    try:
-        vaultkey.undumpable()
-    except vaultkey.Failed as failed:
-        print(failed, file=err)
-        return EXITS["refused"]
-    try:
-        secret = read()
-    except UnicodeDecodeError:
-        print(NOT_TEXT, file=err)
-        return EXITS["refused"]
-    except KeyboardInterrupt:
-        print(UNASKED, file=err)
-        return EXITS["cancelled"]
-    if secret is None:
-        print(NO_TERMINAL, file=err)
-        return EXITS["refused"]
-    if not secret:
-        print(EMPTY, file=err)
-        return EXITS["refused"]
+    secret = passphrase(read, err)
+    if isinstance(secret, int):
+        return secret
     try:
         session = opened(controller, control_dir)
     except KeyboardInterrupt:
@@ -532,6 +527,34 @@ def _input(controller: state.Controller, control_dir: Path) -> transport.Session
     """A session on the bridge's input channel, the key holder's, on the master made sure of: no hello there."""
     transport.master(controller, control_dir)
     return transport.Session.open(controller, control_dir, channel=INPUT)
+
+
+def passphrase(read: Read, err: IO[str], none: str = NO_TERMINAL) -> str | int:
+    """The controller's passphrase read by read once this process dumps no core (vaultkey.undumpable): the text, or the
+    exit status where it is not, said to err (not UTF-8, a Ctrl-C, none where standard input is none, nothing typed);
+    unlock's and control rekey's (card L25c)."""
+    from claude_vm.fleet import vaultkey
+
+    try:
+        vaultkey.undumpable()
+    except vaultkey.Failed as failed:
+        print(failed, file=err)
+        return EXITS["refused"]
+    try:
+        secret = read()
+    except UnicodeDecodeError:
+        print(NOT_TEXT, file=err)
+        return EXITS["refused"]
+    except KeyboardInterrupt:
+        print(UNASKED, file=err)
+        return EXITS["cancelled"]
+    if secret is None:
+        print(none, file=err)
+        return EXITS["refused"]
+    if not secret:
+        print(EMPTY, file=err)
+        return EXITS["refused"]
+    return secret
 
 
 def _hidden(prompt: str = PROMPT) -> str | None:

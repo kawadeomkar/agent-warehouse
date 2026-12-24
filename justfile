@@ -92,7 +92,7 @@ live_state := if LIVE_DIR == '' { '' } else { absolute_path(LIVE_DIR) / stamp }
 scenario_roles := 'common vscode_server dev_tools tailscale'
 # Every Molecule scenario, the longest first, as test --jobs starts them, so that the short ones fill in beside it:
 # their order of time on CI's runners (2026-11). test_justfile.py holds it to the scenarios.
-molecule_order := 'system marker controller keeper account job tailscale common dev_tools vscode_server'
+molecule_order := 'system marker controller on keeper account job tailscale common dev_tools vscode_server'
 # Hooks lint already runs itself, so its hooks part skips them, the
 # production-profile ansible-lint, ruff and tools/comments never running a second time
 # (ruff-format even rewriting files). gitleaks is in it because its hook scans
@@ -238,7 +238,7 @@ lint ALL_HOOKS='' *PARTS:
 [arg('JOBS', long='jobs', pattern='[1-9]?', help="Run the Molecule scenarios this many at a time, the longest first, each one's whole output in a log of its own and a line as each ends; one at a time without it, as their images share one disk (just test molecule --jobs 4)")]
 [arg('ROLES', long='role', pattern='[a-z_,]*', help="Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,tailscale)")]
 [arg('SHARD', long='shard', pattern='([1-9][0-9]*/[1-9][0-9]*)?', help='Only the I-th of N shards of the unit tests, or of the engine part alone, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3, just test engine --shard 1/2)')]
-[arg('PARTS', pattern='unit|engine|molecule|role|system|marker|keeper|account|job|controller', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py and the add-on's test_control_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, system, marker, keeper, account, job, controller), role (the roles' own scenarios), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child), marker (the new engine's adoption marker, its helper's verbs run as root in a Docker container), keeper (the add-on's keeper of Claude's sign-in in a transient unit, its helper's verbs run as root in a Docker container that boots systemd), job (the add-on's job unit, two jobs started by the service's starter in a Docker container that boots systemd), controller (the add-on's controller role, converged in a Docker container that boots systemd, its units, sshd and updater checked live)")]
+[arg('PARTS', pattern='unit|engine|molecule|role|system|marker|keeper|account|job|controller|on', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py and the add-on's test_control_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, system, marker, keeper, account, job, controller, on), role (the roles' own scenarios), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child), marker (the new engine's adoption marker, its helper's verbs run as root in a Docker container), keeper (the add-on's keeper of Claude's sign-in in a transient unit, its helper's verbs run as root in a Docker container that boots systemd), job (the add-on's job unit, two jobs started by the service's starter in a Docker container that boots systemd), controller (the add-on's controller role, converged in a Docker container that boots systemd, its units, sshd and updater checked live), on (aw control --on run whole at a pseudo-terminal from a Docker container standing in for the computer, the controller installed on another and three adopted machines handed over to it, one of them off and one refusing the controller's login, both finished by the run again)")]
 [doc('Lint, then every test: unit and Molecule (the local quality gate)')]
 [group('develop')]
 [no-exit-message]
@@ -278,13 +278,13 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
       done
       set -- role
     fi
-    if [ "$#" -eq 0 ]; then name=test lint=yes; set -- unit role system marker keeper account job controller; else name="test-$(IFS=-; printf %s "$*")" lint=; fi
+    if [ "$#" -eq 0 ]; then name=test lint=yes; set -- unit role system marker keeper account job controller on; else name="test-$(IFS=-; printf %s "$*")" lint=; fi
     # The short set lints first, as the gate does.
     [ -z "$short" ] || lint=yes
     parts=" $* "
-    case "$parts" in *" molecule "*) parts="$parts role system marker keeper account job controller " ;; esac
+    case "$parts" in *" molecule "*) parts="$parts role system marker keeper account job controller on " ;; esac
     runs() { case "$parts" in *" $1 "*) ;; *) return 1 ;; esac; }
-    if [ -n "$jobs" ] && ! runs role && ! runs system && ! runs marker && ! runs keeper && ! runs account && ! runs job && ! runs controller; then
+    if [ -n "$jobs" ] && ! runs role && ! runs system && ! runs marker && ! runs keeper && ! runs account && ! runs job && ! runs controller && ! runs on; then
       echo "error: --jobs runs Molecule scenarios side by side, and unit has none: just test molecule --jobs $jobs" >&2
       exit 1
     fi
@@ -305,6 +305,7 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
         account) part=account ;;
         job) part=job ;;
         controller) part=controller ;;
+        on) part=on ;;
         *) part=role; case " $chosen " in *" $scenario "*) ;; *) continue ;; esac ;;
         esac
         if runs "$part"; then lanes="$lanes $scenario"; fi
@@ -325,7 +326,7 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
     if [ -z {{ quote(live_run) }} ]; then
       stages=
       [ -z "$lint" ] || stages=lint
-      for part in unit engine short role system marker keeper account job controller; do
+      for part in unit engine short role system marker keeper account job controller on; do
         if runs "$part" && { [ -z "$lanes" ] || [ "$part" = unit ] || [ "$part" = engine ]; }; then stages="$stages $part"; fi
       done
       [ -z "$lanes" ] || stages="$stages molecule"
@@ -385,6 +386,9 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
     fi
     if runs controller; then
       part controller --step controller --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s controller
+    fi
+    if runs on; then
+      part on --step on --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s on
     fi
 
 # The wiki in docs/ (docs/development/docs.md). Its reference pages are

@@ -79,6 +79,7 @@ SAMPLES = {
     "setting_name": "vm_cores",
     "job_id": "0123456789abcdef",
     "approval_id": "0123456789abcdef0123456789abcdef",
+    "device_name": "computer3f9a0c1e",
     "editor": "zed",
     "verb": "deploy",
     "text": "two words",
