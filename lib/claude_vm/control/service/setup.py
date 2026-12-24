@@ -32,6 +32,7 @@ UNSET: Final = "secret.unset"
 INTERNAL: Final = "internal"
 API_KEY: Final = "anthropic_api_key"
 GITHUB: Final = "github"
+SIGN_IN: Final = "signin"
 CLAUDE: Final = "claude"
 DEFAULTS: Final = "defaults"
 NOTIFICATIONS: Final = "notifications"
@@ -124,7 +125,7 @@ TASK_LIST: Final = (
                 "How",
                 (
                     Choice(
-                        "signin",
+                        SIGN_IN,
                         "Sign the controller in to GitHub as you",
                         "Your login stays on the controller, renewed there; each VM gets a token of at most eight "
                         "hours.",
@@ -137,7 +138,7 @@ TASK_LIST: Final = (
                     ),
                     Choice("public", "Skip: public repositories only", "VMs clone public repositories alone."),
                 ),
-                default="signin",
+                default=SIGN_IN,
             ),
         ),
     ),
@@ -216,7 +217,7 @@ FORMS: Final = frozenset(field.name for task in TASK_LIST if not task.rows for f
 ROWS: Final = tuple(field.name for task in TASK_LIST if task.rows for field in task.fields)
 
 WANTED: Final = {
-    (GITHUB, "signin"): (GITHUB_LOGIN, Status.IN_PROGRESS, WAITING_LOGIN),
+    (GITHUB, SIGN_IN): (GITHUB_LOGIN, Status.IN_PROGRESS, WAITING_LOGIN),
     (GITHUB, "app"): (GITHUB_APP_ID, Status.IN_PROGRESS, WAITING_APP),
     (CLAUDE, "key"): (API_KEY, Status.PROBLEM, NO_KEY),
 }
@@ -418,6 +419,11 @@ class Setup:
         except Exception:
             outcome = INTERNAL
         await self.act(caller, REMOVE, outcome, name)
+
+
+def github_way(connection: sqlite3.Connection) -> str | None:
+    """The way setup's GitHub task was answered (SIGN_IN, app or public), None where it was not."""
+    return _kept(connection).get(GITHUB, {}).get("way")
 
 
 def _kept(connection: sqlite3.Connection) -> dict[str, dict[str, str]]:

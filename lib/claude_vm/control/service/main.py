@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.attention import Attention
     from claude_vm.control.service.audit import Trail
     from claude_vm.control.service.health import Health
-    from claude_vm.control.service.holder import Holder
+    from claude_vm.control.service.holder import Holder, Names
     from claude_vm.control.service.jobs import Jobs, Plan, Starter
     from claude_vm.control.service.keyfiles import Ending, Keyfiles, Left, Send
     from claude_vm.control.service.notices import Notices
@@ -178,9 +178,9 @@ def _fault(where: str) -> Callable[..., None]:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
-    renewal's facts; its layer, own rows and folder; a host's seed route; a machine's address, place and whether it is
-    held, None where unknown, with no wait; a take kept (took), dropped (untook), read back (taken_kept); a computer's
-    machines.yml made its copy (relist); and changed, which suspends until the fleet may have changed since last."""
+    renewal's facts and use (github_auth); its layer, own rows and folder; a host's seed route; a machine's address,
+    place and whether it is held, None where unknown, with no wait; a take kept (took), dropped (untook), read back
+    (taken_kept); a computer's machines.yml made its copy (relist); changed, which waits for a change since last."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -197,6 +197,8 @@ class Fleet(Protocol):
     async def minted(self) -> Sequence[str] | None: ...
 
     async def renewing(self) -> Facts: ...
+
+    async def github_auth(self) -> bool: ...
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]: ...
 
@@ -271,6 +273,9 @@ class Unopened:
         from claude_vm.control.job import github
 
         return github.UNREAD
+
+    async def github_auth(self) -> bool:
+        return True
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         from claude_vm.control import layer
@@ -920,18 +925,43 @@ def renewal(fleet: Fleet) -> Plan:
     return dataclasses.replace(github.PLAN, inputs=facts)
 
 
+def renews(github_auth: bool, way: str | None, held: Names | None) -> bool:
+    """Whether the renewal's row is kept (§16.11): the fleet signs gh in (github_auth) and a login is kept, or setup's
+    GitHub way (way) is the sign-in that keeps one, or what the key holder keeps (held) cannot be read."""
+    from claude_vm.control.keys.store import GITHUB_LOGIN
+    from claude_vm.control.service import setup
+
+    return github_auth and (way == setup.SIGN_IN or held is None or GITHUB_LOGIN in held.kept)
+
+
+async def _renewing(made: Parts) -> bool:
+    from claude_vm.control.service import setup
+
+    if not await made.fleet.github_auth():
+        return False
+    way = await made.store.read(setup.github_way)
+    try:
+        held = await made.keys.held()
+    except Exception:
+        held = None
+    return renews(True, way, held)
+
+
 async def rows(made: Parts) -> list[str]:
     """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
-    read, the renewal's, and the status read's and each host's images' where there is a host, none where there is not;
-    with the machines the App mints for read, a mint's for each and none for a machine gone. The names put."""
+    read, the renewal's where it can succeed (renews, else it is dropped), and the status read's and each host's
+    images' where there is a host, none where there is not; with the machines the App mints for read, a mint's for each
+    and none for a machine gone. The names put."""
     from claude_vm.control.job import github, github_app, images, status_read
 
     scheduler, now = made.scheduler, made.scheduler.clock()
     put: list[str] = []
     hosts = await made.fleet.hosts()
-    if hosts is not None:
+    if hosts is not None and await _renewing(made):
         if await scheduler.keep(github.ROW, names.RENEW_GITHUB, {}, due_at=now, period=github.PERIOD):
             put.append(github.ROW)
+    elif hosts is not None:
+        await scheduler.remove(github.ROW)
     if hosts:
         if await status_read.put(scheduler, now):
             put.append(status_read.ROW)
