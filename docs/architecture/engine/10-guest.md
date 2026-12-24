@@ -123,19 +123,35 @@ run. On a VM the line is `restrict`, its shell refusing a command after the host
 /usr/bin/python3 -I -B /usr/local/lib/agent-warehouse/helper probe <account> <folder>` (`vm_line`), which the one
 sudoers rule `sudoers()` allows in plain words, no digest. Either probe is the held one,
 `lib/claude_vm/guest/helper/held.py`: the account and the folder from its words, every path fixed there as status's
-own defaults (`hold`), and from its input only `TAKEN`'s seven - booleans, a timeout of 1 to 20, at most 64 public
-keys of any type status lists (`KEY_TYPE`, `guest/keys.py`'s), apt's cached answer and Remote Control's unit by the
-name the settings give, held to a unit name's pattern (`UNIT_NAME`) and only read - anything else refused before
+own defaults (`hold`), and from its input only `TAKEN`'s nine - booleans, a timeout of 1 to 20, at most 64 public
+keys of any type status lists (`KEY_TYPE`, `guest/keys.py`'s) for the list and as many for the controllers (card J13a),
+apt's cached answer, Remote Control's unit by the name the settings give, held to a unit name's pattern (`UNIT_NAME`)
+and only read, and the read job's `read`: the fleet's ID, the controllers' and their probe keys (card L84) - anything
+else refused before
 anything is read, in one line and exit status 2, so the key reads no file its words and input do not name. The pinned
 script reads its input inside that refusal (`held.run`), under an alarm of `INSTALLED_SECONDS`, and the probe's run is
 under one of `RUN_MOST`, past its longest read. The installed program takes the probe's two words alone as the held
 probe (`HELD_ARGV`), and reads what comes before its frame within `BEFORE_MOST` and the frame within `ENTRY_MOST`, under
 an alarm of `INSTALLED_SECONDS`. `status/reach.py` sends a reader's machine `ssh -T` with no command, its input
-`reader.sent(...)`: the pinned script framed by its length then the seven inputs, or the installed program's frame of
-them. Writing a release's new digest into an adopted machine's line at that machine's first deploy after it is L20's,
-not built yet; until then the gate refuses the newer probe, and status says one line, `not read: the read job's key on
+`reader.sent(...)`: the pinned script framed by its length then the nine inputs, or the installed program's frame of
+them. A controller writes an adopted machine's line on the person's account at its proof in the hand-over, and again
+at each configure it runs (card L84, [§16.11](11-control.md)): `keylines.add_reader` sends `keylines-add` with `reader`
+true, which takes only the line `adopted_line` writes for the account asked: the gate's own text (its digest held
+with the pins taken out, `GATE`), the product's comment after the key. It holds the line where it is the first of its
+key's lines sshd reads; else it takes the key's other lines out of the first file and appends it there, saying how many
+of those were no read job's line (`narrowed`, an owner's change, which the proof and configure say); a copy commented
+out is the owner's no. A release, and a hand-over undone after the proof (`adopted.Over.undo`), take it out by its
+comment (`keylines.read_lines`). Status names none of them among the keys no list names by its key and shape, never
+its comment: a line whose key is a probe key the fleet's record keeps of its controller or an active one
+(`records.Controller.reader`, kept from the store step's answer, `bootstrap.probe_line`), in the exact shape the helper
+takes (`keylines_read.read_line`, the pins alone varying), naming that fleet and controller; any other line that copies
+its comment is named (`status_probe.authorized`). The keys are read, held or not, only where status asks them (its
+access section). An account or folder the gate's words refuse (root, a word not plain)
+is no machine to read: the proof and configure say so and hand it over, or leave it, unread. Until a machine's next deploy at the
+controller the gate refuses a newer probe, and status says one line, `not read: the read job's key on
 <name> pins another release's probe`, naming `aw deploy <name>` (`status/model.py`'s `UNPINNED`). `tests/unit/test_aw_guest_reader.py` holds the gate's exit paths, the held
-probe's refusals, the lines and the reach; `test_aw_guest_helper.py` the installed program's bound and limit.
+probe's refusals, the lines and the reach; `test_aw_guest_helper.py` the installed program's bound and limit;
+`test_aw_keylines.py` the line's add and its finding for a release.
 
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
 way the engine sends a program to a machine: it sends the script, or, where the run's `Installed` is usable, runs
@@ -920,7 +936,7 @@ context's `root` is it, so Tailscale's sign-in and the keeper's unit go as `aw-a
 went before, so that a drop that stops keeps the marker and is said as a failed step; it does so on a machine no longer
 opted in too, where its `/etc/passwd` line, read as the person, has the product's GECOS or cannot be read; where there
 is none, or an `aw-auto` the product did not make, it says nothing and leaves it, and its question names the account
-only on an opted machine or where that read finds the product's or fails (`release._account_made`,
+only on an opted machine or where that read finds the product's or fails (`release.account_made`,
 `release._automation`, `release.account_dropped`). The helper's verbs, in `lib/claude_vm/guest/helper/account.py`, run
 as root and refuse any other caller (`not-root`), and an account named `aw-auto` whose GECOS is not `agent-warehouse
 automation` is not the product's and is refused by name by every verb (`not-the-product-s`), which a release on an opted
@@ -987,7 +1003,17 @@ processes cannot be seen (`unseen`: no `CAP_SYS_PTRACE` in its effective set, un
 called over ssh, no line of `ss`'s held by its own sshd). So a take-over never stops at a login it could not see or end,
 and never ends another's. What a login started outside its id is not ended: a unit started through `systemd-run` and a
 service. A login logind gave no session of its own (its sshd started by hand from another's login) is ended by its id
-alone, and the other's session is never touched. `account-drop` removes it whole: never from its own session
+alone, and the other's session is never touched. `sessions-end` (card L96), given fingerprints (`keys`), ends those
+keys' logins on the caller's own account, the one its login's `loginuid` names (which `sudo` keeps; none is `unowned`),
+the same way: the retire's on every adopted machine it takes, through the owner's account and the vault's `sudo`
+(`account.sessions`). There a login is often no key's: a login whose own sshd logged `Accepted password` or
+`Accepted keyboard-interactive` is told as no key's, and a logind session of another `SERVICE=` than `sshd` (a
+console's, a desktop's) is none to end; a login of another key, or of none, is never ended, and one whose key cannot be
+told still refuses the whole (`unlogged`), naming each such login, at most 8, by its connection's peer
+(`<address> port <n>`), else its logind session's scope, else its audit session id (review 741's L4): a certificate's,
+a gssapi or hostbased login, or one whose `Accepted` line the journal no longer holds, refuses every run until it is
+closed. A key passed as one part of several methods (`AuthenticationMethods`) is told
+by the line of the method that finished the login. `account-drop` removes it whole: never from its own session
 (`own-session`); first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts out every
 key, one outside the home too) and its keys emptied; then logind's sessions of it ended (`loginctl terminate-user`)
 where their scopes hold the account's processes alone, else its user manager stopped (`user@<uid>.service`) and its
@@ -1617,8 +1643,12 @@ unit loaded after it (`not_started`); any other failure says `systemd-run`'s own
 `plain_text`. The verb holds `out` open, reads the page and the page file's full page, and writes the record,
 `root:<group>` 0640: the run, the account, `started` (the time it was started), the deadline, the attempt's ID, the
 unit's invocation and the port read from the full page's `redirect_uri`, the page held to `claude.py`'s
-`PAGE_PATTERN` first, as `claude.pages` reads it. The record names no process: the attempt is named by its unit's name
-and invocation ID, which `signin-end` stops it by. The keeper's `Signin` is a `Held`, with the unit and the invocation.
+`PAGE_PATTERN` first, as `claude.pages` reads it. A start that fails once its unit is made (its pages' read, its
+record's write) stops that unit (`_stopped`) and fails, and one whose answer cannot then be given, its asker gone (a job
+killed while claude came up: X5's case 5b), stops it too and fails (`_unanswered`), which nothing else would end before
+its `RuntimeMaxSec`; a start that meets an earlier attempt's unit still waiting, its run gone (a
+controller's job whose process has ended), ends it first, as above (card L92). The record names no process: the attempt
+is named by its unit's name and invocation ID, which `signin-end` stops it by. The keeper's `Signin` is a `Held`, with the unit and the invocation.
 `complete` hands the code to `UNIT_WRITER`, run as root with the code on its standard input (never through the helper):
 it opens `out` first, then `in` without following a link and never creating a file, refuses anything there but a pipe,
 a record of another ID (4) or invocation (3), a unit not active, and a pipe that is not claude's input

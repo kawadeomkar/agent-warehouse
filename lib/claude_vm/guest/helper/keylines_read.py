@@ -36,6 +36,12 @@ OTHER = "not-a-regular-file"
 UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 COMMENT = re.compile(f"agent-warehouse:fleet=({UUID}):controller=({UUID})")
 TOKENS = re.compile(r"%(.?)", re.S)
+READER = re.compile(
+    r'restrict,command="exec /usr/bin/python3 -I -B -c \'([^\'\n]{1,8192})\''
+    r' ([a-z_][a-z0-9_-]{0,31}) (/[A-Za-z0-9._/-]{0,255})"'
+)
+PINS = re.compile(r'\[\\"[0-9a-f]{64}\\"(?:,\\"[0-9a-f]{64}\\")?\]')
+GATE = "f83e51b0c15af78d7d07696a43fbe4ce9859f617d3567efe8e0d9b467ee74d28"
 
 # §16.10
 RSA_SHA2 = frozenset({"rsa-sha2-256", "rsa-sha2-512"})
@@ -71,6 +77,24 @@ def parsed(line: str) -> tuple[bytes, bool, str] | None:
         if found is not None and blob is not None:
             return blob, options, text[found.end() :].strip(" \t")
     return None
+
+
+def read_line(line: str, account: str, key: tuple[bytes, bool, str] | None) -> bool:
+    """Whether line is the read job's on account (card L84): restrict and the gate forced (READER), its text
+    guest/reader.py's own (GATE, its digest with its one or two pins, PINS, taken out), with account and an absolute
+    folder as its words, then one key and the product's comment, spaced as guest/reader.py writes it."""
+    parts = line.split(" ")
+    if len(parts) < 4:
+        return False
+    head, kind, data, comment = " ".join(parts[:-3]), *parts[-3:]
+    found = READER.fullmatch(head)
+    bare = parsed(f"{kind} {data}") if found is not None else None
+    if found is None or bare is None or key is None or not key[1] or bare[0] != key[0]:
+        return False
+    gate, words = found.group(1), (found.group(2), found.group(3))
+    if len(PINS.findall(gate)) != 1 or hashlib.sha256(PINS.sub("[]", gate).encode()).hexdigest() != GATE:
+        return False
+    return words[0] == account and ".." not in words[1].split("/") and bool(COMMENT.fullmatch(comment))
 
 
 def fingerprint(blob: bytes) -> str:
@@ -204,19 +228,22 @@ def opened(
         os.close(folder)
 
 
-def _keys(data: bytes) -> list[tuple[int, str, bool, str] | None]:
-    """Each line of data: its key's fingerprint, whether options stand before it, and its comment; None for a line
-    that holds no key."""
-    found: list[tuple[int, str, bool, str] | None] = []
+def _keys(data: bytes, account: str) -> list[tuple[int, str, bool, str, bool] | None]:
+    """Each line of data: its key's fingerprint, whether options stand before it, its comment and whether it is the
+    read job's line on account (read_line); None for a line that holds no key."""
+    found: list[tuple[int, str, bool, str, bool] | None] = []
     for number, line in enumerate(lines_of(data), 1):
-        key = parsed(line.decode("utf-8", "surrogateescape"))
-        found.append(None if key is None else (number, fingerprint(key[0]), key[1], key[2]))
+        text = line.decode("utf-8", "surrogateescape")
+        key = parsed(text)
+        reads = key is not None and read_line(text.rstrip("\r\n"), account, key)
+        found.append(None if key is None else (number, fingerprint(key[0]), key[1], key[2], reads))
     return found
 
 
-def listed(word: str, home: str, account: str) -> dict[str, object]:
+def listed(word: str, home: str, account: str, reads: bool = False) -> dict[str, object]:
     """The file a word of AuthorizedKeysFile names: absent; refused, and why; or read, whether it is the account's
-    own, and each key line by its number, fingerprint, options and the IDs its comment names in the product's form."""
+    own, and each key line by its number, fingerprint, options, the IDs its comment names in the product's form and,
+    with reads (status's), whether it is the read job's line on account (read_line)."""
 
     def listing(folder: int, base: str) -> dict[str, object]:
         found = read(folder, base)
@@ -224,9 +251,9 @@ def listed(word: str, home: str, account: str) -> dict[str, object]:
             return {"state": "refused", "why": found}
         seen, data = found
         lines = []
-        for each in _keys(data):
+        for each in _keys(data, account):
             if each is not None:
-                number, printed, options, comment = each
+                number, printed, options, comment, read_job = each
                 named = COMMENT.fullmatch(comment)
                 fleet, controller = named.groups() if named else (None, None)
                 lines.append(
@@ -236,6 +263,7 @@ def listed(word: str, home: str, account: str) -> dict[str, object]:
                         "options": options,
                         "fleet": fleet,
                         "controller": controller,
+                        **({"read": read_job} if reads else {}),
                     }
                 )
         return {"state": "read", "account": seen.st_uid == os.getuid(), "lines": lines}

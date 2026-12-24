@@ -500,8 +500,9 @@ def test_swapped_and_dropped_through_the_helper_and_a_typed_name_says_what_root_
 # ---------------------------------------------------------------- the controller writes no marker ----
 
 CONTROL = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "control"
-# Modules of control/ that run at the person's computer, where its hand-over's compare-and-write may stand (card L20b).
-AT_THE_COMPUTER: frozenset[str] = frozenset({"control/adopted.py"})
+# Modules of control/ that run at the person's computer, where its hand-over's compare-and-write may stand (card L20b),
+# and the retire's rewrite of a machine's marker to none, after a take-over too, which writes no marker (card L25e).
+AT_THE_COMPUTER: frozenset[str] = frozenset({"control/adopted.py", "control/retire_machines.py"})
 # Modules of control/ that may import the hand-over, and so reach its swap (review 617's M3): card L20f's two, and
 # card L44b's adoption at a client.
 ADOPTED_BY: frozenset[str] = frozenset(

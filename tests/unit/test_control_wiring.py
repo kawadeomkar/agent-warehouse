@@ -49,6 +49,7 @@ from claude_vm.control.service import (
     controller,
     controls,
     credentials,
+    holder,
     jobs,
     keyfiles,
     listing,
@@ -183,6 +184,7 @@ class Fleet:
         self.change = asyncio.Event()
         self.waited = 0
         self.untaken: list[str] = []
+        self.signing = True
 
     async def hosts(self) -> Sequence[str] | None:
         return self.hosted
@@ -211,6 +213,9 @@ class Fleet:
         # test: one VM read twice (review 642's L2), its identity handed once
         twice = (("beta", ALIAS, None), ("gamma", ALIAS, None))
         return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)), *twice))
+
+    async def github_auth(self) -> bool:
+        return self.signing
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         return layer.of(None, kept)
@@ -877,8 +882,9 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     renewal's and the export's alone, and each minted machine's, two machines alike but for their last letter each its
     own. At each change of the fleet after: a host's status read, build and collection rows put, due now, their due
     times kept where nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its
-    row; an empty fleet again drops the hosts' rows. The repair the newest build of a host said is on the attention
-    list. Keeping the saves' keys makes the export's row due now."""
+    row; an empty fleet again drops the hosts' rows, and one that signs gh in nowhere the renewal's (X5), which comes
+    back as it signs gh in again, and goes where setup's GitHub way keeps no login. The repair the newest build of a
+    host said is on the attention list. Keeping the saves' keys makes the export's row due now."""
     fleet, sent = Fleet(), list[keyfiles.Files]()
     fleet.hosted, fleet.minting = [], [IDENTITY, OTHER]
     units = Units(short, Keyholder(), job.WORK)
@@ -932,6 +938,23 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         fleet.hosted = []
         await _changed(fleet)
         emptied = await _schedules(made)
+        fleet.signing = False
+        await _changed(fleet)
+        unsigned = await _schedules(made)
+        fleet.signing = True
+        await _changed(fleet)
+        signed = await _schedules(made)
+        ways = []
+
+        async def unkept() -> holder.Names:
+            return holder.Names(frozenset())
+
+        monkeypatch.setattr(made.keys, "held", unkept)
+        for way in ("app", setup.SIGN_IN):
+            answer = json.dumps({"answers": {"way": way}, "by": ""})
+            await made.store.write(functools.partial(setup._keep, setup.GITHUB, answer, 1))
+            await _changed(fleet)
+            ways.append(await _schedules(made))
         later = made.scheduler.clock() + backup.PERIOD
         query = "UPDATE schedules SET due_at = ? WHERE name = ?"
         await made.store.write(lambda connection: connection.execute(query, (later, backup.ROW)))
@@ -968,10 +991,44 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     assert sorted(empty) == sorted([renewal, exported, swept, *minted])
     assert sorted(first) == sorted(named) == sorted([*hosts, *minted])
     assert sorted(kept) == sorted(hosts) and sorted(emptied) == sorted([renewal, exported, swept])
+    # test: X5's item 8, a fleet with github_auth: false keeps no renewal, which would fail at each period
+    assert sorted(unsigned) == sorted([exported, swept])
+    # test: review 735's L3 and M3: github_auth on again puts the renewal back; setup's App way with no login kept
+    # drops it, its sign-in way keeps it
+    assert sorted(signed) == sorted(ways[1]) == sorted([renewal, exported, swept])
+    assert sorted(ways[0]) == sorted([exported, swept])
     assert len(mint) <= 32 and mint.startswith(main.MINT_ROW) and mint != other
     repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
     assert repairs == [("lab", "aw x")]
     assert isinstance(sweep_said, dict) and sweep_said["folded"] == 0 and healthy["swept"] == sweep_said
+
+
+LOGIN = holder.Names(frozenset({"github_login"}))
+NONE_KEPT = holder.Names(frozenset({"tailscale_auth_key"}))
+
+
+# test: review 735's M3, a renewal row only where it can succeed: a case per way of setup's GitHub task
+@pytest.mark.parametrize(
+    ("github_auth", "way", "held", "kept"),
+    [
+        (True, setup.SIGN_IN, NONE_KEPT, True),
+        (True, "app", NONE_KEPT, False),
+        (True, "public", NONE_KEPT, False),
+        (True, None, NONE_KEPT, False),
+        (True, "app", LOGIN, True),
+        (True, "public", LOGIN, True),
+        (True, None, LOGIN, True),
+        (True, "public", None, True),
+        (False, setup.SIGN_IN, LOGIN, False),
+    ],
+)
+def test_the_renewal_s_row_is_kept_only_where_a_login_is_kept_or_setup_signs_one_in(
+    github_auth: bool, way: str | None, held: holder.Names | None, kept: bool
+) -> None:
+    """A login kept, or setup's sign-in way that keeps one, or a key holder that cannot say (sealed) keeps the row; the
+    App's way and the public one keep none of the owner's login, nor does a task left unanswered; github_auth off
+    keeps none whatever (X5)."""
+    assert main.renews(github_auth, way, held) is kept
 
 
 class Restless(Fleet):

@@ -1,7 +1,8 @@
 """The kinds names.SCAN_MACHINE and names.PROVE_MACHINE, the controller's two acts on an adopted machine in its
 hand-over (card L20f, docs/architecture/engine/11-control.md §16.11): the scan of its host keys at the address the
 controller's machines.yml gives, and the proof, its host key filed for the fleet key, a login as the account listed
-signing through the relay, J5's read of its marker and sudo -n true, nothing else."""
+signing through the relay, J5's read of its marker and sudo -n true, then the read job's line put on the person's
+account (card L84), nothing else."""
 
 from __future__ import annotations
 
@@ -53,16 +54,35 @@ UNFILED: Final = "the controller could not file {name}'s host key ({code})"
 UNREACHED: Final = "{name} was not reached as {user} with the fleet key ({why})"
 UNSUDO: Final = "{user} on {name} may not run sudo -n true ({why})"
 SAID: Final = "{name} answered to the fleet key as {user}, its marker read and sudo -n true run"
+LINED: Final = "; the read job's line {state} in {file} of {person}"
+DECLINED: Final = (
+    "; {file} of {person} holds a copy of the read job's line commented out, which is taken as the owner's no, so the"
+    " controller's status does not read it"
+)
+UNREAD: Final = "; the controller's status does not read {person} on {name}, so no read job's line is put on: {why}"
+NARROWED: Final = (
+    "; {count} other line(s) of its key there, not as the read job writes it (an owner's change), taken out"
+)
+UNRESOLVED: Final = "the controller could not read {name}'s settings, so its proof was not begun: {why}"
+UNLINED: Final = "the read job's line was not put on {person} on {name} ({why})"
+UNHANDED: Final = "the job was handed no record of the fleet or no own ID"
+NO_HOME: Final = "getent gave no home of {person}"
+READ_STATES: Final = {"added": "added", "held": "found as it stands"}
 
 
 @dataclass(frozen=True)
 class Listed:
-    """A listed machine as the controller's machines.yml gives it (opened.Opened.listed): name, address, user, port."""
+    """A listed machine as the controller's machines.yml gives it (opened.Opened.listed): name, address, user, port,
+    and the person's account and vm_projects_dir ("" where none given), the read job's line's words; why the
+    machine's settings could not be read, where they could not (unresolved)."""
 
     name: str
     address: str
     user: str
     port: int
+    person: str = ""
+    projects: str = ""
+    unresolved: str = ""
 
 
 def asked(arguments: Mapping[str, object], fields: tuple[str, ...] = SCAN_ASKED) -> str:
@@ -100,11 +120,14 @@ def placed(given: object) -> Listed:
 
     held = given if isinstance(given, Mapping) else {}
     words = [held.get(each) for each in PLACE_FIELDS[:3]]
-    port = held.get("port")
-    if not all(isinstance(each, str) and each for each in words) or type(port) is not int:
+    port, person, projects = held.get("port"), held.get("person"), held.get("projects", "")
+    if not all(isinstance(each, str) and each for each in [*words, person]) or type(port) is not int:
+        raise Refused(UNPLACED)
+    unresolved = held.get("unresolved", "")
+    if not isinstance(projects, str) or not isinstance(unresolved, str):
         raise Refused(UNPLACED)
     name, address, user = map(str, words)
-    return Listed(name, address, user, int(str(port)))
+    return Listed(name, address, user, int(str(port)), str(person), projects, unresolved)
 
 
 def _locks(arguments: Mapping[str, object]) -> jobs.Locks:
@@ -184,12 +207,73 @@ async def reached(ctx: Context, identity: str, place: Listed, key: str) -> tuple
     return run, target, env
 
 
+async def lined(ctx: Context, run: Job, target: runner.Target, env: Mapping[str, str], place: Listed) -> str:
+    """The read job's line (keylines.add_reader, the probe key's) put on place's person's account, through the account
+    proved's sudo where it is another (card L84), its folder vm_projects_dir else ~/projects of the person's home:
+    what the proof says of it; UNREAD where the gate cannot take the person or folder as its words (root among them);
+    Refused, UNLINED, where it was not put on, but the owner's no (DECLINED)."""
+    from claude_vm import sessions
+    from claude_vm.control import layer
+    from claude_vm.control.job.main import Refused
+    from claude_vm.control.keys import store
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.engine import configure
+    from claude_vm.fleet import record
+    from claude_vm.guest import keylines, reader
+    from claude_vm.guest import keys as ssh_keys
+    from claude_vm.ssh import runner
+    from claude_vm.text import one_line
+
+    person = place.person
+    if not person:
+        raise Refused(UNPLACED)
+    files = ctx.files or {}
+    own, text = files.get(layer.SELF), files.get(layer.RECORD)
+    try:
+        fleet = record.handed(text).fleet if isinstance(text, str) else ""
+    except record.Refused:
+        fleet = ""
+    if not (isinstance(own, str) and own and fleet):
+        raise Refused(UNLINED.format(person=person, name=place.name, why=UNHANDED))
+    try:
+        key = ssh_keys.parsed(await ctx.public(store.PROBE_KEY))
+    except Answered as refused:
+        raise Refused(UNLINED.format(person=person, name=place.name, why=refused.code)) from None
+    if key is None:
+        raise Refused(UNLINED.format(person=person, name=place.name, why="the key holder answered no public key"))
+    asked = ["getent", "passwd", person]
+    found = await runner.run(run, target, asked, b"", runner.Limits(seconds=SUDO_MOST), dict(env))
+    try:
+        home = configure.home_of(found.lines if isinstance(found, runner.Done) and found.status == 0 else (), person)
+    except ValueError:
+        raise Refused(UNLINED.format(person=person, name=place.name, why=NO_HOME.format(person=person))) from None
+    folder = sessions.projects_dir(place.projects, home)
+    why = reader.unreadable(person, folder)
+    if why:
+        return UNREAD.format(person=person, name=place.name, why=why)
+    other = "" if person == place.user else person
+    try:
+        added = await keylines.add_reader(
+            run, target, key, fleet=fleet, controller=own, folder=folder, env=env, person=other
+        )
+    except keylines.Refused as refused:
+        raise Refused(UNLINED.format(person=person, name=place.name, why=one_line(str(refused), 300))) from None
+    if isinstance(added, keylines.Added):
+        said = LINED.format(state=READ_STATES[added.state], file=added.file, person=person)
+        return said + (NARROWED.format(count=added.narrowed) if added.narrowed else "")
+    if isinstance(added, keylines.File) and added.state == "declined":
+        return DECLINED.format(file=added.file, person=person)
+    why = added.why if isinstance(added, keylines.NotReached) else keylines.unadded(added)
+    raise Refused(UNLINED.format(person=person, name=place.name, why=one_line(why, 300)))
+
+
 @dataclass(frozen=True)
 class Prove:
-    """The work of a proof: reach gives the machine as the job reaches it (reached); the key it filed is taken out
-    again where the proof fails (review 663's M3)."""
+    """The work of a proof: reach gives the machine as the job reaches it (reached), line puts the read job's line on
+    (lined); the key it filed is taken out again where the proof fails (review 663's M3)."""
 
     reach: Callable[[Context, str, Listed, str], Awaitable[tuple[Job, runner.Target, Mapping[str, str]]]] = reached
+    line: Callable[[Context, Job, runner.Target, Mapping[str, str], Listed], Awaitable[str]] = lined
 
     async def __call__(self, ctx: Context) -> str:
         import asyncio
@@ -199,21 +283,23 @@ class Prove:
 
         identity, key = asked(ctx.arguments, PROVE_ASKED), keyed(ctx.arguments)
         place = placed(ctx.arguments.get(PLACE))
+        if place.unresolved:
+            raise Refused(UNRESOLVED.format(name=place.name, why=place.unresolved))
         try:
             filed = await ctx.file(identity, key)
         except Answered as refused:
             raise Refused(filed_said(place.name, refused.code)) from None
         try:
-            await self._proved(ctx, identity, place, key)
+            said = await self._proved(ctx, identity, place, key)
         except BaseException:
             if filed:
                 with contextlib.suppress(Answered, OSError):
                     await asyncio.shield(ctx.unfile(identity))
             raise
-        ctx.emit(PROVED, identity, SAID.format(name=place.name, user=place.user))
+        ctx.emit(PROVED, identity, SAID.format(name=place.name, user=place.user) + said)
         return "succeeded"
 
-    async def _proved(self, ctx: Context, identity: str, place: Listed, key: str) -> None:
+    async def _proved(self, ctx: Context, identity: str, place: Listed, key: str) -> str:
         from claude_vm.control.job.main import Refused
         from claude_vm.guest import marker, remote
         from claude_vm.ssh import runner
@@ -228,6 +314,7 @@ class Prove:
         if not (isinstance(found, runner.Done) and found.status == 0):
             why = one_line(getattr(found, "said", "") or getattr(found, "why", "") or type(found).__name__, 300)
             raise Refused(UNSUDO.format(name=place.name, user=place.user, why=why))
+        return await self.line(ctx, run, target, env, place)
 
 
 def filed_said(name: str, code: str) -> str:

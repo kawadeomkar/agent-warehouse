@@ -71,6 +71,7 @@ RESTORE_FIELDS: Final = STORE_FIELDS | {
     "controller",
     "computer",
     "fleet",
+    "hosts",
 }
 SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
@@ -226,8 +227,8 @@ def restored(
     """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps none, opened by the
     passphrase before the export's service store is read (review 609's M2) and re-keyed (card L74); then as stored;
     then that store checked, and the request's device and recipient against it (restore.kept_for, card L73); the
-    service, stopped, given it cleared unless it keeps it already, the export's fleet's folder (card L78) and its own
-    ID beside it (card L72); then root's computer.keep; the tailnet step starts it once the old name is its."""
+    service, stopped, given it cleared unless it keeps it already, the export's fleet's folder (card L78), its own ID
+    (L72) and its VMs' host keys where none is filed (L90); then computer.keep; the tailnet step starts the service."""
     import subprocess
 
     from claude_vm.control import restore
@@ -236,7 +237,7 @@ def restored(
     from claude_vm.fleet import record
 
     passphrase, machine, secrets = _store_request({field: request.get(field) for field in STORE_FIELDS})
-    digest, head, device, controller, computer, folder = _restore_request(request, document, packed, fleet)
+    digest, head, device, controller, computer, hosts, folder = _restore_request(request, document, packed, fleet)
     run = run or subprocess.run
     status = _asked(ask, "status", {})
     marker = keys_folder / IMPORTED
@@ -269,13 +270,16 @@ def restored(
         _written(path, cleared, names.SERVICE)
     _fleet_written(path.parent, folder, keys_folder / FLEET_RESTORED, digest)
     _written(path.parent / record.SELF_FILE, f"{controller}\n".encode(), names.SERVICE)
+    filed = sum(_kept_host(ask, machine, hosts[machine]) for machine in sorted(hosts))
     _asked(ask, "computer.keep", {"device": device, "recipient": computer})
     slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
+    vms = "the export's VM" if len(hosts) == 1 else f"each of the export's {len(hosts)} VMs"
+    files = f"; the key holder files a host key for {vms}, {filed} filed now" if hosts else ""
     said = (
         f"The export's key holder's store is opened by its passphrase{slotted}, and the service's store is the"
         f" export's{' already' if taken else ''}, its page sessions cleared and a review of every device owed, and"
-        " beside it the fleet's folder the controller held; the key holder keeps this computer's key for the retire's"
-        " hand-back; the service starts once the tailnet gives the controller its old name."
+        f" beside it the fleet's folder the controller held{files}; the key holder keeps this computer's key for the"
+        " retire's hand-back; the service starts once the tailnet gives the controller its old name."
     )
     return {"ok": True, "said": said, "made": False, "slot": key, "public": public, "imported": not taken}
 
@@ -345,12 +349,18 @@ def imported(
         raise Unhanded(f"The export's files were not put in {root}: {type(error).__name__}.") from None
     _written(root / record.SELF_FILE, f"{controller}\n".encode(), account)
     _written(marker, f"{digest}\n".encode())
-    said = (
-        f"The controller imported the fleet {found.fleet}: its files in the service's state folder, {len(carried)}"
-        f" secrets in the key holder's store, {len(filed)} VMs' host keys filed for the fleet key and {hops} hosts' hop"
-        " keys kept."
-    )
-    return {"ok": True, "said": said, "imported": True}
+    return {"ok": True, "said": imported_said(found.fleet, len(carried), len(filed), hops), "imported": True}
+
+
+def imported_said(fleet: str, secrets: int, vms: int, hops: int) -> str:
+    """What the import step says of fleet: its files, then each count that is not nought, singular or plural by it."""
+    parts = ["its files in the service's state folder"]
+    parts += [f"{secrets} {'secret' if secrets == 1 else 'secrets'} in the key holder's store"] if secrets else []
+    vm, host = ("VM's" if vms == 1 else "VMs'"), ("host's" if hops == 1 else "hosts'")
+    parts += [f"{vms} {vm} host keys filed for the fleet key"] if vms else []
+    parts += [f"{hops} {host} hop keys kept"] if hops else []
+    listed = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+    return f"The controller imported the fleet {fleet}: {listed}."
 
 
 def _fleet_written(
@@ -456,6 +466,20 @@ def _filed(ask: Ask, machine: str, key: str) -> None:
         raise Unhanded(f"The key holder was not reached ({type(error).__name__}).") from None
 
 
+def _kept_host(ask: Ask, machine: str, key: str) -> bool:
+    """key filed for machine where the key holder files none for it, another it files left as it is (card L90): whether
+    it was filed now."""
+    try:
+        answer = ask("host.file", {"host": machine, "key": key})
+    except Refused as refused:
+        if refused.code == "host.differs":
+            return False
+        raise Unhanded(_refusal("key holder", "host.file", refused)) from None
+    except (OSError, ValueError) as error:
+        raise Unhanded(f"The key holder was not reached ({type(error).__name__}).") from None
+    return isinstance(answer, Mapping) and answer.get("filed") is True
+
+
 def _owned(folder: Path, account: str | None) -> None:
     """folder and everything in it given to account, where one is named and this is root."""
     import os
@@ -489,7 +513,7 @@ def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str |
 
 def _restore_request(
     request: Mapping[str, Any], document: bytes, packed: bytes, fleet: bytes
-) -> tuple[str, tuple[int, str], str, str, str, dict[str, bytes]]:
+) -> tuple[str, tuple[int, str], str, str, str, dict[str, str], dict[str, bytes]]:
     import re
 
     from claude_vm.control import restore
@@ -517,12 +541,19 @@ def _restore_request(
         raise Unhanded(UNRESTORED)
     if not (isinstance(computer, str) and RECIPIENT.fullmatch(computer)):
         raise Unhanded(UNRESTORED)
+    hosts = request.get("hosts")
+    if not (isinstance(hosts, dict) and all(isinstance(key, str) for key in hosts.values())):
+        raise Unhanded(UNRESTORED)
+    try:
+        export.vm_host_keys_member(hosts)
+    except ValueError:
+        raise Unhanded(UNRESTORED) from None
     try:
         folder = export.folder_read(fleet)
         restore.fleet_of(folder, controller)
     except (export.Refused, restore.Refused) as refused:
         raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
-    return digest, (seq, hashed), device, controller, computer, folder
+    return digest, (seq, hashed), device, controller, computer, hosts, folder
 
 
 def _unpacked(packed: bytes) -> bytearray:

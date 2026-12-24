@@ -119,6 +119,12 @@ SECOND: Final = (
     " Proxmox: no marker tells two copies apart, so each machine would have two drivers. A lost control VM is rebuilt"
     " from its export (control --rebuild) once it is stopped."
 )
+SECOND_ALONE: Final = (
+    "  Never start a second copy of the controller beside one that runs, from a backup or on another machine: no"
+    " marker tells two copies apart, so each machine would have two drivers. Nothing rebuilds a lost controller of a"
+    " fleet of machines alone: once it is stopped for good, init --import <export> --take-over gives the fleet back to"
+    " your computer from its last export, and control --retire then takes it off each machine."
+)
 PERSON: Final = (
     '  "Only a person" means a person at a terminal: what is asked at a terminal (a typed name, a yes, and an approval'
     " under approvals_cli: typed:) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot give,"
@@ -129,6 +135,11 @@ WEAKER: Final = (
     " this fleet's fields gets the machine changed with no yes, and a marker rolled back lets a computer that never"
     " learnt of the controller in."
 )
+WEAKER_ONE: Final = (
+    "  The adopted machine {names} is held by its marker, which its own root can write: a root that writes this"
+    " fleet's fields gets the machine changed with no yes, and a marker rolled back lets a computer that never learnt"
+    " of the controller in."
+)
 UNREACHED: Final = (
     "  At the last step each is handed over: the controller scans its host key at the address it will use and proves"
     " a login with the fleet key, your key adds the controller's line, and this computer writes its marker; one not"
@@ -136,6 +147,27 @@ UNREACHED: Final = (
     " of the fleet's that never learnt of the controller still changes it, and nothing it holds can tell it so: its"
     " record is brought up by the fleet's folder copied from a computer that has it, or by an init there that reads"
     " the pool's mark, which copies it in."
+)
+UNREACHED_ALONE: Final = (
+    "  At the last step each is handed over: the controller scans its host key at the address it will use and proves"
+    " a login with the fleet key, your key adds the controller's line, and this computer writes its marker; one not"
+    " reached stays on the hand-over's list, and this run again goes on from it. Until each is handed over, a computer"
+    " of the fleet's that never learnt of the controller still changes it, and nothing it holds can tell it so: its"
+    " record is brought up by the fleet's folder copied from a computer that has it."
+)
+REPROVED: Final = (
+    "  The rebuilt controller holds no host key of these machines, which no export carries, so at the last step each"
+    " is put on the hand-over's list, its key line and marker standing as they are: control reviewed, which ends the"
+    " devices' review, then goes on to prove each again from this computer, the controller scanning its host key at"
+    " the address it will use and proving a login with the fleet key; one not reached stays on the list, and control"
+    " run again goes on from it. Until each is proved again, the controller does not reach it."
+)
+REPROVED_ONE: Final = (
+    "  The rebuilt controller holds no host key of this machine, which no export carries, so at the last step it is"
+    " put on the hand-over's list, its key line and marker standing as they are: control reviewed, which ends the"
+    " devices' review, then goes on to prove it again from this computer, the controller scanning its host key at the"
+    " address it will use and proving a login with the fleet key; if it is not reached, it stays on the list, and"
+    " control run again goes on from it. Until it is proved again, the controller does not reach it."
 )
 LOOPBACK: Final = ("localhost", "localhost.localdomain")
 
@@ -149,11 +181,16 @@ class Reached(NamedTuple):
     port: int
 
 
-def said_plainly(adopted: Sequence[str] = (), rebuilding: bool = False) -> list[str]:
+def said_plainly(adopted: Sequence[str] = (), rebuilding: bool = False, hosted: bool = True) -> list[str]:
     """What a plan of control's says plainly: the second copy (point 21, left to a rebuild's own words where
-    rebuilding), the person (point 23) and, where the fleet has adopted machines, what is weaker on them (point 10)."""
-    names = ", ".join(adopted)
-    return [*(() if rebuilding else (SECOND,)), PERSON, *((WEAKER.format(names=names), UNREACHED) if adopted else ())]
+    rebuilding), the person (point 23) and, where the fleet has adopted machines, what is weaker on them (point 10),
+    one machine as one, a rebuild's proved again (REPROVED, card L99a); with no Proxmox host (hosted false), no pool's
+    mark, Proxmox or rebuild named (card L86)."""
+    weaker = (WEAKER if len(adopted) > 1 else WEAKER_ONE).format(names=", ".join(adopted))
+    reproved = REPROVED if len(adopted) > 1 else REPROVED_ONE
+    way = reproved if rebuilding else UNREACHED if hosted else UNREACHED_ALONE
+    told = (weaker, way) if adopted else ()
+    return [*(() if rebuilding else (SECOND if hosted else SECOND_ALONE,)), PERSON, *told]
 
 
 def _bare(name: str) -> str:
@@ -466,7 +503,8 @@ async def _body(
             hosts = HOSTS.format(hosts=", ".join(each.host for each in every))
             planned += b.handing_lines(hosts, signed.vms, signed.behind)
             adopted = signed.adopted
-        question = [*planned, *said_plainly(adopted), b.EXPORTING.format(target=target), INSTALL_ASK]
+        exporting = (b.EXPORTING if every else b.EXPORTING_ALONE).format(target=target)
+        question = [*planned, *said_plainly(adopted, hosted=bool(every)), exporting, INSTALL_ASK]
         if await ask.ask(ctx, "\n".join(question), "no", ("yes", "no")) != "yes":
             said.append(b.LEFT)
             return EXITS["refused"]
@@ -528,7 +566,7 @@ async def _made(
     if refused:
         said.append(refused)
         return _open(said, machine, made, EXITS["failed"])
-    typed = await b._passphrase(ctx)
+    typed = await b._passphrase(ctx, b.worded(b.PASSPHRASE, half.noun, half.again))
     if isinstance(typed, str):
         said.append(typed)
         return _open(said, machine, True, EXITS["refused"])

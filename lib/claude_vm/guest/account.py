@@ -1,13 +1,14 @@
-"""The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's
-helper (card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys
-made exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
-words and counts (`outcome`), said by `sentence`. L20f's hand-over and L25's retire and take-over call them too;
-`control --on` makes its bootstrap account aw-bootstrap alike (`bootstrap`, card L20g)."""
+"""The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's helper
+(card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys made
+exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
+words and counts (`outcome`), said by `sentence`. `control --on` makes its bootstrap account aw-bootstrap alike
+(`bootstrap`, card L20g); the retire ends some keys' sessions on the person's own account alike (`sessions`, L96)."""
 
 from __future__ import annotations
 
 import dataclasses
 import errno
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -24,8 +25,11 @@ ACCOUNT = "aw-auto"
 COMMENT = "agent-warehouse automation"
 MAKE, KEYS, END, DROP = "account-make", "account-keys", "account-end", "account-drop"
 BOOTSTRAP, BOOTSTRAP_MAKE = "aw-bootstrap", "bootstrap-make"
+SESSIONS = "sessions-end"
 LIMITS = runner.Limits(seconds=60)
 KEYS_MOST = 64
+LOGINS_MOST = 8
+LOGIN = re.compile(r"[0-9A-Fa-f.:]{2,45} port [0-9]{1,5}|[A-Za-z0-9@._-]{1,64}\.scope|audit session [0-9]{1,10}")
 LATE = 9
 TIMEOUT = "timeout"
 BAD_ANSWER = "it answered as the automation account's verbs never do"
@@ -37,7 +41,7 @@ IN_THE_WAY = frozenset(
 )
 FAILED = frozenset(
     {"sshd", "useradd", "password", "visudo", "rule-unread", "log", "ss", "unlogged", "left", "processes", "expire"}
-    | {"expiry", "userdel", "unseen", "unaudited", "shared", *errno.errorcode.values()}
+    | {"expiry", "userdel", "unseen", "unaudited", "shared", "unowned", *errno.errorcode.values()}
 )
 BAD = frozenset({"bad-request", "not-root"})
 WHY = {
@@ -63,12 +67,15 @@ WHY = {
     "rule-unread": "sudo does not read the account's rule (is /etc/sudoers.d included?)",
     "log": "neither the journal nor /var/log/auth.log could be read for sshd's logins",
     "ss": "ss did not list the machine's connections",
-    "unlogged": "{left} of its connections have no login their own sshd logged, so their key cannot be told",
+    "unlogged": "{left} of its logins have no line their own sshd logged that tells their key (a certificate's,"
+    " gssapi's or hostbased login, or one whose line the journal no longer holds)",
     "left": "{left} of the logins it ended are not over: a connection or a process of theirs stays",
     "unseen": "it cannot see which sshd process holds a connection (ss -p names none, as root without CAP_SYS_PTRACE),"
     " so it ended no session",
     "unaudited": "{left} of the logins to end carry no one audit session id of the account's (pam_loginuid), on their"
     " connection or in their logind session, so their processes cannot be told and it ended none",
+    "unowned": "the login it ran from carries no loginuid (pam_loginuid) of an account, so whose sessions to end cannot"
+    " be told and it ended none",
     "shared": "{left} of the logins to end share their processes with the caller's, with another account's or with"
     " another login an sshd of theirs serves, so it did not end them",
     "expiry": "the account's expiry, set by a release that stopped, could not be taken off",
@@ -112,7 +119,7 @@ class Keyed:
 
 @dataclasses.dataclass(frozen=True)
 class Ended:
-    """account-end's: how many of the account's sessions were ended."""
+    """account-end's and sessions-end's: how many of the account's sessions were ended."""
 
     ended: int
 
@@ -127,13 +134,14 @@ class Dropped:
 
 @dataclasses.dataclass(frozen=True)
 class Refused:
-    """The verb ran and stopped: its status (4, 5 or 6), why (a fixed word or an errno's name), and the count or the
-    kinds it left."""
+    """The verb ran and stopped: its status (4, 5 or 6), why (a fixed word or an errno's name), the count or the kinds
+    it left, and the logins it could not tell apart (unlogged's, LOGIN's shape)."""
 
     status: int
     reason: str
     left: int = 0
     kinds: tuple[str, ...] = ()
+    logins: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -163,11 +171,12 @@ def _done(verb: str, line: Mapping[str, object]) -> Outcome:
         BOOTSTRAP_MAKE: {"made", "changed", "removed", "left"},
         KEYS: {"changed", "removed", "left"},
         END: {"ended"},
+        SESSIONS: {"ended"},
         DROP: {"dropped", "swept"} if "swept" in line else {"dropped"},
     }
     if set(line) != shapes[verb]:
         return NotReached(BAD_ANSWER)
-    if verb == END:
+    if verb in (END, SESSIONS):
         ended = _count(line["ended"])
         return Ended(ended) if ended is not None else NotReached(BAD_ANSWER)
     if verb == DROP:
@@ -202,12 +211,17 @@ def outcome(verb: str, answered: remote.Outcome) -> Outcome:
     if answered.status == 0:
         return _done(verb, line)
     reason, left, kinds = line.get("error"), _count(line.get("left", 0)), line.get("kinds", [])
-    if not set(line) <= {"error", "left", "ended", "kinds"} or left is None or not isinstance(kinds, list):
+    logins = line.get("logins", [])
+    if not set(line) <= {"error", "left", "ended", "kinds", "logins"} or left is None or not isinstance(kinds, list):
+        return NotReached(BAD_ANSWER)
+    if not isinstance(logins, list) or len(logins) > LOGINS_MOST or (logins and reason != "unlogged"):
+        return NotReached(BAD_ANSWER)
+    if not all(isinstance(each, str) and LOGIN.fullmatch(each) for each in logins):
         return NotReached(BAD_ANSWER)
     words = {4: IN_THE_WAY, 5: FAILED, 6: BAD}.get(answered.status, frozenset())
     if reason not in words or not set(kinds) <= KINDS:
         return NotReached(BAD_ANSWER)
-    return Refused(answered.status, str(reason), left, tuple(str(each) for each in kinds))
+    return Refused(answered.status, str(reason), left, tuple(str(each) for each in kinds), tuple(logins))
 
 
 def sentence(found: Refused | SudoRefused | NotReached) -> str:
@@ -218,7 +232,8 @@ def sentence(found: Refused | SudoRefused | NotReached) -> str:
         return found.why
     if found.kinds:
         return f"after userdel, its {', '.join(found.kinds)} still stand"
-    return WHY.get(found.reason, f"it failed ({found.reason})").format(left=found.left)
+    said = WHY.get(found.reason, f"it failed ({found.reason})").format(left=found.left)
+    return f"{said}: {', '.join(found.logins)}" if found.logins else said
 
 
 def product_made(lines: Sequence[str]) -> bool:
@@ -343,6 +358,27 @@ async def end(
         raise runner.Refused(f"account-end is given at most {KEYS_MOST} fingerprints, as ssh-keygen -l prints them")
     asked = {"keep" if keep is not None else "end": prints}
     return await _verb(END, job, target, asked, env, password, python, become_exe, limits, started)
+
+
+async def sessions(
+    job: Job,
+    target: runner.Target,
+    fingerprints: Sequence[str],
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+) -> Outcome:
+    """The sessions of the keys fingerprints names on target's own account ended through its sudo, as end ends
+    aw-auto's, never the caller's own nor another key's: the retire's, of every key it took out (card L96)."""
+    prints = list(fingerprints) if not isinstance(fingerprints, str) else []
+    held = all(isinstance(each, str) and ssh_keys.FINGERPRINT.fullmatch(each) for each in prints)
+    if not prints or len(prints) > KEYS_MOST or not held:
+        raise runner.Refused(f"sessions-end is given 1 to {KEYS_MOST} fingerprints, as ssh-keygen -l prints them")
+    return await _verb(SESSIONS, job, target, {"keys": prints}, env, password, python, become_exe, limits, started)
 
 
 async def drop(

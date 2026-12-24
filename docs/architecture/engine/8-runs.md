@@ -41,7 +41,9 @@ fleet's folders (`fleet/files.py`).
 short lock (`locks.short`, below), so the run and another process recording a stop lose neither change; `cloning(name, vmid=, node=,
 source=, upid=)` writes one clone's entry the same way, by the run that made the job alone, keeping the time of its first write
 for the same VMID, and refusing a value of no clone's form; `uncloned(name, vmid, sent=)` takes it out where it names
-that VMID, keeping the name in `sent` where the clone was sent. A name `FIELDS` lacks is refused, and so are `cloning`
+that VMID, keeping the name in `sent` where the clone was sent; each `heed(heeder)` given is called after either
+write, its error the write's, raised as `Unheard` (a controller's job carries the clones into its own record at once,
+16.11; a create whose clone's first write fails so takes the clone out of the run's record again and sends nothing). A name `FIELDS` lacks is refused, and so are `cloning`
 and `sent` (`OWN_WRITER`), which only those two write,
 and so are `id`, `pid` and `started` (`CREATED`), which only `create` writes: `cancel` signals the recorded pid only
 while the job's lock is held, which holds only while nothing else writes it. Only `create` writes a record from

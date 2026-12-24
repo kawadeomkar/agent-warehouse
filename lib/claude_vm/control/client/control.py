@@ -14,13 +14,13 @@ import re
 import secrets
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Final
 
 from claude_vm.control.client import state, transport
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS
+from claude_vm.schema.words import EXITS, Line
 
 WORD: Final = "word"
 ADD_DEVICE: Final = "add_device"
@@ -42,6 +42,13 @@ WORDS: Final = (UNLOCK, SYNC, REVIEWED, APP, TAKE, REKEY)
 TAKE_HERE: Final = "error: take runs at the computer that handed the fleet over to the controller {controller}"
 REKEY_HERE: Final = "error: rekey runs at the computer whose retire of the controller {controller} owes it"
 ENDED_REVIEW: Final = "devices.reviewed"
+UNOWED_LISTED: Final = (
+    "The adopted machines {names} are still on this computer's record's hand-over list: {control} goes on to prove"
+    " them."
+)
+UNOWED_LISTED_ONE: Final = (
+    "The adopted machine {names} is still on this computer's record's hand-over list: {control} goes on to prove it."
+)
 REVIEW_ENDED: Final = (
     "The controller {controller} answers every device again: the review its rebuild owed is ended. A device revoked or"
     " a passkey removed since stays so."
@@ -302,10 +309,11 @@ def asked(
     out: IO[str] | None = None,
     err: IO[str] | None = None,
     browse: Browse | None = None,
+    listed: Sequence[str] = (),
 ) -> int:
     """control's word in values asked of controller, each line said on out or err: its exit status, an approval's page
     opened by browse. The bootstrap's options (control/bootstrap.py's, MAKING) are refused here, the fleet's controller
-    being made already."""
+    being made already; listed, the adopted machines the record still hands over, which reviewed names (card L99a)."""
     out, err = out or sys.stdout, err or sys.stderr
     named = {"controller": controller.controller}
     if any(values.get(name) not in (None, False, "") for name in MAKING):
@@ -329,7 +337,7 @@ def asked(
     if given == [WORD] and values[WORD] == SYNC:
         return _synced(controller, control_dir, err)
     if given == [WORD] and values[WORD] == REVIEWED:
-        return _reviewed(controller, control_dir, connect or transport.connect, out, err)
+        return _reviewed(controller, control_dir, connect or transport.connect, out, err, listed)
     if given == [WORD] and values[WORD] == APP:
         from claude_vm.control.client import app
 
@@ -453,7 +461,7 @@ def _refused(answered: transport.Answered, named: Mapping[str, str], err: IO[str
     if answered.code == UNANSWERED:
         print(UPDATER_LOST.format(**named), file=err)
         return EXITS["failed"]
-    print(REFUSED.format(message=answered.message, **named), file=err)
+    print(REFUSED.format(message=transport.told(answered), **named), file=err)
     return EXITS["refused"]
 
 
@@ -470,7 +478,7 @@ def _unlock(
         print(UNASKED, file=err)
         return EXITS["cancelled"]
     except transport.Lost as lost:
-        print(transport.UNREACHABLE.format(address=controller.address, why=lost.why, **named), file=err)
+        print(transport.unreachable(controller, lost.why), file=err)
         return EXITS["refused"]
     try:
         session.call(UNLOCK, {"slot": SLOT, "secret": secret})
@@ -499,8 +507,11 @@ def _unlock(
     return EXITS["done"]
 
 
-def _reviewed(controller: state.Controller, control_dir: Path, connect: Connect, out: IO[str], err: IO[str]) -> int:
-    """devices.reviewed asked once, by this computer's own key: the review a rebuild owes ended (§16.11)."""
+def _reviewed(
+    controller: state.Controller, control_dir: Path, connect: Connect, out: IO[str], err: IO[str], listed: Sequence[str]
+) -> int:
+    """devices.reviewed asked once, by this computer's own key: the review a rebuild owes ended (§16.11). None owed
+    where the record still lists adopted machines (listed, as after a stop) names control (UNOWED_LISTED, card L99a)."""
     named = {"controller": controller.controller}
     try:
         session = connect(controller, control_dir)
@@ -508,13 +519,19 @@ def _reviewed(controller: state.Controller, control_dir: Path, connect: Connect,
         print(skewed, file=err)
         return EXITS["refused"]
     except transport.Lost as lost:
-        print(transport.UNREACHABLE.format(address=controller.address, why=lost.why, **named), file=err)
+        print(transport.unreachable(controller, lost.why), file=err)
         return EXITS["refused"]
     try:
         session.call(ENDED_REVIEW, {})
     except transport.Answered as answered:
         session.end()
-        return _refused(answered, named, err)
+        from claude_vm.control.service import controls
+
+        status = _refused(answered, named, err)
+        if answered.code == controls.NONE_OWED and listed:
+            filled = {"names": ", ".join(listed), "control": Line("control", {}, host_flag="")}
+            print(printer.said(UNOWED_LISTED if len(listed) > 1 else UNOWED_LISTED_ONE, filled), file=err)
+        return status
     except transport.Lost as lost:
         print(LOST.format(why=lost.why, **named), file=err)
         return EXITS["failed"]

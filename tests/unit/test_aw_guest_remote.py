@@ -561,7 +561,7 @@ def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_g
         "claude_sessions_info, clones, "
         "export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
         "keylines-files, keylines-list, keylines-only, keylines-remove, marker-drop, marker-look, marker-read, "
-        "marker-remove, marker-swap, marker-write, present, probe, run-hold, "
+        "marker-remove, marker-swap, marker-write, present, probe, run-hold, sessions-end, "
         "signin-complete, signin-end, signin-start, signin-watch"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "nosuch": the verbs are {verbs}'), answer
@@ -644,7 +644,7 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
         "claude_sessions_info, clones, "
         "export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
         "keylines-files, keylines-list, keylines-only, keylines-remove, marker-drop, marker-look, marker-read, "
-        "marker-remove, marker-swap, marker-write, present, probe, run-hold, "
+        "marker-remove, marker-swap, marker-write, present, probe, run-hold, sessions-end, "
         "signin-complete, signin-end, signin-start, signin-watch"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "canary-verb": the verbs are {verbs}'), answer

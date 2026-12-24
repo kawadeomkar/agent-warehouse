@@ -71,8 +71,8 @@ class Refused(ValueError):
 class Restored:
     """A control VM's export, opened and checked: its store unpacked and packed as carried, the key holder's document,
     the trail's last row and hash, where its chain last breaks with how many breaks, when it was made (UTC, as its
-    manifest says it), the digest of the archive, which only a key that opens it knows, and the fleet's folder it
-    carries by member name (card L78)."""
+    manifest says it), the digest of the archive, which only a key that opens it knows, the fleet's folder it carries
+    by member name (card L78), and each VM's public host key it carries by identity (export.vm_host_keys, card L90)."""
 
     store: bytes | bytearray
     packed: bytes
@@ -84,6 +84,7 @@ class Restored:
     made: str | None
     digest: str
     folder: Mapping[str, bytes] = field(default_factory=dict)
+    hosts: Mapping[str, str] = field(default_factory=dict)
 
 
 def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
@@ -98,6 +99,7 @@ def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
         if manifest.get("mode") != export.CONTROLLER:
             raise Refused(FLEETS)
         store = export.store_of(members)
+        hosts = export.vm_host_keys(members)
     except export.Refused as refused:
         raise Refused(str(refused)) from None
     head = _head(members[export.AUDIT_HEAD])
@@ -118,6 +120,7 @@ def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
         made=made if isinstance(made, str) and MADE.fullmatch(made) else None,
         digest=digest,
         folder={name: data for name, data in members.items() if export.folder_member(name)},
+        hosts=hosts,
     )
 
 

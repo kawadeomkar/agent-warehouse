@@ -93,8 +93,7 @@ def asked(
         print(skewed, file=err)
         return STATUS_EXITS["failed"]
     except transport.Lost as lost:
-        named = {"controller": controller.controller, "address": controller.address, "why": lost.why}
-        print(transport.UNREACHABLE.format(**named), file=err)
+        print(transport.unreachable(controller, lost.why), file=err)
         return STATUS_EXITS["failed"]
     sent = {name: values[name] for name in SENT if values.get(name)}
     try:
@@ -109,8 +108,7 @@ def asked(
         return EXITS["refused"]
     except transport.Lost as lost:
         session.end()
-        named = {"controller": controller.controller, "address": controller.address, "why": lost.why}
-        print(transport.UNREACHABLE.format(**named), file=err)
+        print(transport.unreachable(controller, lost.why), file=err)
         return STATUS_EXITS["failed"]
     session.close()
     return drawn(answer, values, controller.controller, out, err)

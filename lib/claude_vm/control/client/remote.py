@@ -12,7 +12,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Final, cast
 
@@ -210,7 +210,14 @@ def client(
             there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse, repair=offer)
             return _worse(status, there)
         return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, repair=offer)
-    status = asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+    owing = handing_adopted(record) and not agents_device(controller)
+    listed = record.handing_over.machines if owing and record.handing_over is not None else ()
+    status = asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, listed=listed)
+    if verb.name == CONTROL and values.get(control.WORD) == control.REVIEWED and status == EXITS["done"]:
+        if owing:
+            from claude_vm.control import bootstrap
+
+            return bootstrap.adopted_again(run, where, record, environ)
     if verb.name == LOGS and values.get(JOB) is None:
         from claude_vm.control.client import logs
 
@@ -278,7 +285,8 @@ def _worse(here: int, there: int) -> int:
 
 def handing_adopted(record: FleetRecord) -> bool:
     """Whether record names its controller and still hands machines over to it: adopted machines a first run left
-    (card L20f), which control run again hands over at this computer (review 663's H1)."""
+    (card L20f) or a rebuild listed to prove again, which control run again hands over at this computer (review 663's
+    H1), and control reviewed once it ends a rebuild's review (card L99a)."""
     over = record.handing_over
     return over is not None and over.controller == record.controller and bool(over.machines)
 
@@ -301,6 +309,7 @@ def asked(
     browse: control.Browse | None = None,
     repair: Repair | None = None,
     stopping: threading.Event | None = None,
+    listed: Sequence[str] = (),
 ) -> int:
     """verb asked of controller, each line said on out or err: the exit status the same run has at a computer. A
     request that waits for an approval says it, its page opened by browse, and is followed once approved, its wait
@@ -318,7 +327,9 @@ def asked(
 
         return status.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
     if verb.name == CONTROL:
-        return control.asked(controller, control_dir, plain, connect=connect, out=out, err=err, browse=browse)
+        return control.asked(
+            controller, control_dir, plain, connect=connect, out=out, err=err, browse=browse, listed=listed
+        )
     if verb.name == MCP:
         from claude_vm.control.client import agents
 
@@ -662,7 +673,7 @@ def _stop(session: transport.Session, job: str, controller: state.Controller, ou
 
 
 def _unreached(controller: state.Controller, lost: transport.Lost) -> str:
-    return transport.UNREACHABLE.format(controller=controller.controller, address=controller.address, why=lost.why)
+    return transport.unreachable(controller, lost.why)
 
 
 def _again(job: str) -> Line:
@@ -703,7 +714,7 @@ def refusal(
     from claude_vm.control.job import images
 
     holder, resource, kind = (answered.facts.get(name) for name in ("holder", "resource", "kind"))
-    message = one_line(answered.message, 400)
+    message = one_line(transport.told(answered), 400)
     filled = {"command": command, "message": message, "holder": one_line(holder, 64) if holder else holder}
     head, _, host = str(resource or "").partition(":")
     if holder and host and images.TEMPLATE.format(host=host) == resource and head:

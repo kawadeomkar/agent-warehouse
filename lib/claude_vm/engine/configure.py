@@ -82,7 +82,7 @@ from typing import TYPE_CHECKING
 from .. import sessions
 from ..fleet import overrides, registry
 from ..guest import account as automated
-from ..guest import keylines, keys, layer1, marker, remote, system, wiring
+from ..guest import keylines, keys, layer1, marker, reader, remote, system, wiring
 from ..guest.layer2 import tailscale as vpn_join
 from ..pve.client import DigestMismatch, ProxmoxError
 from ..runs.stages import Declared, Stage, Step
@@ -218,6 +218,16 @@ UNREAD = (
     " until {line} runs whole again: {why}"
 )
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
+UNREAD_LINE = "{name}: the controller's read job's line was not put on {person}, so its status is not read: {why}"
+READ_UNTAKEN = "{name}: the controller's status does not read {person}, so no read job's line is put on: {why}."
+READ_NARROWED = (
+    "{name}: {count} other line(s) of the controller's read job's key in {file} of {person}, not as it writes them (an"
+    " owner's change), were taken out."
+)
+READ_DECLINED = (
+    "{name}: {file} of {person} holds a copy of the controller's read job's line commented out, which is taken as the"
+    " owner's no, so its status is not read."
+)
 REKEY_AT_CONTROLLER = (
     "run {release} at a computer of the fleet, which gives the machine up and the key this control VM files with it,"
     " then {deploy} there, which adopts it again and hands it over"
@@ -887,6 +897,7 @@ class Configuring:
             await self._tailscale(reached, person=person)
         try:
             await self._home(person)
+            await self._reader(reached if through else person)
             await self._finished(reached)
             await self._alias(person)
         finally:
@@ -1455,6 +1466,38 @@ class Configuring:
             raise Failed(NO_HOME.format(name=self.name, user=user, why=error)) from None
         self.workspace = sessions.projects_dir(self.values.get("vm_projects_dir"), self.home)
         self.step("home", "done")
+
+    async def _reader(self, reached: runner.Target) -> None:
+        """At a controller, the read job's line put on the person's account (keylines.add_reader, card L84), through
+        reached's sudo where it logs in as another, its folder the workspace: said where a copy commented out stands
+        (the owner's no), where the gate cannot take the person or folder as its words, and where an owner's change of
+        it was taken out; Failed, the machine's own, where it was not put on. Nothing at a computer."""
+        handed, person = self.host.home.handed, self.target.user
+        key = keys.parsed(self.host.reader)
+        if handed is None or key is None:
+            return
+        why = reader.unreadable(person, self.workspace)
+        if why:
+            report.say(self.ctx, self.key, "configure", READ_UNTAKEN.format(name=self.name, person=person, why=why), "")
+            return
+        on = {"env": dict(self.host.environ), "password": self.password(), "become_exe": SUDO}
+        other = "" if reached.account == person else person
+        try:
+            added = await keylines.add_reader(
+                self.ctx.job, reached, key, fleet=self.host.fleet.fleet, controller=handed.controller,
+                folder=self.workspace, person=other, **on,
+            )  # fmt: skip
+        except keylines.Refused as refused:
+            raise Failed(UNREAD_LINE.format(name=self.name, person=person, why=refused), own=True) from None
+        if isinstance(added, keylines.Added) and added.narrowed:
+            narrowed = READ_NARROWED.format(name=self.name, count=added.narrowed, file=added.file, person=person)
+            report.say(self.ctx, self.key, "configure", narrowed, "")
+        if isinstance(added, keylines.File) and added.state == "declined":
+            declined = READ_DECLINED.format(name=self.name, file=added.file, person=person)
+            report.say(self.ctx, self.key, "configure", declined, "")
+        elif not isinstance(added, keylines.Added):
+            why = added.why if isinstance(added, keylines.NotReached) else keylines.unadded(added)
+            raise Failed(UNREAD_LINE.format(name=self.name, person=person, why=one_line(why, 300)), own=True)
 
     # ------------------------------------------------------------ step 8: the record and the alias ----
 

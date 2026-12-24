@@ -89,13 +89,14 @@ FILE_SAID: Final = {
     "failed": "{file} was not written ({why})",
 }
 UNPROVED: Final = (
-    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; it stays on the"
-    " hand-over's list."
+    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; it is on the"
+    " hand-over's list until it is proved."
 )
 UNDONE: Final = "the key line this hand-over added was taken out again, the file as it was"
 EDITED: Final = "a line of the controller's key the owner edited was kept as it is"
 UNLINED: Final = "no line of the controller's key stands there"
 NOT_UNDONE: Final = "the controller's key line could not be taken out again ({why})"
+NOT_UNREAD: Final = "; the read job's line its proof put on {person} could not be taken out again ({why})"
 KEPT: Final = "its key line stays, as its marker names the controller already"
 DIFFERS: Final = (
     "{name}: its marker changed since it was read (root sees {now}), so it was not written: {undone}; {control} run"
@@ -124,6 +125,7 @@ DIFFERS_HERE: Final = (
 )
 UNWRITTEN_HERE: Final = "{name}: its marker was not written ({why}); {deploy} run again finishes it."
 STILL: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from them."
+STILL_ONE: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from it."
 ROOT_SEES: Final = "{name}: root sees {now} at its marker's name, which this computer's typed name replaces."
 UNTYPED: Final = "a machine's typed name at a client is handed over when its decision is an adopt by that controller"
 WHENCE: Final = "the adopted machines' hand-over's"
@@ -249,20 +251,22 @@ def locked(reaches: Sequence[Reach]) -> Lock:
 @dataclasses.dataclass(frozen=True)
 class Judged:
     """One machine as the plan found it: its name, its way (WAYS), the marker read (None where none was), what the
-    plan says of it, and whether one unread may go on the record's list (listing)."""
+    plan says of it, whether one unread may go on the record's list (listing), and whether that list holds it already
+    (owed: at any run, a first one's or a run again's, as after a rebuild; it comes off once proved, card L99a)."""
 
     name: str
     way: str
     read: Read | None
     said: str
     listing: bool = True
+    owed: bool = False
 
     @property
     def listed(self) -> bool:
         """Whether it goes on, or stays on, the record's list of machines still to hand over."""
         unread = self.read is None and self.listing
         unread = unread or (isinstance(self.read, marker.Fields) and self.read.controller == marker.NONE)
-        return self.way == HAND or (self.way == UNREACHED and unread)
+        return self.way in (HAND, CHECK) or (self.way == UNREACHED and unread) or (self.owed and self.way != LEFT)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -316,6 +320,11 @@ async def _recorded(home: Home, controller: str) -> FleetRecord:
 
 def _said(sentence: str, **filled: object) -> str:
     return printer.said(sentence, {"control": CONTROL, **filled})
+
+
+def _still(left: Sequence[str]) -> str:
+    """STILL of the machines left, STILL_ONE where one is."""
+    return _said(STILL if len(left) > 1 else STILL_ONE, names=", ".join(left))
 
 
 async def _judged(party: adoption.Party, controller: Controller, reach: Reach, listing: bool) -> Judged:
@@ -376,7 +385,8 @@ async def planned(
         listing = unnamed or each.name.casefold() in held
         stopped = stop(each.name) if stop is not None else None
         found = Judged(each.name, UNREACHED, None, stopped, listing) if stopped else None
-        judged.append(found or await _judged(party, controller, each, listing))
+        found = found or await _judged(party, controller, each, listing)
+        judged.append(dataclasses.replace(found, owed=each.name.casefold() in held))
     return Plan(record.fleet, controller.id, tuple(judged))
 
 
@@ -412,7 +422,8 @@ async def _machine(
 ) -> _Outcome:
     """One machine handed over: (a) the controller's key line by this computer (the owner's no left, taken off the
     list), (b) the controller's proof, (c) the marker compared and written by this computer (said: root's token, where
-    expect is any), then, where listed, taken off the record's list; checking, (a) and (b) alone."""
+    expect is any), then, where listed, taken off the record's list; checking, (a) and (b) alone, then taken off it
+    alike, so a machine leaves the list only once proved (card L99a)."""
     import asyncio
 
     from . import bootstrap
@@ -430,7 +441,7 @@ async def _machine(
         return _Outcome(name, failed, told(UNKEYED, UNKEYED_HERE, why=_file_said(added)), False)
     if isinstance(added, keylines.File):
         try:
-            if listed and not checking:
+            if listed:
                 await asyncio.to_thread(bootstrap._off, home, controller.id, name)
         except bootstrap.Refused as refusal:
             return _Outcome(name, failed, str(refusal), False)
@@ -441,6 +452,11 @@ async def _machine(
         undone = KEPT if checking else await reach.undo(added)
         return _Outcome(name, failed, told(UNPROVED, UNPROVED_HERE, why=one_line(proof.why, 300), undone=undone), False)
     if checking:
+        try:
+            if listed:
+                await asyncio.to_thread(bootstrap._off, home, controller.id, name)
+        except bootstrap.Refused as refusal:
+            return _Outcome(name, failed, str(refusal), True)
         checked = CHECKED.format(name=name, controller=controller.id, state=state, file=added.file)
         return _Outcome(name, EXITS["done"], checked, True)
     data = _rendered(name, fleet, controller.id, read)
@@ -497,12 +513,13 @@ async def handed(
     say: Callable[[str], None],
     pool: Callable[[], Awaitable[object]] | None = None,
     lock: Lock | None = None,
+    reader: str = "",
 ) -> Ended:
     """After the yes (points 11, 12 and 14): the record listing every machine still to hand over and the controller's
-    key, then each machine handed over (or checked) under its run lock (lock, locked by default), then, where one names
-    the controller or the record does, or the pool's mark was named (pool, a mixed fleet's, run first), the record
-    naming it by J18's copy alone, and else a hand-over left with no list dropped. Each machine said as it ends; the
-    status J6's, done only once the list is empty. Refused as planned."""
+    key (its probe key's, reader, L84), then each machine handed over (or checked) under its run lock (lock, locked by
+    default), then, where one names the controller or the record does, or the pool's mark was named (pool, a mixed
+    fleet's, run first), the record naming it by J18's copy alone, and else a hand-over left with no list dropped. Each
+    machine said as it ends; the status J6's, done only once the list is empty. Refused as planned."""
     import asyncio
 
     from ..engine import init
@@ -517,7 +534,8 @@ async def handed(
     touched = any(each.way in (HAND, CHECK) for each in plan.judged)
     if names or touched or pool is not None or record.controller == plan.controller or record.handing_over is not None:
         try:
-            await asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, f"{key.type} {key.data}")
+            line = f"{key.type} {key.data}"
+            await asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, line, reader)
         except bootstrap.Refused as refusal:
             raise Refused(str(refusal)) from None
     outcomes: list[_Outcome] = []
@@ -556,7 +574,7 @@ async def handed(
     held = await asyncio.to_thread(records.read, home)
     left = held.handing_over.machines if held is not None and held.handing_over is not None else ()
     if left:
-        said.append(_said(STILL, names=", ".join(left)))
+        said.append(_still(left))
         if _status(statuses) == EXITS["done"]:
             statuses.append(EXITS["failed"])
     return Ended(_status(statuses), tuple(said))
@@ -602,7 +620,7 @@ async def one(
     say(found.said)
     left = await asyncio.to_thread(records.read, home)
     still = left.handing_over.machines if left is not None and left.handing_over is not None else ()
-    said = [found.said, *((_said(STILL, names=", ".join(still)),) if still else ())]
+    said = [found.said, *((_still(still),) if still else ())]
     return Ended(found.status, tuple(said))
 
 
@@ -611,7 +629,7 @@ class Over:
     """One adopted machine as this computer reaches it by the person's key (target), Reach's acts: its marker read by
     J5's read and compared and written as root by L20's swap (password, the run's for sudo); the controller's key line,
     key in the product's form naming fleet and controller, added by J17's keylines-add and taken out again only where
-    every line of the key stands in that form."""
+    every line of the key stands in that form, the read job's line its proof put on person's account with it."""
 
     name: str
     job: Job
@@ -621,6 +639,7 @@ class Over:
     controller: str
     env: Mapping[str, str]
     password: remote.Password | None
+    person: str = ""
 
     @property
     def held(self) -> tuple[str, ...]:
@@ -656,6 +675,39 @@ class Over:
         listed = await keylines.list(self.job, self.target, env=env, password=password, python=PYTHON, become_exe=SUDO)
         if isinstance(listed, keylines.NotReached):
             return NOT_UNDONE.format(why=one_line(listed.why, 300))
+        unread = await self._unread(listed)
+        said = await self._unkeyed(listed, added)
+        person = self.person or self.target.account
+        return said + (NOT_UNREAD.format(person=person, why=unread) if unread else "")
+
+    async def _unread(self, listed: keylines.Listed) -> str:
+        """The read job's lines of this fleet and controller (card L84) taken out of the person's account, through the
+        target's sudo where it is another: why not, where they were not; "" where none stood or they were."""
+        env, password = self.env, self.password
+        person = self.person if self.person not in ("", self.target.account) else ""
+        if person:
+            theirs = await keylines.list(
+                self.job, self.target, env=env, password=password, python=PYTHON, become_exe=SUDO, person=person
+            )
+            if isinstance(theirs, keylines.NotReached):
+                return one_line(theirs.why, 300)
+            listed = theirs
+        read = keylines.read_lines(listed, self.fleet, [self.controller])
+        if not read.fingerprints:
+            return ""
+        try:
+            removed = await keylines.remove(
+                self.job, self.target, name=self.name, read=read, listed=listed, env=env, password=password,
+                python=PYTHON, become_exe=SUDO, person=person,
+            )  # fmt: skip
+        except keylines.Refused as refused:
+            return one_line(str(refused), 300)
+        if isinstance(removed, keylines.NotReached):
+            return one_line(removed.why, 300)
+        return "; ".join(each.said(self.name) for each in removed.files if each.state in ("refused", "failed"))
+
+    async def _unkeyed(self, listed: keylines.Listed, added: keylines.Added) -> str:
+        env, password = self.env, self.password
         lines = [each for each in listed.lines if each.fingerprint == self.key.fingerprint]
         if not lines:
             return UNLINED

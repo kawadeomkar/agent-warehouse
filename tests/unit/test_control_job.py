@@ -531,6 +531,98 @@ async def test_a_job_whose_unit_left_no_result_and_that_wrote_no_outcome_is_fail
     assert json.loads((folder / jobs.EVENTS).read_text().split("\n")[1])["kind"] == "end"
 
 
+ENDED_BY_ITSELF = {"id": JOB, "outcome": "succeeded", "exit": 0, "ended": 1.0, "why": "Its work ended: succeeded."}
+
+
+def _restarted(state: Path) -> starter.Units:
+    """A service started again since the job's start: it holds none of the job's files, only the unit and invocation it
+    kept in the job's folder, and systemd shows that unit collected, as it is at its end (CollectMode, X2)."""
+
+    async def show(unit: str) -> tuple[str, str]:
+        return "inactive", ""
+
+    (state / JOB / starter.UNIT).write_text(json.dumps({"unit": UNIT, "invocation": INVOCATION}))
+    return starter.Units(folder=state, show=show)
+
+
+# X5's cases 2 and 4c: a job that ended by itself keeps its own end; one killed meanwhile is lost, with why and when,
+# since systemd collected its unit and that unit's word with it (review 735's M1)
+@pytest.mark.anyio
+@pytest.mark.parametrize(("written", "state"), [(ENDED_BY_ITSELF, "succeeded"), ({"id": JOB, "stop": None}, jobs.LOST)])
+async def test_a_service_started_again_writes_each_job_s_end_into_its_record(
+    tmp_path: Path, written: Mapping[str, object], state: str
+) -> None:
+    folder, _ = _state(tmp_path)
+    (folder / JOB / runs.RECORD).write_text(json.dumps(written))
+    begun = time.time()
+    assert not await _restarted(folder).alive(JOB)
+    record = json.loads((folder / JOB / runs.RECORD).read_text())
+    assert (jobs._outcome(record) or jobs.LOST, record["outcome"], record["systemd"]) == (state, state, None)
+    if written is ENDED_BY_ITSELF:
+        assert {key: record[key] for key in written} == written
+    else:
+        assert begun <= record["ended"] <= time.time() and record["exit"] is None and record["why"] == starter.UNKEPT
+    # settled once: a service that settles it again writes nothing over the end it wrote
+    assert not await _restarted(folder).alive(JOB)
+    assert json.loads((folder / JOB / runs.RECORD).read_text()) == record
+
+
+@pytest.mark.anyio
+async def test_the_service_s_systemctl_is_handed_no_notify_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X5's item 7: the service's own systemctl children, under NotifyAccess=main, flooded its journal with
+    notifications refused by PID; they drop NOTIFY_SOCKET and the rest as the job's children do (main.NOT_HANDED)."""
+    systemctl = tmp_path / "systemctl"
+    systemctl.write_text(
+        f"#!{sys.executable}\nimport os, sys\n"
+        "print('ActiveState=' + ' '.join(sys.argv[1:]))\n"
+        f"print('InvocationID=' + ','.join(name for name in {main.NOT_HANDED!r} if name in os.environ))\n"
+    )
+    systemctl.chmod(0o755)
+    for name in main.NOT_HANDED:
+        monkeypatch.setenv(name, "1")
+    assert await starter.shown(UNIT, [str(systemctl)]) == (f"{' '.join(starter.SHOWN)} -- {UNIT}", "")
+
+
+@pytest.mark.anyio
+async def test_a_create_s_exit_record_names_each_clone_as_it_is_sent(tmp_path: Path, short: Path) -> None:
+    """X5's case 1: a create killed after its clone was sent left a record that named no clone, since the job carried
+    its base runs' words in at its end alone. Each clone a registered run records is carried at once, so the record a
+    kill leaves names it, and the agents' cap counts it (jobs.cloned)."""
+    state, runtime = _state(tmp_path)
+    runtime.chmod(0o700)
+    seen: list[dict[str, object]] = []
+
+    async def work(context: main.Context) -> str:
+        made = runs.create(tmp_path / "base", "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "detach"}, False)
+        context.register(made)
+        made.cloning("alpha", vmid=110, node="pve", source=9000)
+        seen.append(json.loads((state / JOB / runs.RECORD).read_text()))
+        made.uncloned("alpha", 110, sent=True)
+        seen.append(json.loads((state / JOB / runs.RECORD).read_text()))
+        return "succeeded"
+
+    service, connection = _handed()
+    job = main.Job(
+        connection, UNIT, invocation=INVOCATION, runtime=runtime, account=os.getuid() + 1,
+        work={KIND: work}, control=str(short / "cp"), environ={},
+    )  # fmt: skip
+    where = _opened(state / JOB)
+    running = asyncio.create_task(job.run())
+    reader, writer, _, handed = await _asked(service, where)
+    main.close_all(handed)
+    os.close(where)
+    writer.write(main.framed({"grant": None}))
+    await _said(reader)
+    assert await asyncio.wait_for(running, 10) == 0
+    writer.close()
+    sent, ended = seen[0][jobs.CLONING], json.loads((state / JOB / runs.RECORD).read_text())
+    assert isinstance(sent, dict) and sent["alpha"]["vmid"] == 110 and "outcome" not in seen[0]
+    assert jobs.cloned(seen[0]) == jobs.cloned(seen[1]) == jobs.cloned(ended) == frozenset({"alpha"})
+    assert (seen[1][jobs.CLONING], seen[1][jobs.SENT], ended["outcome"]) == ({}, ["alpha"], "succeeded")
+
+
 @pytest.mark.anyio
 async def test_the_work_s_temporary_directory_and_every_child_s_are_the_runtime_directory_the_unit_gave(
     tmp_path: Path, short: Path

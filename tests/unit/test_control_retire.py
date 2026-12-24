@@ -200,14 +200,15 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
     with pytest.raises(retire.Refused) as refused:
         retire.planned(_home(tmp_path / "none"), listed)
     assert refused.value.status == EXITS["refused"] and "no fleet's record here" in refused.value.sentence
-    handing = dataclasses.replace(_controlled(), handing_over=records.HandingOver(CONTROLLER, ("pi",)))
+    over = records.HandingOver(CONTROLLER, ("pi",))
+    handing = dataclasses.replace(_controlled(), controller=records.NONE, handing_over=over)
     keyless = records.FleetRecord(records.CONTROLLED, FLEET, records.KNOWN, CONTROLLER)
     for held, said in (
         (handing, "control run again finishes the hand-over first"),
-        (keyless, f"keeps no key line for the control VM {CONTROLLER}"),
+        (keyless, f"keeps no key line for the controller {CONTROLLER}"),
         (records.first(FLEET), "no controller to retire"),
         (_retiring(), "no controller to retire"),
-        (_earlier(), "still lists old for the retire of the control VM"),
+        (_earlier(), "still lists old for the retire of the controller"),
     ):
         with pytest.raises(retire.Refused) as refused:
             retire.planned(_home(tmp_path / str(len(said)), held), listed)
@@ -215,6 +216,8 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
     assert retire.planned(_home(tmp_path / "fresh", _controlled()), listed) == retire.Plan(
         FLEET, CONTROLLER, FLEET_KEY, ("alpha", "beta"), retire.FRESH
     )
+    owed = _home(tmp_path / "owed", dataclasses.replace(_controlled(), handing_over=over))
+    assert retire.planned(owed, listed).stage == retire.FRESH, "card L99a: machines owed to it shut no retire"
     assert retire.planned(_home(tmp_path / "listed", _retiring("beta")), listed).stage == retire.LISTED
     closing = _home(tmp_path / "closing", _retiring())
     _client(closing)
@@ -405,6 +408,9 @@ class Over:
         shutil.rmtree(state.folder(self.world.home))
         self.world.step("standalone")
         return "This computer is standalone; aw mcp registers the server again."
+
+    def refused(self) -> tuple[str, ...]:
+        return ()
 
 
 def _run(world: World) -> retire.Ended:

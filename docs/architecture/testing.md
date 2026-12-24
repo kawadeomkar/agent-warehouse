@@ -836,17 +836,25 @@ and its passkeys (`PAGE`), through whose page the run's link is opened from the 
 machine and runs the command at a pseudo-terminal (`docker exec -t`), each question answered as it is asked (one no
 answer is laid for ends the run after 900 s, its transcript kept as it grows). `verify.yml`: the first run ended saying
 the second and third machines are left, the first handed over (its marker naming the controller, its key file the old
-bytes, a newline and the one line, its mode kept), the second as it was byte for byte, the third's proof undone (its key
-file the old bytes, owner and mode, its marker as it was), the record naming the controller and handing the second and
-third over, the person's own key still in on the first and third, the bootstrap account closed and no firewall or
-unattended upgrades put on the person's machine; then the owner edits the controller's line on the first, the second is
-started, the third's `sshd` and `sudo` put back (a machine whose `sudo` asks a password is never handed over:
-`machine.prove` runs `sudo -n true`), and the run again asks nothing, finishes the second (its link, its target's mode
-and its folder's kept) and the third, finds the first's edited line by its key and writes nothing there, the person's
-own key still in on all three, and the record hands nothing over. After each run the controller's machine is checked as
+bytes, a newline, then the controller's line, the record's key for it, and the read job's (card L84,
+`reader.adopted_line` of the record's probe key, pinning this release's probe, naming the owner and `~/projects`), each
+the bytes the product writes, its mode kept), the second as it was byte for byte, the third's proof undone (its key file
+the old bytes, owner and mode, its marker as it was), the record naming the controller and handing the second and third
+over, the person's own key still in on the first and third, the bootstrap account closed and no firewall or unattended
+upgrades put on the person's machine; then the owner edits the controller's line on the first, the second is started,
+the third's `sshd` and `sudo` put back (a machine whose `sudo` asks a password is never handed over: `machine.prove`
+runs `sudo -n true`), and the run again asks nothing, finishes the second (its link, its target's mode and its folder's
+kept) and the third, each with the old bytes and the two lines, finds the first's edited line by its key and writes
+nothing there, the person's own key still in on all three, and the record hands nothing over. After each run the
+controller's machine is checked as
 the `controller` scenario checks its own (its accounts, folders, files, unit texts and inputs, under `own`, every unit
 it starts active and systemd holding each text as written) and as still the person's: their login to it from the
-computer works, and `sshd -T`'s password lines for it are as the prepare found them.
+computer works, and `sshd -T`'s password lines for it are as the prepare found them. Each run's words are read whole,
+their whitespace one space (`_words`, card L86): the first names the two machines left as two, in `STILL`'s own sentence
+of `--on`'s line, and never as one, the record's controller as the hand-over's, this computer's key removed with no
+cloud-init, and the plan's second copy, way back and export with no host; the run again names the vault as the
+import's alone. Neither says the pool's whence or mark, Proxmox, `control --rebuild`, a host's sign-in, cloud-init
+writing back, a count of nought of VMs or hosts, or the VMs handed (`NOT_THERE`).
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
 prepare lays a release there with `molecule/controller/driver.py`: uv's own CPython of this checkout's version, as the
@@ -977,7 +985,7 @@ outside the tailnet, so a step after the tailnet's dialled at the LAN address is
 | `fake_gh.sh` | `gh` | the auth commands only, installed ahead of the real one on PATH; one login per user, in a file under HOME, with every call logged; a login whose check never reached GitHub, and one GitHub refused, as gh 2.103.0 reports them; `fake-page` in its state directory makes the device flow name a page that is not GitHub's, and `fake-quit` end unapproved right after naming it; where `FAKE_GITHUB` names a folder that stands for GitHub, GitHub as X34 met it: an expiring login, refreshed by `auth token` within ten minutes of its recorded expiry, a refresh ending the old token at once, a spent refresh token refused and the credential deleted, a token dead past eight hours, and `git` (a link of that name) exiting 128 on a dead token |
 | `fake_tailscale.sh` | `tailscale` | output that is Tailscale's own, as the research and a Headscale run recorded it, for the commands the role runs, against a node whose state is files under HOME: `status --json` and `debug prefs` shaped as a Running and a signed-out node really print, a join with a canned key on stdin, a refused or slow key, the web login's page and an approval that lands after `up` has exited (by the clock, `approve-after`, or at the Nth status read after the page, `approve-at-read`, which no loaded machine can outrun; `up-waits` shortens `up`'s own wait), `NeedsMachineAuth`, a taken name, `NoState` reads after a start, logout resetting the prefs, a node ID (`node-id`), `serve --bg`, `serve status --json` in Tailscale's shape and `serve reset`, Serve refused (`serve-refused`), and with `real-daemon` an answer only while the real daemon's socket exists; a key is never written, and `calls.log` shows `KEY` in its place |
 | `fake_downloads.py` | Claude Code's and Ubuntu's download servers | static files under a directory, every request logged: a release laid out as Anthropic lays one out (the channels, a manifest and its detached signature, the binaries) and an image beside its checksum list and Ubuntu's signature of it, each signed by a key `tests/unit/signing.py` made, never a vendor's; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's verified downloads, whose transport takes an `https://` address only |
-| `fake_claude.sh` | `claude` | `auth status` and `auth login` as probed against Claude Code: the page, the `Paste code here if prompted >` prompt, then `Login successful.`, `Login failed: ...` or `Invalid code` for the line read from stdin, writing `~/.claude/.credentials.json` on success; given `BROWSER`, it hands it the page that redirects to its own callback on `127.0.0.1` and takes a code from there as from stdin; `auth logout`; `fake-refusal`, `fake-no-page`, `fake-gone` and `fake-foreign-page` in its state directory make it refuse in other words, print an error in place of the page, exit before reading a code, or hand its browser a page that is not Claude's |
+| `fake_claude.sh` | `claude` | `auth status` and `auth login` as probed against Claude Code, the page's line 2.1.333's (X26) and its words 2.1.296's: the page on a line of its own, the `Paste code here if prompted >` prompt, then `Login successful.`, `Login failed: ...` or `Invalid code` for the line read from stdin, writing `~/.claude/.credentials.json` on success; given `BROWSER`, it hands it the page that redirects to its own callback on `127.0.0.1` and takes a code from there as from stdin; `auth logout`; `fake-refusal`, `fake-no-page`, `fake-gone` and `fake-foreign-page` in its state directory make it refuse in other words, print an error in place of the page, exit before reading a code, or hand its browser a page that is not Claude's |
 
 `fake_pve_api.py` is deliberately faithful where fidelity has caught bugs:
 

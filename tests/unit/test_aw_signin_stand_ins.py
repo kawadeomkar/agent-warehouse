@@ -687,3 +687,22 @@ def test_gh_s_other_calls_are_today_s_fake_s_its_own_path_kept(job, alpha):
     assert _run(job, alpha, ["gh", "auth", "setup-git", "--hostname", "github.com"]).status == 0
     helpers = (alpha.home / ".gitconfig").read_text()
     assert f"!{alpha.bin / 'gh'} auth git-credential" in helpers, helpers
+
+
+def test_today_s_fake_prints_its_page_on_a_line_of_its_own_so_the_keeper_names_it(tmp_path: Path) -> None:
+    """Card L92 (X5's 9, its last point): tests/molecule/fake_claude.sh, a machine's claude in X5's trial, prints the
+    paste's page on a line of its own after VISIT's words, as Claude Code 2.1.333 does (X26, _shown's form), so the
+    keeper's reading of claude's lines (claude.pages, of keeper._lines) gives the page the client's prompt names: X5's
+    named none, its fake printing the page on VISIT's line."""
+    import subprocess
+
+    from claude_vm.guest.signin import keeper
+
+    fake = REPO / "tests" / "molecule" / "fake_claude.sh"
+    environ = {"HOME": str(tmp_path), "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_CONFIG_NOSYSTEM": "1"}
+    argv = ["sh", str(fake), "auth", "login"]
+    done = subprocess.run(argv, input="", capture_output=True, text=True, env=environ, timeout=60, check=False)
+    head = done.stdout.partition(PROMPT)[0].split("\n")
+    page = claude.pages(keeper._lines({"lines": done.stdout.splitlines()})).page
+    assert head[:2] == [OPENING, VISIT] and page == head[2], done.stdout
+    assert re.match(claude.PAGE_PATTERN, page) and claude.URL.match(page), page

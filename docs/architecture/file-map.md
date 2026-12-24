@@ -387,7 +387,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   the tokens, the control VM's removal (L25b, L63); retire_run.py, control --retire
                                   at the computer: the plan, the fleet's ID typed, the run over each host, the
                                   give-up and rekey (L25c); take_over.py, init --import --take-over: a dead
-                                  controller's fleet taken back from its last export (L25d)
+                                  controller's fleet taken back from its last export (L25d); retire_machines.py,
+                                  the adopted machines' share of both (L25e)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 

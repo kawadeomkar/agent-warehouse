@@ -33,6 +33,7 @@ from claude_vm.cli import status_inputs
 from claude_vm.editors.registry import editor_servers
 from claude_vm.guest import bundle, reader
 from claude_vm.guest import keys as guest_keys
+from claude_vm.guest.helper import keylines_read
 from claude_vm.guest.layer2 import remote_control
 from claude_vm.status import found, model, reach
 
@@ -77,6 +78,7 @@ def test_the_held_probe_s_fixed_table_is_status_s_own() -> None:
     assert (held.LIMIT, held.ROOT) == (status_inputs.ASKED_LIMIT, status_inputs.SYSTEM_ROOT)
     assert held.UNIT == remote_control.OPTIONS[remote_control.SERVICE]
     assert held.TAKEN == frozenset(reader.TAKEN)
+    assert held.UUID.pattern == keylines_read.UUID
     assert (held.KEY_TYPE, held.KEY_DATA) == (guest_keys._TYPE, guest_keys._DATA)
     # The whole run's bound is past the probe's longest read, apt's upgrades at four times the longest timeout.
     assert held.RUN_MOST > held.TIMEOUT[1] * 4 + 1
@@ -85,6 +87,7 @@ def test_the_held_probe_s_fixed_table_is_status_s_own() -> None:
     assert 0 < bundle.INSTALLED_SECONDS == reader.SECONDS == held.SECONDS
 
 
+READ_FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 REFUSALS = [
     ({"user": "root"}, ["alice", FOLDER], "it takes no user"),
     ({"tailscale": {"joined": "/etc/shadow"}}, ["alice", FOLDER], "it takes no tailscale"),
@@ -105,10 +108,22 @@ REFUSALS = [
     ({}, ["alice"], "its words are an account and a projects folder"),
     ({}, ["alice", FOLDER, "more"], "its words are an account and a projects folder"),
     ([], ["alice", FOLDER], "its input is a JSON object"),
+    ({"read": {"fleet": READ_FLEET, "controllers": []}}, ["alice", FOLDER], "read is the fleet's ID, its controllers'"),
+    ({"read": {"fleet": "x", "controllers": [], "keys": []}}, ["alice", FOLDER], "read is the fleet's ID"),
+    ({"read": {"fleet": READ_FLEET, "controllers": ["../x"], "keys": []}}, ["alice", FOLDER], "read is the fleet's ID"),
+    ({"read": {"fleet": READ_FLEET, "controllers": [READ_FLEET] * 65, "keys": []}}, ["alice", FOLDER], "read is the"),
+    ({"read": {"fleet": READ_FLEET, "controllers": [], "keys": ["x"]}}, ["alice", FOLDER], "a read key is no public"),
+    ({"controllers": ["/etc/ssh/ssh_host_ed25519_key"]}, ["alice", FOLDER], "a controllers key is no public key\\Z"),
+    ({"controllers": [PUBLIC.rsplit(" ", 1)[0]] * 65}, ["alice", FOLDER], "controllers is at most 64 public keys"),
 ]
+READ = {
+    "fleet": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "controllers": ["1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"],
+    "keys": [PUBLIC.rsplit(" ", 1)[0]],
+}
 
 
-def test_the_held_probe_takes_its_seven_inputs_alone_and_makes_every_path_itself() -> None:
+def test_the_held_probe_takes_its_nine_inputs_alone_and_makes_every_path_itself() -> None:
     held = _held()
     for given, words, said in REFUSALS:
         with pytest.raises(held.Refused, match=said.replace("'", ".")):
@@ -134,6 +149,13 @@ def test_the_held_probe_takes_its_seven_inputs_alone_and_makes_every_path_itself
     }
     taken = held.hold(reader.held(status_asked), ["alice", FOLDER])
     assert taken["keys"] == {"listed": every} and taken["claude"] == {"unit": "my-remote.control"}
+    # The read job's keys and IDs (card L84), and the controllers' keys (J13a), which status names no line of, come
+    # through whole: at the controller's read, its own fleet key's line is never named (review 727's H2).
+    keys = {"listed": every, "controllers": every[:1], "read": READ}
+    assert held.hold(reader.held({**status_asked, "keys": keys}), ["alice", FOLDER])["keys"] == keys
+    # The keys are read where status asks them alone (its access section), as every other read of them (card L84).
+    unasked = {key: value for key, value in status_asked.items() if key != "keys"}
+    assert "listed" not in reader.held(unasked) and "keys" not in held.hold(reader.held(unasked), ["alice", FOLDER])
 
 
 # ----------------------------------------------------------------------------------------------- the gate ----
@@ -276,6 +298,13 @@ def test_an_adopted_machine_s_line_is_the_gate_with_its_words_and_a_vm_s_the_hel
             reader.vm_line(PUBLIC, *refused)
     with pytest.raises(ValueError):
         reader.adopted_line(PUBLIC + "\nssh-ed25519 AAAA other", "alice", FOLDER)
+    # The comment after the key, one plain word: the product's, naming the fleet and the controller (card L84).
+    named = "agent-warehouse:fleet=f:controller=c"
+    bare = " ".join(PUBLIC.split()[:2])
+    assert reader.adopted_line(PUBLIC, "alice", FOLDER, comment=named).endswith(f'{FOLDER}" {bare} {named}')
+    for comment in ("two words", 'a"quote', "x" * 201):
+        with pytest.raises(ValueError):
+            reader.adopted_line(PUBLIC, "alice", FOLDER, comment=comment)
     with pytest.raises(ValueError):
         reader.code(["not-a-digest"])
     # The line's shell refuses a command after the host before anything runs.

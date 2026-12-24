@@ -1,15 +1,15 @@
 """control --retire at the person's computer (card L25, §16.11): where this computer's record stands (`planned`), then
 in order the hand-back and the import, each VM's keys put back and proved, the controller held, its saves collected, the
 record then the pool's mark, each VM's fleet key taken out, the tokens and the control VM (`retired`), a stop finished
-by a run again; before the record, the retire given up (`given_up`, card L74). The controller's acts (`Held`), the
-administrator's (`Admin`) and this computer's (`Over`) are handed in; nothing here reads the terminal or a marker."""
+by a run again, adopted machines on the one list (card L25e); before the record, the retire given up (`given_up`, L74).
+The controller's (`Held`), the administrator's (`Admin`) and this computer's acts (`Over`) are handed in."""
 
 from __future__ import annotations
 
 import dataclasses
 import functools
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -42,15 +42,17 @@ HELD: Final = "held"
 PROVED: Final = "proved"
 GONE_: Final = "gone"
 UNREACHED_: Final = "unreached"
+ADOPTED: Final = "machines"
+WORD: Final = "untold"
 RETIRE: Final = Line("control", {"retire": True}, host_flag="")
 UNRECORDED: Final = "error: {file} is not there: there is no fleet's record here, so no controller to retire"
 HANDING: Final = (
-    "error: {file} is handing the fleet over to the control VM {controller}: control run again finishes the hand-over"
+    "error: {file} is handing the fleet over to the controller {controller}: control run again finishes the hand-over"
     " first, and the retire after it; nothing was asked of any machine"
 )
-NOTHING: Final = "error: {file} names no control VM and no retire under way: there is no controller to retire"
+NOTHING: Final = "error: {file} names no controller and no retire under way: there is no controller to retire"
 UNKEYED: Final = (
-    "error: {file} keeps no key line for the control VM {controller}, so this computer would not know which key to take"
+    "error: {file} keeps no key line for the controller {controller}, so this computer would not know which key to take"
     " out of the fleet's VMs: nothing was asked of any machine"
 )
 KEYLESS: Final = (
@@ -59,7 +61,7 @@ KEYLESS: Final = (
     " of the fleet key: {line} lists yours, through its approval; nothing was asked of any machine"
 )
 MOVED: Final = (
-    "error: {file} names the control VM {found} now, where this retire retires {controller}: nothing more was changed"
+    "error: {file} names the controller {found} now, where this retire retires {controller}: nothing more was changed"
 )
 UNPROVED: Final = (
     "error: {name}: {why}, so its fleet key stays and neither the record nor the pool's mark was changed; {retire} run"
@@ -69,20 +71,45 @@ UNREACHED: Final = (
     "{name} was not reached: {said} It stays on the retire's list, and no aw run starts it: start it in Proxmox itself,"
     " and {retire} run again then finishes it."
 )
+OFF: Final = (
+    "{name} was not reached ({why}): it goes on the retire's list unchanged, open to the controller until a run"
+    " finishes it, and {retire} run again finishes it."
+)
 RECORDED: Final = (
-    "{file} names no control VM now, and keeps {controller} as retired, with {count} VM(s) of the fleet on its list."
+    "{file} names no controller now, and keeps {controller} as retired, with {vms} VM(s) and {machines} adopted"
+    " machine(s) of the fleet on its list."
 )
 MARK_LEFT: Final = (
-    "error: the pool's mark was not rewritten ({why}): it still names the control VM {controller}, which {file} keeps"
+    "error: the pool's mark was not rewritten ({why}): it still names the controller {controller}, which {file} keeps"
     " as retired, so every changing run here is refused until {retire} run again rewrites it"
 )
 UNTOLD: Final = (
-    "The control VM {controller} was not told it is retired ({why}): nothing waits on it, and {retire} run again tells"
+    "The controller {controller} was not told it is retired ({why}): nothing waits on it, and {retire} run again tells"
     " it."
 )
 UNTOLD_REMOVED: Final = (
-    "The control VM {controller} was not told it is retired ({why}): nothing waits on it, and it is removed next, so"
+    "The controller {controller} was not told it is retired ({why}): nothing waits on it, and it is removed next, so"
     " nothing needs to tell it."
+)
+UNTOLD_OWED: Final = (
+    "The controller {controller} was not told it is retired ({why}), and the retire deletes nothing of it, so it waits"
+    " on the tell: {retire} run again tells it, or, once no machine is left on its list, takes your word that the"
+    " controller is gone or stopped for good, its ID typed, and goes on with it untold."
+)
+UNTOLD_ASKED: Final = (
+    "Type the controller's ID, {controller}, as your word that it is gone or stopped for good, and the retire goes on"
+    " with it untold (anything else stops here)"
+)
+UNTOLD_TAKEN: Final = (
+    "Taken as your word that the controller {controller} is gone or stopped for good: it stays untold."
+)
+UNTOLD_TAKEN_OVER: Final = (
+    "The controller {controller} was not told it is retired ({why}): you typed its ID at the take-over as your word"
+    " that it is dead or stopped for good, so it stays untold."
+)
+UNTOLD_KEPT: Final = (
+    "The controller {controller} is still to be told: what was typed is not its ID, and {retire} run again tells it, or"
+    " asks for your word again."
 )
 APPEARED: Final = (
     "error: {names} appeared in the fleet's pools while the controller drained its jobs, so they hold no key of yours:"
@@ -92,22 +119,22 @@ APPEARED: Final = (
 UNWRITTEN: Final = "error: {file} or the retire's own file was not written ({why}): {retire} run again goes on"
 GONE: Final = "{name} is no VM of the fleet's pools now, so the retire leaves it out."
 EARLIER: Final = (
-    "error: {file} still lists {names} for the retire of the control VM {earlier}: {retire} finishes that retire first,"
-    " once the record names no control VM; nothing was asked of any machine"
+    "error: {file} still lists {names} for the retire of the controller {earlier}: {retire} finishes that retire first,"
+    " once the record names no controller; nothing was asked of any machine"
 )
 LEFT: Final = "Still to finish, on the retire's list: {names}. {retire} run again goes on from them."
-DONE: Final = "The control VM {controller} is retired: this computer is the fleet's again, its every verb its own."
+DONE: Final = "The controller {controller} is retired: this computer is the fleet's again, its every verb its own."
 GIVEN_UP: Final = (
-    "The retire of the control VM {controller} is given up, and nothing of its store was released: its hold is lifted,"
+    "The retire of the controller {controller} is given up, and nothing of its store was released: its hold is lifted,"
     " and it starts jobs again."
 )
 GIVEN_UP_OWED: Final = (
-    "The retire of the control VM {controller} is given up, but its hand-back released every secret of its store to"
+    "The retire of the controller {controller} is given up, but its hand-back released every secret of its store to"
     " this computer: the controller stays held, starting no job but its export and taking no secret, until its store"
     " is re-keyed at a person's approval."
 )
 PAST: Final = (
-    "error: {file} names no control VM now: the retire of {controller} is past its record, so it is finished, not given"
+    "error: {file} names no controller now: the retire of {controller} is past its record, so it is finished, not given"
     " up; {retire} run again goes on"
 )
 
@@ -123,14 +150,15 @@ class Refused(Exception):
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """Where the retire stands: the fleet's and the retired controller's IDs, the public key of its key line (J13a), the
-    VMs to finish (the listing's, else the record's list) and the stage: FRESH, LISTED (the record written) or CLOSING
-    (the list empty, the tokens and the control VM left)."""
+    VMs to finish (the listing's, else the record's whole list), the stage: FRESH, LISTED (the record written) or
+    CLOSING (the list empty, the tokens and the control VM left), and at FRESH the adopted machines to finish."""
 
     fleet: str
     controller: str
     key: str
     vms: tuple[str, ...]
     stage: str
+    machines: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -170,11 +198,13 @@ class Keyed:
 
 @dataclasses.dataclass(frozen=True)
 class Proof:
-    """This computer's login to a VM proved (why ""), not proved (why said), or the VM gone from the pools (gone)."""
+    """This computer's login to a VM or machine proved (why ""), not proved (why said), the VM gone from the pools
+    (gone), or the machine not reached (unreached, why said: card L25e)."""
 
     name: str
     why: str = ""
     gone: bool = False
+    unreached: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -228,8 +258,9 @@ class Admin(Protocol):
 
 
 class Over(Protocol):
-    """This computer's acts on its own folders and on the fleet's VMs (machines.proved, listed and unkeyed; at the
-    command line retire_run.py's Here): each refusal a Refused, machines.Refused never escaping (review 665's M3)."""
+    """This computer's acts on its own folders and on the fleet's VMs and machines (machines.py's and
+    retire_machines.py's; at the command line retire_run.py's Here): each refusal a Refused, machines.Refused never
+    escaping (review 665's M3); refused, the machines step 8 left for a marker another party wrote."""
 
     async def imported(self, export: Path) -> Imported: ...
 
@@ -243,6 +274,8 @@ class Over(Protocol):
 
     async def standalone(self) -> str: ...
 
+    def refused(self) -> tuple[str, ...]: ...
+
 
 def _file(home: Home) -> Path:
     return records.path(home)
@@ -255,6 +288,15 @@ def _kept(home: Home, controller: str) -> dict[str, object]:
     except (OSError, ValueError):
         return {}
     return said if isinstance(said, dict) and said.get("controller") == controller else {}
+
+
+def untold(home: Home) -> bool:
+    """Whether retire.json keeps the person's word that its controller is gone, untold (WORD, card L95's M1)."""
+    try:
+        said = json.loads((state.folder(home) / FILE).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(said, dict) and said.get(WORD) is True
 
 
 def _keep(home: Home, controller: str, **done: object) -> None:
@@ -280,13 +322,13 @@ def _closing(home: Home, found: records.FleetRecord) -> records.Controller | Non
 def planned(home: Home, listed: Callable[[], Sequence[str]], *, environ: Mapping[str, str] | None = None) -> Plan:
     """The retire's plan from home's record: FRESH where it names a control VM (its VMs those listed gives), LISTED
     where its retire is under way, CLOSING where a retired controller's client folder is left. Refused (exit 1) where
-    there is no record, a hand-over or an earlier retire's list is under way, no key is kept for it, a fresh one's
-    fleet settings set no vm_ssh_public_keys (KEYLESS), or there is none."""
+    there is no record, a hand-over to a controller it does not name (card L99a) or an earlier retire's list is under
+    way, no key is kept for it, a fresh one's fleet settings set no vm_ssh_public_keys (KEYLESS), or there is none."""
     found = records.read(home)
     file = _file(home)
     if found is None:
         raise Refused(UNRECORDED.format(file=file), EXITS["refused"])
-    if found.handing_over is not None:
+    if found.handing_over is not None and found.handing_over.controller != found.controller:
         raise Refused(HANDING.format(file=file, controller=found.handing_over.controller), EXITS["refused"])
     keyed = {each.controller: each.key for each in found.controllers}
     if found.controller != records.NONE:
@@ -328,8 +370,9 @@ def _listed_keys(home: Home, fleet_key: str, environ: Mapping[str, str] | None) 
 
 
 def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
-    """Step 7's record: controller none, the controller kept as retired with its key line (J13a) and the VMs on the
-    retire's list (J16), written once; as it is where that retire is under way. Refused where it names another."""
+    """Step 7's record: controller none, the controller kept as retired with its key line (J13a), the VMs and
+    machines on the retire's list (J16), the machines kept in retire.json too (ADOPTED), and no hand-over list left to
+    it (card L99a), written once; as it is where that retire is under way. Refused where it names another."""
     found = records.read(home)
     file = _file(home)
     if found is None:
@@ -343,8 +386,12 @@ def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
         dataclasses.replace(each, state=records.RETIRED) if each.controller == plan.controller else each
         for each in found.controllers
     )
-    listing = records.Retiring(plan.controller, plan.vms) if plan.vms else None
+    names = (*plan.vms, *plan.machines)
+    if plan.machines:
+        _keep(home, plan.controller, **{ADOPTED: list(plan.machines)})
+    listing = records.Retiring(plan.controller, names) if names else None
     changed = dataclasses.replace(found, controller=records.NONE, controllers=named, retiring=listing)
+    changed = dataclasses.replace(changed, handing_over=None)
     records.write(home, changed)
     return changed
 
@@ -367,12 +414,15 @@ def _left(home: Home, controller: str) -> tuple[str, ...]:
 
 
 async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) -> tuple[str, ...]:
-    """vms each proved (Over.proved), a VM gone from the pools said and left out: those left; Refused, UNPROVED, at the
-    first not proved."""
+    """vms each proved (Over.proved), a VM gone from the pools said and left out, a machine not reached said and kept:
+    those left; Refused, UNPROVED, at the first not proved."""
     kept: list[str] = []
     for proof in await over.proved(vms):
         if proof.gone:
             say(GONE.format(name=proof.name))
+        elif proof.unreached:
+            say(printer.said(OFF, {"name": proof.name, "why": proof.why, "retire": RETIRE}))
+            kept.append(proof.name)
         elif proof.why:
             raise Refused(printer.said(UNPROVED, {"name": proof.name, "why": proof.why, "retire": RETIRE}))
         else:
@@ -381,11 +431,14 @@ async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) ->
 
 
 async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> None:
-    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), the
-    digest of what the import opened kept once imported (ruling 694)."""
+    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), with
+    any take-over's word voided, since the controller answers (review 744's M1); the digest of what the import opened
+    kept once imported (ruling 694)."""
     import asyncio
 
-    await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True})
+    from ..engine.rekey import TAKING
+
+    await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True, TAKING: False})
     imported = await over.imported(await held.handed_back())
     say(imported.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: imported.digest})
@@ -414,9 +467,9 @@ async def _keyed(
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
     """Steps 4 to 6 before the hold (X76's order), each kept as done, none of them before it again once held; then the
     hold, the import again where the hand-back's digest changed, the saves, step 6 for a VM of the plan a drained job
-    made (the retire's own job: the card's step 2), the VMs listed again and each login proved again: the plan the
-    record takes, every VM of it keyed. Refused where a login is not proved or a VM appeared since the plan
-    (APPEARED)."""
+    made (the retire's own job: the card's step 2), the VMs listed again and each login proved again, the machines'
+    with them (card L25e): the plan the record takes, every VM of it keyed. Refused where a login is not proved or a
+    VM appeared since the plan (APPEARED)."""
     import asyncio
 
     kept = await asyncio.to_thread(_kept, home, plan.controller)
@@ -426,6 +479,8 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
         if EXPORTED not in kept:
             await _imported(home, plan, held, over, say)
         await _keyed(home, plan, held, over, done, say)
+        if plan.machines:
+            await _proved(over, plan.machines, lambda _: None)
     hold = await held.hold()
     say(hold.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{HELD: True})
@@ -436,7 +491,8 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     await _unappeared(plan, over)
     proved = set(await _proved(over, [vm for vm in plan.vms if done.get(vm) == PROVED], say))
     kept_vms = [vm for vm in plan.vms if vm in proved or done.get(vm) == UNREACHED_]
-    return dataclasses.replace(plan, vms=tuple(kept_vms))
+    machines = await _proved(over, plan.machines, say) if plan.machines else ()
+    return dataclasses.replace(plan, vms=tuple(kept_vms), machines=machines)
 
 
 async def _unappeared(plan: Plan, over: Over) -> None:
@@ -535,12 +591,42 @@ async def unmarked(
     return copied
 
 
-async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:
-    """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
-    mark and its copy (J18) unless kept, each after the hold is read again (still), or run again the VMs listed; step 8
-    for each VM on the list, the controller told (a failure said), and once the list is empty the tokens (9), the
-    control VM (10) and standalone. Ended, its status J6's: 0 once all ran, 2 where a VM is left or a step refused."""
+async def _taken(
+    home: Home, controller: str, word: Callable[[str], Awaitable[str]] | None, told: Callable[[str], None]
+) -> bool:
+    """The person's word that the untold controller is gone or stopped for good, its ID typed (UNTOLD_ASKED, as the
+    take-over's X76), kept in retire.json (WORD) and said: whether it was given."""
     import asyncio
+
+    if word is None:
+        return False
+    if str(await word(UNTOLD_ASKED.format(controller=controller))).strip() != controller:
+        told(printer.said(UNTOLD_KEPT, {"controller": controller, "retire": RETIRE}))
+        return False
+    await asyncio.to_thread(_keep, home, controller, **{WORD: True})
+    told(UNTOLD_TAKEN.format(controller=controller))
+    return True
+
+
+async def retired(
+    home: Home,
+    plan: Plan,
+    held: Held,
+    admin: Admin,
+    over: Over,
+    *,
+    say: Callable[[str], None],
+    removes: bool = True,
+    word: Callable[[str], Awaitable[str]] | None = None,
+) -> Ended:
+    """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
+    mark and its copy (J18) unless kept, or run again the VMs listed; step 8, the tell (failed: settled by a take-over's
+    typed ID, TAKING; else owed where removes is false, until word gives the person's, _taken), the tokens (9), the
+    controller's end (10) and standalone. Ended, its status J6's: 0 once all ran, 3 where only machines another party's
+    marker holds are left (Over.refused), 2 where a VM or machine is left, the tell owed, or refused."""
+    import asyncio
+
+    from ..engine.rekey import TAKING
 
     said: list[str] = []
 
@@ -555,7 +641,8 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             plan = await _before(home, plan, held, over, told)
             await held.still()
             await asyncio.to_thread(_recorded, home, plan)
-            told(RECORDED.format(file=file, controller=plan.controller, count=len(plan.vms)))
+            counted = {"vms": len(plan.vms), "machines": len(plan.machines)}
+            told(RECORDED.format(file=file, controller=plan.controller, **counted))
         kept = await asyncio.to_thread(_kept, home, plan.controller)
         if not kept.get(MARKED):
             await (held.still() if fresh else _unappeared(plan, over))
@@ -572,16 +659,27 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             for line in await over.unkeyed(left, (key,), done):
                 told(line)
         left = await asyncio.to_thread(_left, home, plan.controller)
-        if not kept.get(TOLD):
+        owed = False
+        if not kept.get(TOLD) and not kept.get(WORD):
             try:
                 told(await held.told())
                 await asyncio.to_thread(_keep, home, plan.controller, **{TOLD: True})
             except Refused as refused:
                 why = one_line(refused.sentence, 300).removeprefix("error: ").rstrip(".")
-                filled = {"controller": plan.controller, "why": why}
-                told(printer.said(UNTOLD, {**filled, "retire": RETIRE}) if left else UNTOLD_REMOVED.format(**filled))
+                filled = {"controller": plan.controller, "why": why, "retire": RETIRE}
+                if kept.get(TAKING) is True:
+                    told(UNTOLD_TAKEN_OVER.format(**filled))
+                    await asyncio.to_thread(_keep, home, plan.controller, **{WORD: True})
+                elif removes:
+                    told(printer.said(UNTOLD, filled) if left else UNTOLD_REMOVED.format(**filled))
+                else:
+                    told(printer.said(UNTOLD_OWED, filled))
+                    owed = bool(left) or not await _taken(home, plan.controller, word, told)
         if left:
             told(printer.said(LEFT, {"names": ", ".join(left), "retire": RETIRE}))
+            whole = set(map(str.casefold, left)) <= set(map(str.casefold, over.refused()))
+            return Ended(EXITS["machine_refused" if whole else "failed"], tuple(said))
+        if owed:
             return Ended(EXITS["failed"], tuple(said))
         if not kept.get(TOKENS):
             told(await admin.tokens())

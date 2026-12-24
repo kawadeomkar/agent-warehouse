@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import pwd
 import shlex
 import signal
 import subprocess
@@ -31,13 +32,14 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 import test_control_schedule as scheduled
-from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, planted, ssh_stand_in
+from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, offered, planted, ssh_stand_in
 from fleet_fixture import Template, mark_pool, recorded
 from harness import ENGINE_TOKEN, ENGINE_USER, REPO, _pve
 from pki import proxmox_pki
@@ -294,6 +296,11 @@ def _options(argv: list[str]) -> list[str]:
     return [argv[at + 1] for at, word in enumerate(argv) if word == "-o"]
 
 
+def _login(argv: list[str]) -> str:
+    """The account a stand-in machine's call logged in as: its -l."""
+    return next((argv[at + 1] for at, word in enumerate(argv) if word == "-l"), "")
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="a job's control folder is a Linux unit's (Context.control)")
 @pytest.mark.anyio
 async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_one_it_cannot_use_is_one_line(
@@ -384,13 +391,18 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     every line with no command or one the controller takes. Card L46s (review 684's D2): pi and nas, machines its
     machines.yml lists, read beside them (LISTED), pi's key filed by the key holder, nas's nowhere: pi dialled by that
     file alone, the job's own (status_read._listed_known), nas never, said as the key holder's (status_pool.UNFILED),
-    with no deploy line."""
+    with no deploy line. Card L84: pi, which opts in to aw-auto, holds the read job's line the hand-over writes on its
+    person's account (reader.adopted_line), and the read logs in as that account with no command, its line's gate run
+    alone, and reads it: never as aw-auto, and never naming that line as one no list names, the record keeping the
+    probe key of its controller (review 718's and 727's H1). pc, which does not opt in, holds the controller's fleet
+    key line on its person's account beside it, named by neither (review 727's H2). rt, listed as root, whom no gate
+    reads, is said as handed over unread and never dialled, its key filed all the same (review 727's L2)."""
     from claude_vm.ssh import runner
 
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
     made = {vmid: machine(tmp_path / "machines", name) for vmid, name in FLEET_VMS.items()}
-    listed = {name: machine(tmp_path / "machines", name) for name in ("pi", "nas")}
+    listed = {name: machine(tmp_path / "machines", name) for name in ("pi", "nas", "pc", "rt")}
     _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
     _pve(held.base, "POST", "nodes/pve/qemu/9012/status/start")
     for vmid, vm in made.items():
@@ -418,9 +430,22 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     named = record.read(ours)
     assert named is not None and named.controller == CONTROLLER and named.handing_over is None
     assert record.own_id(ours) == CONTROLLER
-    lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in listed.values())
-    (paths.fleet_dir(ours) / "machines.yml").write_text(lines)
-    assert relay.file(known, runner.listed_identity("pi"), listed["pi"].key)
+    users = {name: "root" if name == "rt" else one.account for name, one in listed.items()}
+    lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {users[one.name]}\n" for one in listed.values())
+    (paths.fleet_dir(ours) / "machines.yml").write_text(lines.replace("\nnas:", "\n  automation: true\nnas:", 1))
+    also_takes(tmp_path / "machines", listed["pi"], "aw-auto")
+    probe = " ".join((short / "probe.pub").read_text().split()[:2])
+    fleet_key = " ".join((short / "hop.pub").read_text().split()[:2])
+    record.write(ours, replace(named, controllers=(record.Controller(CONTROLLER, fleet_key, reader=probe),)))
+    product = f"agent-warehouse:fleet={named.fleet}:controller={CONTROLLER}"
+    me = pwd.getpwuid(os.getuid()).pw_name
+    for name, before in (("pi", ""), ("pc", f"{fleet_key} {product}\n")):
+        line = reader.adopted_line(probe, me, f"{listed[name].home}/projects", comment=product)
+        (listed[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+        (listed[name].home / ".ssh" / "authorized_keys").write_text(f"{before}{line}\n")
+        offered(listed[name], probe)
+        assert relay.file(known, runner.listed_identity(name), listed[name].key)
+    assert relay.file(known, runner.listed_identity("rt"), listed["rt"].key)
     mark_pool(held.base, named.fleet, controller=CONTROLLER)
     settings = status_given.settings(ours, held.host, environ=os.environ)
     settings["fleet"]["route"] = "direct"
@@ -428,7 +453,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     holder = _holder(short, held.host, _audited(held, pki))
     holder.facts = {**holder.facts, "filed": list(relay.filed(known)), "known": list(relay.known(known))}
     adopted = status_given.settings(ours, status_read.LISTED, environ=os.environ)
-    adopted["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
+    adopted["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system,access")
     given = status_read.arguments({held.host: settings, status_read.LISTED: adopted})
     job, ctx = _context(tmp_path / "jobs", short, given, holder, "o", _layered(ours))
     assert await status_read.work(_child(short))(ctx) == "succeeded"
@@ -441,6 +466,17 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     assert all(_taken(command) for _, command in nas), nas
     checked = {option for call in listed["pi"].calls() for option in _options(call["argv"]) if "KnownHosts" in option}
     assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, (checked, machines_read["attention"])
+    for name in ("pi", "pc"):
+        said = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == name]
+        assert not [text for text, _ in said if text.startswith("not read")], said
+        assert not [text for text, _ in said if "no list names" in text], said
+        assert listed[name].calls(), name
+    rt = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == "rt"]
+    why = reader.unreadable("root", "/")
+    assert rt == [(f"not read: {status_pool.UNREADER.format(user='root', name='rt', why=why)}", "")], rt
+    assert not listed["rt"].calls(), rt
+    logins = [(_login(call["argv"]), call.get("outcome")) for call in listed["pi"].calls()]
+    assert {each for each, _ in logins} == {listed["pi"].account} and ("forced" in [each for _, each in logins]), logins
     said = [(item["vm"], item["text"], item["command"]) for item in report["attention"]]
     assert [vm.name for vm in made.values() if vm.calls()] == ["alpha", "beta"], said
     assert not [item for item in said if item[0] == "proxmox" and "control VM" in item[1]], said
