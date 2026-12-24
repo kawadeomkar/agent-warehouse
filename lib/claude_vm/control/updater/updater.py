@@ -1060,13 +1060,11 @@ def _template(unit: str) -> str:
     return f"{head}@.{rest.rpartition('.')[2]}" if at else unit
 
 
-def _idle(
-    place: Place, wait: bool, deadline: float | None = None, tail: str = ASK_AGAIN, seen: dict[str, float] | None = None
-) -> float | None:
+def _idle(place: Place, wait: bool, deadline: float | None = None, tail: str = ASK_AGAIN) -> float | None:
     """Once no job runs, the seconds waited for the service's own status read (_waits) where wait is false and one ran,
     else None; Refused, naming the jobs with tail, where one runs that _waits refuses, or still runs at deadline: WAIT
-    seconds from now where wait is true and none is given, READ_WAIT where false; seen the units' first sightings."""
-    started, seen, waited = time.monotonic(), {} if seen is None else seen, False
+    seconds from now where wait is true and none is given, READ_WAIT where it is false."""
+    started, seen, waited = time.monotonic(), dict[str, float](), False
     deadline = started + (WAIT if wait else READ_WAIT) if deadline is None else deadline
     while running := _jobs(place):
         _waits(place, running, (wait, deadline), seen, tail)
@@ -1114,7 +1112,7 @@ def _drained(place: Place, wait: bool) -> float | None:
             _waits(place, running, (wait, deadline), seen)
             stopped = False
             _act(place, "start", names.JOB_SOCKET_UNIT)
-            if (waited := _idle(place, wait, deadline, seen=seen)) is not None:
+            if (waited := _idle(place, wait, deadline)) is not None:
                 said = waited + (said or 0.0)
             stopped = True
             _act(place, "stop", names.JOB_SOCKET_UNIT)

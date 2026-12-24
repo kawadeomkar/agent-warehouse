@@ -2799,11 +2799,11 @@ def _noop_handler(*_: object) -> None:
 def test_an_update_without_wait_says_in_one_sentence_first_that_it_waited_for_the_service_s_status_read(
     forge: Forge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Card L88a: an update asked without wait while the service's own status read runs at its first look, then at
-    both its looks, answers with one waited sentence first, then the update's own words; the controller scenario's
-    driver takes off every waited sentence an answer begins with."""
+    """Card L88a: an update asked without wait while the service's own status read runs at its first look, then at its
+    drain's alone, then at both, answers with one waited sentence first, then the update's own words; the controller
+    scenario's driver takes off every waited sentence an answer begins with."""
     host = forge.host
-    for tag in ("v1.0.0", "v1.1.0", "v1.2.0"):
+    for tag in ("v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"):
         forge.release(tag, 1)
     forge.install("v1.0.0")
     monkeypatch.setattr(updater, "POLL", 0.0)
@@ -2811,10 +2811,13 @@ def test_an_update_without_wait_says_in_one_sentence_first_that_it_waited_for_th
     waited = "Waited 0 s for the controller's status read to end."
     host.listed[:] = [[(READ, "active")], [], []]
     first = host.ask(request="update", version="v1.1.0")
+    host.listed[:] = [[], [(READ, "active")], [(READ, "active")], [], []]
+    drained = host.ask(request="update", version="v1.2.0")
     host.listed[:] = [[(READ, "active")], [], [(READ, "active")], [(READ, "active")], [], []]
-    both = host.ask(request="update", version="v1.2.0")
+    both = host.ask(request="update", version="v1.3.0")
     assert first == {"ok": True, "said": f"{waited} v1.1.0 runs; v1.0.0 is kept to go back to."}
-    assert both == {"ok": True, "said": f"{waited} v1.2.0 runs; v1.1.0 is kept to go back to."}
+    assert drained == {"ok": True, "said": f"{waited} v1.2.0 runs; v1.1.0 is kept to go back to."}
+    assert both == {"ok": True, "said": f"{waited} v1.3.0 runs; v1.2.0 is kept to go back to."}
     twice = {"ok": True, "said": f"{waited} {waited} v1.2.0 runs.", "waited": waited}
     unwaited = _driver()._unwaited
     assert unwaited(first)["said"] == "v1.1.0 runs; v1.0.0 is kept to go back to."
@@ -2848,7 +2851,7 @@ def test_a_request_and_an_update_s_drain_without_wait_wait_for_the_service_s_sta
     assert drained is not None and drained >= 0.4
     acts = [words for words in host.calls if words[-1:] == (socket,)]
     assert [words[0] for words in acts] == ["stop", "start", "stop", "start", "stop"]
-    assert (updater._waited(None, None), updater._waited(0.4, None, 0.7)) == ("", waited.replace("0 s", "1 s"))
+    assert (updater._waited(None, None), updater._waited(0.4, None, 0.3)) == ("", waited.replace("0 s", "1 s"))
     host.listed[:] = [[(DEPLOY, "active")]]
     host.calls.clear()
     with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({DEPLOY}): {updater.ASK_AGAIN}")):
