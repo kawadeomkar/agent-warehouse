@@ -64,26 +64,43 @@ JOINED: Final = (
     "The adopted machines the controller's machines.yml lists and yours does not, adopted at another computer of the"
     " fleet:"
 )
+ENTRY: Final = "copying {their} entry from machines.yml in the fleet's folder at the computer that adopted {them}"
 UNJOINED: Final = (
     "error: the controller's machines.yml lists {names}, which yours does not, and this computer cannot reach {them}"
-    " now ({why}): nothing was recorded, and the controller was not held; list {them} in machines.yml here as the"
-    " controller's copy does, and {retire} run again takes {them} as yours ({deploy} files {their} host key here where"
-    " this computer holds none)"
+    " now ({why}): nothing was recorded, and the controller was not held; list {them} in machines.yml here, "
+    + ENTRY
+    + ", and {retire} run again takes {them} as yours ({deploy} files {their} host key here where this computer holds"
+    " none)"
 )
 UNJOINED_HELD: Final = (
     "error: the controller's machines.yml lists {names}, which yours does not, and this computer cannot reach {them}"
     " now ({why}): nothing was recorded, but the controller stays held, which refuses {deploy}: {give_up} lifts the"
-    " hold; then list {them} in machines.yml here as the controller's copy does, and {retire} run again takes {them}"
-    " as yours ({deploy} files {their} host key here where this computer holds none)"
+    " hold; then list {them} in machines.yml here, "
+    + ENTRY
+    + ", and {retire} run again takes {them} as yours ({deploy} files {their} host key here where this computer holds"
+    " none)"
 )
 JOINED_WAY: Final = (
-    "{name} is listed by the controller's machines.yml alone, not by yours: list it in machines.yml here as that copy"
-    " does and run {retire} again, and it is yours from then on; taking it out of machines.yml then takes it off the"
-    " retire's list, a line of the retired controller's key it may still hold left there."
+    "{name} is listed by the controller's machines.yml alone, not by yours: list it in machines.yml here, copying its"
+    " entry from machines.yml in the fleet's folder at the computer that adopted it, and run {retire} again, and it is"
+    " yours from then on; taking it out of machines.yml then takes it off the retire's list, a line of the retired"
+    " controller's key it may still hold left there."
 )
 JOINED_UNREAD: Final = (
-    "error: the controller's machines.yml the export carries is not read ({why}): nothing was recorded, and {retire}"
-    " run again reads it again"
+    "error: the controller's machines.yml the export carries is not read ({why}): nothing was recorded, and no run"
+    " imports that export again: put the copy right at the computer whose machines.yml it is ({control} there sends"
+    " it), then {give_up} drops this retire's import and {retire} run again takes a new export"
+)
+TAKEN_UNREAD: Final = (
+    "The controller's machines.yml the export carries is not read ({why}), and no run imports that export again: the"
+    " take-over goes on with the machines this computer's machines.yml lists alone, so one adopted at another computer"
+    " only is not taken back; its marker and a line of the lost controller's key stay on it until the computer that"
+    " adopted it releases it, or they are taken out by hand."
+)
+REMOVED_HERE: Final = (
+    "{name}: the controller's machines.yml lists it and the machines.yml this computer last sent it did, but this"
+    " computer's lists it no more, so it is this computer's removal: it is not reached now, so it is left off the"
+    " retire's list as it is, its marker and a line of the retired controller's key it may hold left there."
 )
 NOT_REACHED: Final = (
     "{name} was not reached ({why}): it stays on the retire's list, open to the retired controller until a run finishes"

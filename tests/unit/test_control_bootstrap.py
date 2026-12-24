@@ -1492,7 +1492,8 @@ MACHINE_HOST = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiN4f9MRQK2rmbAW1oyWLUf6tfX
 @dataclasses.dataclass
 class _Adopted:
     """An adopted machine of the test's own (adopted.Reach) and the controller's two acts on it: its marker, its
-    account's key lines, the controller's key handed in (key), and whether the controller's login is shut out."""
+    account's key lines, the controller's key handed in (key), whether the controller's login is shut out, and whether
+    it answers at all (gone: off for good, review 748's H1)."""
 
     name: str
     data: bytes
@@ -1501,12 +1502,15 @@ class _Adopted:
     stops: bool = False
     key: object = None
     held: tuple[str, ...] = (MACHINE_HOST,)
+    gone: bool = False
 
     def keyed(self) -> list[str]:
         return [each for each in self.lines if getattr(self.key, "data", "") in each]
 
     async def read(self) -> object:
-        return _read_mark(self.data)
+        from claude_vm.guest import marker
+
+        return marker.NotReached("ssh: connect to host: Connection timed out") if self.gone else _read_mark(self.data)
 
     async def add(self) -> object:
         from claude_vm.guest import keylines
@@ -4569,7 +4573,9 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     leaving the rest listed; a run again finishes, taking nothing; machines.yml is never sent, being the export's.
     Review 745: a second reviewed names control (L4); the review's end holds a wider file for its approval (L9); THEIRS
     names the deploy that files a key (L6); the take runs as the record kept it (L7). Card L98: far, only the export's,
-    stays on the list and the controller's copy, a narrower file unsent, until listed here, then proved."""
+    stays on the list and the controller's copy, a narrower file unsent, until listed here, then proved; once a run
+    sees it listed here it is this computer's, so never reached and taken out, it leaves as UNLISTED_NOW (review 748's
+    H1)."""
     from claude_vm.cli import status_pool
     from claude_vm.control.client import handing, transport
     from claude_vm.control.job import prove
@@ -4708,8 +4714,8 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     assert taken.UNIMPORTED.split(",")[0] not in out + err and control.LISTED_SENT not in out + err and sent == []
     assert [made[name].data for name in whole] == [data[name] for name in whole]
     narrow, wide = tmp_path / "narrow", tmp_path / "wide"
-    for fork, text in ((narrow, HERE_LIST), (wide, EXPORT_LIST + "  repos: [app]\n")):
-        _copied(third, fork)
+    for fork, text, start in ((narrow, HERE_LIST, again), (wide, EXPORT_LIST + "  repos: [app]\n", third)):
+        _copied(start, fork)
         (paths.fleet_dir(_home(fork)) / fleet_machines.FILE).write_text(text)
     status, out, err = run(narrow, word="reviewed")
     kept = control.LISTED_KEPT_ONE.format(names="far", control="aw control")
@@ -4727,6 +4733,19 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     status, out, err = run(added)
     assert status == 0 and listed(added) is None and sent == [] and control.HANDED_WHOLE in out, out + err
     assert control._waiting(_home(added)) == () and control.recorded(client_state.folder(_home(added)))["theirs"] == []
+    lost = tmp_path / "lost"
+    _copied(fourth, lost)
+    made["far"].gone = True
+    status, out, err = run(lost)
+    assert status == control.EXITS["failed"] and listed(lost) == record.HandingOver(controller, ("far",)), out + err
+    assert control.recorded(client_state.folder(_home(lost)))["theirs"] == [] and sent == [], out + err
+    out_here = tmp_path / "out-here"
+    _copied(lost, out_here)
+    (paths.fleet_dir(_home(out_here)) / fleet_machines.FILE).write_text(HERE_LIST)
+    status, out, err = run(out_here)
+    unlisted = "far: machines.yml lists it no longer, so it is taken off the hand-over's list"
+    assert status == 0 and listed(out_here) is None and sent == [HERE_LIST] and unlisted in out + err, out + err
+    sent.clear()
     held_for.append(True)
     status, out, err = run(wide, word="reviewed")
     assert status == control.EXITS["failed"] and sent == [EXPORT_LIST + "  repos: [app]\n"], out + err

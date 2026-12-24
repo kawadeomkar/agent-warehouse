@@ -289,8 +289,6 @@ class Over(Protocol):
 
     async def joined(self, *, held: bool = False) -> Joined: ...
 
-    async def relisted(self) -> str: ...
-
     async def unkeyed(
         self, vms: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
     ) -> tuple[str, ...]: ...
@@ -489,8 +487,8 @@ async def _keyed(
 
 
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
-    """Steps 4 to 6 before the hold (X76's order; machines.yml sent before the first export, the export's machines
-    judged after it: review 746's M1, M2), none again once held; then the hold, the import again where the hand-back
+    """Steps 4 to 6 before the hold (X76's order; nothing sent before the first export, review 748's H2, its machines
+    judged right after it: review 746's M1), none again once held; then the hold, the import again where the hand-back
     changed (_changed), the saves, step 6 for a VM a drained job made, the VMs and machines proved again and the
     export's judged again (Over.joined): the plan the record takes, every VM of it keyed. Refused where a login is not
     proved or a VM appeared since the plan (APPEARED)."""
@@ -501,9 +499,6 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     done: dict[str, str] = {**found} if isinstance(found, dict) else {}
     if not kept.get(HELD):
         if EXPORTED not in kept:
-            sent = await over.relisted()
-            if sent:
-                say(sent)
             await _imported(home, plan, held, over, say)
         await over.joined()
         await _keyed(home, plan, held, over, done, say)

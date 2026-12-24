@@ -20,6 +20,7 @@ import contextlib
 import dataclasses
 import datetime
 import hashlib
+import json
 import os
 import threading
 from collections.abc import Sequence
@@ -55,6 +56,7 @@ from claude_vm.engine import release
 from claude_vm.fleet import mode, paths
 from claude_vm.fleet import record as records
 from claude_vm.guest import account, keylines, keys, marker, reader, remote
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 
@@ -819,8 +821,8 @@ def test_a_joined_computer_s_take_over_lists_a_machine_only_the_export_lists_and
         async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]:
             return await here.adopted(taking)
 
-        async def joined(self, taking: bool = False) -> retire.Joined:
-            return await here.joined(taking)
+        async def joined(self, taking: bool = False, vms: Sequence[str] | None = None) -> retire.Joined:
+            return await here.joined(taking, vms=vms)
 
     taking = Adopting(world)
     made = take_over.Made(Admin(world), taking, taking.rekeyed, lambda: None)  # type: ignore[arg-type]
@@ -1032,7 +1034,8 @@ def test_a_joined_computer_s_take_over_lists_a_machine_only_the_export_lists_it_
 ) -> None:
     """Review 746's H3: the take-over never refuses j, which only the export lists and this computer cannot reach (off,
     or its host key not pinned here): it goes on the record's list as it is, its way off said, the take-over finishes,
-    and control --retire after it keeps j, that way named again."""
+    and control --retire after it keeps j, that way named again. The export's list is read with the VMs the take-over
+    found (review 748's L1)."""
     from test_control_take_over import GIVEN, PASSPHRASE, Dead, _scrypt
 
     from claude_vm.fleet import machines as listed_machines
@@ -1043,11 +1046,20 @@ def test_a_joined_computer_s_take_over_lists_a_machine_only_the_export_lists_it_
     folder = {records.FILE: records.path(world.home).read_bytes(), listed_machines.FILE: JOINED_LIST.encode()}
     here = Joining(world, boxes, _exported(tmp_path / "last.age", key, folder, PASSPHRASE), PASSPHRASE)
     taking = _adopting(world, here)
+    read_with: list[object] = []
+    joining = taking.joined
+
+    async def joined(taking: bool = False, vms: Sequence[str] | None = None) -> retire.Joined:
+        read_with.append(vms)
+        return await joining(taking, vms=vms)
+
+    taking.joined = joined
     made = take_over.Made(Admin(world), taking, taking.rekeyed, lambda: None)  # type: ignore[arg-type]
     said: list[str] = []
     plan = take_over.planned(world.home)
     status = asyncio.run(take_over.taken(world.home, plan, made, GIVEN, PERSON, say=said.append))
     out = "\n".join(said)
+    assert read_with == [("a", "b")], read_with
     way = "j is listed by the controller's machines.yml alone, not by yours: list it in machines.yml here"
     assert status == EXITS["done"] and records.read(world.home) == _retiring("a", "b", "m", "j"), out
     assert "j: it cannot be reached now from this computer (ssh: connect to host" in out and way in out, out
@@ -1059,25 +1071,36 @@ def test_a_joined_computer_s_take_over_lists_a_machine_only_the_export_lists_it_
     assert len(lost) == 1 and way in lost[0] and boxes["j"].acts == [], ended.said
 
 
-def test_the_retire_sends_this_computer_s_machines_yml_before_its_first_export(tmp_path, monkeypatch) -> None:
-    """Review 746's M2: a machines.yml changed since the controller took it (one taken out here) is sent before the
-    retire's first export, so the export's list is not a stale one; sent, it is not sent again by the run again."""
+def test_a_joined_computer_whose_machines_yml_changed_sends_none_before_the_export_and_finishes_one_adopted_elsewhere(
+    tmp_path, aw_home, engine_guard, monkeypatch
+) -> None:
+    """Review 748's H2 (P2's shape): at a joined computer whose machines.yml (m alone) changed since it last sent
+    (m and x), the retire sends nothing before its export, so j, adopted at another computer, is judged, recorded and
+    finished; x, which this computer sent and took out since, not reached, is said as its removal, never UNJOINED.
+    The stand-in controller makes a sent text its copy and its export's list, as Opened._relist does."""
     from claude_vm.control.client import state as client_state
     from claude_vm.control.client import transport
+    from claude_vm.fleet import machines as listed_machines
 
-    world = World(_home(tmp_path, _controlled()))
-    _client(world.home)
-    boxes = _boxes(_box("n", on=False))
-    _seam(monkeypatch, world, boxes)
-    listing = paths.fleet_dir(world.home) / "machines.yml"
-    listing.write_text("n:\n  address: 192.0.2.11\n  user: dev\n")
-    sent: list[str] = []
+    aw_home.mkdir()
+    world, boxes, key = _joined(tmp_path, monkeypatch)
+    boxes["x"] = _box("x", on=False)
+    (paths.fleet_dir(world.home) / "machines.yml").write_text("m:\n  address: 192.0.2.10\n  user: dev\n")
+    old = "m:\n  address: 192.0.2.10\n  user: dev\nx:\n  address: 192.0.2.14\n  user: dev\n"
+    kept = {"sent": old, bootstrap.LISTING_TAKEN: hashlib.sha256(old.encode()).hexdigest()}
+    (client_state.folder(world.home) / bootstrap.LISTING).write_text(json.dumps(kept))
+    record = records.path(world.home).read_bytes()
+    folder = {records.FILE: record, listed_machines.FILE: (JOINED_LIST + old.split("dev\n", 1)[1]).encode()}
+    here = Joining(world, boxes, _exported(tmp_path / "handed.age", key, folder))
+    sends: list[str] = []
 
     class Session:
         def call(self, method: str, params: dict[str, object]) -> object:
-            sent.append(str(params["text"]))
-            world.step("relist")
-            return {"digest": hashlib.sha256(str(params["text"]).encode()).hexdigest(), "listed": True}
+            text = str(params["text"])
+            sends.append(text)
+            copy = {records.FILE: record, listed_machines.FILE: text.encode()}
+            here.export = _exported(tmp_path / f"sent{len(sends)}.age", key, copy)
+            return {"digest": hashlib.sha256(text.encode()).hexdigest(), "listed": True}
 
         def end(self) -> None:
             pass
@@ -1085,14 +1108,13 @@ def test_the_retire_sends_this_computer_s_machines_yml_before_its_first_export(t
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr(client_state, "read", lambda _at, controller: controller)
     monkeypatch.setattr(transport, "connect", lambda *_: Session())
-    first = _retired(world, Mixed(world, boxes))
-    assert sent == [listing.read_text()] and world.calls.index("relist") < world.calls.index("import"), world.calls
-    assert bootstrap.LISTED_SENT in first.said and first.status == EXITS["failed"], first.said
-    boxes["n"].on = True
-    again = _retired(world, Mixed(world, boxes))
-    assert again.status == EXITS["done"] and len(sent) == 1, again.said
+    ended = _retired(world, here)
+    out = "\n".join(ended.said)
+    assert ended.status == EXITS["done"] and sends == [] and records.read(world.home) == _retiring(), out
+    assert "j: its marker names the controller" in out and "j: taken back from the controller" in out, out
+    assert marker.parse(boxes["j"].data) == marker.Fields(FLEET, marker.NONE) and not boxes["j"].holding()
+    assert printer.said(retire_machines.REMOVED_HERE, {"name": "x"}) in ended.said and boxes["x"].acts == [], out
 
 
 @pytest.mark.parametrize(("listed", "imports"), [(None, 1), ("", 1), ("f" * 64, 2)])
@@ -1140,7 +1162,8 @@ def test_a_machine_the_plan_left_that_no_machines_yml_lists_now_is_dropped_unrea
 
 def test_the_export_s_machines_yml_is_read_with_the_fleet_s_vms(tmp_path, monkeypatch) -> None:
     """Review 746's L6: a name the export's machines.yml gives a machine that is also a VM of the plan refuses the
-    retire's reading of it (JOINED_UNREAD), never a machine beside the VM."""
+    retire's reading of it (JOINED_UNREAD, naming --give-up: review 748's L2), never a machine beside the VM; a
+    take-over reads it with the VMs it found (its L1) and, unread, goes on without it, JOINED kept empty (its L2)."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     _seam(monkeypatch, world, _boxes(_box("m")))
@@ -1148,7 +1171,11 @@ def test_the_export_s_machines_yml_is_read_with_the_fleet_s_vms(tmp_path, monkey
     here = Mixed(world, _boxes(_box("m")))
     with pytest.raises(retire.Refused, match="the controller's machines.yml") as refused:
         here._joined()
-    assert "a" in refused.value.sentence, refused.value.sentence
+    assert "a" in refused.value.sentence and "aw control --retire --give-up drops" in refused.value.sentence, refused
+    here.plan = dataclasses.replace(here.plan, vms=())
+    taken = asyncio.run(here.joined(taking=True, vms=("a", "b")))
+    assert taken.said[0].startswith("The controller's machines.yml the export carries is not read") and not taken.listed
+    assert retire._kept(world.home, CONTROLLER)[retire.JOINED] == "" and here._joined() == ()
 
 
 def _adopting(world: World, here: Joining) -> Any:
@@ -1163,8 +1190,8 @@ def _adopting(world: World, here: Joining) -> Any:
         async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]:
             return await here.adopted(taking)
 
-        async def joined(self, taking: bool = False) -> retire.Joined:
-            return await here.joined(taking)
+        async def joined(self, taking: bool = False, vms: Sequence[str] | None = None) -> retire.Joined:
+            return await here.joined(taking, vms=vms)
 
     return Adopting(world)
 

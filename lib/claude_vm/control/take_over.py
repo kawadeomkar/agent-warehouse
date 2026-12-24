@@ -243,7 +243,7 @@ class Taken(Protocol):
 
     async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]: ...
 
-    async def joined(self, taking: bool = False) -> retire.Joined: ...
+    async def joined(self, taking: bool = False, *, vms: Sequence[str] | None = None) -> retire.Joined: ...
 
 
 Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None], Line], Made]
@@ -654,7 +654,7 @@ async def taken(
             adopted = await made.over.adopted(taking=True)
             if adopted:
                 say("\n".join((retire_run.MACHINES, *(each.said for each in adopted))))
-            joined = await made.over.joined(taking=True)
+            joined = await made.over.joined(taking=True, vms=plan.vms)
             if joined.said:
                 say("\n".join(joined.said))
             machines = (*(each.name for each in adopted if each.on_list), *joined.listed)

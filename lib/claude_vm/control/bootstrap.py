@@ -275,15 +275,19 @@ LISTED_WIDER: Final = "it gives {names} a machine, user, automation or repos the
 LISTED_WIDENS: Final = "it adds a machine, or widens one's user, automation or repos"
 LISTED_KEPT: Final = (
     "machines.yml was not sent to the controller: its copy, the export's, lists the adopted machines {names}, which"
-    " this computer's does not (another computer of the fleet adopted them), and sending it would take them off; they"
-    " stay on this computer's record's hand-over list until each is listed here: add each one's entry from the"
-    " export's machines.yml to this computer's, and {control} run again sends it and proves each."
+    " this computer's does not (adopted at another computer of the fleet, or taken out here since the export), and"
+    " sending it would take them off; they stay on this computer's record's hand-over list. Add each one's entry to"
+    " this computer's machines.yml, copied from machines.yml in the fleet's folder at the computer that adopted it:"
+    " from then on each is this computer's, {control} run again sends the file and proves each, and taking one out"
+    " again takes it off the list."
 )
 LISTED_KEPT_ONE: Final = (
     "machines.yml was not sent to the controller: its copy, the export's, lists the adopted machine {names}, which"
-    " this computer's does not (another computer of the fleet adopted it), and sending it would take it off; it stays"
-    " on this computer's record's hand-over list until it is listed here: add its entry from the export's machines.yml"
-    " to this computer's, and {control} run again sends it and proves it."
+    " this computer's does not (adopted at another computer of the fleet, or taken out here since the export), and"
+    " sending it would take it off; it stays on this computer's record's hand-over list. Add its entry to this"
+    " computer's machines.yml, copied from machines.yml in the fleet's folder at the computer that adopted it: from"
+    " then on it is this computer's, {control} run again sends the file and proves it, and taking it out again takes"
+    " it off the list."
 )
 LISTING: Final = "listing.json"
 LISTING_TAKEN: Final = "taken"
@@ -305,20 +309,23 @@ REPROVING_ONE: Final = (
     " stays on the list, and {control} run again goes on from it."
 )
 THEIRS: Final = (
-    "The adopted machines {names} are on the export's machines.yml but not on this computer's (another computer of the"
-    " fleet adopted them), so the rebuilt controller does not reach them until each is proved again from here: they"
-    " are on this computer's record's hand-over list, and this computer's machines.yml is not sent while it lists them"
-    " not, so the controller's copy keeps them. Add each one's entry from the export's machines.yml to this"
-    " computer's; {reviewed} then goes on to prove each whose host key this computer holds, and names each it holds"
-    " none of, whose key {deploy} at a terminal files before {control} run again proves it."
+    "The adopted machines {names} are on the export's machines.yml but not on this computer's (adopted at another"
+    " computer of the fleet, or taken out here since the export), so the rebuilt controller does not reach them until"
+    " each is proved again from here: they are on this computer's record's hand-over list, and this computer's"
+    " machines.yml is not sent while it lists them not, so the controller's copy keeps them. Copy each one's entry from"
+    " machines.yml in the fleet's folder at the computer that adopted it into this computer's: from then on each is"
+    " this computer's, taken off the list once taken out again; {reviewed} then goes on to prove each whose host key"
+    " this computer holds, and names each it holds none of, whose key {deploy} at a terminal files before {control}"
+    " run again proves it."
 )
 THEIRS_ONE: Final = (
-    "The adopted machine {names} is on the export's machines.yml but not on this computer's (another computer of the"
-    " fleet adopted it), so the rebuilt controller does not reach it until it is proved again from here: it is on"
-    " this computer's record's hand-over list, and this computer's machines.yml is not sent while it lists it not, so"
-    " the controller's copy keeps it. Add its entry from the export's machines.yml to this computer's; {reviewed} then"
-    " goes on to prove it where this computer holds its host key, else names it, and {deploy} at a terminal files its"
-    " key before {control} run again proves it."
+    "The adopted machine {names} is on the export's machines.yml but not on this computer's (adopted at another"
+    " computer of the fleet, or taken out here since the export), so the rebuilt controller does not reach it until it"
+    " is proved again from here: it is on this computer's record's hand-over list, and this computer's machines.yml is"
+    " not sent while it lists it not, so the controller's copy keeps it. Copy its entry from machines.yml in the"
+    " fleet's folder at the computer that adopted it into this computer's: from then on it is this computer's, taken"
+    " off the list once taken out again; {reviewed} then goes on to prove it where this computer holds its host key,"
+    " else names it, and {deploy} at a terminal files its key before {control} run again proves it."
 )
 REVIEWED_PROVES: Final = "That run then goes on to prove the adopted machines {names} again from here."
 REVIEWED_PROVES_ONE: Final = "That run then goes on to prove the adopted machine {names} again from here."
@@ -1171,8 +1178,9 @@ def _theirs_kept(folder: Path, names: Sequence[str]) -> None:
 
 def _waiting(home: paths.Home) -> tuple[str, ...]:
     """The machines only a rebuild's export listed (THEIRS_KEPT) still on the record's hand-over list, unproved, that
-    this computer's machines.yml lists not; those proved since taken off THEIRS_KEPT (card L98). All still on the list
-    where machines.yml cannot be read; Refused where the record cannot."""
+    this computer's machines.yml lists not; those proved since, and those it lists now (this computer's from then on,
+    review 748's H1), taken off THEIRS_KEPT. All still on the list where machines.yml cannot be read; Refused where the
+    record cannot."""
     from ..fleet import machines as listed_machines
     from ..fleet import record as records
 
@@ -1188,12 +1196,14 @@ def _waiting(home: paths.Home) -> tuple[str, ...]:
     ours = over is not None and found is not None and over.controller == found.controller
     held = {each.casefold() for each in over.machines} if over is not None and ours else set()
     still = tuple(each for each in kept if each.casefold() in held)
-    _theirs_kept(folder, still)
     try:
         here = {each.name.casefold() for each in listed_machines.load(home, vms=())}
     except listed_machines.Refused:
+        _theirs_kept(folder, still)
         return still
-    return tuple(each for each in still if each.casefold() not in here)
+    waiting = tuple(each for each in still if each.casefold() not in here)
+    _theirs_kept(folder, waiting)
+    return waiting
 
 
 def _kept_said(waiting: Sequence[str]) -> str:
@@ -1324,6 +1334,17 @@ def _ask(folder: Path, digest: str) -> dict[str, str]:
     asking = {"sent": kept.get("sent", ""), "digest": digest, "request": request or secrets.token_hex(16)}
     _asked(folder, asking)
     return asking
+
+
+def sent_last(home: paths.Home) -> str:
+    """The machines.yml text this computer sent the controller last (LISTING's sent), "" where none is kept or it is
+    not read (review 748's H2)."""
+    try:
+        found: object = json.loads((state.folder(home) / LISTING).read_text())
+    except (OSError, ValueError):
+        return ""
+    sent = found.get("sent") if isinstance(found, dict) else None
+    return sent if isinstance(sent, str) else ""
 
 
 def _asked(folder: Path, kept: Mapping[str, str]) -> None:

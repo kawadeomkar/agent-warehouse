@@ -845,17 +845,21 @@ host key (card L99), so the last step puts each machine this computer's `machine
 list (`bootstrap._owed`, written with the record naming the controller, after the pools' marks), its key line and marker
 standing, and says so (`REPROVING`, the plan before the yes `on.REPROVED`, and NEXT STEPS); it names each machine only
 the export's `machines.yml` lists (`bootstrap._theirs`, from the restore's folder), which this computer cannot reach,
-with what to do (`THEIRS`: its entry copied here; the review's end, or `aw control` run again, proves it where this
+with what to do (`THEIRS`: its entry copied here from `machines.yml` at the computer that adopted it, as the export
+is sealed and the rebuild keeps its folder in memory alone, review 748's L4; the review's end, or `aw control` run
+again, proves it where this
 computer holds its host key, and one it holds none of is named, `UNFILED`, for `aw deploy` at a terminal to file
 before `aw control` run again; its name is said only in a machine name's form, `machines.named`). Card L98 keeps such
 a machine listed and named until it is proved: the last step puts it on the hand-over list beside this computer's and
 keeps its name in the bootstrap record (`bootstrap.THEIRS_KEPT`); while it is on that list and this computer's
 `machines.yml` lists it not (`bootstrap._waiting`), the file is not sent (`_relisted` says `LISTED_KEPT` and sends
 nothing, so the controller's copy, the export's, keeps it), the hand-over does not take it off the list
-(`_unlisted`), and the run ends failed; once listed here and proved it leaves the list and the record, this
-computer's from then on, so taking it out of `machines.yml` afterwards narrows the controller's copy as before. A
-machine this computer took out of its file since the export cannot be told from one adopted elsewhere and is held
-alike: listed here, proved, then taken out, it leaves. The rebuilt
+(`_unlisted`), and the run ends failed. Once a run sees this computer's `machines.yml` list it, it leaves the record's
+`THEIRS_KEPT`, this computer's from then on as `retire.MINE` makes a joined machine the retire's (review 748's H1):
+proved, it leaves the list; one never proved (off, wiped, another host key) stays on it as any of this computer's
+does, and taken out of `machines.yml` it leaves as `UNLISTED_NOW`, the next send narrowing the controller's copy, the
+person's own act, said. A machine this computer took out of its file since the export cannot be told from one adopted
+elsewhere and is held alike until listed here. The rebuilt
 controller's review admits no job, so `aw control reviewed`, once it has ended the review, goes on to prove each as a
 run again of the adopted machines' hand-over (below, `client/remote.py`), one not reached staying on the list for
 `aw control` run again, which a second `aw control reviewed`, none owed, names (`client/control.py`'s `UNOWED_LISTED`);
@@ -1622,19 +1626,27 @@ reviews 729's M1, 737's M1 and 746's L1); one no `machines.yml` lists now is dro
 says `machines.RETIRE_STOPPED`.
 **A joined computer's machines** (card L98, review 729's M2). A computer that `control --join` joined keeps a
 `machines.yml` of its own, and a machine adopted at another computer of the fleet may be on the controller's alone. The
-retire first sends this computer's `machines.yml` where the controller's copy is another (`retire_run.Here.relisted`,
-L99a's `bootstrap._relisted`, before the first export; `retire_run.UNRELISTED` where it is not sent: review 746's M2).
-The import keeps the export's `machines.yml` in `retire.json` (`handback.opened`, `retire.Imported`'s `machines`,
-`retire.JOINED`), read with the fleet's VMs, so a name that is also a VM is refused (`retire_machines.export_names`,
-review 746's L6), and each machine only it lists is judged right after the first import, before the hold, as this
+retire sends nothing before its export, as a send replaces the controller's copy whole and would drop such a machine
+from it (review 748's H2, undoing 746's M2's send). The import keeps the export's `machines.yml` in `retire.json`
+(`handback.opened`, `retire.Imported`'s `machines`, `retire.JOINED`), read with the fleet's VMs, the retire's plan's
+or those the take-over found (review 748's L1), so a name that is also a VM is refused (`retire_machines.export_names`,
+review 746's L6). No run imports that export again once `retire.EXPORTED` is kept, so one not read refuses the retire
+naming `--give-up` (`JOINED_UNREAD`), and a take-over goes on without it, `JOINED` kept empty (`TAKEN_UNREAD`: review
+748's L2). The staleness 746's M2 named is answered from this computer's own last send (`bootstrap.sent_last`,
+`LISTING`'s `sent`): a name the export lists that that text listed and this computer's file lists no more is this
+computer's removal (`retire_run.Here._removed`), judged by its marker as any, but not reached it is said and left off
+the list (`retire_machines.REMOVED_HERE`), never refused. Each machine only it lists is judged right after the first
+import, before the hold, as this
 computer's are, by its marker (`retire_run.Here.joined`, reached at the export's entry: `retire_machines.reached`'s
 `joined`, which the proof before the record passes too: review 746's H1 and M1), and judged again after the hold: one
 naming the retired controller goes on the one record beside this computer's machines, one another's is left and read
 after the record as above, and one not reached refuses the retire before the record, nothing changed on any machine
-(`retire_machines.UNJOINED`: nothing held; list it here, `deploy` filing its host key, and run again;
+(`retire_machines.UNJOINED`: nothing held; list it here, its entry copied from `machines.yml` at the computer that
+adopted it (review 748's L4), `deploy` filing its host key, and run again;
 `UNJOINED_HELD` after the hold names `--give-up`, which lifts it). A take-over never refuses so: such a machine goes
 on its list as it is, its way off said (review 746's H3). The hold answers the digest of the controller's
-`machines.yml` beside the hand-back's (`service/opened.py`'s `listed_digest`, `retiring.operations`' `listed`), and a
+`machines.yml` beside the hand-back's (`service/opened.py`'s `listed_digest`, `retiring.operations`' `listed`, wired in
+`service/main.py`: review 748's L3), and a
 change to it alone takes the import again (`retire._changed`: review 746's L5). From then on it is a machine of the
 retire's (`retire_run.Here._listed_machines`, `take_over._split`), and once this computer's `machines.yml` lists it,
 it is this computer's for good (`retire.MINE` in `retire.json`): taken out again, the retire takes it off the list as

@@ -31,10 +31,6 @@ if TYPE_CHECKING:
 
 MATTER: Final = "vm"
 GIVE_UP: Final = "give_up"
-UNRELISTED: Final = (
-    "error: {why}; the export would carry the controller's copy, a stale one, so nothing was held or asked of any"
-    " machine, and {retire} run again sends it (review 746's M2)"
-)
 ALONE: Final = "error: --retire takes no other option but --give-up: nothing was asked"
 GIVE_UP_ALONE: Final = "error: --give-up gives up a retire, so it goes with --retire alone: nothing was asked"
 NO_TERMINAL: Final = (
@@ -286,18 +282,20 @@ class Here:
         text = retire._kept(self.home, self.plan.controller).get(retire.JOINED)
         return text if isinstance(text, str) else ""
 
-    def _joined(self) -> tuple[str, ...]:
+    def _joined(self, vms: Sequence[str] | None = None) -> tuple[str, ...]:
         """The machines only the imported export's machines.yml lists (review 729's M2), read with the plan's VMs before
-        the record (whose list holds machines too: review 746's L6), but those this computer's has listed since
-        (retire.MINE: its own from then on, review 746's H2); retire.Refused, JOINED_UNREAD, where it is not read."""
+        the record, or vms (the take-over's: review 748's L1), the record's list holding machines too (review 746's L6),
+        but those this computer's has listed since (retire.MINE: review 746's H2); retire.Refused, JOINED_UNREAD."""
         from ..fleet import machines as listed_machines
         from . import retire_machines
 
         try:
-            vms = self.plan.vms if self.plan.stage == retire.FRESH else ()
+            vms = vms if vms is not None else self.plan.vms if self.plan.stage == retire.FRESH else ()
             found = retire_machines.export_names(self.home, self._joined_text(), vms)
         except listed_machines.Refused as refused:
             filled = {"why": one_line(str(refused), 300).removeprefix("error: ").rstrip("."), "retire": self.again}
+            filled |= {"give_up": Line("control", {"retire": True, GIVE_UP: True}, host_flag="")}
+            filled |= {"control": Line("control", {}, host_flag="")}
             raise retire.Refused(printer.said(retire_machines.JOINED_UNREAD, filled)) from None
         kept = retire._kept(self.home, self.plan.controller).get(retire.MINE)
         mine = {each.casefold() for each in kept if isinstance(each, str)} if isinstance(kept, list) else set()
@@ -322,21 +320,32 @@ class Here:
         async with retire_machines.reached(self.ctx, self.home, names, self.environ, None) as found:
             return await retire_machines.judged(found, self.plan.fleet, self.plan.controller, taking=taking)
 
-    async def joined(self, taking: bool = False, held: bool = False) -> retire.Joined:
-        """Each machine only the imported export's machines.yml lists, adopted at another computer of the fleet, judged
-        after the import as adopted judges machines.yml's (review 729's M2). One not reached goes on a take-over's list,
-        its way off said (review 746's H3); a retire is refused, UNJOINED (UNJOINED_HELD once held), nothing recorded.
-        """
+    async def joined(
+        self, taking: bool = False, held: bool = False, *, vms: Sequence[str] | None = None
+    ) -> retire.Joined:
+        """Each machine only the export's machines.yml lists judged after the import (review 729's M2): one not reached
+        goes on a take-over's list, its way off said (review 746's H3); a retire is refused, UNJOINED (UNJOINED_HELD
+        once held), nothing recorded; one this computer last sent and removed since is left, said (review 748's H2). A
+        take-over whose export's list is not read goes on without it (_unread, review 748's L2)."""
         import asyncio
 
         from . import retire_machines
 
-        names = await asyncio.to_thread(self._joined)
+        try:
+            names = await asyncio.to_thread(self._joined, vms)
+        except retire.Refused as refused:
+            if not taking:
+                raise
+            return await asyncio.to_thread(self._unread, refused)
         if not names:
             return retire.Joined()
         text = await asyncio.to_thread(self._joined_text)
+        removed = await asyncio.to_thread(self._removed, names)
         async with retire_machines.reached(self.ctx, self.home, names, self.environ, None, text) as found:
             judged = await retire_machines.judged(found, self.plan.fleet, self.plan.controller, taking=taking)
+        off = retire_machines.UNREACHED
+        gone = {each.name for each in judged if each.way == off and each.name.casefold() in removed}
+        judged = tuple(each for each in judged if each.name not in gone)
         unreached = [each for each in judged if each.way == retire_machines.UNREACHED]
         if unreached and not taking:
             one = len(unreached) == 1
@@ -349,22 +358,31 @@ class Here:
             raise retire.Refused(printer.said(sentence, filled))
         way = {each.name: retire_machines.way_off(each.name) for each in unreached}
         said = tuple(" ".join(filter(None, (each.said, way.get(each.name, "")))) for each in judged)
+        left = tuple(printer.said(retire_machines.REMOVED_HERE, {"name": name}) for name in sorted(gone))
         listed = tuple(each.name for each in judged if each.on_list)
         passed = tuple(each.name for each in judged if not each.on_list)
-        return retire.Joined((retire_machines.JOINED, *said), listed, passed)
+        return retire.Joined((retire_machines.JOINED, *said, *left), listed, passed)
 
-    async def relisted(self) -> str:
-        """This computer's machines.yml sent to the controller where its copy is another (bootstrap._relisted), before
-        the retire's first export, so the export's list is not a stale one (review 746's M2): what is said of it."""
-        import asyncio
+    def _unread(self, refused: retire.Refused) -> retire.Joined:
+        """The take-over's way past an export's machines.yml it does not read, which no run imports again: JOINED kept
+        empty, so no later step reads it, and TAKEN_UNREAD said (review 748's L2)."""
+        from . import retire_machines
 
-        from . import bootstrap
+        retire._keep(self.home, self.plan.controller, **{retire.JOINED: ""})
+        why = one_line(refused.sentence, 300).removeprefix("error: ")
+        return retire.Joined((printer.said(retire_machines.TAKEN_UNREAD, {"why": why}),))
+
+    def _removed(self, names: Sequence[str]) -> set[str]:
+        """Those of names (the export's alone) that the machines.yml this computer last sent the controller listed
+        (bootstrap.sent_last), in any case: this computer's own removals since (review 748's H2); none where unread."""
+        from ..fleet import machines as listed_machines
+        from . import bootstrap, retire_machines
 
         try:
-            return await asyncio.to_thread(bootstrap._relisted, self.home, self.plan.controller, self.environ)
-        except bootstrap.Refused as refused:
-            filled = {"why": one_line(str(refused), 600).removeprefix("error: ").rstrip("."), "retire": self.again}
-            raise retire.Refused(printer.said(UNRELISTED, filled)) from None
+            sent = retire_machines.export_names(self.home, bootstrap.sent_last(self.home))
+        except listed_machines.Refused:
+            return set()
+        return {each.casefold() for each in names} & {each.casefold() for each in sent}
 
     def _key(self) -> Secret | None:
         """The vault's key once imported; retire.Refused where it is not opened (review 729's L2)."""

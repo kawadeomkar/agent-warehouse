@@ -106,7 +106,7 @@ class Taking:
     async def adopted(self, taking: bool = False) -> tuple:
         return ()
 
-    async def joined(self, taking: bool = False) -> retire.Joined:
+    async def joined(self, taking: bool = False, vms: object = None) -> retire.Joined:
         return retire.Joined()
 
     async def kept_down(self) -> str:

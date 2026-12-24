@@ -393,9 +393,6 @@ class Over:
     async def joined(self, held: bool = False) -> retire.Joined:
         return retire.Joined()
 
-    async def relisted(self) -> str:
-        return ""
-
     async def unkeyed(
         self, vms: Sequence[str], found: Sequence[keys.Key], done: Callable[[str], None]
     ) -> tuple[str, ...]:
