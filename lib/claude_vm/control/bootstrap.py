@@ -2401,9 +2401,14 @@ def _place(environ: Mapping[str, str], host: str = "") -> _Place:
     return _Place(home, reached.host.name, fields.address, url, pinned_to, through, values, fields, settings, reached)
 
 
-def places(environ: Mapping[str, str]) -> tuple[_Place, ...]:
+def places(environ: Mapping[str, str], *, alone: bool = False) -> tuple[_Place, ...]:
     """The fleet's Proxmox hosts' places, the current one first, then each other host it reaches (_place): what
-    control's two roads drive (card L20h, §16.11); _place's refusals."""
+    control's two roads drive (card L20h, §16.11); where alone, none for a fleet of machines alone, with no host's
+    folder (the retire's, card L95); _place's refusals."""
+    from ..fleet import hosts, paths
+
+    if alone and not hosts.Layout(paths.home(PROGRAM_ROOT, environ), environ).folders():
+        return ()
     place = _place(dict(environ))
     return (place, *(_place(dict(environ), other.name) for other in (place.reached.others if place.reached else ())))
 

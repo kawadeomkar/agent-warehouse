@@ -42,6 +42,7 @@ HELD: Final = "held"
 PROVED: Final = "proved"
 GONE_: Final = "gone"
 UNREACHED_: Final = "unreached"
+ADOPTED: Final = "machines"
 RETIRE: Final = Line("control", {"retire": True}, host_flag="")
 UNRECORDED: Final = "error: {file} is not there: there is no fleet's record here, so no controller to retire"
 HANDING: Final = (
@@ -74,8 +75,8 @@ OFF: Final = (
     " finishes it, and {retire} run again finishes it."
 )
 RECORDED: Final = (
-    "{file} names no control VM now, and keeps {controller} as retired, with {count} VM(s) and machine(s) of the fleet"
-    " on its list."
+    "{file} names no control VM now, and keeps {controller} as retired, with {vms} VM(s) and {machines} adopted"
+    " machine(s) of the fleet on its list."
 )
 MARK_LEFT: Final = (
     "error: the pool's mark was not rewritten ({why}): it still names the control VM {controller}, which {file} keeps"
@@ -339,8 +340,9 @@ def _listed_keys(home: Home, fleet_key: str, environ: Mapping[str, str] | None) 
 
 
 def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
-    """Step 7's record: controller none, the controller kept as retired with its key line (J13a) and the VMs on the
-    retire's list (J16), written once; as it is where that retire is under way. Refused where it names another."""
+    """Step 7's record: controller none, the controller kept as retired with its key line (J13a) and the VMs and
+    machines on the retire's list (J16), the machines kept in retire.json too (ADOPTED), written once; as it is where
+    that retire is under way. Refused where it names another."""
     found = records.read(home)
     file = _file(home)
     if found is None:
@@ -355,6 +357,8 @@ def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
         for each in found.controllers
     )
     names = (*plan.vms, *plan.machines)
+    if plan.machines:
+        _keep(home, plan.controller, **{ADOPTED: list(plan.machines)})
     listing = records.Retiring(plan.controller, names) if names else None
     changed = dataclasses.replace(found, controller=records.NONE, controllers=named, retiring=listing)
     records.write(home, changed)
@@ -553,12 +557,21 @@ async def unmarked(
     return copied
 
 
-async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:
+async def retired(
+    home: Home,
+    plan: Plan,
+    held: Held,
+    admin: Admin,
+    over: Over,
+    *,
+    say: Callable[[str], None],
+    removes: bool = True,
+) -> Ended:
     """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
-    mark and its copy (J18) unless kept, each after the hold is read again (still), or run again the VMs listed; step 8
-    for each VM on the list, the controller told (a failure said), and once the list is empty the tokens (9), the
-    control VM (10) and standalone. Ended, its status J6's: 0 once all ran, 3 where only machines whose marker another
-    party wrote are left (Over.refused), 2 where a VM or machine is left otherwise or a step refused."""
+    mark and its copy (J18) unless kept, after still, or run again the VMs listed; step 8 for each VM on the list, the
+    controller told, and once the list is empty the tokens (9), the control VM (10) and standalone, a failed tell owed
+    first where removes is false (card L95). Ended, its status J6's: 0 once all ran, 3 where only machines whose marker
+    another party wrote are left (Over.refused), 2 where a VM or machine is left, the tell owed, or a step refused."""
     import asyncio
 
     said: list[str] = []
@@ -574,7 +587,8 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             plan = await _before(home, plan, held, over, told)
             await held.still()
             await asyncio.to_thread(_recorded, home, plan)
-            told(RECORDED.format(file=file, controller=plan.controller, count=len(plan.vms)))
+            counted = {"vms": len(plan.vms), "machines": len(plan.machines)}
+            told(RECORDED.format(file=file, controller=plan.controller, **counted))
         kept = await asyncio.to_thread(_kept, home, plan.controller)
         if not kept.get(MARKED):
             await (held.still() if fresh else _unappeared(plan, over))
@@ -591,6 +605,7 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             for line in await over.unkeyed(left, (key,), done):
                 told(line)
         left = await asyncio.to_thread(_left, home, plan.controller)
+        owed = False
         if not kept.get(TOLD):
             try:
                 told(await held.told())
@@ -598,11 +613,15 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             except Refused as refused:
                 why = one_line(refused.sentence, 300).removeprefix("error: ").rstrip(".")
                 filled = {"controller": plan.controller, "why": why}
-                told(printer.said(UNTOLD, {**filled, "retire": RETIRE}) if left else UNTOLD_REMOVED.format(**filled))
+                owed = not removes
+                untold = printer.said(UNTOLD, {**filled, "retire": RETIRE})
+                told(untold if left or owed else UNTOLD_REMOVED.format(**filled))
         if left:
             told(printer.said(LEFT, {"names": ", ".join(left), "retire": RETIRE}))
             whole = set(map(str.casefold, left)) <= set(map(str.casefold, over.refused()))
             return Ended(EXITS["machine_refused" if whole else "failed"], tuple(said))
+        if owed:
+            return Ended(EXITS["failed"], tuple(said))
         if not kept.get(TOKENS):
             told(await admin.tokens())
             await asyncio.to_thread(_keep, home, plan.controller, **{TOKENS: True})

@@ -292,7 +292,18 @@ VM skipped in the base's words, as a computer does; an agent's device needs no t
 has not reached it yet; an attempt that still reads `starting` or `completing` then is cancelled and the VM fails. A job
 that ended other than succeeded is said with its last failed step's words (else its end's) and the `aw logs <job>` line,
 where the attempt gives no words of its own. A waiting attempt's page is said in the base's words, never opened here,
-and the code is read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the
+and the code is read hidden at the terminal and sent only as `signin.complete`'s argument. The paste's prompt waits only
+while the attempt does (card L92, X5's case 3): at a terminal the line is waited for `POLL` (30 seconds) at a time, and
+to `GRACE` past the attempt's `expires_at` where that comes first (`_step`), the attempt read once after each
+(`_polled`); one read ended ends the prompt, an expired one said in `EXPIRED`'s words, any other end in its state,
+nothing cancelled, and one read `starting` or `completing` (its code given on the controller's page) is waited on. A read
+that fails (a connection lost a moment, a refusal but the attempt's own `signin.unknown`) is said once in `UNREAD`'s
+words and waited past, nothing cancelled, until a read says the attempt ended or its `expires_at` and `GRACE` have
+passed, when it is said expired. The prompt's mode, as the browser's wait's, is set and put back by `TCSAFLUSH`'s
+changes (`_quiet`, through `tui/live_region.py`'s `change` and `put_back`, [§16.8](8-runs.md)'s rule for a hidden answer): an Enter
+typed before the prompt is flushed, never taken as a blank code, and the rest of a paste is discarded at its end, never
+left for the next prompt or the shell; a line typed in the browser's wait is read where it waits, a byte at a time
+(`_line`), before the mode is put back. That job is followed and the
 attempt read again, claude asking the whole code again where it does. A code the controller refuses for its form
 (`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code cancels
 the attempt (`signin.cancel`) and skips the VM. Once a start has answered an attempt, a Ctrl-C anywhere (at the code, at
@@ -301,8 +312,8 @@ complete's job a first Ctrl-C asks no `job.cancel`: the client waits for that jo
 is ended by the keeper's own end; a second stops following. The cancel's own job is followed with no `job.cancel`
 either: a Ctrl-C there, or at the cancel's call, stops following, says the cancel goes on there, and stops the run. A
 cancel's job that ended it is the cancel made; else the attempt is read: one signed in meanwhile is said signed in, with
-no NEXT STEPS line; one `cancelled`, `failed` or `expired` was ended; one still waiting after a refusal is cancelled
-once more. Any other end is a miss, said in `UNCANCELLED`'s words at Enter, at a failure and at a Ctrl-C alike: claude
+no NEXT STEPS line; one `cancelled`, `failed` or `expired` was ended, and a Ctrl-C at an attempt found expired says so
+(`STOPPED_EXPIRED`), never that it was cancelled; one still waiting after a refusal is cancelled once more. Any other end is a miss, said in `UNCANCELLED`'s words at Enter, at a failure and at a Ctrl-C alike: claude
 then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that ended unsigned
 fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could wait, and the next
 VM goes on; a start an agent's device must have approved is said with the approval's ID, its link and the tool that
@@ -310,8 +321,14 @@ reads it (`remote.awaits`). A controller that cannot be reached at the run's fir
 words at a client, and the run stops (1); a connection that fails to open after that is that VM's lost connection. An
 agent's device starts the attempt and says its link and that a person completes it on the page, asking no code. Each VM
 left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said under NEXT STEPS at
-the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. After a VM's Claude
-sign-in, or alone under `--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
+the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. With no `--only`, the
+client first asks `settings` with `fleet` (card L92, X5's point 4) and asks Tailscale's web login only where the fleet's
+`vpn` is `tailscale`, and GitHub's token only where its `github_auth` is on, as the controller's jobs read them: with
+`vpn: none` and `github_auth: false` neither is asked and no NEXT STEPS line is left for either; a controller that gives
+no fleet (an agent's device, an earlier release, a fleet's `settings.yml` it cannot read) is asked all three, and a
+controller that cannot be reached there is said once, as at a start, and the run ends refused. A job's answer names it by its `id` (`Jobs.launch`),
+a sign-in's by its `job_id`, and the client follows each by the one it gives. After a VM's Claude sign-in, or alone under
+`--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
 one, each reaching the machine by its identity (the service resolves the name asked, as a sign-in's start does,
 `signin.no_machine` for none, and places it, `machine.no_address`), each a computer's alone, never an agent's, under the
 VM's lock, granted the hop key and its host's change token (`Allowed.hosted`, the place's host): each first reads the VM
@@ -453,7 +470,8 @@ every one kept of the names `settings.set` takes (another row of the table, the 
 as one), and to a computer's ask (a bridge's device that is no agent's) that names a host in `layer` the layer its jobs
 read narrowed to that host (`control/layer.py`'s `of`: the fleet's `settings.yml` with the rows kept over it, its
 machines, and that host's own `settings.yml`; why where it is unread), which a computer's template repair is built by
-(card L82); and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
+(card L82), and to one asked with `fleet` the fleet's part of that layer alone, which a client's `login` asks its
+sign-ins by (card L92); and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
 whose scope is not each host's, the value typed at the service as `overrides.typed` types it; a value with the shape of
 a secret the vault holds (a GitHub token, `ghp_` or `github_pat_` and their kin, a Tailscale key, `tskey-`, an
 Anthropic key, `sk-ant-`, an age key), as typed or once typed, is refused `setting.secret` and never kept or said back;
@@ -1447,7 +1465,15 @@ re-key, done at another computer, leaves the lift (review 723's L4). `--give-up`
 computer's client folder before their run, and `rekey` reads the passphrase as `unlock` does (`client/control.py`'s
 `passphrase`: no core dump, a Ctrl-C or text not UTF-8 said); a refusal that stops `retired` is said at the terminal
 and in the run's log (review 717's H1), and so is a VM name two hosts' pools list, before the plan (`TWICE`), or one
-pool lists twice (`TWICE_ONE`).
+pool lists twice (`TWICE_ONE`). A fleet of machines alone (card L95: no host's folder, so `bootstrap.places` with
+`alone` gives none) retires the same way with no host: `retire_run.py`'s `Alone` stands for the administrators, no
+pool's mark or host's token to change (each said: `UNMARKED_ALONE`, `TOKENS_ALONE`), `Here` lists no pool, the vault is
+opened by the listed machines' settings (`engine/fleet.py`'s `alone_key`) and the tailnet's API by the fleet opened
+with no Proxmox host (`open_machines`), and the plan says it in its own words (`PLAN_ALONE`). Step 10 deletes nothing of
+the machine `control --on` put the controller on: it names it with what is left there for the person to remove
+(`ON_MACHINE`: the controller's accounts, units, folders, sshd settings and the key holder's store), and deletes its
+tailnet device by its node's ID as a control VM's. Since nothing removes that controller, a tell that fails is owed
+(`retired`'s `removes`): the run ends 2 before step 9, its client folder kept, and a run again tells it first.
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
 `BY_FLAG` routes to beside `--import` alone (rule `init.5` refuses it without; an empty `--import` beside it is
@@ -1493,20 +1519,30 @@ account on a login of its own with the person's key and that account's sudo (`Re
 the plan says each (`judged`, its marker read with no vault): one naming the retired controller goes on the retire's
 list, one not reached goes on it unchanged, said open to that controller until a run finishes it, and any other marker
 is left. The person's login is proved on each before the record (`proved`; one not reached is said and kept, the
-retire's `OFF`), and the one record lists VMs and machines alike. Step 8 then takes each machine in turn (`finished`):
-its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was adopted kept), the retired key and
-every key whose lines all name this fleet and that controller in the product's form taken out of every file `sshd`
-reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said) with the read job's
-lines of this fleet naming a controller the record names (L84's `keylines.read_lines`: review 718's M1), and where the
-machine opts in, `aw-auto`'s keys made the person's (`account.exact`) and its sessions of the retired key ended
-(`account.end`); then the marker and the lines read back (X76: a step in flight that lands after the rewrite keeps it
-on the list, `LANDED`), and it leaves the list. A machine whose marker another party wrote is left whole, both values
-said, and stays on the list; a run left with such machines alone ends with J6's refusal, exit 3, until it is taken out
-of `machines.yml`, when the retire again takes it off the list as a name no pool holds (J16's open point; so is a
-machine a typed name finished, its marker none and no line of the key left). `aw status` says the machines still on the
-list (`status_pool.Listed`, `mode.left`). The take-over judges the machines after the typed ID and lists them in its
-record with no rekey (`take_over.Taken.adopted`), and `aw control --retire` finishes them as above
-(`tests/unit/test_control_retire_machines.py`).
+retire's `OFF`; one whose sshd names an `AuthorizedKeysCommand` is refused as logged in, its files unshown), and the one
+record lists VMs and machines alike, the machines kept in `retire.json` too (`retire.ADOPTED`). Step 8 then takes each
+machine in turn (`finished`): its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was
+adopted kept), the retired key and every key whose lines all name this fleet and that controller in the product's form
+taken out of every file `sshd` reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept
+and said) with the read job's lines of this fleet naming the retired controllers the record names, never an active
+one's (L84's `keylines.read_lines`: reviews 718's M1, 729's L8), and where the product's `aw-auto` is there, read from
+passwd as release reads it (`release.account_made`) and never from `machines.yml`'s `automation` now (review 729's
+H1), `aw-auto`'s keys made the person's (`account.exact`, the files outside its home said as deploy says them) and its
+sessions of the retired key ended (`account.end`); those on the owner's account last until they close. Then the marker,
+the owner's lines and `aw-auto`'s keys read back (X76: a step in flight that lands after the rewrite keeps it on the
+list, `LANDED`, and one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`), and it
+leaves the list. A machine whose marker another party wrote is left whole, both values said with where a line of the
+retired key still stands on it, and stays on the list; a run left with such machines alone ends with J6's refusal,
+exit 3, until it is taken out of `machines.yml`, when the retire again takes it off the list as a machine gone from
+`machines.yml` (`retire_machines.GONE`; J16's open point; so is a machine a typed name finished, its marker none and no
+line of the key left). A marker that reads as no marker (`marker.Unreadable`) is no other party's: the machine stays
+on the list, exit 2.
+A machine the plan left, its marker another's, is read once after the record, nothing written, and a line of the
+retired key standing there is said (review 729's M1). A run stopping in step 8 says `machines.RETIRE_STOPPED`.
+`aw status` says the machines still on the list (`status_pool.Listed`, `mode.left`). The take-over judges the machines
+after the typed ID in its own words (`judged`'s `TAKING`) and lists them in its record with no rekey
+(`take_over.Taken.adopted`), counting and naming them apart from the VMs it keys, and `aw control --retire` finishes
+them as above (`tests/unit/test_control_retire_machines.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,

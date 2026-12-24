@@ -936,7 +936,7 @@ context's `root` is it, so Tailscale's sign-in and the keeper's unit go as `aw-a
 went before, so that a drop that stops keeps the marker and is said as a failed step; it does so on a machine no longer
 opted in too, where its `/etc/passwd` line, read as the person, has the product's GECOS or cannot be read; where there
 is none, or an `aw-auto` the product did not make, it says nothing and leaves it, and its question names the account
-only on an opted machine or where that read finds the product's or fails (`release._account_made`,
+only on an opted machine or where that read finds the product's or fails (`release.account_made`,
 `release._automation`, `release.account_dropped`). The helper's verbs, in `lib/claude_vm/guest/helper/account.py`, run
 as root and refuse any other caller (`not-root`), and an account named `aw-auto` whose GECOS is not `agent-warehouse
 automation` is not the product's and is refused by name by every verb (`not-the-product-s`), which a release on an opted
@@ -1633,8 +1633,12 @@ unit loaded after it (`not_started`); any other failure says `systemd-run`'s own
 `plain_text`. The verb holds `out` open, reads the page and the page file's full page, and writes the record,
 `root:<group>` 0640: the run, the account, `started` (the time it was started), the deadline, the attempt's ID, the
 unit's invocation and the port read from the full page's `redirect_uri`, the page held to `claude.py`'s
-`PAGE_PATTERN` first, as `claude.pages` reads it. The record names no process: the attempt is named by its unit's name
-and invocation ID, which `signin-end` stops it by. The keeper's `Signin` is a `Held`, with the unit and the invocation.
+`PAGE_PATTERN` first, as `claude.pages` reads it. A start that fails once its unit is made (its pages' read, its
+record's write) stops that unit (`_stopped`) and fails, and one whose answer cannot then be given, its asker gone (a job
+killed while claude came up: X5's case 5b), stops it too and fails (`_unanswered`), which nothing else would end before
+its `RuntimeMaxSec`; a start that meets an earlier attempt's unit still waiting, its run gone (a
+controller's job whose process has ended), ends it first, as above (card L92). The record names no process: the attempt
+is named by its unit's name and invocation ID, which `signin-end` stops it by. The keeper's `Signin` is a `Held`, with the unit and the invocation.
 `complete` hands the code to `UNIT_WRITER`, run as root with the code on its standard input (never through the helper):
 it opens `out` first, then `in` without following a link and never creating a file, refuses anything there but a pipe,
 a record of another ID (4) or invocation (3), a unit not active, and a pipe that is not claude's input
