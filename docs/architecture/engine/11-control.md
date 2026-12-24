@@ -772,8 +772,10 @@ settling removes; a start cancelled there, as the scheduler's deadline does, is 
 it in memory alone (`quick_check`, then `audit.breaks` and the trail's last sequence and hash), asks the key holder for
 its store's document on its grant (`store.export`, ciphertext alone), and makes one archive of the base's export format
 ([§16.9](9-fleet.md), mode `controller`: `manifest.json`, `service.sqlite.gz`, the store gzip packed, `keys.json`,
-`audit.json`, and the fleet's folder as the controller holds it), sealed in memory to the recipients and written as the
-job's save `save-1.age` with its record, kind `export`: nothing but ciphertext reaches its folder. The folder (card
+`audit.json`, `vm_host_keys`, the public host key the key holder files under each VM's identity, never an adopted
+machine's (`keys/relay.py`'s `filed_keys`, card L99), and the fleet's folder as the controller holds it), sealed in
+memory to the recipients and written as the job's save `save-1.age` with its record, kind `export`: nothing but
+ciphertext reaches its folder. The folder (card
 L78) is the service's to read: the export's plan hands it in the job's inputs (`Backups.inputs`, `layer.FOLDER`), each
 file's text by its member's name (`layer.folder` over `export.folder`: `fleet.json`, `settings.yml`, `machines.yml`,
 each host's files, `hop_keys`, `taken`), within what a job is handed; one that cannot be read whole, holds a file
@@ -1634,9 +1636,11 @@ retire stopped between two hosts finishes run again (`tests/unit/test_control_re
 the host key of a VM it made after the hand-over in its key holder's known-hosts file (`keys/relay.py`'s `kept`), and
 this computer's proof checks a VM's key strictly against its own file, never taking one at first use, so such a VM is
 not proved until the import files it (`UNPROVED`). Every controller's export, so the hand-back too, carries the keys the
-key holder files, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: the key holder's `store.export`
-answers them beside the store, `relay.filed_keys`), and the import files each where none is (below), so such a VM is
-proved once the hand-back is imported (`tests/unit/test_control_retire.py`).
+key holder files under a VM's identity, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: the key
+holder's `store.export` answers them beside the store, `relay.filed_keys`); an adopted machine's, which its proof files
+there too (card L20f), it leaves out, so that a controller holding one makes its exports and hand-back as any other
+(card L99, `tests/unit/test_control_keys.py`). The import files each where none is (below), so such a VM is proved once
+the hand-back is imported (`tests/unit/test_control_retire.py`).
 **The retire's last acts** (card L63, `control/retire_hosts.py`'s `Admin`, `control/client/handback.py`). Each host's
 administrator is signed in once for the run at the run's terminal (`signing_in`: `init_api.signed_in`, as the
 bootstrap's), its login renewed before each step and asked again where it ran out (`EXPIRED`), and its privileges read

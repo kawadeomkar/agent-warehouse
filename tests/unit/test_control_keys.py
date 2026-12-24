@@ -1099,6 +1099,7 @@ FILED_A, FILED_B = (
     "agent-warehouse-3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
     "agent-warehouse-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
 )
+LISTED = "agent-warehouse-machine-pi"
 FILED_KEY = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(1, 33))).decode()
 
 
@@ -2164,20 +2165,90 @@ async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leav
 async def test_an_export_s_grant_is_told_each_vm_s_public_host_key_filed_beside_the_store(tmp_path: Path) -> None:
     """Card L62: store.export answers, beside the store's document, the public host key filed under each VM's identity
     (relay.filed_keys), so that the export carries the keys of the VMs the controller made; a line under no VM's
-    identity, a comment and an identity with two keys are left out; a holder with no agent loaded answers none."""
+    identity, an adopted machine's listed one among them (card L99), a comment and an identity with two keys are left
+    out; a holder with no agent loaded answers none."""
     from test_control_backup import host_key
 
     from claude_vm.control.keys.relay import Agent
 
     known = tmp_path / "known_hosts"
     one, two = host_key(1), host_key(2)
-    known.write_text(f"{FILED_A} {one}\n# {FILED_B} {one}\nlab {two}\n{FILED_B} {one}\n{FILED_B} {two}\n")
+    known.write_text(
+        f"{FILED_A} {one}\n# {FILED_B} {one}\nlab {two}\n{LISTED} {two}\n{FILED_B} {one}\n{FILED_B} {two}\n"
+    )
     holder = _unsealed(tmp_path / "keys", agent=Agent(known, tmp_path / "agent"))
     peer = await _redeemed(holder, kind=names.EXPORT_BACKUP)
     said = await _ok(holder, peer, "store.export")
     assert said == {"store": holder.store.exported(), "hosts": {FILED_A: one}}  # type: ignore[union-attr]
     alone = _unsealed(tmp_path / "alone")
     assert (await _ok(alone, await _redeemed(alone, kind=names.EXPORT_BACKUP), "store.export"))["hosts"] == {}
+
+
+@pytest.mark.anyio
+async def test_a_controller_holding_an_adopted_machine_s_host_key_makes_its_export_and_its_hand_back(
+    tmp_path: Path,
+) -> None:
+    """Card L99 (review 734's H1): a key holder filing a VM's host key and an adopted machine's (L20f's proof) answers
+    the export job (the scheduled one, which control sync collects) and the retire's hand-back, each made and read by
+    the base's reader with the VM's key alone, and the hold's digest is the hand-back's."""
+    from test_control_backup import Ctx, _acted, host_key
+    from test_control_saves import _channel, _header
+
+    from claude_vm.control.client import saves as collecting
+    from claude_vm.control.job import backup as exporting
+    from claude_vm.control.job import main as job_main
+    from claude_vm.control.keys.relay import Agent
+    from claude_vm.control.service import backup as backups
+    from claude_vm.control.service import store as kept_store
+    from claude_vm.fleet import export
+
+    class Asked:
+        def __init__(self, peer: Peer) -> None:
+            self.peer = peer
+
+        async def ask(self, method: str, params: dict[str, object]) -> dict[str, object]:
+            return await _ok(holder, self.peer, method, **params)
+
+    class Granted(Ctx):
+        exported = job_main.Context.exported
+        wrapped = job_main.Context.wrapped
+
+    known = tmp_path / "known_hosts"
+    known.write_text(f"{FILED_A} {host_key(1)}\n{LISTED} {host_key(2)}\n")
+    holder = _unsealed(tmp_path / "keys", agent=Agent(known, tmp_path / "agent"))
+    laptop = sealed.age().x25519.Identity.generate()
+    recipient = str(laptop.to_public())
+    assert await _ok(holder, ROOT, "computer.keep", device="laptop", recipient=recipient) == {"kept": True}
+    opened = await _ok(
+        holder, SERVICE, "grant.open", job_id="job-2", kind=names.RETIRE_HANDED, target="laptop", unit=_unit("job-2")
+    )
+    handing = _job(_group("job-2"))
+    await _ok(holder, handing, "grant.redeem", grant=opened["grant"])
+    made: dict[str, bytes] = {}
+    async with await kept_store.Store.open(tmp_path / "store.sqlite") as kept:
+        trail = await _acted(kept, 1, tmp_path / "no-journal")
+        for job, peer, work in (
+            ("5e1d0c2b3a4f6e7d", await _redeemed(holder, "job-1", names.EXPORT_BACKUP), exporting.work),
+            ("6f2e1d0c3b4a5f6e", handing, exporting.handed_back),
+        ):
+            folder = tmp_path / "jobs" / job
+            folder.mkdir(parents=True)
+            ctx = Granted(folder, recipient)
+            ctx._job.granted = lambda peer=peer: Asked(peer)
+            await backups.Backups(kept, lambda: None, None, trail.act).handed(folder)  # type: ignore[arg-type]
+            assert await work(ctx) == "succeeded"  # type: ignore[arg-type]
+            made[job] = (folder / exporting.SEALED).read_bytes()
+        await trail.aclose()
+    save = "5e1d0c2b3a4f6e7d-1"
+    collected, _ = collecting.exported(
+        save, tmp_path / "exports", laptop, _channel(_header(made["5e1d0c2b3a4f6e7d"], save=save), tmp_path)
+    )
+    synced = export.read(collected.read_bytes(), [Secret(str(laptop))], lambda: None)
+    handed = export.read(made["6f2e1d0c3b4a5f6e"], [Secret(str(laptop))], lambda: None)
+    assert export.vm_host_keys(synced) == export.vm_host_keys(handed) == {FILED_A: host_key(1)}
+    assert export.KEYS_IDENTITY in handed and export.KEYS_IDENTITY not in synced
+    digest = store.handed(handed[export.KEYS_STORE], export.vm_host_keys(handed))
+    assert (await _ok(holder, SERVICE, "status"))["exported"] == digest
 
 
 @pytest.mark.anyio
