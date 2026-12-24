@@ -143,12 +143,13 @@ def file(path: Path, host: str, key: str) -> bool:
 
 
 def filed_keys(path: Path) -> dict[str, str]:
-    """Each VM's identity the known-hosts file at path (_read) files one key under, with that key, "<type> <base64>",
-    in the identities' order: the public host keys a controller's export carries (fleet/export.py's VM_HOST_KEYS)."""
-    from claude_vm.ssh import hostkeys
+    """Each VM's identity (runner.is_vm) the known-hosts file at path (_read) files one key under, with that key,
+    "<type> <base64>", in the identities' order: the public host keys a controller's export carries (fleet/export.py's
+    VM_HOST_KEYS), an adopted machine's listed identity left out (card L99)."""
+    from claude_vm.ssh import hostkeys, runner
 
     data = _read(path)
-    found = {host: hostkeys.keys_in(data, host) for host in sorted(_filed(data))}
+    found = {host: hostkeys.keys_in(data, host) for host in sorted(_filed(data)) if runner.is_vm(host)}
     return {host: keys[0].text for host, keys in found.items() if len(keys) == 1}
 
 
