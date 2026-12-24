@@ -116,6 +116,7 @@ OWN = {
     "account-keys": ("account.py", "account"),
     "account-end": ("account.py", "account"),
     "account-drop": ("account.py", "account"),
+    "bootstrap-make": ("account.py", "account"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

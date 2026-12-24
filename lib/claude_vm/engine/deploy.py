@@ -1048,7 +1048,8 @@ async def _filed(ctx: Context, host: fleet.Host, target: fleet.Target, at: runne
         await asyncio.to_thread(hostkeys.file, at.known_hosts, target.identity, key, paths.state(host.home))
     except (hostkeys.Refused, hostkeys.Changed) as refused:
         return one_line(str(refused), None)
-    if why := await asyncio.to_thread(fleet_keys.keep, host, target.identity):
+    why = await asyncio.to_thread(fleet_keys.keep, host, target.identity)
+    if why:
         report.say(ctx, target.identity, "vm", create.KEPT_HERE.format(name=target.name, why=why), "")
     return ""
 

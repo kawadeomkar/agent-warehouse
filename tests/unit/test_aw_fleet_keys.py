@@ -24,6 +24,7 @@ from test_aw_hostkeys import IDENTITY, ONE, OTHER, RSA, TWO
 
 from claude_vm.engine import create, fleet, fleet_keys
 from claude_vm.fleet import hosts, paths, record, sealed
+from claude_vm.fleet.opened import Held, Refused
 from claude_vm.guest import layer1
 from claude_vm.hosts.model import Request
 from claude_vm.schema.words import EXITS
@@ -142,7 +143,7 @@ def opened(home) -> SimpleNamespace:
     where, key = paths.home(REPO), Secret(str(x25519.Identity.generate()))
     record.write(where, record.first(record.new_id()))
     sealed.create(where, key)
-    return SimpleNamespace(home=where, vault_key=key)
+    return SimpleNamespace(home=where, vault_key=key, held=None)
 
 
 def _filed(identity: str, *keys: hostkeys.Key) -> None:
@@ -175,17 +176,18 @@ def test_a_key_is_kept_once_and_taken_where_this_computer_files_none(opened) -> 
 
 def test_a_vault_or_a_known_hosts_file_that_cannot_be_read_is_said_and_ends_nothing(opened) -> None:
     _filed(IDENTITY, ONE)
-    shut = SimpleNamespace(home=opened.home, vault_key=Secret(str(x25519.Identity.generate())))
+    shut = SimpleNamespace(home=opened.home, vault_key=Secret(str(x25519.Identity.generate())), held=None)
     assert "does not open with this key" in fleet_keys.keep(shut, IDENTITY)
     assert "were not taken from its vault" in (said := fleet_keys.taken(shut, [OTHER]))
     assert "does not open with this key" in said
     # A host opened without the vault's key keeps and takes none, and says nothing of it; one opened in a controller's
     # job, which holds no vault's key, says why it keeps none (card L46k).
-    none = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="")
+    none = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="", held=None)
     assert fleet_keys.keep(none, IDENTITY) == ""
-    assert fleet_keys.keep(SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why"), IDENTITY) == "why"
+    unheld = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=None)
+    assert fleet_keys.keep(unheld, IDENTITY) == "why"
     # Review 661's L1: and replace says it too, for a listed machine's key.
-    unkept = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why")
+    unkept = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=None)
     assert fleet_keys.replace(unkept, IDENTITY, [], None) == "why"  # type: ignore[arg-type]
     assert fleet_keys.taken(none, [OTHER]) == ""
     assert sealed.host_keys(opened.home, opened.vault_key) == {}
@@ -194,6 +196,116 @@ def test_a_vault_or_a_known_hosts_file_that_cannot_be_read_is_said_and_ends_noth
         assert "Permission denied" in said
     with pytest.raises(layer1.Refused, match="cannot be read"):
         layer1.key_filed(runner.KNOWN_HOSTS, IDENTITY, "delta", "")
+
+
+def test_a_controller_s_job_takes_and_files_the_vms_keys_through_its_key_holder_and_never_replaces_one(opened) -> None:
+    """Card L59: a controller's job opens no vault, so its host's key holder (Host.held) hands the keys of the VMs the
+    job's known-hosts file lacks, one it hands none of left lacking; a key a first use took is filed there; one filed
+    otherwise raises Differs and nothing is filed (Q6); and a key holder that cannot answer is said, ending nothing."""
+    filed: dict[str, str] = {}
+
+    def file(identity: str, key: str) -> bool:
+        if filed.get(identity, key) != key:
+            raise fleet_keys.Differs(identity)
+        now, filed[identity] = identity not in filed, key
+        return now
+
+    def keys(identities):
+        return {identity: (ONE.text,) for identity in identities if identity == IDENTITY}
+
+    held = Held(keys, file, lambda _identity: True)
+    job = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=held)
+    assert fleet_keys.taken(job, [IDENTITY, OTHER]) == ""
+    assert hostkeys.kept(runner.KNOWN_HOSTS, IDENTITY) == (ONE,) and hostkeys.kept(runner.KNOWN_HOSTS, OTHER) == ()
+    assert fleet_keys.keep(job, IDENTITY) == "" and filed == {IDENTITY: ONE.text}
+    _forgotten()
+    _filed(IDENTITY, TWO)
+    with pytest.raises(fleet_keys.Differs):
+        fleet_keys.keep(job, IDENTITY)
+    assert filed == {IDENTITY: ONE.text} and sealed.host_keys(opened.home, opened.vault_key) == {}
+
+    def unanswered(_identities):
+        raise Refused("the key holder did not answer host.key")
+
+    unheld = Held(unanswered, file, lambda _identity: True)
+    shut = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=unheld)
+    said = fleet_keys.taken(shut, [OTHER])
+    assert (
+        said == "The fleet's SSH host keys were not taken from the controller's key holder: the key holder did not"
+        " answer host.key."
+    )
+
+
+def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refuses_one_it_does_not(opened) -> None:
+    """Card L59: in a controller's job (paths.Handed) a VM whose key the job's known-hosts file lacks is reached once
+    the key holder hands it (fleet.UNFILED's refusal lifted), and one it hands none of is refused by name."""
+    runner.KNOWN_HOSTS.expanduser().unlink(missing_ok=True)
+    handed = SimpleNamespace(handed=object())
+    held = Held(
+        lambda identities: {each: (ONE.text,) for each in identities if each == IDENTITY},
+        lambda *_: True,
+        lambda _identity: True,
+    )
+    job = SimpleNamespace(home=opened.home, vault_key=None, held=held, layout=SimpleNamespace(home=handed))
+    alpha = fleet.Target(kind=fleet.KIND, name="alpha", identity=IDENTITY, host="pve", node="pve", vmid=101, user="dev")
+    beta = dataclasses.replace(alpha, name="beta", identity=OTHER, vmid=102)
+    fleet._unfiled(job, [alpha])
+    assert hostkeys.kept(runner.KNOWN_HOSTS, IDENTITY) == (ONE,)
+    with pytest.raises(fleet.Refused) as refused:
+        fleet._unfiled(job, [alpha, beta])
+    assert str(refused.value) == fleet.UNFILED.format(names="beta", be="is", why="", them="it")
+
+    def unanswered(_identities):
+        raise Refused("the key holder did not answer host.key for x (store.sealed)")
+
+    shut = SimpleNamespace(**{**vars(job), "held": Held(unanswered, lambda *_: True, lambda _identity: True)})
+    with pytest.raises(fleet.Refused) as sealed_refused:
+        fleet._unfiled(shut, [beta])
+    assert str(sealed_refused.value).endswith(
+        "deploy it from a computer of the fleet's. The fleet's SSH host keys were not taken from the controller's key"
+        " holder: the key holder did not answer host.key for x (store.sealed)"
+    ), str(sealed_refused.value)
+
+
+def test_a_controller_s_route_files_a_first_use_s_key_with_its_key_holder(monkeypatch) -> None:
+    """Card L59: the route a controller's job settles (routes.settle, Host.held) files the key a failed first login
+    took with the key holder and logs in again (routes.Filing), as the build's; a computer's route is its own."""
+    from claude_vm.engine import routes
+
+    settled = SimpleNamespace(take=None)
+
+    async def _settled(*_args) -> SimpleNamespace:
+        return settled
+
+    monkeypatch.setattr(routes, "_settled", _settled)
+    held = Held(lambda _identities: {}, lambda *_: True, lambda _identity: True)
+    fields = dict(name="pve", host_flag="", fields=None, values={}, environ={}, home=None, proxmox=True)
+    route = asyncio.run(routes.settle(None, SimpleNamespace(**fields, held=held)))  # type: ignore[arg-type]
+    assert isinstance(route, routes.Filing) and route.route is settled
+    assert asyncio.run(routes.settle(None, SimpleNamespace(**fields, held=None))) is settled  # type: ignore[arg-type]
+
+
+def test_a_vm_whose_key_the_controller_s_key_holder_files_otherwise_fails_and_files_nothing(monkeypatch) -> None:
+    """Q6 (card L59): a made VM whose first use took a key another than the one the controller's key holder files under
+    its identity fails, naming it (create.DIFFERS), never filed; at its first use's login, or at its keep."""
+    monkeypatch.setattr(create.hostkeys, "taken", lambda *_: None)
+    monkeypatch.setattr(create.hostkeys, "file", lambda *_: None)
+    monkeypatch.setattr(create.Making, "_keyed", _nothing)
+
+    def differs(_host, identity):
+        raise fleet_keys.Differs(identity)
+
+    monkeypatch.setattr(create.fleet_keys, "keep", differs)
+    making = _first_use(_FirstUse([runner.Done(0, (), "")]))
+    with pytest.raises(create.Failed, match="is not the one the controller's key holder files under"):
+        asyncio.run(making._key("192.0.2.38"))
+
+    async def refused(*_args) -> str:
+        raise fleet_keys.Differs("agent-warehouse-x")
+
+    monkeypatch.setattr(create, "let_in", refused)
+    with pytest.raises(create.Failed, match="nothing was filed"):
+        asyncio.run(_first_use(_FirstUse([runner.Done(0, (), "")]))._key("192.0.2.38"))
 
 
 def test_a_key_the_vault_does_not_take_is_said_and_fails_nothing(monkeypatch) -> None:

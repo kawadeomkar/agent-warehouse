@@ -137,7 +137,7 @@ def _baked(
     monkeypatch: pytest.MonkeyPatch, made_in: Lab, *, fails: bool = False, files: str = ""
 ) -> list[tuple[int, str]]:
     """golden.bake stood in, as tests/unit/test_aw_engine_golden.py stands it in: the VMID it was given and the keys
-    its build VM takes, each time; the build VM files filed through the job's route (images.Filing), failing where
+    its build VM takes, each time; the build VM files filed through the job's route (routes.Filing), failing where
     fails says."""
     baked: list[tuple[int, str]] = []
 
@@ -356,6 +356,36 @@ def test_on_the_root_ssh_route_the_build_job_compares_by_gets_and_builds_the_gol
     assert ctx.said(images.REPAIR) == []
     listed = attention.Item(images.REPAIR, "lab", attention.line("todo", "waits", "aw deploy --only template"))
     assert asyncio.run(images.offered([listed], lab.host, "computer")) is None
+
+
+def test_a_build_route_settle_made_a_filing_is_wrapped_once_and_the_build_vm_it_filed_taken_out(
+    lab: Lab,  # noqa: F811
+    monkeypatch,
+) -> None:
+    """Review 683's L3: a build's route that routes.settle already made a Filing (Host.held) is the one the build is
+    made on, never wrapped in another whose filed stays empty, and the build VM it filed is taken out once the build
+    has ended."""
+    from claude_vm.engine import routes
+
+    _recorded(lab)
+    _baked(monkeypatch, lab)
+    bake, given = golden.bake, []
+
+    async def taken(ctx, host, route, machine, key):
+        given.append(route)
+        route.filed.append(BUILD_VM)
+        await bake(ctx, host, route, machine, key)
+
+    async def never(*_given: object) -> bool:
+        raise AssertionError("the build stood in files nothing itself")
+
+    monkeypatch.setattr(golden, "bake", taken)
+    _no_root(monkeypatch)
+    _set(lab.host, **{golden.SETTING: True})
+    filing = routes.Filing(SHARED, never, never)
+    ctx, ended = _built(lab.host, keys=(FLEET,), route=filing)
+    assert ended == images.SUCCEEDED, ctx.events
+    assert given == [filing] and given[0] is filing and ctx.unfiled == [BUILD_VM]
 
 
 def test_a_template_the_job_may_not_build_waits_for_a_computer_said_whole_within_status_s_limit(

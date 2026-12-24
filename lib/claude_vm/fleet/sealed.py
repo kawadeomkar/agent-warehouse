@@ -73,6 +73,9 @@ MOST = 1 << 20
 ARMOR = b"-----BEGIN AGE ENCRYPTED FILE-----"
 HOST_KEYS_FROM = 2
 MACHINE_KEYS_FROM = 3
+EXCESSIVE = "Excessive work"
+TRIES = 8
+PAUSE = 0.25
 
 
 class Identity(Protocol):
@@ -138,6 +141,28 @@ def age() -> Age:
     import pyrage
 
     return cast("Age", pyrage)
+
+
+class Excessive(Exception):
+    """age refused a passphrase's scrypt work factor on every try, as past what it measured this computer opens."""
+
+
+def by_passphrase(data: bytes, passphrase: str) -> bytes:
+    """data opened with passphrase, tried again PAUSE s apart, TRIES in all, while age refuses its scrypt work factor
+    at once as past what it measures this computer opens at that moment, under load above all (§16.9): Excessive where
+    every try was, age's DecryptError where the passphrase does not open it."""
+    import time
+
+    pyrage = age()
+    for tried in range(TRIES):
+        if tried:
+            time.sleep(PAUSE)
+        try:
+            return pyrage.passphrase.decrypt(data, passphrase)
+        except pyrage.DecryptError as error:
+            if EXCESSIVE not in str(error):
+                raise
+    raise Excessive
 
 
 # The vault cannot be read or written as asked: the sentence says why, never a value or the key. One class with the

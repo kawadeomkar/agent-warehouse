@@ -11,6 +11,7 @@ import asyncio
 import base64
 import dataclasses
 import functools
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -294,7 +295,8 @@ async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_appr
     """Review 632's M3: a machine an older read found running and its host's newest read says unread has no state, so a
     start of it waits as a start and a renewal hands it as no running one. L1: a request's machines are those of the
     host the service named for its run, a whole one's every machine there, and a nameless deploy's the default VM
-    (vm_default_name), which it acts on, where that host holds it; a request with no host named, every host's."""
+    (vm_default_name, its run's --set over the host's: review 683's M3), which it acts on, where that host holds it; a
+    request with no host named, every host's."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     _home(root, github_app="false", vm_default_name="eps")
     older = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), _vm("eps", BETA, 102, "10.0.0.6"))
@@ -312,13 +314,15 @@ async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_appr
             ("deploy", {"start": True, "hosted": "far"}),
             ("deploy", {"names": ["gamma", "alpha"], "hosted": "far"}),
             ("destroy", {"hosted": "lab"}),
+            ("deploy", {"start": True, "hosted": "lab", "set": ["vm_default_name=alpha"]}),
+            ("deploy", {"start": True, "hosted": "lab", "set": ["no_such_setting=alpha"]}),
         )
         listed = [[one.name for one in await fleet.machines(verb, given)] for verb, given in asked]
     assert approving.states == {"alpha": "running", "eps": "", "gamma": "running"}
     start = approvals.listed("deploy", {"names": ["eps"], "start": True}, approving)
     assert start is approvals.Reason.START and approving.stopped(["eps"]) and not approving.stopped(["alpha"])
     assert [name for name, *_ in renewing.running] == ["gamma", "alpha"]
-    assert listed == [["alpha", "eps"], ["gamma", "alpha", "eps"], ["eps"], [], ["gamma"], []]
+    assert listed == [["alpha", "eps"], ["gamma", "alpha", "eps"], ["eps"], [], ["gamma"], [], ["alpha"], ["eps"]]
 
 
 @pytest.mark.anyio
@@ -563,3 +567,81 @@ def test_the_hops_keys_are_kept_by_host_in_the_fleet_s_folder_and_read_back_for_
     assert (hopkeys.read(where, "lab"), hopkeys.read(where, "far")) == ((HOP_KEY,), (OTHER_HOP_KEY,))
     hopkeys.keep(where, "far", [hostkeys.parse(HOP_KEY)])
     assert hopkeys.path(where).read_text() == f"lab {HOP_KEY}\nfar {HOP_KEY}\n"
+
+
+@pytest.mark.anyio
+async def test_a_computer_s_machines_yml_is_the_controller_s_copy_once_its_reader_takes_it_and_each_call_recorded(
+    tmp_path: Path,
+) -> None:
+    """Card L69: machines.listed, a computer's alone (never an agent's, an editor's, a job's, root's or the page's),
+    makes the text the fleet's machines.yml where the reader takes it against the controller's fleet, its digest
+    answered, and records each call; a text naming one of its hosts or a VM its reads hold, or past what a job is
+    handed, is refused with the reader's reason, as is a copy that is a link, a write that fails, or a controller that
+    holds no fleet, its copy left as it was (review 693's M4, L2-L5)."""
+    from claude_vm.control import layer
+    from claude_vm.control.service import controls
+    from claude_vm.control.service.admission import Kind
+    from claude_vm.fleet import machines
+
+    where = opened.home(tmp_path / "fleet")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    record.write(where, record.first(record.new_id()))
+    copy = paths.fleet_dir(where) / machines.FILE
+    old = "pi:\n  address: 192.0.2.40\n  user: me\n"
+    new = "pi:\n  address: 192.0.2.41\n  user: me\n  automation: true\n"
+    copy.write_text(old)
+    acts: list[tuple[str, str, str | None]] = []
+
+    async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+        acts.append((method, outcome, subject))
+
+    async def ask(fleet: main.Fleet, seat: tuple[names.Role, Kind | None], text: str) -> dict[str, object]:
+        served = api.Api("3.1.0", (controls.listed(act, fleet.relist),))
+        role, kind = seat
+        caller = api.Caller(admission.table(served.operations)[seat], 0, role, "laptop1", agent=kind is Kind.AGENT)
+        return await served.dispatch(api.Request(controls.LISTED, {"text": text}), caller)
+
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        fleet = opened.Opened(where, kept, status_read.Documents(tmp_path / "jobs"))
+        seats = [(names.Role.BRIDGE, kind) for kind in (Kind.AGENT, Kind.EDITOR)]
+        for seat in [*seats, (names.Role.SERVICE, None), (names.Role.ROOT, None), (names.Role.JOB, None)]:
+            said = await ask(fleet, seat, new)
+            assert said["error"]["data"]["code"] == api.NOT_ADMITTED, seat  # type: ignore[index]
+        assert copy.read_text() == old and acts == []
+        computer = (names.Role.BRIDGE, Kind.COMPUTER)
+        digest = hashlib.sha256(new.encode()).hexdigest()
+        assert await ask(fleet, computer, new) == {"result": {"digest": digest, "listed": True}}
+        assert copy.read_text() == new
+        fleet.held = {"lab": (opened.Found("lab", "box", "agent-warehouse-b", 102, "running", "10.0.0.6"),)}
+        large = new + "#" * layer.EACH_MOST + "\n"
+        for text, why in (("lab:\n  address: 192.0.2.50\n", "lab"), (f"box:\n{new[4:]}", "box"), (large, "handed")):
+            refused = (await ask(fleet, computer, text))["error"]["data"]  # type: ignore[index]
+            assert refused["code"] == controls.UNLISTED and why in refused["said"], refused  # type: ignore[index]
+            assert str(tmp_path) not in refused["said"] and copy.read_text() == new  # type: ignore[index]
+        fleet.held = {}
+        aside = tmp_path / "aside.yml"
+        aside.write_text(new)
+        copy.unlink()
+        copy.symlink_to(aside)
+        linked = await ask(fleet, computer, old)
+        assert linked["error"]["data"]["code"] == controls.LINKED and copy.is_symlink()  # type: ignore[index]
+        assert aside.read_text() == new
+        copy.unlink()
+        copy.write_text(new)
+
+        class Unwritable:
+            async def relist(self, text: str) -> str:
+                raise OSError(28, "No space left on device")
+
+        unwritten = await ask(Unwritable(), computer, old)  # type: ignore[arg-type]
+        assert unwritten["error"]["data"]["code"] == controls.UNCOPIED  # type: ignore[index]
+        unopened = await ask(main.Unopened(), computer, old)
+        assert unopened["error"]["data"]["code"] == controls.UNOPENED and copy.read_text() == new  # type: ignore[index]
+    assert acts == [
+        (controls.LISTED, audit.ADMITTED, f"machines:{digest}"),
+        *[(controls.LISTED, controls.UNLISTED, None)] * 3,
+        (controls.LISTED, controls.LINKED, None),
+        (controls.LISTED, controls.UNCOPIED, None),
+        (controls.LISTED, controls.UNOPENED, None),
+    ]

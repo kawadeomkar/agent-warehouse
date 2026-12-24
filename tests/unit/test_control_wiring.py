@@ -138,6 +138,7 @@ OPERATIONS = sorted(
         controls.FREE,
         controls.REVIEWED,
         controls.RELEASED,
+        controls.LISTED,
         road.ROAD,
         saves.LIST,
         saves.COLLECTED,
@@ -225,6 +226,9 @@ class Fleet:
 
     def listed(self, identity: str) -> Mapping[str, object] | None:
         return LISTED_PLACE if identity == LISTED else None
+
+    async def relist(self, text: str) -> str:
+        raise api.Refused(controls.UNOPENED)
 
     def holds(self, identity: str) -> bool | None:
         return None
@@ -453,6 +457,10 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     assert sorted(whole.api.operations) == OPERATIONS
     assert asyncio.run(whole.approvals.fleet()) == approvals.Fleet(False, frozenset({"alpha"}))
     assert sorted(whole.jobs.plans) == sorted(job.WORK) == sorted(main.granting()) == sorted(names.JOB_KINDS)
+    deploying = whole.jobs.plans[names.DEPLOY].inputs
+    assert deploying is not None, "a deploy's grant is opened with the VMs the fleet's read names (review 683's M1)"
+    vms = asyncio.run(deploying({verbs.HOSTED: "lab", "names": ["alpha"]}))
+    assert vms == {verbs.NAMED_VMS: [{"name": "alpha", "identity": IDENTITY, "vmid": 100}]}
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},
@@ -467,6 +475,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
         names.EXPORT_BACKUP: {},
+        names.RETIRE_HANDED: {jobs.ASKER: "laptop"},
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.DESTROY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.TAKE_MACHINE: {"machine": ALIAS},
@@ -492,6 +501,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
         names.EXPORT_BACKUP: (names.EXPORT_BACKUP, backup.TARGET),
+        names.RETIRE_HANDED: (names.RETIRE_HANDED, "laptop"),
         names.DEPLOY: (names.DEPLOY, "lab"),
         names.DESTROY: (names.DESTROY, "lab"),
         names.START_TAILSCALE: (names.START_TAILSCALE, ALIAS),

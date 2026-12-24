@@ -1,8 +1,8 @@
-"""The helper's verbs account-make, -keys, -end and -drop, each as root: the automation account aw-auto of an adopted
-machine made, its password field `*` and its sudo rule checked by visudo; its keys exact over every file sshd -T names;
-its logins of other keys ended, each by its audit session id, and read back; removed whole, its rule and keys first,
-then its processes and its uid's files (card L20d, X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY,
-FAILED or BAD; LATE past DEADLINE. Python 3.10."""
+"""The helper's verbs account-make, -keys, -end and -drop, as root: the automation account aw-auto of an adopted machine
+made (bootstrap-make: control --on's aw-bootstrap alike, card L20g), its password field `*`, its sudo rule checked by
+visudo; its keys exact over every file sshd -T names; its logins of other keys ended, each by its audit session id, and
+read back; removed whole, its rule and keys first, then its processes and its uid's files (card L20d, X73; §16.10).
+Each prints one JSON line and exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import stat
 import sys
 import time
 from collections.abc import Callable, Iterable, Mapping
+from typing import NamedTuple
 
 from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-import]
     SSHD,
@@ -37,6 +38,9 @@ RULE_LINE = b"aw-auto ALL=(ALL:ALL) NOPASSWD: ALL\n"
 PASSWORD = "*"
 SHADOW = "/etc/shadow"
 EXPIRES = 7
+DAY = 86400
+CLOSED = "1"
+BOOTSTRAP_DAYS = 2
 SWEPT = ("/tmp", "/var/tmp", "/dev/shm")
 SESSIONS = ("sshd", "sshd-session", "sshd-auth")
 DEADLINE = 40.0
@@ -64,6 +68,23 @@ RUNTIME = "/run/user"
 UNSET = 4294967295
 USER = "user"
 PTRACE = 19
+
+
+class Named(NamedTuple):
+    """An account make makes: its name, its passwd comment and its sudo rule's file under SUDOERS."""
+
+    account: str
+    comment: str
+    rule: str
+
+
+AUTOMATION = Named(ACCOUNT, COMMENT, RULE)
+BOOTSTRAP = Named("aw-bootstrap", "agent-warehouse bootstrap", "90-aw-bootstrap")
+
+
+def rule_line(named: Named) -> bytes:
+    """named's sudo rule, root with no password: RULE_LINE for the automation account."""
+    return f"{named.account} ALL=(ALL:ALL) NOPASSWD: ALL\n".encode("ascii")
 
 
 class Stop(Exception):
@@ -97,14 +118,14 @@ def _run(argv: Iterable[str], seconds: float = SECONDS) -> tuple[int, bytes]:
     return ran.returncode, ran.stdout
 
 
-def product_s(entry: object) -> bool:
+def product_s(entry: object, named: Named = AUTOMATION) -> bool:
     """Whether a passwd entry is the account this product makes: its comment the product's, word for word."""
-    return getattr(entry, "pw_gecos", None) == COMMENT
+    return getattr(entry, "pw_gecos", None) == named.comment
 
 
-def _entry() -> pwd.struct_passwd | None:
+def _entry(named: Named = AUTOMATION) -> pwd.struct_passwd | None:
     try:
-        return pwd.getpwnam(ACCOUNT)
+        return pwd.getpwnam(named.account)
     except KeyError:
         return None
 
@@ -252,7 +273,7 @@ def _read(folder: int, base: str) -> bytes | None:
 def key_files(entry: pwd.struct_passwd, sshd: str = SSHD) -> list[str]:
     """Each path sshd -T names for the account's keys, expanded as sshd expands them, once each in its order; Stop
     where sshd says none, an AuthorizedKeysCommand, a token it cannot expand, or nothing."""
-    status, out = _run([sshd, "-T", "-C", spec_for(ACCOUNT, None)], SSHD_SECONDS)
+    status, out = _run([sshd, "-T", "-C", spec_for(entry.pw_name, None)], SSHD_SECONDS)
     said = said_files(out.decode("utf-8", "replace")) if status == 0 else {"error": "sshd"}
     if "error" in said:
         raise Stop(FAILED, {"error": "sshd"})
@@ -263,7 +284,7 @@ def key_files(entry: pwd.struct_passwd, sshd: str = SSHD) -> list[str]:
         raise Stop(IN_THE_WAY, {"error": "no-file"})
     paths: list[str] = []
     for word in words:
-        path = expanded(str(word), entry.pw_dir, ACCOUNT, entry.pw_uid)
+        path = expanded(str(word), entry.pw_dir, entry.pw_name, entry.pw_uid)
         if path is None:
             raise Stop(IN_THE_WAY, {"error": "token"})
         path = os.path.normpath(path)
@@ -324,33 +345,34 @@ def exact(entry: pwd.struct_passwd, keys: list[str], sshd: str = SSHD) -> dict[s
     return {"changed": changed, "removed": removed, "left": left}
 
 
-def _rule() -> bool:
-    """The account's sudo rule, RULE_LINE alone, 0440 root's, made through a temporary file visudo -cf passed: whether
-    it changed. Stop where visudo refused it."""
+def _rule(named: Named = AUTOMATION) -> bool:
+    """The account's sudo rule, its rule_line alone, 0440 root's, made through a temporary file visudo -cf passed:
+    whether it changed. Stop where visudo refused it."""
+    rule, line = named.rule, rule_line(named)
     folder = os.open(SUDOERS, OPENING)
     try:
         try:
-            seen = os.stat(RULE, dir_fd=folder, follow_symlinks=False)
+            seen = os.stat(rule, dir_fd=folder, follow_symlinks=False)
         except FileNotFoundError:
             seen = None
         if seen is not None and stat.S_ISREG(seen.st_mode) and seen.st_nlink == 1:
             same = (stat.S_IMODE(seen.st_mode), seen.st_uid, seen.st_gid) == (0o440, 0, 0)
-            if same and _read(folder, RULE) == RULE_LINE:
+            if same and _read(folder, rule) == line:
                 return False
-        made, renamed = f".{RULE}.{os.getpid()}.{os.urandom(8).hex()}", False
+        made, renamed = f".{rule}.{os.getpid()}.{os.urandom(8).hex()}", False
         descriptor = os.open(made, WRITING, 0o440, dir_fd=folder)
         try:
             try:
                 os.fchown(descriptor, 0, 0)
                 os.fchmod(descriptor, 0o440)
-                os.write(descriptor, RULE_LINE)
+                os.write(descriptor, line)
                 os.fsync(descriptor)
             finally:
                 os.close(descriptor)
             status, _ = _run(["visudo", "-cf", f"{SUDOERS}/{made}"])
             if status != 0:
                 raise Stop(FAILED, {"error": "visudo"})
-            os.rename(made, RULE, src_dir_fd=folder, dst_dir_fd=folder)
+            os.rename(made, rule, src_dir_fd=folder, dst_dir_fd=folder)
             renamed = True
             os.fsync(folder)
         finally:
@@ -364,44 +386,51 @@ def _rule() -> bool:
         os.close(folder)
 
 
-def _shadow_field(at: int = 1) -> str | None:
+def _shadow_field(at: int = 1, named: Named = AUTOMATION) -> str | None:
     descriptor = os.open(SHADOW, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         data = _read_all(descriptor, LOG_MOST)
     finally:
         os.close(descriptor)
-    return password_field(data.decode("utf-8", "replace"), ACCOUNT, at)
+    return password_field(data.decode("utf-8", "replace"), named.account, at)
 
 
-def make(keys: list[str], sshd: str = SSHD) -> dict[str, object]:
+def make(keys: list[str], sshd: str = SSHD, named: Named = AUTOMATION) -> dict[str, object]:
     """The account made where missing (useradd), refused where one of its name is not the product's; its password field
-    `*`, no expiry (a drop that stopped sets one), its sudo rule (and sudo reading it), its keys exactly keys: what was
-    made and changed."""
-    entry = _entry()
+    `*`, no expiry (a drop that stopped sets one), but BOOTSTRAP's a day away, and refused where it passed (a hand-over
+    closed it: card L20g), its sudo rule (and sudo reading it), its keys exactly keys: what was made and changed. named
+    the account, the automation account's by default."""
+    account = named.account
+    entry = _entry(named)
     made = entry is None
-    if entry is not None and not product_s(entry):
+    if entry is not None and not product_s(entry, named):
         raise Stop(IN_THE_WAY, {"error": "not-the-product-s"})
+    epoch_day = int(time.time() // DAY)
+    closes = _shadow_field(EXPIRES, named) if entry is not None and named == BOOTSTRAP else None
+    if closes and closes.isdigit() and int(closes) <= epoch_day:
+        raise Stop(IN_THE_WAY, {"error": "closed" if closes == CLOSED else "expired"})
     if entry is None:
         status, _ = _run(
-            ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", COMMENT, ACCOUNT]
+            ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", named.comment, account]
         )
-        entry = _entry()
+        entry = _entry(named)
         if status != 0 or entry is None:
             raise Stop(FAILED, {"error": "useradd"})
     changed = ["account"] if made else []
-    if _shadow_field() != PASSWORD:
-        status, _ = _run(["usermod", "--password", PASSWORD, ACCOUNT])
-        if status != 0 or _shadow_field() != PASSWORD:
+    if _shadow_field(1, named) != PASSWORD:
+        status, _ = _run(["usermod", "--password", PASSWORD, account])
+        if status != 0 or _shadow_field(1, named) != PASSWORD:
             raise Stop(FAILED, {"error": "password"})
         changed.append("password")
-    if _shadow_field(EXPIRES):
-        status, _ = _run(["usermod", "--expiredate", "", ACCOUNT])
-        if status != 0 or _shadow_field(EXPIRES):
+    expiry = str(epoch_day + BOOTSTRAP_DAYS) if named == BOOTSTRAP else ""
+    if (_shadow_field(EXPIRES, named) or "") != expiry:
+        status, _ = _run(["usermod", "--expiredate", expiry, account])
+        if status != 0 or (_shadow_field(EXPIRES, named) or "") != expiry:
             raise Stop(FAILED, {"error": "expiry"})
         changed.append("expiry")
-    if _rule():
+    if _rule(named):
         changed.append("rule")
-    status, out = _run(["sudo", "-n", "-l", "-U", ACCOUNT])
+    status, out = _run(["sudo", "-n", "-l", "-U", account])
     if status != 0 or b"NOPASSWD: ALL" not in out:
         raise Stop(FAILED, {"error": "rule-unread"})
     keyed = exact(entry, keys, sshd)
@@ -1027,8 +1056,9 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object) -> int:
-    """verb, make, keys, end or drop, run as root under DEADLINE with what it was asked: make's and keys' {"keys":
-    [lines]}, end's {"keep": [fingerprints]} or {"end": [...]}, drop's {}: its exit status, after its one line."""
+    """verb, make, bootstrap (make of BOOTSTRAP), keys, end or drop, run as root under DEADLINE with what it was asked:
+    make's, bootstrap's and keys' {"keys": [lines]}, end's {"keep": [fingerprints]} or {"end": [...]}, drop's {}: its
+    exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
     if not isinstance(asked, dict):
@@ -1036,11 +1066,13 @@ def main(verb: str, asked: object) -> int:
     if os.geteuid() != 0:
         return _answered(BAD, {"error": "not-root"})
     try:
-        if verb in ("make", "keys"):
+        if verb in ("make", "bootstrap", "keys"):
             keys = held_keys(asked.get("keys")) if set(asked) == {"keys"} else None
             if keys is None:
                 return _answered(BAD, {"error": "bad-request"})
-            return _answered(DONE, make(keys) if verb == "make" else exact(_owned(), keys))
+            if verb == "keys":
+                return _answered(DONE, exact(_owned(), keys))
+            return _answered(DONE, make(keys, named=BOOTSTRAP if verb == "bootstrap" else AUTOMATION))
         if verb == "end" and len(asked) == 1 and set(asked) <= {"keep", "end"}:
             prints = _prints(next(iter(asked.values())))
             if prints is None:

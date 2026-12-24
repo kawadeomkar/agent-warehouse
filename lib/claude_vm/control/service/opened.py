@@ -179,6 +179,19 @@ def _own(value: object) -> object:
     return "" if value is None else str(value)
 
 
+def _run_default(words: object, environ: Mapping[str, str]) -> str | None:
+    """The default VM's name a deploy's --set words give for its run (vm_default_name), as the job reads them
+    (verbs._chosen): None where they give none, or are refused, which the job then says."""
+    from claude_vm.fleet import overrides
+
+    try:
+        given = overrides.run_values(words if isinstance(words, list) else (), secrets=(), environ=environ)
+    except overrides.Refused:
+        return None
+    named = given.get(DEFAULT_NAME)
+    return named if isinstance(named, str) and named else None
+
+
 class Opened:
     """The service's Fleet (main.Fleet) over the fleet at home and the status reads store keeps, whose documents
     documents reads, answering as main.Unopened while home holds no fleet's record this program reads: each host's
@@ -277,7 +290,7 @@ class Opened:
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         """The machines a request of verb names, each whole, in its order, of the host the service named for its run
         (HOSTED) where it named one: a whole deploy's every machine there, and a nameless deploy's the default VM
-        (vm_default_name), which it acts on."""
+        (vm_default_name, its run's --set over the host's, as the job reads it: verbs._chosen), which it acts on."""
         from claude_vm.control.job.verbs import HOSTED
         from claude_vm.control.service import approvals
 
@@ -288,7 +301,9 @@ class Opened:
         if approvals.whole(verb, arguments):
             return [approvals.Machine(one.name, one.identity, one.vmid) for one in every]
         if verb == DEPLOY and not named:
-            default = await self._setting(DEFAULT_NAME, hosted if isinstance(hosted, str) else None)
+            default = _run_default(arguments.get("set"), self.environ)
+            if default is None:
+                default = await self._setting(DEFAULT_NAME, hosted if isinstance(hosted, str) else None)
             named = [default] if isinstance(default, str) and default else None
         if not isinstance(named, list):
             return ()
@@ -389,6 +404,45 @@ class Opened:
         one = found[0]
         user = machines.AUTOMATION if one.automation else one.user
         return {"name": one.name, "address": one.address, "user": user, "port": one.port or SSH_PORT}
+
+    async def relist(self, text: str) -> str:
+        """text, a computer's machines.yml (card L69), made the fleet's copy here: _relist's."""
+        import asyncio
+
+        return await asyncio.to_thread(self._relist, text)
+
+    def _relist(self, text: str) -> str:
+        """text written as the fleet's machines.yml where the reader takes it, held apart from the VMs the reads hold as
+        listed() holds it: its SHA-256 in hex. Refused where no fleet is opened (controls.UNOPENED), the reader refuses
+        it or it is past what a job is handed (controls.UNLISTED, the reason said), or the copy is a link
+        (controls.LINKED), the copy then as it was."""
+        import functools
+        import hashlib
+
+        from claude_vm import store as atomic
+        from claude_vm.control import layer
+        from claude_vm.control.service import controls
+        from claude_vm.fleet import machines, overrides, paths
+        from claude_vm.text import one_line
+
+        if not self._opened():
+            raise api.Refused(controls.UNOPENED)
+        path = paths.fleet_dir(self.home) / machines.FILE
+        if len(text.encode()) > layer.EACH_MOST:
+            raise api.Refused(controls.UNLISTED, said=f"{machines.FILE} holds more than a job is handed")
+        vms = [one.name for host in sorted(self.held) for one in self.held[host]]
+        layers = functools.partial(overrides.read, self.home, environ=self.environ)
+        given = dataclasses.replace(self.home, handed=paths.Handed(text, "", "", layers))
+        try:
+            machines.load(given, vms=vms)
+        except (ValueError, OSError) as refusal:
+            why = str(refusal).removeprefix("error: ")
+            said = one_line(machines.FILE.join(why.split(str(path))), 400)
+            raise api.Refused(controls.UNLISTED, said=said) from None
+        if path.is_symlink():
+            raise api.Refused(controls.LINKED)
+        atomic.replace(path, text, paths.FILE_MODE, encoding="utf-8")
+        return hashlib.sha256(text.encode()).hexdigest()
 
     def holds(self, identity: str) -> bool | None:
         """Whether identity's machine is the fleet's: True where a read that landed its host lists it, False where a

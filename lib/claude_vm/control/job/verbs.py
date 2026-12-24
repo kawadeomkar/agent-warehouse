@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import io
 import json
 import os
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
 
 HOST: Final = "host"
 HOSTED: Final = "hosted"
+# §16.11
+NAMED_VMS: Final = "named_vms"
 MANY: Final = "many"
 SEALED: Final = "sealed"
 RECIPIENT: Final = re.compile(r"age1[02-9ac-hj-np-z]{58}")
@@ -54,6 +57,11 @@ HELD: Final = (
     "error: deploy --repos: {name} is a machine the fleet holds by now, so its list of repositories is a change, which"
     " waits for a person's approval while the GitHub App's opt-in is on: nothing was changed on it. Ask again, and the"
     " request waits for that approval."
+)
+STOPPED: Final = (
+    "error: deploy --start: {name} runs no longer, and the job was let in with no person's approval because each VM it"
+    " names ran then: nothing was started. Ask again once the controller's status read, every 15 minutes, finds it"
+    " stopped, and the request waits for a person's approval of the start."
 )
 ROUTED: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -263,6 +271,40 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
     return (method, host) if patterns.full("current_host", host) else None
 
 
+Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Any]]]
+
+
+async def named(machines: Machines, arguments: Mapping[str, object]) -> Mapping[str, object]:
+    """What a deploy's inputs hold beside (NAMED_VMS): the VMs it reaches by name on its host as the service's newest
+    read found them (machines, Fleet.machines), each's name, identity and VMID; none where it reaches no VM it names
+    (reaches_none)."""
+    if reaches_none(arguments):
+        return {NAMED_VMS: []}
+    found = await machines(names.DEPLOY, arguments)
+    return {NAMED_VMS: [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in found]}
+
+
+def reached(asked: Mapping[str, object]) -> tuple[str, ...]:
+    """The identities of the VMs a deploy's inputs name (NAMED_VMS), each once and HOSTS_MOST at most: those its grant
+    is opened with, so host.key answers for them alone (service.Allowed.handed, card L59); none out of form."""
+    from claude_vm import checks
+    from claude_vm.control.keys.service import HOSTS_MOST
+
+    given = asked.get(NAMED_VMS)
+    listed = given if isinstance(given, list) else []
+    each = [one.get("identity") if isinstance(one, Mapping) else None for one in listed]
+    found = dict.fromkeys(one for one in each if isinstance(one, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(one))
+    return tuple(found)[:HOSTS_MOST]
+
+
+def reaches_none(arguments: Mapping[str, object]) -> bool:
+    """Whether a deploy of arguments reaches no VM it names: its template's or aliases' stage alone (card L59); a
+    --check reads the VMs it names over SSH, as a run that changes them does (review 683's M2)."""
+    from claude_vm.engine import deploy, template
+
+    return deploy.stage_of(arguments) in (template.STAGE, deploy.ALIASES)
+
+
 def plan() -> jobs.Plan:
     """What a deploy holds, as a run at a computer does (runs/lock_sets.py): its host's VMs (VMS) exclusively where it
     names none and for --only template, else shared beside each VM it names, exclusively; its host's base template,
@@ -291,6 +333,17 @@ def plan() -> jobs.Plan:
     return jobs.Plan(locks, stages)
 
 
+def placed(place: object) -> jobs.Locks:
+    """What a job of one VM given its place (service/main.py's Fleet.place) holds as a deploy naming it holds it: its
+    host's VMs (VMS) shared and the VM (VM) exclusively, its name taken as a run takes it; none for a place that names
+    no host and VM."""
+    held = place if isinstance(place, Mapping) else {}
+    host, name = held.get(HOST), held.get("name")
+    if not isinstance(host, str) or not isinstance(name, str):
+        return {}
+    return {VMS.format(host=host): jobs.Mode.SHARED, VM.format(host=host, name=_taken(name)): jobs.Mode.EXCLUSIVE}
+
+
 def destroying() -> jobs.Plan:
     """What a destroy holds, as a run at a computer does (runs/lock_sets.py's machines): its host's VMs (VMS) shared
     beside each VM it names, exclusively, and exclusively where it names none. Its stages, every one it may run."""
@@ -317,12 +370,15 @@ def operation(
     hosts: Callable[[], Awaitable[Sequence[str] | None]],
     method: str = names.DEPLOY,
     sealed: Callable[[], Awaitable[str | None]] | None = None,
+    machines: Machines | None = None,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
-    several; a destroy given the recipients sealed reads (SEALED), never the client's; refused with refusals(method)'s
-    codes."""
+    several; a destroy given the recipients sealed reads (SEALED), never the client's; a deploy the machines it names
+    as machines reads them (NAMED_VMS, its grant's, card L59); refused with refusals(method)'s codes."""
     planned = plan() if method == names.DEPLOY else destroying()
+    if method == names.DEPLOY and machines is not None:
+        planned = dataclasses.replace(planned, inputs=functools.partial(named, machines), reached=reached)
     own = {HOSTED: api.Own("value", _host), MANY: api.Own("flag")}
     if method == names.DESTROY:
         own[SEALED] = api.Own("value", recipients_of)
@@ -410,7 +466,7 @@ class Deploy:
     async def _walked(
         self, ctx: Context, opened: images.Opened, values: Mapping[str, object], read: Any, many: bool
     ) -> int:
-
+        from claude_vm.control.service import approvals
         from claude_vm.engine import deploy
 
         settings, name = opened.host.values, opened.host.name
@@ -428,7 +484,10 @@ class Deploy:
             )
         except deploy.Unread as unread:
             return _refused(unread.sentence)
+        unapproved = not asked.check and ctx.input(approvals.APPROVAL) is None
         asked = dataclasses.replace(asked, marking=False)
+        if unapproved:
+            asked = _unstarting(asked)
         title = deploy.title_of(values, name, many)
         began = _began(opened.run)
         drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, began)
@@ -437,6 +496,13 @@ class Deploy:
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
                 return _refused(printer.said(HELD, {"name": held}))
+        if values.get("start") is True and unapproved:
+            try:
+                stopped = await _halted(opened.host, asked.chosen)
+            except _opening() as error:
+                return _refused(_error(error))
+            if stopped is not None:
+                return _refused(printer.said(STOPPED, {"name": stopped}))
         return await _guarded(ctx, opened.run, deploy.walk(opened.run, opened.host, asked))
 
 
@@ -749,6 +815,25 @@ async def _held(host: Any, chosen: Sequence[str], approved: Sequence[str]) -> st
     found = await asyncio.to_thread(fleet.requested, host, change=False, addresses=False)
     holding, named = {_taken(name) for name in found.names}, {_taken(name) for name in approved}
     return next((name for name in chosen if _taken(name) in holding - named), None)
+
+
+async def _halted(host: Any, chosen: Sequence[str]) -> str | None:
+    """The first VM of chosen the host's pools do not hold running by now, its name exactly as a run takes it; None for
+    none."""
+    import asyncio
+
+    from claude_vm.engine import fleet
+
+    found = await asyncio.to_thread(fleet.requested, host, change=False, addresses=False)
+    running = {target.name for target in found.targets if target.running}
+    return next((name for name in chosen if name not in running), None)
+
+
+def _unstarting(asked: Any) -> Any:
+    """asked walked with no start, and no stopped VM it did not create started (create.Plan's kept_stopped): a run no
+    person approved (§16.11)."""
+    plan = dataclasses.replace(asked.plan, start=False, kept_stopped=True)
+    return dataclasses.replace(asked, plan=plan, configuring=dataclasses.replace(asked.configuring, start=False))
 
 
 def _taken(name: str) -> str:

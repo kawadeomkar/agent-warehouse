@@ -40,7 +40,8 @@ KEYS_STORE = "keys.json"
 AUDIT_HEAD = "audit.json"
 CONTROLLER_TOP = (MANIFEST, SERVICE_STORE, KEYS_STORE, AUDIT_HEAD)
 VM_HOST_KEYS = "vm_host_keys"  # §16.11
-CONTROLLER_KEPT = (*CONTROLLER_TOP, VM_HOST_KEYS)
+KEYS_IDENTITY = "keys_identity"  # §16.11
+CONTROLLER_KEPT = (*CONTROLLER_TOP, VM_HOST_KEYS, KEYS_IDENTITY)
 HOST_FILES = (hosts.HOST_FILE, overrides.SETTINGS, hosts.ANCHOR, hosts.STAGED)
 HOST_MEMBER = re.compile(
     rf"{overrides.HOSTS}/(?:{patterns.PATTERNS['current_host'].text})/(?:{'|'.join(map(re.escape, HOST_FILES))})"
@@ -58,17 +59,13 @@ NAME_SAID = 100
 AGE = b"age-encryption.org/v1\n"
 PASSPHRASE = b"-> scrypt "
 FACTOR = re.compile(rb"-> scrypt [A-Za-z0-9+/]{22} ([1-9][0-9]?)\Z")
-EXCESSIVE = "Excessive work"
 USTAR = b"ustar\x00"
 
 NOT_OPENED = "error: the export does not open with the passphrase given: nothing is read"
 NOT_OPENED_HERE = (
     "error: the export's work factor, 2^{factor}, which the computer that sealed it set by how fast it was, is more"
-    " than this computer opens: open it on a computer about as fast: nothing is read"
-)
-HOSTLESS = (
-    "error: the fleet has no host's folder, and an import reads no fleet of machines alone yet: back up the fleet's"
-    " folder and its key file instead: no export is written"
+    " than this computer opens now: it is busy, so run it again once it is not, or slower, so open it on a computer"
+    " about as fast: nothing is read"
 )
 NOT_YOURS = "error: the export is sealed to a key, and none of the keys here opens it: nothing is read"
 NO_PASSPHRASE = "error: the export is sealed with a passphrase, and none was given: nothing is read"
@@ -124,18 +121,6 @@ def _file(found: Path) -> bytes | None:
     return data
 
 
-def _hostless(where: paths.Home) -> bool:
-    """Whether fleet/hosts/ holds no folder that is no dot-file, a link counted as one: what each name is, and a file
-    in its place, are the write's to refuse (_host_folders)."""
-    try:
-        entries = list(os.scandir(paths.fleet_dir(where) / overrides.HOSTS))
-    except FileNotFoundError:
-        return True
-    except NotADirectoryError:
-        return False
-    return not any(not entry.name.startswith(".") and (entry.is_dir() or entry.is_symlink()) for entry in entries)
-
-
 def _host_folders(where: paths.Home) -> list[str]:
     """The names of the folders of fleet/hosts/ that are no dot-file, as hosts.Layout reads them; Refused for a link
     there or a folder whose name is no host's."""
@@ -170,10 +155,16 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
     return {name: data for name, data in found.items() if data is not None}
 
 
+def listed(where: paths.Home) -> bytes | None:
+    """The fleet's machines.yml as an export carries it (_file): its bytes, None where there is none, Refused where an
+    export would refuse it; what control's run again sends the controller (card L69)."""
+    return _file(paths.fleet_dir(where) / machines.FILE)
+
+
 def listed_digest(where: paths.Home) -> str:
-    """The SHA-256 of the fleet's machines.yml as an export carries it (_file), in hex; "" where there is none, Refused
+    """The SHA-256 of the fleet's machines.yml as an export carries it (listed), in hex; "" where there is none, Refused
     where an export would refuse it (review 663's M7)."""
-    found = _file(paths.fleet_dir(where) / machines.FILE)
+    found = listed(where)
     return "" if found is None else hashlib.sha256(found).hexdigest()
 
 
@@ -384,12 +375,11 @@ def _outside(target: Path, place: str | os.PathLike[str]) -> str:
 def checked(where: paths.Home, target: Path) -> record.FleetRecord:
     """The record of the fleet at where, once target is a place an export may be written: not there, and in neither
     the fleet's folder nor a git work tree, which a person copies or a commit may publish. Refused, saying a place
-    outside, where it is none, or where there is no fleet or no host's folder in it (HOSTLESS)."""
+    outside, where it is none, or where there is no fleet; a fleet of machines alone, with no host's folder, as one
+    with hosts (card L71)."""
     found = record.read(where)
     if found is None:
         raise Refused(f"error: {_said(record.path(where))} is not there: there is no fleet here to export")
-    if _hostless(where):
-        raise Refused(HOSTLESS)
     if os.path.lexists(target):
         raise Refused(f"error: {_said(target)} is there already, and an export never writes over a file")
     folder = paths.fleet_dir(where)
@@ -578,11 +568,11 @@ def _opened(source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | No
         if passphrase is None:
             raise Refused(NO_PASSPHRASE)
         try:
-            return pyrage.passphrase.decrypt(source, passphrase.reveal())
-        except pyrage.DecryptError as error:
+            return sealed.by_passphrase(source, passphrase.reveal())
+        except sealed.Excessive:
             factor = FACTOR.match(lines[1])
-            if factor is not None and EXCESSIVE in str(error):
-                raise Refused(NOT_OPENED_HERE.format(factor=int(factor[1]))) from None
+            raise Refused(NOT_OPENED if factor is None else NOT_OPENED_HERE.format(factor=int(factor[1]))) from None
+        except pyrage.DecryptError:
             raise Refused(NOT_OPENED) from None
     try:
         identities = [pyrage.x25519.Identity.from_str(key.reveal()) for key in keys]

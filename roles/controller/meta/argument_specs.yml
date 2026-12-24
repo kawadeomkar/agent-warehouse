@@ -32,3 +32,8 @@ argument_specs:
         default: []
         description: The addresses sshd listens on, a ListenAddress line each; every address where empty. A change
           applies at the control VM's next boot, when ssh.socket is made from them.
+      controller_own:
+        type: bool
+        default: false
+        description: Whether the machine is the person's own (control --on), whose sshd keeps its password settings
+          but for the add-on's accounts, and which takes no firewall, no apt policy and no ssh.socket check.

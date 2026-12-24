@@ -82,9 +82,9 @@ def _host_key() -> str:
     return " ".join(store.public(Secret(service._ed25519())).split()[:2])
 
 
-def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
-    """A fleet of one host, two secrets and a VM's host key in its vault, exported sealed with PASSPHRASE: its
-    bytes and the host key."""
+def _exported(tmp_path: Path, fleet: str = FLEET, managed: str = "") -> tuple[bytes, str]:
+    """A fleet of one host, two secrets and a VM's host key in its vault, and managed its settings.yml's text, exported
+    sealed with PASSPHRASE: its bytes and the host key."""
     where = paths.held(tmp_path / "computer")
     record.write(where, record.first(fleet))
     key = vaultkey.make_key(paths.key_file(where))
@@ -98,6 +98,8 @@ def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
     files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, host)
     settings = "proxmox_node: pve\nproxmox_storage: local-lvm\nproxmox_bridge: vmbr0\n"
     files.write(folder / "hosts" / "pve" / overrides.SETTINGS, settings)
+    if managed:
+        files.write(folder / overrides.SETTINGS, managed)
     person = tmp_path / "person"
     (person / ".ssh").mkdir(parents=True, exist_ok=True)
     (person / ".ssh" / "known_hosts").write_text(f"192.0.2.10 {HOP_KEY}\n")
@@ -107,6 +109,53 @@ def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
 
 
 HOP_KEY = " ".join(store.public(Secret(service._ed25519())).split()[:2])
+MANAGED = "claude_code_settings:\n  theme: dark\n  env:\n    KEEP: '1'\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("", {}),
+        (MANAGED, {store.MANAGED: '{"env":{"KEEP":"1"},"theme":"dark"}'}),
+        (f"claude_code_settings:\n  big: {'x' * store.MANAGED_MOST}\n", None),
+    ],
+)
+def test_an_import_puts_the_fleet_s_claude_code_settings_where_the_key_holder_keeps_them_or_refuses_them(
+    tmp_path: Path, text: str, kept: dict[str, str] | None
+) -> None:
+    """Card L59c (review 630's M2): what the key holder keeps for a deploy's grant is the export's settings.yml's
+    claude_code_settings, as JSON's compact text; one its rule refuses (past MANAGED_MOST) refuses the import."""
+    where = paths.held(tmp_path / "export")
+    if text:
+        files.write(paths.fleet_dir(where) / overrides.SETTINGS, text)
+    if kept is None:
+        with pytest.raises(ValueError, match="claude_code_settings in the export's settings.yml is not"):
+            handover._managed(where)
+    else:
+        assert handover._managed(where) == kept
+
+
+@pytest.mark.parametrize(
+    ("text", "left"),
+    [
+        ("", None),
+        (MANAGED, None),
+        (MANAGED + "vm_user: dev\n", {"vm_user": "dev"}),
+        ("vm_user: dev\n", {"vm_user": "dev"}),
+    ],
+)
+def test_the_import_s_staged_settings_keep_none_of_the_claude_code_settings_the_key_holder_keeps(
+    tmp_path: Path, text: str, left: dict[str, str] | None
+) -> None:
+    """Review 685's H2 (.claude/rules/control.md: the service keeps no secret but its push signing key): the staged
+    settings.yml, renamed into the service's fleet folder, is written again without claude_code_settings, its other
+    settings kept, and removed where it holds nothing else."""
+    where = paths.held(tmp_path / "export")
+    file = paths.fleet_dir(where) / overrides.SETTINGS
+    if text:
+        files.write(file, text)
+    handover._unmanaged(where)
+    assert (overrides.read(where, None, environ={}).fleet.settings if file.exists() else None) == left
 
 
 def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
@@ -117,7 +166,7 @@ def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
 async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fleet_folder_and_never_the_vault(
     tmp_path: Path,
 ) -> None:
-    data, host_key = _exported(tmp_path)
+    data, host_key = _exported(tmp_path, managed=MANAGED)
     agent = _Agent(tmp_path / "keys" / "known_hosts")
     holder = Holder({}, tmp_path / "keys", agent=agent)  # type: ignore[arg-type]
     ask, calls = _asking(holder, asyncio.get_running_loop())
@@ -139,11 +188,13 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     held = holder.store
     assert held is not None and held.get("anthropic_api_key")[0].reveal() == API_KEY
     assert held.get("token@pve")[0].reveal() == TOKEN
+    assert held.get(store.MANAGED)[0].reveal() == '{"env":{"KEEP":"1"},"theme":"dark"}'
     assert f"{VM} {host_key}" in agent.known_hosts.read_text()
     fleet = paths.fleet_dir(paths.held(root))
     assert (fleet / record.FILE).is_file() and (fleet / "hosts" / "pve" / hosts.HOST_FILE).is_file()
     assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
-    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", hopkeys.FILE, "hosts"]
+    # test: review 685's H2, the key holder keeps claude_code_settings and the service's fleet folder none of it
+    assert sorted(p.name for p in fleet.iterdir()) == sorted(["fleet.json", hopkeys.FILE, "hosts"])
     # test: review 649's M1, the export's hop key of pve is kept under pve's name, 0600, in the service's fleet folder
     assert hopkeys.read(paths.held(root), "pve") == (HOP_KEY,) and "hop keys kept" in str(answer["said"])
     assert hopkeys.path(paths.held(root)).stat().st_mode & 0o777 == 0o600
@@ -155,10 +206,39 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
 
 
 @pytest.mark.anyio
+async def test_the_controller_imports_a_fleet_of_machines_alone_its_machines_placed(tmp_path: Path) -> None:
+    """Card L71 (review 687's C1): a fleet with no host's folder, exported, is imported as one with hosts: its secret in
+    the key holder's store, its machines.yml the service's, no host's folder and no hop's key."""
+    where = paths.held(tmp_path / "computer")
+    record.write(where, record.first(FLEET))
+    key = vaultkey.make_key(paths.key_file(where))
+    sealed.create(where, key)
+    sealed.put(where, key, "anthropic_api_key", Secret(API_KEY))
+    files.write(paths.fleet_dir(where) / machines.FILE, "pi:\n  address: 192.0.2.40\n  user: pi\n")
+    target = tmp_path / "fleet.age"
+    assert export.write(where, key, target, passphrase=Secret(PASSPHRASE), environ={"HOME": str(tmp_path)}) == ()
+    data = target.read_bytes()
+    holder = Holder({}, tmp_path / "keys", agent=_Agent(tmp_path / "keys" / "known_hosts"))  # type: ignore[arg-type]
+    ask, _ = _asking(holder, asyncio.get_running_loop())
+    stored = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": {}}
+    await asyncio.to_thread(handover.stored, stored, ask, lambda: "", str(tmp_path / "slot-key"))
+    root, marks = tmp_path / "service", tmp_path / "marks"
+    root.mkdir()
+    marks.mkdir()
+    answer = await asyncio.to_thread(handover.imported, _request(data, PASSPHRASE), data, ask, root, marks, None)
+    assert answer["ok"] is True and answer["imported"] is True, answer
+    assert holder.store is not None and holder.store.get("anthropic_api_key")[0].reveal() == API_KEY
+    fleet = paths.fleet_dir(paths.held(root))
+    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", machines.FILE]
+    assert [each.name for each in machines.load(paths.held(root), vms=())] == ["pi"]
+    assert "0 hosts' hop keys kept" in str(answer["said"])
+
+
+@pytest.mark.anyio
 async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s_folder_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    data, _ = _exported(tmp_path)
+    data, _ = _exported(tmp_path, managed=MANAGED)
     holder = Holder({}, tmp_path / "keys", agent=_Agent(tmp_path / "keys" / "known_hosts"))  # type: ignore[arg-type]
     ask, calls = _asking(holder, asyncio.get_running_loop())
     stored = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": {}}
@@ -166,6 +246,17 @@ async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s
     root, marks = tmp_path / "service", tmp_path / "marks"
     root.mkdir()
     marks.mkdir()
+
+    def refusing(method: str, params: Mapping[str, str]) -> object:
+        if method == "secret.put" and params["name"] == store.MANAGED:
+            raise Refused("store.refused")
+        return ask(method, params)
+
+    # test: review 688's L4, an import its put of claude_code_settings ends leaves none in the staged fleet folder
+    with pytest.raises(handover.Unhanded):
+        await asyncio.to_thread(handover.imported, _request(data, PASSPHRASE), data, refusing, root, marks, None)
+    staged = paths.fleet_dir(paths.held(root / handover.STAGING))
+    assert (staged / record.FILE).is_file() and not (staged / overrides.SETTINGS).exists()
     real = handover._owned
 
     def stopped(folder: Path, account: str | None) -> None:
@@ -193,6 +284,12 @@ async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s
     with pytest.raises(handover.Unhanded) as refused:
         await asyncio.to_thread(handover.imported, unlike, data, ask, root, marks, None)
     assert str(refused.value) == handover.UNIMPORTED and calls == []
+    assert not (marks / handover.FLEET_IMPORTED).exists()
+    # test: review 685's L2, an export whose claude_code_settings its rule refuses is refused whole, nothing put
+    big, _ = _exported(tmp_path / "big", managed=f"claude_code_settings:\n  big: {'x' * store.MANAGED_MOST}\n")
+    with pytest.raises(handover.Unhanded) as refused:
+        await asyncio.to_thread(handover.imported, _request(big, PASSPHRASE), big, ask, root, marks, None)
+    assert str(refused.value).startswith(f"{store.MANAGED} in the export's settings.yml is not") and calls == []
     assert not (marks / handover.FLEET_IMPORTED).exists()
 
 
@@ -311,7 +408,9 @@ def test_a_take_names_one_vm_s_identity_and_its_place_and_locks_that_vm() -> Non
     place = {"host": "lab", "name": "alpha"}
     assert take.grant(names.TAKE_MACHINE, {take.MACHINE: VM, take.PLACE: place}) == (names.TAKE_MACHINE, VM)
     assert take.grant(names.MINT_GITHUB, {"machine": VM}) is None
-    assert dict(take.PLAN.locks({take.MACHINE: VM, take.PLACE: place})) == {"vm:lab/alpha": take.jobs.Mode.EXCLUSIVE}
+    # test: review 685's L3, held as a deploy naming it holds it, its name taken as a run takes it
+    locks = dict(take.PLAN.locks({take.MACHINE: VM, take.PLACE: {"host": "lab", "name": "Al_pha"}}))
+    assert locks == {"vms:lab": take.jobs.Mode.SHARED, "vm:lab/al-pha": take.jobs.Mode.EXCLUSIVE}
     for wrong in ({}, {take.MACHINE: "f" * 40}, {take.MACHINE: VM, "other": 1}):
         with pytest.raises(job_main.Refused):
             take.asked(wrong)

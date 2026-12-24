@@ -16,8 +16,9 @@ clear, so it works while sealed; an unlock that finds the recipient changed says
 every refusal on a grant and every write of no grant's (a device's, root's) is a line of the release log, naming the
 grant by a digest or the device by its name and never holding a value; a write that cannot be logged lands nothing.
 Wrong unlocks are counted per slot in a file, each doubling the wait from one second to a ceiling, one tried at a time,
-so a restart keeps the wait. The peers are given in this process (Peer), and through a real socket the test is its own
-peer, its control group given by a stand-in.
+so a restart keeps the wait; one age refuses for its work factor, at once and before it tries the passphrase, is tried
+again, then said as busy and never counted. The peers are given in this process (Peer), and through a real socket the
+test is its own peer, its control group given by a stand-in.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ import os
 import socket
 import tempfile
 import time
+import types
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -109,7 +111,17 @@ TABLE = {
     ],
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
-    "root": ["host.file", "keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
+    "root": [
+        "computer.keep",
+        "host.file",
+        "keys.make",
+        "rekey",
+        "secret.put",
+        "slot.add",
+        "slot.remove",
+        "status",
+        "unlock",
+    ],
     "on a grant": [
         "host.file",
         "host.key",
@@ -117,6 +129,7 @@ TABLE = {
         "input.take",
         "secret.get",
         "secret.put",
+        "setting.get",
         "sign.jwt",
         "status.facts",
         "status.keyed",
@@ -137,6 +150,8 @@ GRANTS = {
         "handed": False,
         "hosted": True,
         "facts": True,
+        "settings": [],
+        "wrap": False,
     },
     "apikey.check": {
         "get": [],
@@ -150,6 +165,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "signin.start": {
         "get": ["hop_key"],
@@ -163,6 +180,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "signin.complete": {
         "get": ["hop_key"],
@@ -176,6 +195,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "machine.take": {
         "get": ["hop_key"],
@@ -189,6 +210,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "signin.cancel": {
         "get": ["hop_key"],
@@ -202,6 +225,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "machine.scan": {
         "get": [],
@@ -215,6 +240,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "machine.prove": {
         "get": [],
@@ -228,6 +255,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "tailscale.start": {
         "get": ["hop_key", "token"],
@@ -241,6 +270,8 @@ GRANTS = {
         "handed": False,
         "hosted": True,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "tailscale.check": {
         "get": ["hop_key", "token"],
@@ -254,6 +285,8 @@ GRANTS = {
         "handed": False,
         "hosted": True,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
@@ -267,6 +300,8 @@ GRANTS = {
         "handed": True,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "image.build": {
         "get": ["token"],
@@ -280,6 +315,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "image.collect": {
         "get": ["token"],
@@ -293,6 +330,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "backup.export": {
         "get": [],
@@ -306,6 +345,23 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
+    },
+    "retire.handed": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": True,
+        "every_host": False,
+        "agent": False,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
+        "settings": [],
+        "wrap": True,
     },
     "credentials.mint": {
         "get": ["github_app_id", "hop_key"],
@@ -319,6 +375,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -332,6 +390,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -345,6 +405,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
     "deploy": {
         "get": [
@@ -360,10 +422,12 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": True,
-        "unfile": True,
-        "handed": False,
+        "unfile": False,
+        "handed": True,
         "hosted": False,
         "facts": False,
+        "settings": ["claude_code_settings"],
+        "wrap": False,
     },
     "destroy": {
         "get": [
@@ -384,6 +448,8 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
+        "wrap": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
@@ -399,16 +465,20 @@ class Clock:
 
 @pytest.fixture
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each slot wrapped by a stand-in for age's passphrase (its scrypt takes seconds): the identity and a digest of the
-    secret, so the count of wrong unlocks is tested at no scrypt's cost; the real wrap is the first test's."""
+    """Each slot wrapped by a stand-in for age's passphrase (its scrypt takes seconds): the identity sealed to a key of
+    the fixture's own, never in clear, and a digest of the secret, so the count of wrong unlocks is tested at no
+    scrypt's cost; a real wrap opened is the work-factor test's (test_an_unlock_age_refuses_...)."""
+    sealer = sealed.age().x25519.Identity.generate()
 
     def wrapped(identity: object, secret: Secret) -> str:
-        return json.dumps([str(identity), hashlib.sha256(secret.reveal().encode()).hexdigest()])
+        boxed = base64.b64encode(sealed.age().encrypt(str(identity).encode(), [sealer.to_public()])).decode()
+        return json.dumps([boxed, hashlib.sha256(secret.reveal().encode()).hexdigest()])
 
     def unwrapped(wrapped: str, secret: Secret) -> object:
-        identity, digest = json.loads(wrapped)
+        boxed, digest = json.loads(wrapped)
         if digest != hashlib.sha256(secret.reveal().encode()).hexdigest():
             return None
+        identity = sealed.age().decrypt(base64.b64decode(boxed), [sealer]).decode()
         return sealed.age().x25519.Identity.from_str(identity)
 
     monkeypatch.setattr(store, "_wrapped", wrapped)
@@ -552,7 +622,9 @@ async def test_a_computer_s_put_is_taken_once_and_only_after_the_service_says_a_
 
 
 @pytest.mark.anyio
-async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path) -> None:
+async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path, quick: None) -> None:
+    """Card L76: the slot wrapped by quick's stand-in, as age times its scrypt work factor at each decrypt and refuses,
+    under load, the passphrase a quiet moment wrapped (unlock.busy since L70)."""
     folder = tmp_path / "keys"
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
     holder = _holder(folder)
@@ -572,6 +644,40 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
     assert {"github_token": 1, "vm_password": 1}.items() <= (await _ok(holder, SERVICE, "status"))["secrets"].items()
     written = (folder / store.FILE).read_text()
     assert not [canned for canned in CANNED if canned in written]
+
+
+@pytest.mark.anyio
+async def test_a_deploy_s_grant_reads_the_fleet_s_claude_code_settings_by_a_verb_of_its_own_and_no_other_kind(
+    tmp_path: Path,
+) -> None:
+    """Card L59c: claude_code_settings may hold a secret, so the layer never carries it; the key holder keeps it, JSON's
+    text of an object, and setting.get gives it a deploy's grant alone, as the mapping, logged by its name and version
+    and never its value; it is no secret.get, and an unset one is secret.unset."""
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    kept = '{"env":{"ANTHROPIC_BASE_URL":"https://l59c.invalid"},"theme":"dark"}'
+    refused = [
+        _code(await _call(holder, ROOT, "secret.put", name=store.MANAGED, value=value)) for value in ("[1]", "{1}")
+    ]
+    deploy, read = await _redeemed(holder, "job-1", names.DEPLOY), await _redeemed(holder, "job-2", names.READ_STATUS)
+    unset = _code(await _call(holder, deploy, "setting.get", name=store.MANAGED))
+    assert await _ok(holder, ROOT, "secret.put", name=store.MANAGED, value=kept) == {"version": 1}
+    got = await _ok(holder, deploy, "setting.get", name=store.MANAGED)
+    assert got == {"value": json.loads(kept), "version": 1}
+    codes = [
+        _code(await _call(holder, read, "setting.get", name=store.MANAGED)),
+        _code(await _call(holder, deploy, "secret.get", name=store.MANAGED)),
+        _code(await _call(holder, deploy, "setting.get", name="vm_password")),
+    ]
+    assert (refused, unset, codes) == (["secret.value"] * 2, "secret.unset", ["grant.refused"] * 3)
+    lines = [line for line in _log(folder) if line.get("verb") == "setting.get"]
+    assert [(line["name"], line["version"], line.get("refused")) for line in lines] == [
+        (store.MANAGED, None, "secret.unset"),
+        (store.MANAGED, 1, None),
+        (store.MANAGED, None, "grant.refused"),
+        ("vm_password", None, "grant.refused"),
+    ]
+    assert "l59c.invalid" not in (folder / service.LOG).read_text()
 
 
 @pytest.mark.anyio
@@ -608,6 +714,7 @@ OWN = {
     "github_app_id": "12345",
     "github_app_key": f"-----BEGIN RSA PRIVATE {'KEY-----'}\nbDljYW5uZWQ=\n-----END RSA PRIVATE {'KEY-----'}\n",
     "github_app_started": f"{'0' * 64} 1766000000 1",
+    "claude_code_settings": '{"env":{"KEEP":"1"},"theme":"dark"}',
     "token@lab": HOST_UUID,
 }
 FLEETS = {
@@ -1489,7 +1596,8 @@ async def test_the_store_keeps_a_key_of_its_own_never_the_vault_s_and_never_says
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    assert [_vault_named("store.py"), _vault_named("service.py")] == [["sealed.Identity", "sealed.age"], []]
+    names = ["sealed.Excessive", "sealed.Identity", "sealed.age", "sealed.by_passphrase"]
+    assert [_vault_named("store.py"), _vault_named("service.py")] == [names, []]
     vault = sealed.age().x25519.Identity.generate()
     (tmp_path / "vault.key").write_text(f"{vault}\n")
     (tmp_path / "vault.key").chmod(0o600)
@@ -1624,6 +1732,58 @@ async def test_an_unlock_that_finds_the_recipient_changed_says_so_and_counts_not
     reply = await _call(holder, SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE)
     assert _code(reply) == "internal" and faults == [("unlock", store.Unreadable)]
     assert holder.store.sealed and not (folder / service.ATTEMPTS).exists()
+
+
+class _Measured:
+    """pyrage, its passphrase's decrypts counted and the first `refused` of them refused as age refuses a work factor
+    past what it measures the computer opens, which load brings about (review 686's probe P3)."""
+
+    def __init__(self, refused: int = 0) -> None:
+        self.real, self.calls, self.refused = sealed.age(), 0, refused
+        self.passphrase = types.SimpleNamespace(decrypt=self._decrypt)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self.real, name)
+
+    def _decrypt(self, data: bytes, passphrase: str) -> bytes:
+        self.calls += 1
+        if self.calls <= self.refused:
+            raise self.real.DecryptError("Excessive work parameter for passphrase.")
+        return self.real.passphrase.decrypt(data, passphrase)
+
+
+@pytest.mark.anyio
+async def test_an_unlock_age_refuses_for_its_work_factor_is_tried_again_said_busy_and_never_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """age refuses at once, before it tries the passphrase, a slot whose scrypt work factor is past what it measures the
+    computer opens at that moment, which load brings about: tried again, then said as busy and never counted, where a
+    wrong passphrase is still counted as wrong, and a try refused so then opened opens. The refusal is forced by a
+    factor no computer opens (2^40), never by load (review 686's L-2)."""
+    monkeypatch.setattr(sealed, "PAUSE", 0)
+    folder, clock = tmp_path / "keys", Clock()
+    await _ok(_holder(folder, clock=clock), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    path = folder / store.FILE
+    document = json.loads(path.read_text())
+    head, stanza, rest = base64.b64decode(document["slots"]["passphrase"]).split(b"\n", 2)
+    slower = base64.b64encode(b"\n".join((head, stanza.rpartition(b" ")[0] + b" 40", rest))).decode()
+    path.write_text(json.dumps({**document, "slots": {"passphrase": slower}}))
+    measured = _Measured()
+    monkeypatch.setattr(sealed, "age", lambda: measured)
+    holder = _holder(folder, clock=clock)
+    assert _code(await _call(holder, SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE)) == "unlock.busy"
+    assert measured.calls == sealed.TRIES and holder.store is not None and holder.store.sealed
+    assert not (folder / service.ATTEMPTS).exists()
+    path.write_text(json.dumps(document))
+    holder = _holder(folder, clock=clock)
+    assert _code(await _call(holder, SERVICE, "unlock", slot="passphrase", secret=OTHER_PASSPHRASE)) == (
+        "unlock.refused"
+    )
+    assert json.loads((folder / service.ATTEMPTS).read_text())["passphrase"][0] == 1
+    clock.now += 1
+    measured.calls, measured.refused = 0, 1
+    assert await _ok(holder, SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE) == {"sealed": False}
+    assert measured.calls == 2 and json.loads((folder / service.ATTEMPTS).read_text()) == {}
 
 
 @pytest.mark.anyio

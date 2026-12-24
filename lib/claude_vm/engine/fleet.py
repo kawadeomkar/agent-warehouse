@@ -127,6 +127,7 @@ __all__ = [
     "Target",
     "address",
     "aged",
+    "alone_key",
     "building",
     "built",
     "chosen_refusal",
@@ -490,12 +491,28 @@ def open_machines(
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, LISTED, first, machine=machine, environ=environ)
     if key is None:
-        key_file, key_command = overrides.vault_key(values)
-        key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, aside=aside)
+        key = alone_key(home, environ, values, aside=aside)
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, LISTED, run, machine=machine, environ=environ)
     return machines_alone(home, values, environ=environ, vault=vault, vault_key=key)
+
+
+def alone_key(
+    home: paths.Home,
+    environ: Mapping[str, str],
+    values: Mapping[str, overrides.Value] | None = None,
+    *,
+    aside: vaultkey.Aside | None = None,
+    terminal: bool = True,
+) -> Secret:
+    """The vault key of a fleet of machines alone, by the listed machines' settings (values, where resolved already):
+    the one way such a fleet's key is opened (review 692's L4), with vaultkey.open's aside, terminal and refusals."""
+    values = overrides.resolve(home, LISTED, environ=environ) if values is None else values
+    key_file, key_command = overrides.vault_key(values)
+    return vaultkey.open(
+        home, key_file=key_file, key_command=key_command, environ=environ, aside=aside, terminal=terminal
+    )
 
 
 def key_ready(
@@ -1077,22 +1094,26 @@ UNASKED = (
     " computer of the fleet's"
 )
 UNFILED = (
-    "{names} {be} reached by no host key a controller's job files, and a job takes no key of a VM it did not make"
-    " (card L59): deploy {them} from a computer of the fleet's"
+    "{names} {be} reached by no host key the controller's key holder hands this job, which it hands only for the VMs"
+    " the run names as the service last read them, and a job takes no key of a VM it did not make, one a stopped run"
+    " made among them: deploy {them} from a computer of the fleet's{why}"
 )
 
 
 def _unfiled(host: Host, targets: Sequence[Target]) -> None:
-    """In a controller's job (paths.Handed), each VM of targets whose host key the job's known-hosts file lacks refuses
-    the run, naming them (UNFILED, card L58): the key holder hands the job none of the fleet's keys yet. targets holds
-    no VM the run made, whose key its step 8 takes (requested's made)."""
+    """In a controller's job (paths.Handed), the key holder's keys of targets' VMs filed in the job's known-hosts file
+    (fleet_keys.taken, Host.held), then each VM of targets whose key it still lacks refuses the run, naming them
+    (UNFILED, cards L58 and L59). targets holds no VM the run made, whose key its step 8 takes (requested's made)."""
     if host.layout.home.handed is None:
         return
-    lacking = set(fleet_keys.lacking([target.identity for target in targets if target.identity]))
+    identities = [target.identity for target in targets if target.kind == KIND and target.identity]
+    why = fleet_keys.taken(host, identities) if identities else ""
+    lacking = set(fleet_keys.lacking(identities))
     unfiled = [target.name for target in targets if target.kind == KIND and target.identity in lacking]
     if unfiled:
-        one = len(unfiled) == 1
-        raise Refused(UNFILED.format(names=", ".join(unfiled), be="is" if one else "are", them="it" if one else "them"))
+        one, said = len(unfiled) == 1, f". {why.rstrip('.')}" if why else ""
+        them = "it" if one else "them"
+        raise Refused(UNFILED.format(names=", ".join(unfiled), be="is" if one else "are", why=said, them=them))
 
 
 def _listed_target(machine: machines.Machine) -> Target:

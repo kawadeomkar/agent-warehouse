@@ -313,7 +313,8 @@ writer of the current host, the literal list of `host.yml`'s fields, and the sca
 `fleet/machines.yml`, a mapping from each machine's name to its `address`, its `user`, and where wanted its `port`,
 its `repos` and `automation`, true or false (`AUTOMATION`, the account of the product's it opts the machine in to,
 card L20d, [§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); the product reads it and
-never writes it, and `init` prints `EXAMPLE`, the block to copy. `load(home,
+never writes it but as a controller's copy, which its import and a computer's `machines.listed` write
+([§16.11](11-control.md)), and `init` prints `EXAMPLE`, the block to copy. `load(home,
 vms=...)` reads it with the overrides' one reader of literals (`overrides.literals`: no expression, anchor, alias or key
 given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
 where the file is not there. A machine's name is its SSH alias, which every connection of this computer's meets first,
@@ -921,8 +922,10 @@ file. The archive is sealed with a passphrase, asked twice, hidden, at a termina
 the age public key `--recipient` names, the one way with no terminal, and written `O_EXCL`, never through a link, at
 0600 whatever the umask, nothing left where a write fails; never past the bounds `read` takes back, and never in the
 fleet's folder or in a git work tree (`git rev-parse --show-toplevel` from the target's folder), which a person copies
-or a commit may publish: the refusal names a place outside. A fleet with no host's folder is refused (`HOSTLESS`): an
-import reads no fleet of machines alone yet. The handler holds the fleet's lock exclusively, as `init` does in every
+or a commit may publish: the refusal names a place outside. A fleet of machines alone, with no host's folder, is
+exported as one with hosts, its `machines.yml` and its vault in it and no hop's key asked (card L71); the controller's
+import reads it ([§16.11](11-control.md)), and `init --import` at a computer still refuses one (`importing.NO_HOST`),
+whose hosts it reads first. The handler holds the fleet's lock exclusively, as `init` does in every
 mode, opens the key as `vault` does, and checks the target and the fleet before it asks the passphrase. The dispatch
 hands it `init --export` (16.3's `BY_OPTION`, whose option given at all, even empty, takes its handler, and given empty
 is refused there in one sentence), so `engine/init.py` never sees it; `init.2` and `init.3` keep `--recipient` beside
@@ -934,8 +937,10 @@ never with `tarfile`: an entry is a plain file at a name of the list (`TOP`, `HO
 blocks, two at least, and the four every export holds there, or the whole is refused in one sentence and nothing is
 returned; a link, a folder, a pax or GNU header, a name outside the list, bytes past the archive's end and a manifest in
 a newer format among them. A file sealed with a passphrase whose scrypt work factor is past what this computer opens
-(age refuses it at once, as excessive) is refused in a sentence of its own (`NOT_OPENED_HERE`): the factor in the file's
-header, and a computer about as fast as the one that sealed it. A control VM's scheduled export
+(age refuses it at once, as excessive, from a measure of this computer that load stretches) is tried again, `TRIES` in
+all `PAUSE` apart (`sealed.py`'s `by_passphrase`, which the key holder's store shares, [§16.11](11-control.md)), and
+refused, where every try was, in a sentence of its own (`NOT_OPENED_HERE`): the factor in the file's header, and that
+the computer is busy, so run again, or slower, so a computer about as fast as the one that sealed it. A control VM's scheduled export
 ([§16.11](11-control.md)) is the same file with the mode `controller`, no fleet's ID, and `CONTROLLER_TOP`'s four
 members alone (`manifest.json`, `service.sqlite.gz`, the store gzip packed, within `MOST_PACKED` and outside the total,
 which `store_of` unpacks within `MOST_STORE`, `keys.json` and `audit.json`), and beside them `vm_host_keys` (card L62):

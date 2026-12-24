@@ -663,7 +663,7 @@ that no build started.
 | `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
 | `account` | the add-on's automation account `aw-auto` as root: the helper's `account-make`, `account-keys`, `account-end` and `account-drop` run on a container that boots systemd, against a real `sshd`, `sudo`, `logind` and `userdel`, through `docker exec` and through the container's own `ssh`, experiment X73's five items end to end: `just test account` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The adopted machine's automation account") |
 | `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
-| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick, a job asked of the service and three updates live, the last refused: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
+| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick, a job asked of the service and three updates live, the last refused, and `control`'s hand-over steps, each stopped or refused and run again, over a tailnet stood in: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -768,8 +768,10 @@ stopped by a unit that starts the account's processes again leaving it expired w
 the owner's that each hold a process of the account's (`sudo -u`, `sudo -iu`, `su -`) stay whole, the account, group,
 home and rule removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid left anywhere, and
 the next account made taking the freed uid with nothing of it; last, an account of the name the product did not make
-refused by name by `account-make` and `account-drop` alike, nothing of it changed. CI runs it on the one image and again
-on Ubuntu 26.04's (systemd 259, whose logind names every session `c<N>`, and OpenSSH 10), pinned by digest;
+refused by name by `account-make` and `account-drop` alike, nothing of it changed; and `control --on`'s `aw-bootstrap`
+made by `bootstrap-make` through the owner's `sudo`, the computer's key in and root with no password, made again
+changing nothing, and kept out once the hand-over's expiry is set (card L20g). CI runs it on the one image and again on
+Ubuntu 26.04's (systemd 259, whose logind names every session `c<N>`, and OpenSSH 10), pinned by digest;
 `MOLECULE_IMAGE` runs it on another systemd.
 
 The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
@@ -846,10 +848,28 @@ Over the same SSH, each step sent as `bootstrap.handed` sends it (card L18k), th
 makes on the lane's machine as a person makes one, with `aw init --no-prompt` and its export sealed with a passphrase,
 against `fake_pve_api.py` run in the container as a transient unit, its certificate one of `tests/unit/pki.py`'s naming
 the container's address, the engine's pool, role, user and token made in it as `harness.fake_fleet`'s engine makes them,
-and the host's read-only token as `control` makes it. The store is made with its passphrase and the host's two tokens,
-then opened by it run again. The import asks the export's passphrase where none is given, refuses one not the export's
-with nothing imported, then writes the fleet into the service's state folder, the service's, holding the pool's fleet,
-and run again holds it already. No scenario stands a fleet in by a hook: the release's site-packages hold no `.pth` but
+and the host's read-only token as `control` makes it (cards L18k and L18l). Each step is stopped part way and refused,
+and run again. The store is stopped by a token the key holder refuses, made and that token not kept; refused a
+passphrase that does not open it; then opened by its own and given both tokens. The tailnet, against
+`fake_tailscale.sh` as `tailscale` (a copy of its state in a private `/tmp` for the service's guard, which cannot write
+there), asks for a key where none is given, says a key Tailscale refuses with nothing joined, joins with a tagged key and
+stops where Serve is refused, and run again serves the page once. After it the steps go as `control`'s do, over the
+tailnet: the computer's own node is a network namespace behind a veth that is the control VM's `tailscale0`, which the
+controller's firewall reads as the tailnet's. The computer's step is refused over the LAN, whose address is no node;
+stopped by the service not reached, its API socket and unit stopped, nothing written; then writes the computer's row
+from its node. The name's refuses a name of no full name's form; is stopped part way by a task of the release's role
+failing once (polkit's rule's file made a folder); then installs the release again under the tailnet's full name. The
+first passkey's link is at that name and refused for another node; the wait refuses more approvers than it takes; a
+browser and its passkeys stood in, sending what Serve forwards (the peer's address and the page's host) to the page's
+socket, are refused at another host by the guard, then enrol the computer's passkey by the link with the code the step
+said; the wait stops with one approver; a phone (a node in `whois`) is added on the page, approved by the computer's
+passkey, and joins by its link from its own node and enrols its passkey; run again, the step says signed and two
+approvers sign. The saves refuse a key out of form, keep nothing without the recovery key, then keep both. The import
+asks the export's passphrase where none is given, refuses one not the export's with nothing imported, is stopped part
+way by the key holder not reached, its socket closed (no fleet folder in the service's state folder; the import's
+staging is left there, and the run again sweeps it), and after the store run again writes the fleet into the service's
+state folder, the service's, holding the pool's fleet; run again it holds it already.
+No scenario stands a fleet in by a hook: the release's site-packages hold no `.pth` but
 `install.LIB_PATH`, and its interpreter finds no `sitecustomize` or `usercustomize`; and in every file git holds under a
 scenario's folder the one `.pth` named is the job scenario's line of its `lib/`, with no `runpy` or `__import__`
 (`tests/unit/test_control_install.py`). The service, restarted under its unit as the role installs it (no drop-in,
@@ -858,12 +878,14 @@ group's at 1770 with its inputs, its record `succeeded`, and `status`, asked by 
 answered from that job's document with the host read through the fake: its report's Proxmox read with no reason unread
 and its version the one the driver set, since a read that never reached Proxmox succeeds too, saying why (X30's B0,
 which lost every job to the service's setgid chmod; the container has a cgroup namespace of its own, without which the
-key holder refuses the job's grant). Last, the hand step marks the controller handed over, removes the bootstrap
-account's key file and expires the account; run again, its ssh is refused by the key, `KEY_GONE`'s road. Review 605's
-M1, the PAM order: the key a new cloud-init instance writes back to the expired account is taken by `sshd` and the
-session ended by PAM's account step, `ssh` exiting 255 with no "Permission denied" and the step not run, and the
-updater's next start removes the key (`updater.closed`). The tailnet, the computer, name, passkey, approvers and saves
-steps, a stop and a refusal at each step, and a run of `aw control` itself are not held here (card L18k's Notes).
+key holder refuses the job's grant). Last, the hand step is refused at an address no interface holds, the updater
+refusing it with the mark, the key and the account as they were; stopped by `usermod` refusing the expiry, the
+controller marked handed over and the key file removed; run again, its ssh is refused by the key, `KEY_GONE`'s road, and
+the updater's next start expires the account. Review 605's M1, the PAM order: the key a new cloud-init instance writes
+back to the expired account is taken by `sshd` and the session ended by PAM's account step, `ssh` exiting 255 with no
+"Permission denied" and the step not run, and the updater's next start removes the key (`updater.closed`). Port 22
+answers the lane's machine on the LAN before the last step and not after it, and the computer's node on the tailnet
+after it. A run of `aw control` itself, its questions answered at a terminal, is not held here (card L18l's Notes).
 
 ## 11.4 The fakes — `tests/molecule/`
 
@@ -877,7 +899,7 @@ steps, a stop and a refusal at each step, and a run of `aw control` itself are n
 | `fake_github_api.py` | the GitHub REST API | serves local bare repositories, in paginated responses; `/user` and `/user/repos` answer a token, private repositories included; each repository's branches, none for a never-pushed one or a fresh one - listed as GitHub lists a repository created with no commit, with a push time and a size of 0, and served as a bare repository with no commit; `POST /credentials/revoke` takes credentials unauthenticated and refuses an authenticated call, as GitHub does, and `/fake/revoked` lists what it took, so a test can hold that nothing reaches it; `/rate_limit`, the caller's core budget in GitHub's shape, 5000 with a token and 60 without, every request but that one counted; `/fake/asked`, every request made of it, with its version header and the login its token belongs to; `/repos/<owner>/<name>`, a repository the caller is shown; with `--app`, an App's ID and its public key, a GitHub App installed on every repository, as X15 met it: its installation to the App's JWT alone, a token minted for an hour narrowed to the repositories named and the permissions asked (422 for one the installation lacks, or a permission beyond the App's `contents: write` and `metadata: read`), which reaches those alone (404 elsewhere, 403 at `/user`), and `/installation/repositories`; git's fetch and push over smart HTTP, the token as Basic's password, a push refused 403 for a token without `contents: write` (a fetch and a clone taken with `contents: read`, as X15's read token cloned), and else `git upload-pack` or `git receive-pack` on the bare repository; with `--manifest` beside it, a code and the App's private key, the manifest flow that made it: `POST /settings/apps/new` sends the browser back to the manifest's redirect with the code and the state it was given, and `POST /app-manifests/<code>/conversions` answers the App, its key included, once, 404 for another code or the code again; plain HTTP, or with `--tls` and a certificate and its key HTTPS, its next pages linked over HTTPS too, for the engine's client, whose transport takes an `https://` address only |
 | `fake_tailscale_api.py` | Tailscale's API | the OAuth client exchange, and a device looked up and deleted by node ID, each device with the name it was started with; 403 and 404 on cue, and with `--delete` a `DELETE` answered 503 or with no answer, the device deleted or kept; `/fake/deleted` lists what went, `/fake/asked` every request made of the API; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's client, whose transport takes an `https://` address only |
 | `fake_gh.sh` | `gh` | the auth commands only, installed ahead of the real one on PATH; one login per user, in a file under HOME, with every call logged; a login whose check never reached GitHub, and one GitHub refused, as gh 2.103.0 reports them; `fake-page` in its state directory makes the device flow name a page that is not GitHub's, and `fake-quit` end unapproved right after naming it; where `FAKE_GITHUB` names a folder that stands for GitHub, GitHub as X34 met it: an expiring login, refreshed by `auth token` within ten minutes of its recorded expiry, a refresh ending the old token at once, a spent refresh token refused and the credential deleted, a token dead past eight hours, and `git` (a link of that name) exiting 128 on a dead token |
-| `fake_tailscale.sh` | `tailscale` | output that is Tailscale's own, as the research and a Headscale run recorded it, for the commands the role runs, against a node whose state is files under HOME: `status --json` and `debug prefs` shaped as a Running and a signed-out node really print, a join with a canned key on stdin, a refused or slow key, the web login's page and an approval that lands after `up` has exited (by the clock, `approve-after`, or at the Nth status read after the page, `approve-at-read`, which no loaded machine can outrun; `up-waits` shortens `up`'s own wait), `NeedsMachineAuth`, a taken name, `NoState` reads after a start, logout resetting the prefs, a node ID (`node-id`), and with `real-daemon` an answer only while the real daemon's socket exists; a key is never written, and `calls.log` shows `KEY` in its place |
+| `fake_tailscale.sh` | `tailscale` | output that is Tailscale's own, as the research and a Headscale run recorded it, for the commands the role runs, against a node whose state is files under HOME: `status --json` and `debug prefs` shaped as a Running and a signed-out node really print, a join with a canned key on stdin, a refused or slow key, the web login's page and an approval that lands after `up` has exited (by the clock, `approve-after`, or at the Nth status read after the page, `approve-at-read`, which no loaded machine can outrun; `up-waits` shortens `up`'s own wait), `NeedsMachineAuth`, a taken name, `NoState` reads after a start, logout resetting the prefs, a node ID (`node-id`), `serve --bg`, `serve status --json` in Tailscale's shape and `serve reset`, Serve refused (`serve-refused`), and with `real-daemon` an answer only while the real daemon's socket exists; a key is never written, and `calls.log` shows `KEY` in its place |
 | `fake_downloads.py` | Claude Code's and Ubuntu's download servers | static files under a directory, every request logged: a release laid out as Anthropic lays one out (the channels, a manifest and its detached signature, the binaries) and an image beside its checksum list and Ubuntu's signature of it, each signed by a key `tests/unit/signing.py` made, never a vendor's; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's verified downloads, whose transport takes an `https://` address only |
 | `fake_claude.sh` | `claude` | `auth status` and `auth login` as probed against Claude Code: the page, the `Paste code here if prompted >` prompt, then `Login successful.`, `Login failed: ...` or `Invalid code` for the line read from stdin, writing `~/.claude/.credentials.json` on success; given `BROWSER`, it hands it the page that redirects to its own callback on `127.0.0.1` and takes a code from there as from stdin; `auth logout`; `fake-refusal`, `fake-no-page`, `fake-gone` and `fake-foreign-page` in its state directory make it refuse in other words, print an error in place of the page, exit before reading a code, or hand its browser a page that is not Claude's |
 

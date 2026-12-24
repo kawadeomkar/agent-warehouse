@@ -9,11 +9,15 @@ only where none did. It updates twice, each time to a release it signs in a repo
 updater fetches and builds itself (uv's own from PyPI, the interpreter this checkout's), a job started at the first
 switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses; that
 release is then installed as control's step 4 installs one, over the bootstrap account's SSH, and its install's file
-written, which this checkout's install does not write, and run again it changes nothing. Over the same SSH, the
-hand-over's store, the import of a fleet this computer made with aw init and exported against a fake Proxmox in the
-container, then the last step; between them the controller's own status read job runs on that fleet, under its unit
-as installed, and a computer's device asks status of it through the bridge. Its rebuild case restores an export onto
-the control VM with the service's state folder never made, and the service starts on the store.
+written, which this checkout's install does not write, and run again it changes nothing. Over the same SSH, in
+control's order, each stopped or refused and run again: the hand-over's store and tailnet (tailscale the stand-in of
+tests/molecule/fake_tailscale.sh), then from the computer's own node over the tailnet, a network namespace behind the
+control VM's tailscale0, the computer, the name, the passkeys and approvers (a browser's stood in at the page's socket,
+for the computer and a phone), the saves, the import of a fleet this computer made with aw init and exported against a
+fake Proxmox in the container, then the last step, after which the LAN's SSH is closed; between the import and the
+last step the controller's own status read job runs on that fleet, under its unit as installed, and a computer's device
+asks status of it through the bridge. Its rebuild case restores an export onto the control VM with the service's state
+folder never made, and the service starts on the store.
 """
 
 from __future__ import annotations
@@ -335,7 +339,7 @@ def _given(container: str) -> dict[str, object]:
     """The inputs of install.plan the last run of the role gave, as names.INPUTS keeps them for the updater (L17b)."""
     codename = sh(container, ". /etc/os-release && echo $VERSION_CODENAME")
     given = {"name": NAME, "agents": BRIDGE, "owner": OWNER, "listen": []}
-    return {**given, "distribution": "Ubuntu", "codename": codename, "machine": sh(container, "uname -m")}
+    return {**given, "distribution": "Ubuntu", "codename": codename, "machine": sh(container, "uname -m"), "own": False}
 
 
 def owned(container: str, failed: list[str]) -> None:
@@ -838,6 +842,164 @@ SESSION = (
     "print(json.dumps(said))\n"
 )
 
+# L18l: the tailnet's stand-ins (TAILSCALE runs tests/molecule/fake_tailscale.sh on TAILNET_STATE, or on a copy in a
+# private /tmp for an account that cannot write there, as the service's guard is) and the computer's node, in a network
+# namespace of its own behind a veth that is the control VM's tailscale0; a phone's node in whois beside it
+TAILSCALE = "/usr/local/bin/tailscale"
+FAKE_TAILSCALE = "/usr/local/lib/scenario-tailscale.sh"
+TAILNET_STATE = "/var/lib/scenario-tailscale"
+TAILSCALE_RUN = (
+    "#!/bin/sh\n"
+    f"seed={TAILNET_STATE}\n"
+    f'if [ -w "$seed" ]; then TS_FAKE_DIR=$seed exec {FAKE_TAILSCALE} "$@"; fi\n'
+    'copy=$(mktemp -d) && cp -R "$seed/." "$copy" || exit 1\n'
+    f'TS_FAKE_DIR=$copy {FAKE_TAILSCALE} "$@"\n'
+    'said=$?\nrm -rf "$copy"\nexit "$said"\n'
+)
+COMPUTER_NS = "scenario-computer"
+TAILNET_HOST = "scenario-control"
+SUFFIX = "tail-scenario.ts.net"
+FULL = f"{TAILNET_HOST}.{SUFFIX}"
+TAILNET_IP = "100.101.102.103"
+COMPUTER_IP = "100.101.102.104"
+PHONE_IP = "100.101.102.105"
+CONTROL_NODE = "nScenarioControl1"
+COMPUTER_NODE = "nScenarioDesk1"
+PHONE_NODE = "nScenarioPhone1"
+PERSON = "person@scenario.invalid"
+COMPUTER = "scenariodesk"
+COMPUTER_KEY = "/root/scenario-computer"
+TAGGED_KEY = "tskey-auth-kTaggedScenarioOnly-000000000000"
+EXPIRED_KEY = "tskey-auth-kExpiredScenarioOnly-000000000000"
+# an address no interface of the control VM holds, which the updater refuses to hand over at
+UNHELD_ADDRESS = "192.0.2.254"
+# usermod refusing, as with its lock held, first on root's PATH for the last step's one stop
+USERMOD = "/usr/local/sbin/usermod"
+LOCKED_USERMOD = '#!/bin/sh\necho "usermod: cannot lock /etc/passwd; try again later." >&2\nexit 1\n'
+BANNER_MOST = 5
+BANNER = (
+    "import socket, sys\n"
+    "with socket.create_connection((sys.argv[1], 22), timeout=5) as opened:\n"
+    "    print(opened.recv(8).decode(errors='replace'))\n"
+)
+DEVICES = (
+    "import json, sqlite3, sys\n"
+    "with sqlite3.connect(sys.argv[1], timeout=30) as connection:\n"
+    "    print(json.dumps([row[0] for row in connection.execute('SELECT name FROM devices ORDER BY id')]))\n"
+)
+# a browser and its passkey stood in, behind Serve: each request at the page's socket with the headers Serve forwards
+# and a browser sends, the passkeys P-256 keys of their own (test_control_approvals.py's Soft); the computer's part
+# enrols its passkey by the first link, its key and session kept in PAGE_KEPT for the phone's part, which adds a phone
+# on the page, approves it with that passkey, and joins and enrols it from the phone's node
+PAGE_KEPT = "/root/scenario-page.json"
+PAGE = (
+    "import base64, hashlib, http.client, json, os, re, socket, sys\n"
+    "from cryptography.hazmat.primitives import hashes, serialization\n"
+    "from cryptography.hazmat.primitives.asymmetric import ec\n"
+    "from fido2.cose import ES256\n"
+    "from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData\n"
+    "part, given = sys.argv[1], json.loads(sys.argv[2])\n"
+    "name, origin = given['name'], 'https://' + given['name']\n"
+    "flags = AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.UV\n"
+    "cookies, said = {}, {}\n\n\n"
+    "def b64(data):\n"
+    "    return base64.urlsafe_b64encode(data).rstrip(b'=').decode()\n\n\n"
+    "class Unix(http.client.HTTPConnection):\n"
+    "    def connect(self):\n"
+    "        self.sock = socket.socket(socket.AF_UNIX)\n"
+    "        self.sock.settimeout(60)\n"
+    "        self.sock.connect(given['socket'])\n\n\n"
+    "def asked(where, at, body, host=name):\n"
+    "    headers = {'Host': host, 'X-Forwarded-For': at, 'X-Forwarded-Host': host, 'Origin': origin}\n"
+    "    headers |= {'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json'}\n"
+    "    headers |= {'Cookie': cookies[at]} if at in cookies else {}\n"
+    "    connection = Unix('localhost', timeout=60)\n"
+    "    connection.request('POST', where, json.dumps(body).encode(), headers)\n"
+    "    answer = connection.getresponse()\n"
+    "    text = answer.read().decode(errors='replace')\n"
+    "    made = re.match(r'(__Host-aw=[A-Za-z0-9_-]+);', answer.getheader('set-cookie') or '')\n"
+    "    if made:\n"
+    "        cookies[at] = made.group(1)\n"
+    "    connection.close()\n"
+    "    try:\n"
+    "        return answer.status, json.loads(text)\n"
+    "    except ValueError:\n"
+    "        return answer.status, {'unread': text[:300]}\n\n\n"
+    "class Soft:\n"
+    "    def __init__(self, key=None, credential=None):\n"
+    "        self.key = key or ec.generate_private_key(ec.SECP256R1())\n"
+    "        self.credential = credential or os.urandom(32)\n\n"
+    "    def client(self, kind, challenge):\n"
+    "        said = {'type': kind, 'challenge': challenge, 'origin': origin, 'crossOrigin': False}\n"
+    "        return json.dumps(said).encode()\n\n"
+    "    def ids(self):\n"
+    "        return {'id': b64(self.credential), 'rawId': b64(self.credential), 'type': 'public-key'}\n\n"
+    "    def registered(self, options):\n"
+    "        client = self.client('webauthn.create', options['challenge'])\n"
+    "        cose = ES256.from_cryptography_key(self.key.public_key())\n"
+    "        data = bytes(AttestedCredentialData.create(bytes(16), self.credential, cose))\n"
+    "        rp = hashlib.sha256(name.encode()).digest()\n"
+    "        made = AuthenticatorData.create(rp, flags | AuthenticatorData.FLAG.AT, 0, data)\n"
+    "        attested = bytes(AttestationObject.create('none', made, {}))\n"
+    "        body = {'clientDataJSON': b64(client), 'attestationObject': b64(attested)}\n"
+    "        return json.dumps({**self.ids(), 'response': body, 'clientExtensionResults': {}})\n\n"
+    "    def asserted(self, challenge, counter):\n"
+    "        client = self.client('webauthn.get', challenge)\n"
+    "        data = bytes(AuthenticatorData.create(hashlib.sha256(name.encode()).digest(), flags, counter))\n"
+    "        signature = self.key.sign(data + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256()))\n"
+    "        body = {'clientDataJSON': b64(client), 'authenticatorData': b64(data), 'signature': b64(signature)}\n"
+    "        return json.dumps({**self.ids(), 'response': body, 'clientExtensionResults': {}})\n\n\n"
+    "def enrolled(soft, token, at):\n"
+    "    status, opened = asked('/enrol/begin', at, {'link': token})\n"
+    "    begun = opened.get('result') or {}\n"
+    "    if status != 200 or 'publicKey' not in begun:\n"
+    "        return status, opened, None\n"
+    "    response = soft.registered(begun['publicKey'])\n"
+    "    made = {'link': token, 'registration': begun['registration'], 'response': response}\n"
+    "    status, done = asked('/enrol/done', at, made)\n"
+    "    return status, done, begun.get('code')\n\n\n"
+    "try:\n"
+    "    if part == 'computer':\n"
+    "        computer = Soft()\n"
+    "        linked = {'link': given['token']}\n"
+    "        said['other host'] = asked('/enrol/begin', given['computer'], linked, given['other'])[0]\n"
+    "        status, done, said['code'] = enrolled(computer, given['token'], given['computer'])\n"
+    "        said['computer enrolled'] = status == 200 and 'result' in done and given['computer'] in cookies\n"
+    "        said['computer said'] = done\n"
+    "        pem = computer.key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,\n"
+    "                                         serialization.NoEncryption()).decode()\n"
+    "        kept = {'key': pem, 'credential': b64(computer.credential), 'cookie': cookies.get(given['computer'])}\n"
+    "        with open(os.open(given['kept'], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as file:\n"
+    "            json.dump(kept, file)\n"
+    "    else:\n"
+    "        with open(given['kept']) as file:\n"
+    "            kept = json.load(file)\n"
+    "        cookies[given['computer']] = kept['cookie']\n"
+    "        key = serialization.load_pem_private_key(kept['key'].encode(), None)\n"
+    "        computer = Soft(key, base64.urlsafe_b64decode(kept['credential'] + '=='))\n"
+    "        add = {'kind': 'phone', 'request_id': 'p1'}\n"
+    "        first = asked('/call/device.add', given['computer'], add)[1]\n"
+    "        approval = ((first.get('error') or {}).get('data') or {}).get('approval')\n"
+    "        shown = asked('/call/approval.get', given['computer'], {'approval': approval})[1].get('result') or {}\n"
+    "        response = computer.asserted(shown['publicKey']['challenge'], 1)\n"
+    "        approve = {'approval': approval, 'response': response}\n"
+    "        signed = asked('/call/approval.approve', given['computer'], approve)\n"
+    "        said['approved'] = (signed[1].get('result') or {}).get('state')\n"
+    "        minted = asked('/call/device.add', given['computer'], add)[1].get('result') or {}\n"
+    "        said['phone device'] = minted.get('device')\n"
+    "        handle, _, token = str(minted.get('link')).removeprefix(origin + '/join/').partition('/#')\n"
+    "        opened = asked(f'/join/{handle}/open', given['phone'], {'link': token})[1]\n"
+    "        used = opened.get('result') or {}\n"
+    "        said['joined device'] = used.get('device')\n"
+    "        enrol = str(used.get('link')).removeprefix(origin + '/enrol#')\n"
+    "        status, done, code = enrolled(Soft(), enrol, given['phone'])\n"
+    "        said['phone enrolled'] = status == 200 and 'result' in done and code == minted.get('code')\n"
+    "        said['phone said'] = [first, signed, minted, opened, done]\n"
+    "except Exception as error:\n"
+    "    said['error'] = repr(error)\n"
+    "print(json.dumps(said))\n"
+)
+
 
 def _json(text: str) -> dict[str, object]:
     try:
@@ -984,14 +1146,17 @@ def _fleet(container: str, address: str, scratch: Path) -> dict[str, Any]:
     return {"fleet": fleet, "secret": pki["secret"], "audit": audit.reveal(), "export": target.read_bytes()}
 
 
-def _step(container: str, address: str, step: str, request: dict[str, object], tail: bytes = b"") -> dict[str, Any]:
+def _step(
+    container: str, address: str, step: str, request: dict[str, object], tail: bytes = b"", at: str | None = None
+) -> dict[str, Any]:
     """One step of the hand-over sent over the bootstrap account's SSH as bootstrap.handed sends it, from the computer's
-    state folder installs made: its answer, else what ssh said on its error and its exit."""
+    state folder installs made, over the LAN at address, or with at from the computer's network namespace over the
+    tailnet at that address, as control's steps after the tailnet's go: its answer, else what ssh said and its exit."""
     from claude_vm.control import handover, rebuilt
 
     remote = shlex.join([*bootstrap.HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
-    asked = ["docker", "exec", "-i", "-u", "root", container]
-    asked += bootstrap.argv(Path(BOOTSTRAP), address, None, bootstrap.SSH, remote)
+    asked = ["docker", "exec", "-i", "-u", "root", container, *(["ip", "netns", "exec", COMPUTER_NS] if at else [])]
+    asked += bootstrap.argv(Path(BOOTSTRAP), address, None, bootstrap.SSH, remote, at=at)
     done = subprocess.run(asked, input=rebuilt.line(request, tail), capture_output=True, timeout=1800, check=False)
     found = bootstrap.answered(done.stdout)
     if found is not None:
@@ -999,37 +1164,71 @@ def _step(container: str, address: str, step: str, request: dict[str, object], t
     return {"exit": done.returncode, "error": done.stderr.decode(errors="replace").strip()[-600:]}
 
 
-def stores(container: str, address: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
-    """Step 5: the key holder's store made with its passphrase and given the host's two tokens, as control gives them,
-    then opened by it when run again, each answered as made or opened (handover.stored)."""
-    from claude_vm.control import handover
+def _stored(fleet: dict[str, Any]) -> dict[str, object]:
+    """The store's request as control sends it: STORE_PASSPHRASE, no machine slot, and the host's two tokens."""
     from claude_vm.control.keys import store as keys_store
     from claude_vm.fleet.secrets import entry
 
     secrets = {entry("token", host=HOST): fleet["secret"], f"{keys_store.AUDIT_TOKEN}@{HOST}": fleet["audit"]}
-    request = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": secrets}
-    said = {run: _step(container, address, handover.STORE, request) for run in ("made", "again")}
-    if said["made"].get("ok") is not True or said["made"].get("made") is not True:
-        failed.append(f"the store's step: {said['made']}")
-    if said["again"].get("ok") is not True or said["again"].get("made") is not False:
-        failed.append(f"the store's step run again: {said['again']}")
+    return {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": secrets}
+
+
+def _opening(container: str, address: str, request: dict[str, object], at: str | None = None) -> dict[str, Any]:
+    """The store's step sent until the key holder takes a passphrase again: it takes none for a second after one that
+    failed (handover.WAITS), and none it is too busy to try (handover.BUSY, a loaded lane), so a step so answered is
+    sent again after a short pause, five times at most."""
+    from claude_vm.control import handover
+
+    said: dict[str, Any] = {}
+    for tried in range(5):
+        said = _step(container, address, handover.STORE, request, at=at)
+        answered = str(said.get("said"))
+        if handover.WAITS.partition("{")[0] not in answered and answered != handover.BUSY:
+            break
+        time.sleep(1 + tried)
     return said
 
 
-def imports(container: str, address: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
-    """L19c: the export imported as control sends it, its passphrase asked of a first request with none; a passphrase
-    that does not open it refused, nothing imported; the export's own imported, the fleet's files in the service's
-    state folder, the service's, and run again it holds the fleet already."""
+def stores(container: str, address: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
+    """Step 5: the key holder's store made with its passphrase and given the host's two tokens, as control gives them.
+    Stopped part way by a token the key holder refuses, the store made and that token not kept; then refused a
+    passphrase that does not open it (UNOPENED, which only a store made answers), nothing changed; then run again,
+    opened by its own and given both tokens, and again."""
+    from claude_vm.control import handover
+    from claude_vm.fleet.secrets import entry
+
+    request = _stored(fleet)
+    stopped = {**request, "secrets": {entry("token", host=HOST): "not a token of any form"}}
+    said = {"stopped": _step(container, address, handover.STORE, stopped)}
+    if said["stopped"].get("ok") is not False or "secret.put" not in str(said["stopped"].get("said")):
+        failed.append(f"the store's step stopped part way by a token refused: {said['stopped']}")
+    wrong = {**request, "passphrase": "not the passphrase of the scenario's key holder"}
+    said["refused"] = _step(container, address, handover.STORE, wrong)
+    if said["refused"] != {"ok": False, "said": handover.UNOPENED}:
+        failed.append(f"the store's step given another passphrase, after its stop: {said['refused']}")
+    said |= {run: _opening(container, address, request) for run in ("made", "again")}
+    if any(said[run].get("ok") is not True or said[run].get("made") is not False for run in ("made", "again")):
+        failed.append(f"the store's step run again after its stop: {said['made']} {said['again']}")
+    return said
+
+
+def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
+    """L19c: the export imported over the tailnet as control sends it, its passphrase asked of a first request with
+    none; a passphrase that does not open it refused, nothing imported; stopped part way by the key holder not
+    reached, its socket closed (its secrets not put, no fleet folder in the service's state folder, the import's
+    staging left there, which the run again sweeps); after control's run again of the store, the export's own
+    imported, the fleet's files in the service's state folder, the service's, the staging gone; run again, held
+    already."""
     from claude_vm.control import handover
     from claude_vm.fleet import paths, record
 
     data = fleet["export"]
     request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
-    said = {"unsealed": _step(container, address, handover.IMPORT, request, data)}
+    said = {"unsealed": _step(container, address, handover.IMPORT, request, data, at)}
     if said["unsealed"] != {"ok": True, "asked": True, "said": handover.UNSEALED}:
         failed.append(f"the import with no passphrase: {said['unsealed']}")
     wrong = {**request, "passphrase": "not the export's passphrase"}
-    said["refused"] = _step(container, address, handover.IMPORT, wrong, data)
+    said["refused"] = _step(container, address, handover.IMPORT, wrong, data, at)
     held = paths.held(Path(names.SERVICE_STATE))
     there = f"test -e {paths.fleet_dir(held)} && echo there"
     if said["refused"].get("ok") is not False or "nothing was imported" not in str(said["refused"].get("said")):
@@ -1037,11 +1236,26 @@ def imports(container: str, address: str, fleet: dict[str, Any], failed: list[st
     if sh(container, there) == "there":
         failed.append(f"the refused import left {paths.fleet_dir(held)}")
     given = {**request, "passphrase": EXPORT_PASSPHRASE}
-    said |= {run: _step(container, address, handover.IMPORT, given, data) for run in ("imported", "again")}
+    sh(container, f"systemctl stop {names.KEYS_SOCKET_UNIT} {names.KEYS_UNIT}")
+    try:
+        said["stopped"] = _step(container, address, handover.IMPORT, given, data, at)
+    finally:
+        sh(container, f"systemctl start {names.KEYS_SOCKET_UNIT}")
+    if said["stopped"].get("ok") is not False or "key holder was not reached" not in str(said["stopped"].get("said")):
+        failed.append(f"the import stopped by the key holder not reached: {said['stopped']}")
+    staging = f"test -e {names.SERVICE_STATE}/{handover.STAGING} && echo there"
+    if sh(container, there) == "there" or sh(container, staging) != "there":
+        failed.append(f"the import stopped part way left {paths.fleet_dir(held)}, or no staging of its own")
+    said["store again"] = _opening(container, address, _stored(fleet), at)
+    if said["store again"].get("ok") is not True or said["store again"].get("made") is not False:
+        failed.append(f"the store's step run again after the import's stop: {said['store again']}")
+    said |= {run: _step(container, address, handover.IMPORT, given, data, at) for run in ("imported", "again")}
     if said["imported"].get("ok") is not True or said["imported"].get("imported") is not True:
         failed.append(f"the import: {said['imported']}")
     if said["again"].get("ok") is not True or said["again"].get("imported") is not False:
         failed.append(f"the import run again: {said['again']}")
+    if sh(container, staging) == "there":
+        failed.append(f"the import's staging is still in {names.SERVICE_STATE} after the run again")
     found = _json(docker(container, "cat", str(record.path(held)), check=False))
     if found.get("fleet") != fleet["fleet"]:
         failed.append(f"the service's fleet record after the import: {found}")
@@ -1097,30 +1311,261 @@ def job(container: str, failed: list[str]) -> dict[str, object]:
     return said
 
 
+def _tailnetted(container: str) -> None:
+    """The tailnet's stand-ins: fake_tailscale.sh as tailscale (TAILSCALE_RUN), its state in TAILNET_STATE seeded with
+    the control VM's node, its tailnet's suffix and the computer's and phone's nodes for whois; Tailscale's own daemon
+    stopped and its interface taken off; and the computer in COMPUTER_NS behind a veth that is the control VM's
+    tailscale0, each end at the address the fake gives it, so that the controller's firewall reads its SSH as the
+    tailnet's."""
+    sh(container, "systemctl stop tailscaled 2>/dev/null; ip link del tailscale0 2>/dev/null")
+    fake = (REPO / "tests" / "molecule" / "fake_tailscale.sh").read_bytes()
+    docker(container, "sh", "-c", f"cat > {FAKE_TAILSCALE}", given=fake)
+    docker(container, "sh", "-c", f"cat > {TAILSCALE}", given=TAILSCALE_RUN.encode())
+    seeds = {"node-id": CONTROL_NODE, "suffix": SUFFIX, "ip": TAILNET_IP}
+    seeds |= {f"whois/{address}": f"{node}\n{PERSON}\n" for address, node in ((COMPUTER_IP, COMPUTER_NODE),
+                                                                               (PHONE_IP, PHONE_NODE))}  # fmt: skip
+    sh(container, f"chmod 0755 {FAKE_TAILSCALE} {TAILSCALE}; rm -rf {TAILNET_STATE}; mkdir -p {TAILNET_STATE}/whois")
+    for name, text in seeds.items():
+        docker(container, "sh", "-c", f"cat > {TAILNET_STATE}/{name}", given=text.encode())
+    sh(container, f"chmod -R a+rX {TAILNET_STATE}")
+    for line in (
+        f"ip netns add {COMPUTER_NS}",
+        f"ip link add tailscale0 type veth peer name ts1 && ip link set ts1 netns {COMPUTER_NS}",
+        f"ip addr add {TAILNET_IP}/24 dev tailscale0 && ip link set tailscale0 up",
+        f"ip netns exec {COMPUTER_NS} sh -c 'ip addr add {COMPUTER_IP}/24 dev ts1 && ip link set ts1 up'",
+    ):
+        docker(container, "sh", "-c", line)
+
+
+def _untailnetted(container: str) -> None:
+    sh(container, f"ip netns del {COMPUTER_NS}; ip link del tailscale0; rm -rf {TAILNET_STATE} {TAILSCALE}")
+    sh(container, f"rm -f {FAKE_TAILSCALE} {USERMOD}")
+
+
+def _banner(container: str | None, address: str) -> str:
+    """What port 22 at address says first within BANNER_MOST seconds: from this machine, the LAN's side, or with a
+    container from its computer's network namespace, the tailnet's; "" where nothing answers."""
+    if container is None:
+        import socket
+
+        try:
+            with socket.create_connection((address, 22), timeout=BANNER_MOST) as opened:
+                return opened.recv(8).decode(errors="replace")
+        except OSError:
+            return ""
+    line = f"timeout {BANNER_MOST} python3 -I -c {shlex.quote(BANNER)} {address}"
+    return sh(container, f"ip netns exec {COMPUTER_NS} {line}")
+
+
+def tailnet(container: str, address: str, failed: list[str]) -> dict[str, Any]:
+    """Step 6 over the LAN against the stand-in tailscale: asked with no key, not joined and the key asked for; a key
+    Tailscale refuses said, nothing joined; a key joining tagged with Serve refused, the step stopped there (joined, the
+    page not served) and said; run again with no key, the page served; run again, nothing done twice. Its answer names
+    the control VM's full name, node and tailnet address."""
+    from claude_vm.control import handover
+
+    request: dict[str, object] = {"key": None, "hostname": TAILNET_HOST, "https": True}
+    said = {"unkeyed": _step(container, address, handover.TAILNET, request)}
+    if said["unkeyed"].get("ok") is not True or said["unkeyed"].get("joined") is not False:
+        failed.append(f"the tailnet's step with no key: {said['unkeyed']}")
+    said["refused"] = _step(container, address, handover.TAILNET, {**request, "key": EXPIRED_KEY})
+    invalid = "tailscale up ended with exit 1: backend error: invalid key"
+    if said["refused"].get("ok") is not False or invalid not in str(said["refused"].get("said")):
+        failed.append(f"the tailnet's step given a key Tailscale refuses: {said['refused']}")
+    docker(container, "touch", f"{TAILNET_STATE}/serve-refused")
+    said["stopped"] = _step(container, address, handover.TAILNET, {**request, "key": TAGGED_KEY})
+    sh(container, f"rm -f {TAILNET_STATE}/serve-refused")
+    stop = str(said["stopped"].get("said"))
+    if said["stopped"].get("ok") is not False or "tailscale serve ended with exit" not in stop:
+        failed.append(f"the tailnet's step stopped at Serve: {said['stopped']}")
+    said |= {run: _step(container, address, handover.TAILNET, request) for run in ("joined", "again")}
+    calls = sh(container, f"cat {TAILNET_STATE}/calls.log").splitlines()
+    counted = {verb: sum(each.startswith(verb) for each in calls) for verb in ("up ", "serve --bg ", "logout")}
+    node = {"name": FULL, "node": CONTROL_NODE, "served": True, "joined": True}
+    for run in ("joined", "again"):
+        if {key: said[run].get(key) for key in node} != node or TAILNET_IP not in said[run].get("addresses", ()):
+            failed.append(f"the tailnet's step run again after its stop ({run}): {said[run]}")
+    if counted != {"up ": 2, "serve --bg ": 2, "logout": 0}:
+        failed.append(f"the tailnet's steps asked tailscale up, serve and logout {counted}: {calls}")
+    return said
+
+
+def computer(container: str, address: str, failed: list[str]) -> dict[str, Any]:
+    """Step 7's computer: over the LAN the connection's address is no tailnet node, refused with no device written;
+    over the tailnet from the computer's node, stopped by the service not reached (its API socket and unit stopped),
+    nothing written; then root's device.first writes the computer's row; run again, the same."""
+    from claude_vm.control import handover
+
+    key = " ".join(docker(container, "cat", f"{COMPUTER_KEY}.pub").split()[:2])
+    request = {"device": COMPUTER, "key": key}
+    said = {"refused": _step(container, address, handover.COMPUTER, request)}
+    rows = f"{_current_python()} -I -c {shlex.quote(DEVICES)} {service_store.PATH}"
+    unnoded = handover.UNNODED.partition("{peer}")[2][:40]
+    if said["refused"].get("ok") is not False or unnoded not in str(said["refused"].get("said")):
+        failed.append(f"the computer's step over the LAN: {said['refused']}")
+    if COMPUTER in sh(container, rows):
+        failed.append(f"the computer's step over the LAN wrote its device: {sh(container, rows)}")
+    sh(container, f"systemctl stop {names.SERVICE_UNIT} {names.API_SOCKET_UNIT}")
+    try:
+        said["stopped"] = _step(container, address, handover.COMPUTER, request, at=TAILNET_IP)
+        written = sh(container, rows)
+    finally:
+        sh(container, f"systemctl start {names.API_SOCKET_UNIT} {names.SERVICE_UNIT}")
+    stop = "The controller's service was not reached"
+    if said["stopped"].get("ok") is not False or stop not in str(said["stopped"].get("said")) or COMPUTER in written:
+        failed.append(f"the computer's step with the service stopped: {said['stopped']}, the devices {written}")
+    said |= {run: _step(container, address, handover.COMPUTER, request, at=TAILNET_IP) for run in ("made", "again")}
+    for run in ("made", "again"):
+        if {key: said[run].get(key) for key in ("ok", "device", "node")} != {"ok": True, "device": COMPUTER,
+                                                                               "node": COMPUTER_NODE}:  # fmt: skip
+            failed.append(f"the computer's step over the tailnet ({run}): {said[run]}")
+    return said
+
+
+def named(container: str, address: str, failed: list[str]) -> dict[str, Any]:
+    """Step 7's name over the tailnet: a name not of a full name's form refused, nothing done; stopped part way by a
+    task of the release's role failing once (polkit's rule's file a folder, which the role cannot write over); the
+    release installed again under the tailnet's full name, polkit's rule written; run again, nothing changed."""
+    from claude_vm.control import handover
+
+    request = {"name": FULL, "agents": BRIDGE, "address": address}
+    said = {"refused": _step(container, address, handover.NAME, {**request, "name": "Not A Name"}, at=TAILNET_IP)}
+    if said["refused"] != {"ok": False, "said": "The name's request is not of its form: nothing was done."}:
+        failed.append(f"the name's step given no full name: {said['refused']}")
+    sh(container, f"rm -f {names.POLKIT} && mkdir {names.POLKIT}")
+    try:
+        said["stopped"] = _step(container, address, handover.NAME, request, at=TAILNET_IP)
+    finally:
+        sh(container, f"rmdir {names.POLKIT}")
+    stop = f"The updater did not install the release under the name {FULL}:"
+    if said["stopped"].get("ok") is not False or stop not in str(said["stopped"].get("said")):
+        failed.append(f"the name's step stopped by a task of the role: {said['stopped']}")
+    said |= {run: _step(container, address, handover.NAME, request, at=TAILNET_IP) for run in ("named", "again")}
+    if said["named"].get("ok") is not True or "nothing changed" not in str(said["again"].get("said")):
+        failed.append(f"the name's step and its run again: {said['named']} {said['again']}")
+    if _stat(container, names.POLKIT).split()[-1:] != ["644"]:
+        failed.append(f"polkit's rule after the name's run again: {_stat(container, names.POLKIT)}")
+    return said
+
+
+def passkeys(container: str, address: str, failed: list[str]) -> dict[str, Any]:
+    """Steps 8 and 9 over the tailnet, a browser and its passkeys stood in (PAGE) through the page's guard and WebAuthn
+    as Serve forwards them: the first passkey's link made at the tailnet's full name, and for another node refused; the
+    wait before it, none signing; the guard refusing the link at another host; the computer's passkey enrolled by it,
+    the code the step said; the wait stopped with one approver; a phone added on the page, approved by the computer's
+    passkey, joining by its link from its own node and enrolling its passkey; run again, signed, and the wait done."""
+    from claude_vm.control import handover
+
+    wait = {"device": COMPUTER, "approvers": 2, "seconds": 0}
+    first = {"device": COMPUTER, "node": COMPUTER_NODE}
+    said = {"linked": _step(container, address, handover.PASSKEY, first, at=TAILNET_IP)}
+    link = str(said["linked"].get("link"))
+    if said["linked"].get("signed") is not False or not link.startswith(f"https://{FULL}/enrol#"):
+        failed.append(f"the passkey's link is not the tailnet's full name's: {said['linked']}")
+    other = {**first, "node": PHONE_NODE}
+    said["refused"] = _step(container, address, handover.PASSKEY, other, at=TAILNET_IP)
+    if said["refused"].get("ok") is not False or handover.LINK not in str(said["refused"].get("said")):
+        failed.append(f"the passkey's step for another node: {said['refused']}")
+    said["unformed"] = _step(container, address, handover.APPROVERS, {**wait, "approvers": 3}, at=TAILNET_IP)
+    if said["unformed"] != {"ok": False, "said": "The wait's request is not of its form: nothing was done."}:
+        failed.append(f"the wait asked for more approvers than it takes: {said['unformed']}")
+    said["none"] = _step(container, address, handover.APPROVERS, {**wait, "approvers": 1}, at=TAILNET_IP)
+    if (said["none"].get("done"), said["none"].get("signers")) != (False, 0):
+        failed.append(f"the wait for the first passkey before it is enrolled: {said['none']}")
+    given = {"socket": names.PAGE_SOCKET, "name": FULL, "other": NAME, "computer": COMPUTER_IP, "phone": PHONE_IP}
+    given |= {"token": link.partition("#")[2], "kept": PAGE_KEPT}
+    page = _json(docker(container, _current_python(), "-I", "-c", PAGE, "computer", json.dumps(given), check=False))
+    said["computer"] = page
+    if page.get("other host") != 403 or page.get("code") != said["linked"].get("code"):
+        failed.append(f"the page's guard at another host, and the first link's code: {page}")
+    said["one"] = _step(container, address, handover.APPROVERS, wait, at=TAILNET_IP)
+    if not page.get("computer enrolled") or (said["one"].get("done"), said["one"].get("signers")) != (False, 1):
+        failed.append(f"the computer's passkey enrolled, and the wait stopped with it alone: {page} {said['one']}")
+    try:
+        page = _json(docker(container, _current_python(), "-I", "-c", PAGE, "phone", json.dumps(given), check=False))
+    finally:
+        sh(container, f"rm -f {PAGE_KEPT}")
+    said["phone"] = page
+    if page.get("approved") != "approved" or not page.get("phone device"):
+        failed.append(f"the phone added on the page, approved by the computer's passkey: {page}")
+    if page.get("joined device") != page.get("phone device") or not page.get("phone enrolled"):
+        failed.append(f"the phone joined by its link from its own node, and its passkey enrolled: {page}")
+    said["signed"] = _step(container, address, handover.PASSKEY, first, at=TAILNET_IP)
+    said["two"] = _step(container, address, handover.APPROVERS, {**wait, "seconds": 30}, at=TAILNET_IP)
+    if said["signed"].get("signed") is not True or (said["two"].get("done"), said["two"].get("signers")) != (True, 2):
+        failed.append(f"two approvers did not reach the controller: {said['signed']} {said['two']}")
+    return said
+
+
+def saves(container: str, address: str, failed: list[str]) -> dict[str, Any]:
+    """Step 10 over the tailnet, the computer's device given as control gives it: a computer's key out of its form
+    refused; the computer's alone not kept, the recovery key asked; then kept with the recovery key's (and the key
+    holder's computer.keep of the computer's recipient and device); run again, kept and nothing changed."""
+    from claude_vm.control import handover
+    from claude_vm.control.client import saves as client_saves
+
+    request = {"computer": client_saves.minted()[1], "recovery": None, "device": COMPUTER}
+    said = {"refused": _step(container, address, handover.SAVES, {**request, "computer": "age1"}, at=TAILNET_IP)}
+    if said["refused"] != {"ok": False, "said": "The saves' request is not of its form: nothing was done."}:
+        failed.append(f"the saves' step given no key: {said['refused']}")
+    said["unkept"] = _step(container, address, handover.SAVES, request, at=TAILNET_IP)
+    kept = {**request, "recovery": client_saves.minted()[1]}
+    said |= {run: _step(container, address, handover.SAVES, kept, at=TAILNET_IP) for run in ("kept", "again")}
+    found = [said[run].get(field) for run in ("unkept", "kept", "again") for field in ("ok", "kept")]
+    if found != [True, False, True, True, True, True] or said["again"].get("changed") is not False:
+        failed.append(f"the saves' step stopped, kept and run again: {said['unkept']} {said['kept']} {said['again']}")
+    return said
+
+
 def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
-    """L18i and L18j's last step: the controller handed over, the bootstrap account's key file removed and the account
-    expired; run again, its ssh is refused by the key (KEY_GONE's road). Review 605's M1, the PAM order: the key a new
-    cloud-init instance writes back to the expired account is taken by sshd and the session then ended by PAM's account
-    step, ssh's exit 255 with no "Permission denied" and the step not run, which is why the key goes before the expiry;
-    the updater's next start removes that key (updater.closed)."""
+    """L18i and L18j's last step over the tailnet: refused where the address is on no interface, the updater refusing
+    the hand-over and the key, the account and the mark as they were; stopped part way by usermod refusing the expiry
+    (the mark written and the key file removed); run again, its ssh refused by the key (KEY_GONE's road); the
+    updater's next start expiring the account (updater.closed). Review 605's M1, the PAM order: a key written back to
+    the expired account is taken by sshd and the session ended by PAM's account step, ssh's exit 255 with no
+    "Permission denied" and the step not run; the updater's next start removes it. The LAN's port 22 answering before
+    and not after, the tailnet's after: the connection moved to the tailnet."""
     from claude_vm.control import handover
 
     account = names.BOOTSTRAP
     keys = f"/home/{account}/.ssh/authorized_keys"
-    request = {"name": NAME, "address": address}
-    said = {"handed": _step(container, address, handover.HAND, request)}
-    if said["handed"].get("ok") is not True or said["handed"].get("handed") is not True:
-        failed.append(f"the last step: {said['handed']}")
-    expiry = sh(container, f"getent shadow {account} | cut -d: -f8")
-    seen = {"handed": sh(container, f"test -e {names.HANDED} && echo there"), "key": sh(container, f"ls {keys} 2>&1")}
-    if seen["handed"] != "there" or "No such file" not in seen["key"] or expiry != "1":
-        failed.append(f"after the last step, the mark, the key file and the expiry: {seen} {expiry}")
-    said["again"] = _step(container, address, handover.HAND, request)
+    request = {"name": FULL, "address": address}
+
+    def seen() -> dict[str, str]:
+        return {
+            "handed": sh(container, f"test -e {names.HANDED} && echo there"),
+            "key": "there" if "No such file" not in sh(container, f"ls {keys} 2>&1") else "",
+            "expiry": sh(container, f"getent shadow {account} | cut -d: -f8"),
+        }
+
+    said: dict[str, object] = {"lan before": _banner(None, address)}
+    refused = {**request, "address": UNHELD_ADDRESS}
+    said["refused"] = _step(container, address, handover.HAND, refused, at=TAILNET_IP)
+    said["refused seen"] = seen()
+    unheld = f"The updater did not hand the controller over: No one interface of this machine holds {UNHELD_ADDRESS},"
+    if said["refused"].get("ok") is not False or unheld not in str(said["refused"].get("said")):
+        failed.append(f"the last step for an address on no interface: {said['refused']}")
+    if said["refused seen"] != {"handed": "", "key": "there", "expiry": ""}:
+        failed.append(f"the last step refused changed the mark, the key or the expiry: {said['refused seen']}")
+    docker(container, "sh", "-c", f"cat > {USERMOD} && chmod 0755 {USERMOD}", given=LOCKED_USERMOD.encode())
+    try:
+        said["stopped"] = _step(container, address, handover.HAND, request, at=TAILNET_IP)
+    finally:
+        sh(container, f"rm -f {USERMOD}")
+    said["stopped seen"] = seen()
+    if said["stopped"].get("ok") is not False or "usermod ended with exit 1" not in str(said["stopped"].get("said")):
+        failed.append(f"the last step stopped by usermod: {said['stopped']}")
+    if said["stopped seen"] != {"handed": "there", "key": "", "expiry": ""}:
+        failed.append(f"after the last step's stop, the mark, the key file and the expiry: {said['stopped seen']}")
+    said["again"] = _step(container, address, handover.HAND, request, at=TAILNET_IP)
     if bootstrap.DENIED not in str(said["again"].get("error")):
         failed.append(f"the last step run again was not refused by the key: {said['again']}")
+    said["closed"] = _ask(container, names.UPDATER_SOCKET, {"request": "report"}, names.SERVICE)
+    if seen() != {"handed": "there", "key": "", "expiry": "1"}:
+        failed.append(f"the updater's start did not expire the account the stop left: {seen()}")
     written = f"install -m 0600 -o {account} -g {account} {BOOTSTRAP}/{bootstrap.KEY}.pub {keys}"
     sh(container, written)
-    said["written back"] = _step(container, address, handover.HAND, request)
+    said["written back"] = _step(container, address, handover.HAND, request, at=TAILNET_IP)
     if "ok" in said["written back"] or said["written back"].get("exit") != 255:
         failed.append(f"an expired account was let in by a key written back: {said['written back']}")
     elif bootstrap.DENIED in str(said["written back"].get("error")):
@@ -1128,28 +1573,40 @@ def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
     said["report"] = _ask(container, names.UPDATER_SOCKET, {"request": "report"}, names.SERVICE)
     if "No such file" not in sh(container, f"ls {keys} 2>&1"):
         failed.append(f"the updater's start did not remove the key written back: {said['report']}")
+    said |= {"lan after": _banner(None, address), "tailnet after": _banner(container, TAILNET_IP)}
+    if said["lan before"] != "SSH-2.0-" or said["lan after"] or said["tailnet after"] != "SSH-2.0-":
+        failed.append(f"the connection did not move to the tailnet once the LAN's SSH closed: {said}")
     return said
 
 
 def handed_over(container: str, failed: list[str]) -> dict[str, object]:
-    """L18k: the steps whose stand-ins the scenario holds, in control's order, each run again (installs is step 4):
-    the store, the import of a fleet made and exported at a fake Proxmox here, the controller's own read job on it,
-    and the last step; the fake stopped after."""
+    """L18k and L18l: control's hand-over steps in its order (installs is step 4), each stopped or refused and run
+    again: the store and the tailnet over the LAN, then over the tailnet from the computer's own node the computer,
+    the name, the passkeys and approvers, the saves, the import of a fleet made and exported at a fake Proxmox here,
+    the controller's own read job on it, and the last step; the stand-ins taken off after."""
     import tempfile
 
     address = sh(container, "ip -o -4 address show dev eth0 | awk '{print $4}' | cut -d/ -f1")
     said: dict[str, object] = {}
     try:
+        _tailnetted(container)
+        sh(container, f"[ -e {COMPUTER_KEY} ] || ssh-keygen -q -t ed25519 -N '' -f {COMPUTER_KEY}")
         with tempfile.TemporaryDirectory(prefix="scenario-fleet-") as scratch:
             fleet = _fleet(container, address, Path(scratch))
         said["store"] = stores(container, address, fleet, failed)
-        said["import"] = imports(container, address, fleet, failed)
+        said["tailnet"] = tailnet(container, address, failed)
+        said["computer"] = computer(container, address, failed)
+        said["name"] = named(container, address, failed)
+        said["passkeys"] = passkeys(container, address, failed)
+        said["saves"] = saves(container, address, failed)
+        said["import"] = imports(container, address, TAILNET_IP, fleet, failed)
         said["job"] = job(container, failed)
         said["hand"] = hands(container, address, failed)
     except (OSError, ValueError, KeyError, SystemExit) as error:
         failed.append(f"the hand-over's steps stopped: {error!r}")
     finally:
         sh(container, f"systemctl stop {PVE_UNIT}; rm -rf {PVE}")
+        _untailnetted(container)
     return said
 
 
@@ -1386,8 +1843,10 @@ def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
     found = restore.opened(data, [Secret(key)])
     request = {"passphrase": REBUILD_PASSPHRASE, "machine": False, "secrets": {}, "device": REBUILDER}
     sized, tail = rebuilt.framed(request, found)
-    stopped = (names.SERVICE_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.KEYS_UNIT)
-    sh(container, f"systemctl stop {' '.join(stopped)}; rm -rf {names.SERVICE_STATE} {names.KEYS_STATE}")
+    # The key holder stopped once the service is: a service stopping may ask it, its socket starting it again.
+    stopped = (names.SERVICE_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT)
+    sh(container, f"systemctl stop {' '.join(stopped)}; systemctl stop {names.KEYS_UNIT}")
+    sh(container, f"rm -rf {names.SERVICE_STATE} {names.KEYS_STATE}")
     if sh(container, f"test -e {names.SERVICE_STATE} && echo there") == "there":
         failed.append(f"{names.SERVICE_STATE} is still there, so the rebuild cannot meet a service that never started")
     # The release current names, the last case's: the scenario's first release is pruned by then.

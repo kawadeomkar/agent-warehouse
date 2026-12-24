@@ -1211,6 +1211,40 @@ def test_each_job_of_a_sign_in_is_given_its_machine_s_place_and_a_machine_the_fl
         assert connection.execute(outcomes, (method, signins.UNPLACED)).fetchall() == [(signins.UNPLACED,)]
 
 
+def test_a_sign_in_and_a_deploy_of_one_vm_never_run_at_once_whichever_is_let_in_first() -> None:
+    """Card L59c's Q5 (review 536): a sign-in's job holds the VM its place names as a deploy naming it holds it (case,
+    - and _ alike), and its host's VMs shared, so a deploy of that VM, or one naming none, is refused lock.held while
+    the sign-in holds it, and a sign-in while the deploy does; another VM's sign-in goes on beside a deploy."""
+    from claude_vm.control.job import verbs
+
+    made = jobs.Jobs(None, SimpleNamespace(busy=lambda: False), _audit)  # type: ignore[arg-type]
+    made.plans[names.DEPLOY] = verbs.plan()
+    places = {"i": {"host": "lab", "name": "Alpha_1"}, "k": {"host": "lab", "name": "beta"}}
+    held = signins.Signins(None, made, _audit, _machines("i"), place=places.get)
+
+    def signing(identity: str, n: int, connection: sqlite3.Connection) -> object:
+        given: dict[str, object] = {signins.ATTEMPT: f"{n:032x}", signins.MACHINE: "x", signins.IDENTITY: identity}
+        given.update(held._placed(identity))
+        return held._begun(f"{n:032x}", f"{n:032x}", given, f"start-{n}", LAPTOP, NOW, False, connection)
+
+    def deploying(named: list[str] | None, n: int, connection: sqlite3.Connection) -> object:
+        given = {verbs.HOSTED: "lab", **({"names": named} if named is not None else {})}
+        return made.admitted(f"d{n}", names.DEPLOY, given, f"deploy-{n}", LAPTOP, None, connection)
+
+    first = _kept("failed")
+    assert deploying(["alpha-1"], 1, first) is None
+    refused = signing("i", 2, first)
+    assert isinstance(refused, api.Refused) and refused.code == "lock.held"
+    assert refused.facts["resource"] == "vm:lab/alpha-1" and refused.facts["holder"] == "d1"
+    assert signing("k", 3, first) is True
+    second = _kept("failed")
+    assert signing("i", 4, second) is True
+    for n, named in enumerate((["ALPHA-1"], ["alpha_1"], None), 5):
+        lost = deploying(named, n, second)
+        assert isinstance(lost, api.Refused) and lost.code == "lock.held", named
+    assert verbs.placed(None) == {} and verbs.placed({"host": "lab"}) == {}
+
+
 def test_a_sign_in_is_started_by_a_computer_an_agent_or_the_page_and_completed_by_a_computer_or_the_page_alone() -> (
     None
 ):

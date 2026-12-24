@@ -25,7 +25,7 @@ from typing import Any, TypeVar
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from test_control_approvals import Unit
-from test_control_screens import _document, _fleet, _item
+from test_control_screens import Standing, _document, _fleet, _item
 
 from claude_vm.control import names
 from claude_vm.control.job import status_read
@@ -53,7 +53,6 @@ ROOT = api.Caller(frozenset({passkeys.LINK}), 0, names.Role.ROOT)
 READ_JOB, OLDER_JOB = "3f9a0c1e7b2d4a58", "0a1b2c3d4e5f6071"
 RUN_JOB, QUIET_JOB, HIDDEN_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e", "7e8f9a0b1c2d3e4f"
 HANDLE = "9e1f" * 8
-VMS = {"alpha": 101, "beta": 102, "app": 103, "web": 201}
 MARKUP = '<img src="/x"> said <b>bold</b>'
 WAIT = 20.0
 T = TypeVar("T")
@@ -194,18 +193,6 @@ class Stream:
     """One event stream's answer, and whether nothing more of it is sent."""
 
     hushed: bool = False
-
-
-class Standing(main.Unopened):
-    """The fleet as the status documents say it: its two hosts, and the machines a request names by their VM IDs."""
-
-    async def hosts(self) -> tuple[str, ...]:
-        return ("nuc", "pve")
-
-    async def machines(self, verb: str, arguments: Mapping[str, object]) -> list[approvals.Machine]:
-        named = arguments.get("names")
-        given = [str(one) for one in named] if isinstance(named, list) else []
-        return [approvals.Machine(one, f"4a1f0c3e-0000-4000-8000-{VMS[one]:012d}", VMS[one]) for one in given]
 
 
 class Tunnels:
