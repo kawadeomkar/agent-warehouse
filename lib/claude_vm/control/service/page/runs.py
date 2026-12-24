@@ -425,6 +425,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return PlainTextResponse("Not found.\n", 404)
         now = clock()
         found: list[dict[str, object]] = [] if page.signins is None else await page.signins.of_job(job)
+        found += [] if page.signins is None else page.signins.chained(job)
         seconds = 0 if page.code_seconds is None else await page.code_seconds()
         host = await page.jobs.store.read(lambda connection: _hosted(job, connection)) if found else None
         if found and host is None:

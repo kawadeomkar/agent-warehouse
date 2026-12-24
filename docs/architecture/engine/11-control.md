@@ -2928,7 +2928,11 @@ alone moves it on from `waiting` (`cancelled`, or `failed` with why), and an att
 job-starting operation whose verb names machines (else `ValueError`): the operation takes `then: signin`, refused at
 once (`<method>.then:value`, an argument's error) where the request names no machine or an empty list, and once its job
 has succeeded starts an attempt for each machine it names, with nothing held between the two, a repeated request's chain
-watched once. `then` is what follows a job and never its argument (`jobs.owned`): the job's row, its inputs and a
+watched once. A VM the job made is in no status read that landed before it ended, so the chain asks again
+(`signins.CHAINED_EVERY` apart, `CHAINED_MOST` at most) until the read the deploy's close makes due (`main._reread`)
+lands it, a start refused for no address asked again; while it waits, and once a machine is never found or its start is
+refused, the run's sign-in card says so (`Signins.chained`, `FINDING`, `UNSTARTED`) with the `aw login` line that
+starts one (card L37, found live at L43's sitting, where the chain found nothing and said nothing). `then` is what follows a job and never its argument (`jobs.owned`): the job's row, its inputs and a
 repeat's comparison with a job hold the arguments without it, while a request that waits for an approval keeps it in the
 operation the person approves, under its digest, and the job `approval.approve` starts is followed as the request's own
 would have been, an attempt started for its machines as the device that asked, never the one that approved. Once the job

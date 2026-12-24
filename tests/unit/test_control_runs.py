@@ -285,6 +285,28 @@ async def test_the_new_vm_form_offers_the_hosts_the_deploy_takes_never_the_liste
 
 
 @pytest.mark.anyio
+async def test_a_create_s_sign_in_no_status_read_finds_its_vm_for_is_said_on_the_run_s_card_with_its_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L37, found live at L43's sitting: a create's `Sign in to Claude when it is ready` whose VM no landed status
+    read finds started nothing and said nothing. The run's sign-in card says it is waiting for the read, then, past
+    CHAINED_MOST, that no sign-in was started, with the line that starts one."""
+    monkeypatch.setattr(signins, "CHAINED_EVERY", 0.02)
+    monkeypatch.setattr(signins, "CHAINED_MOST", 0.2)
+    async with _screens(tmp_path) as screens:
+        opened = await screens.get("/new")
+        request = re.search(r'name="request_id" value="([0-9a-f]{32})"', opened.text)
+        assert request is not None
+        created = await screens.post("/new", _form(name="zulu", host="pve", signin="on", request_id=request[1]))
+        job = created.headers["location"].removeprefix("/runs/")
+        said = await screens.attempts(job, signins.UNSTARTED)
+    (shown,) = said["attempts"]
+    unfound = signins.UNFOUND_SAID.format(machine="zulu", most=0)
+    login = "aw login zulu --only claude --host pve"
+    assert (shown["machine"], shown["said"], shown["login"]) == ("zulu", unfound, login)
+
+
+@pytest.mark.anyio
 async def test_three_taps_make_a_vm_and_reach_the_sign_in_on_the_run_s_one_screen(tmp_path: Path) -> None:
     async with _screens(tmp_path) as screens:
         fleet = await screens.get("/")
