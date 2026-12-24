@@ -294,10 +294,16 @@ that ended other than succeeded is said with its last failed step's words (else 
 where the attempt gives no words of its own. A waiting attempt's page is said in the base's words, never opened here,
 and the code is read hidden at the terminal and sent only as `signin.complete`'s argument. The paste's prompt waits only
 while the attempt does (card L92, X5's case 3): at a terminal the line is waited for `POLL` (30 seconds) at a time, and
-to `GRACE` past the attempt's `expires_at` where that comes first (`_step`), the attempt read after each; one that no
-longer waits ends the prompt, an expired one said in `EXPIRED`'s words, any other end in its state, nothing cancelled; a
-line typed there, as one typed while the browser is awaited, is read where it waits, a byte at a time (`_line`), never
-through the hidden prompt's change of the terminal's mode, whose flush would discard it. That job is followed and the
+to `GRACE` past the attempt's `expires_at` where that comes first (`_step`), the attempt read once after each
+(`_polled`); one read ended ends the prompt, an expired one said in `EXPIRED`'s words, any other end in its state,
+nothing cancelled, and one read `starting` or `completing` (its code given on the controller's page) is waited on. A read
+that fails (a connection lost a moment, a refusal but the attempt's own `signin.unknown`) is said once in `UNREAD`'s
+words and waited past, nothing cancelled, until a read says the attempt ended or its `expires_at` and `GRACE` have
+passed, when it is said expired. The prompt's mode, as the browser's wait's, is set and put back by `TCSAFLUSH`'s
+changes (`_quiet`, through `tui/live_region.py`'s `change` and `put_back`, [§16.8](8-runs.md)'s rule for a hidden answer): an Enter
+typed before the prompt is flushed, never taken as a blank code, and the rest of a paste is discarded at its end, never
+left for the next prompt or the shell; a line typed in the browser's wait is read where it waits, a byte at a time
+(`_line`), before the mode is put back. That job is followed and the
 attempt read again, claude asking the whole code again where it does. A code the controller refuses for its form
 (`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code cancels
 the attempt (`signin.cancel`) and skips the VM. Once a start has answered an attempt, a Ctrl-C anywhere (at the code, at
@@ -319,7 +325,8 @@ the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any 
 client first asks `settings` with `fleet` (card L92, X5's point 4) and asks Tailscale's web login only where the fleet's
 `vpn` is `tailscale`, and GitHub's token only where its `github_auth` is on, as the controller's jobs read them: with
 `vpn: none` and `github_auth: false` neither is asked and no NEXT STEPS line is left for either; a controller that gives
-no fleet (an agent's device, an earlier release) is asked all three. A job's answer names it by its `id` (`Jobs.launch`),
+no fleet (an agent's device, an earlier release, a fleet's `settings.yml` it cannot read) is asked all three, and a
+controller that cannot be reached there is said once, as at a start, and the run ends refused. A job's answer names it by its `id` (`Jobs.launch`),
 a sign-in's by its `job_id`, and the client follows each by the one it gives. After a VM's Claude sign-in, or alone under
 `--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
 one, each reaching the machine by its identity (the service resolves the name asked, as a sign-in's start does,

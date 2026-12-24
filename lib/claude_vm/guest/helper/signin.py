@@ -481,8 +481,23 @@ def not_started(name: str, status: int, said: str) -> dict[str, object]:
 
 
 def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object], login: list[int]) -> int:
-    """The attempt ident just started: its pages read through claude's output held open, its record written; login,
-    the account's login file as it was before the start (_identity's), answered beside them."""
+    """The attempt ident just started, shown (_unit_read) and answered; its unit stopped (_stopped) where anything
+    after its start fails, or its answer cannot be given (_unanswered)."""
+    name = _unit(ident)
+    try:
+        shown = _unit_read(ident, page, full, kept, login)
+    except BaseException:
+        _stopped(name)
+        raise
+    try:
+        return _answered(DONE, shown)
+    except OSError:
+        return _unanswered(name)
+
+
+def _unit_read(ident: str, page: float, full: float, kept: Mapping[str, object], login: list[int]) -> dict[str, object]:
+    """The attempt ident just started: its pages read through claude's output held open, its record written where it
+    waits; login, the account's login file as it was before the start (_identity's), shown beside them."""
     name, folder = _unit(ident), _folder(ident)
     held: list[int] = []
 
@@ -512,20 +527,22 @@ def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]
     shown = {"unit": name, "invocation": invocation, "started": pid, "began": kept["started"], "lines": lines}
     shown["login"] = login
     if over or not ID.match(invocation):
-        return _answered(DONE, {**shown, "ended": True})
+        return {**shown, "ended": True}
     record = {**kept, "id": ident, "invocation": invocation, "port": port(pages[0]) if pages else None}
     _made(f"{folder}/record", os.stat(folder).st_gid, 0o640, json.dumps(record) + "\n")
-    try:
-        return _answered(DONE, {**shown, "ended": False, "deadline": kept["deadline"]})
-    except OSError:
-        return _unanswered(name)
+    return {**shown, "ended": False, "deadline": kept["deadline"]}
+
+
+def _stopped(name: str) -> None:
+    """The unit name, just started, stopped and its failure reset."""
+    _run([SYSTEMCTL, "stop", name], STOPPING)
+    _run([SYSTEMCTL, "reset-failed", name])
 
 
 def _unanswered(name: str) -> int:
     """The unit name, just started, stopped where its start could not be answered (its asker gone): FAILED, standard
     output put on /dev/null so that nothing more is written to it."""
-    _run([SYSTEMCTL, "stop", name], STOPPING)
-    _run([SYSTEMCTL, "reset-failed", name])
+    _stopped(name)
     gone = os.open(os.devnull, os.O_WRONLY)
     os.dup2(gone, sys.stdout.fileno(), inheritable=False)
     os.close(gone)

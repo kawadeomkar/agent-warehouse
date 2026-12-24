@@ -458,7 +458,8 @@ def test_a_client_s_login_asks_the_sign_ins_the_fleet_uses_from_the_service_s_ow
     """Card L92 (X5's 4): the service answers its settings asked with fleet by a person's computer with the fleet's
     layer as its jobs read it (layer.of's FLEET: settings.yml, the rows kept over it), an agent's with none; a client's
     login (client/login.py's _used) asks Claude's sign-in alone over vpn none and github_auth false, Tailscale's too
-    once a row kept turns vpn to tailscale, and all three where it is given no fleet."""
+    once a row kept turns vpn to tailscale, and all three where it is given no fleet. Review 736's L3: and all three
+    where the fleet's settings.yml cannot be read, the service saying why."""
     import asyncio
 
     from claude_vm.control.client import login
@@ -486,3 +487,6 @@ def test_a_client_s_login_asks_the_sign_ins_the_fleet_uses_from_the_service_s_ow
     kept["vpn"] = "tailscale"
     assert used(LAPTOP) == ("claude", "tailscale")
     assert used(AGENT) == ("claude", "tailscale", "github")
+    kept.clear()
+    there = _homed(tmp_path / "unread", "vpn: none\ngithub_auth: [false\n", "")
+    assert used(LAPTOP) == ("claude", "tailscale", "github")
