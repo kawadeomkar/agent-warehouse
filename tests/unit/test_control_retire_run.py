@@ -725,7 +725,7 @@ def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controlle
     assert mark.parse(comment) == mark.Mark(made.fleet, mark.NONE), comment
     assert not state.folder(where).exists()
     for box in boxes.values():
-        assert retire_run.MACHINES in text and f"{box.name}: taken back from the control VM" in text, text
+        assert retire_run.MACHINES in text and f"{box.name}: taken back from the controller" in text, text
         assert marker.parse(box.data) == marker.Fields(made.fleet, marker.NONE) and box.lines == [PERSON], box.lines
 
 

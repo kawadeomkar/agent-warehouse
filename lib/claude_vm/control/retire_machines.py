@@ -32,36 +32,36 @@ LEFT: Final = "left"
 WAYS: Final = (LISTED, UNREACHED, LEFT)
 PLANNED: Final = {
     LISTED: (
-        "{name}: its marker names the control VM {controller}: after the record, its marker is rewritten to none, the"
-        " control VM's key lines go from every file sshd reads, the sessions of each key taken out end (on your"
+        "{name}: its marker names the controller {controller}: after the record, its marker is rewritten to none, the"
+        " controller's key lines go from every file sshd reads, the sessions of each key taken out end (on your"
         " account, through its sudo, and on the automation account {account} where the machine has that account), and"
         " all is read back."
     ),
     UNREACHED: (
         "{name}: it cannot be reached now from this computer ({why}): it goes on the retire's list unchanged, open to"
-        " the control VM {controller} until a run finishes it, and {retire} run again finishes it."
+        " the controller {controller} until a run finishes it, and {retire} run again finishes it."
     ),
     LEFT: (
-        "{name}: its marker says {seen}, no machine of the control VM {controller}'s: the retire changes nothing on it,"
-        " and after the record says where a line of that control VM's key still stands on it."
+        "{name}: its marker says {seen}, no machine of the controller {controller}'s: the retire changes nothing on it,"
+        " and after the record says where a line of that controller's key still stands on it."
     ),
 }
 TAKING: Final = {
     LISTED: (
-        "{name}: its marker names the control VM {controller}: it goes on the record's list as it is, and {retire} then"
-        " rewrites its marker to none and takes that control VM's key lines out."
+        "{name}: its marker names the controller {controller}: it goes on the record's list as it is, and {retire} then"
+        " rewrites its marker to none and takes that controller's key lines out."
     ),
     UNREACHED: (
         "{name}: it cannot be reached now from this computer ({why}): it goes on the record's list as it is, open to"
-        " the control VM {controller} until {retire} finishes it."
+        " the controller {controller} until {retire} finishes it."
     ),
     LEFT: (
-        "{name}: its marker says {seen}, no machine of the control VM {controller}'s: the take-over changes nothing on"
+        "{name}: its marker says {seen}, no machine of the controller {controller}'s: the take-over changes nothing on"
         " it."
     ),
 }
 NOT_REACHED: Final = (
-    "{name} was not reached ({why}): it stays on the retire's list, open to the retired control VM until a run finishes"
+    "{name} was not reached ({why}): it stays on the retire's list, open to the retired controller until a run finishes"
     " it, and {retire} run again finishes it."
 )
 UNSHOWN: Final = (
@@ -69,7 +69,7 @@ UNSHOWN: Final = (
     " AuthorizedKeysCommand)"
 )
 ANOTHER: Final = (
-    "{name}: its marker says {seen}, where the retire takes back a machine of the fleet {fleet} from the control VM"
+    "{name}: its marker says {seen}, where the retire takes back a machine of the fleet {fleet} from the controller"
     " {controller}: it is left whole and stays on the retire's list; where it is this fleet's no more, take it out of"
     " machines.yml, and {retire} run again takes it off the list."
 )
@@ -78,19 +78,19 @@ UNREAD: Final = (
     " is left as it is and stays on the retire's list, and {retire} run again goes on once the marker reads."
 )
 STANDING: Final = (
-    "A line of the retired control VM's key stands on it at {lines}, which the retire leaves: take it out by hand."
+    "A line of the retired controller's key stands on it at {lines}, which the retire leaves: take it out by hand."
 )
 LEFT_STANDING: Final = (
-    "{name}: the retire changed nothing on it, as its marker names no machine of the retired control VM {controller}'s,"
-    " though a line of that control VM's key stands on it at {lines}: take it out by hand."
+    "{name}: the retire changed nothing on it, as its marker names no machine of the retired controller {controller}'s,"
+    " though a line of that controller's key stands on it at {lines}: take it out by hand."
 )
 UNLISTED: Final = (
-    "{name}: its key lines were not read ({why}), so whether a line of the retired control VM {controller}'s key stands"
+    "{name}: its key lines were not read ({why}), so whether a line of the retired controller {controller}'s key stands"
     " on it is not known."
 )
 GONE: Final = (
     "{name} is no machine machines.yml lists now, so it is taken off the retire's list; nothing was read on it, so a"
-    " line of the retired control VM's key it may still hold stays there."
+    " line of the retired controller's key it may still hold stays there."
 )
 DIFFERS: Final = (
     "{name}: its marker changed since it was read (root sees {now}), so it was not written; it stays on the retire's"
@@ -100,7 +100,7 @@ UNWRITTEN: Final = (
     "{name}: its marker was not written ({why}); it stays on the retire's list, and {retire} run again goes on."
 )
 UNREMOVED: Final = (
-    "{name}: the retired control VM's key was not taken out ({why}); it stays on the retire's list, and {retire} run"
+    "{name}: the retired controller's key was not taken out ({why}); it stays on the retire's list, and {retire} run"
     " again goes on from it."
 )
 UNEXACT: Final = (
@@ -108,39 +108,39 @@ UNEXACT: Final = (
     " and {retire} run again goes on from it."
 )
 UNENDED: Final = (
-    "{name}: the retired control VM's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
+    "{name}: the retired controller's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
     " {retire} run again goes on from it."
 )
 UNCLOSED: Final = (
-    "{name}: the retired control VM's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
+    "{name}: the retired controller's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
     " every run of {retire} stops there until those logins are closed: close them first, then {retire} run again"
     " finishes it."
 )
 UNOWNED: Final = (
-    "{name}: the retired control VM's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
+    "{name}: the retired controller's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
     " no run of {retire} finishes it while its logins carry no loginuid (pam_loginuid in sshd's PAM stack)."
 )
 REPEATED: Final = {"unlogged": UNCLOSED, "unowned": UNOWNED}
 LANDED: Final = (
-    "{name}: its marker says {seen} again once the retired control VM's sessions ended, a step of its in flight landing"
+    "{name}: its marker says {seen} again once the retired controller's sessions ended, a step of its in flight landing"
     " after the rewrite: it stays on the retire's list, and {retire} run again finishes it."
 )
 AUTO_LANDED: Final = (
-    "{name}: the automation account {account}'s keys changed again once its sessions of the retired control VM's key"
-    " ended, a step of that control VM's in flight landing: they are yours alone again, it stays on the retire's list,"
+    "{name}: the automation account {account}'s keys changed again once its sessions of the retired controller's key"
+    " ended, a step of that controller's in flight landing: they are yours alone again, it stays on the retire's list,"
     " and {retire} run again ends those sessions and finishes it."
 )
 AUTO_MADE: Final = (
     "{name}: the automation account {account} was made there once its lines were read, a step of the retired control"
     " VM's in flight landing: it stays on the retire's list, and {retire} run again makes its keys yours and ends its"
-    " sessions of that control VM's key."
+    " sessions of that controller's key."
 )
 STANDS: Final = (
-    "{name}: a line of the retired control VM's key still stands at {lines} once taken out; it stays on the retire's"
+    "{name}: a line of the retired controller's key still stands at {lines} once taken out; it stays on the retire's"
     " list, and {retire} run again goes on from it."
 )
 FINISHED: Final = (
-    "{name}: taken back from the control VM {controller}: its marker names none, and its key lines are out of every"
+    "{name}: taken back from the controller {controller}: its marker names none, and its key lines are out of every"
     " file sshd reads for {account}, read back so."
 )
 OWNER: Final = "the owner's account"

@@ -292,7 +292,7 @@ def test_step_8_rewrites_the_marker_takes_the_lines_out_ends_aw_auto_s_sessions_
     assert plain.acts == ["swap", "remove", "close"], plain.acts
     assert opted.acts == ["swap", "remove", "exact", "end", "close", "exact"], opted.acts
     plain_said, opted_said = found.said
-    assert plain_said.startswith("plain: taken back from the control VM") and keylines.STILL_OPEN not in plain_said
+    assert plain_said.startswith("plain: taken back from the controller") and keylines.STILL_OPEN not in plain_said
     assert "2 session(s) of its keys on the owner's account ended" in plain_said, found.said
     assert f"2 session(s) of its keys on {account.ACCOUNT} ended" in opted_said, found.said
     assert "2 session(s) of its keys on the owner's account ended" in opted_said, found.said
@@ -312,7 +312,7 @@ def test_aw_auto_keeps_a_machine_listed_until_it_holds_no_line_of_the_key_whatev
     assert bare.acts == ["swap", "remove", "close"] and "and the automation account" not in found.said[1], found.said
     box.shut = False
     found, done = _finish(_boxes(box))
-    assert done == [] and "keys changed again once its sessions of the retired control VM's key ended" in found.said[0]
+    assert done == [] and "keys changed again once its sessions of the retired controller's key ended" in found.said[0]
     found, done = _finish(_boxes(box))
     assert done == ["m"] and box.auto == [PERSON] and box.sessions == set() and not box.holding(), found.said
     assert "every file sshd reads for the owner's account and the automation account aw-auto" in found.said[0]
@@ -333,7 +333,7 @@ def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_sa
     assert "hidden: its key lines were not read (ssh: connect to host: Connection timed out)" in said["hidden"], said
     assert f"fleet {OTHER}, controller none" in said["theirs"] and f"fleet {FLEET}" in said["theirs"], said
     assert "machines.yml" in said["theirs"] and "Connection timed out" in said["off"]
-    assert "the retired control VM's key stands on it at .ssh/authorized_keys:2" in said["theirs"], said
+    assert "the retired controller's key stands on it at .ssh/authorized_keys:2" in said["theirs"], said
     named = {"fleet": FLEET, "controller": CONTROLLER, "key": KEY, "done": done.append}
     with pytest.raises(retire.Refused) as stopped:
         asyncio.run(retire_machines.finished([_box("late")], **named, stopping=lambda: True))
@@ -367,7 +367,7 @@ def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_sa
             {"refused": account.Refused(5, "unowned")},
             "no run of aw control --retire finishes it while its logins carry no loginuid",
         ),
-        ({"auto": [PERSON], "strays": [0, 1]}, "keys changed again once its sessions of the retired control VM's key"),
+        ({"auto": [PERSON], "strays": [0, 1]}, "keys changed again once its sessions of the retired controller's key"),
         ({"auto_made": True}, "the automation account aw-auto was made there once its lines were read"),
     ],
     ids=[
@@ -427,7 +427,7 @@ def test_step_8_takes_the_read_job_s_line_out_with_the_product_line_of_the_recor
     assert both.lines == [PERSON, *stays] and both.acts == ["swap", "remove", "close"], both.lines
     kept = keys.parsed(_line(150))
     assert kept is not None and both.owned == {kept.fingerprint}, both.owned
-    assert found.said[0].startswith("both: taken back from the control VM"), found.said
+    assert found.said[0].startswith("both: taken back from the controller"), found.said
 
 
 # ---------------------------------------------------------------- a mixed fleet, through Here ----
@@ -563,7 +563,7 @@ def test_a_machine_off_is_named_before_the_yes_listed_and_finished_by_the_retire
     out = "\n".join(said)
     assert first == EXITS["failed"] and records.read(world.home) == _retiring("n"), out
     assert retire_run.MACHINES in out and "n: it cannot be reached now" in out and "m: its marker names" in out
-    assert "tokens" not in world.calls and "m: taken back from the control VM" in out
+    assert "tokens" not in world.calls and "m: taken back from the controller" in out
     assert "with 2 VM(s) and 2 adopted machine(s) of the fleet on its list" in out, out
     assert "other: the retire changed nothing on it" in out and "stands on it at .ssh/authorized_keys:2" in out, out
     assert boxes["other"].acts == [] and boxes["other"].lines == [PERSON, PRODUCT]
@@ -676,7 +676,7 @@ def test_a_take_over_s_record_lists_the_machines_and_control_retire_finishes_the
     assert "rekey a b" in world.calls and boxes["m"].acts == [] and boxes["n"].acts == []
     assert any("n: its marker says fleet" in line for line in said), said
     out = "\n".join(said)
-    assert "with 2 VM(s) and 1 adopted machine(s)" in out and "m: its marker names the control VM" in out, out
+    assert "with 2 VM(s) and 1 adopted machine(s)" in out and "m: its marker names the controller" in out, out
     assert "it goes on the record's list as it is" in out and "after the record, its marker is rewritten" not in out
     finish = "also takes back the adopted machines m on its list before it deletes the control VM: each marker"
     assert said[-1].startswith("aw control --retire") and finish in said[-1], said[-1]
