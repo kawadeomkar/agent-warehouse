@@ -3416,13 +3416,13 @@ and signed by RFC 8292's VAPID, an ES256 token for the endpoint's origin, 12 hou
 own URL, with a TTL of 12 hours, urgency high and the run's ID as its topic and its tag, so a run's notice is replaced
 by none but its own; `tests/unit/test_control_push.py` holds it to those RFCs' own examples byte for byte and decrypts
 each request a stand-in push service records. The service sends each push itself (open point 17, chosen on
-2026-12-24: no second unit, no relay), by `push.sent` over the vendors' one transport (§16.7), verified against the
+2026-12-24: no second unit, no relay), by `push.sent` over the vendors' one transport ([§16.7](7-vendors.md)), verified against the
 vendors' certificates: one POST to the endpoint, its body given whole with its length, no redirect followed (a 3xx is
 `push.Unsent`, said: one would hand the VAPID token, good for 12 hours, to another origin), every step of the call within
 20 seconds, the answer read for its status alone, and the whole send waited for 30 seconds at most. The endpoint is held
 by `push.held` both at `push.subscribe` and at the send: an https URL on port 443 (no port named, no user, no fragment)
 of a known Web Push service's host, `fcm.googleapis.com` (Google's) or a host under `.push.apple.com` (Apple's, whose
-endpoints are `web.push.apple.com` today), `.push.services.mozilla.com` (Mozilla's) or `.notify.windows.com`
+endpoints are on `web.push.apple.com`), `.push.services.mozilla.com` (Mozilla's) or `.notify.windows.com`
 (Microsoft's), each matched on a whole label; at the send a refusal is said in its own words (an endpoint that is not
 https, on a port of its own, naming a user, of no push service this controller sends to) and nothing is connected. So
 the service, which the firewall's table holds only on input, makes outbound HTTPS connections to those hosts alone; its

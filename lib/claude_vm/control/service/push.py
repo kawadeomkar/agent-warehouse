@@ -238,28 +238,40 @@ async def sent(asked: Request, context: ssl.SSLContext | None = None, deadline: 
     return answer.status
 
 
-def made(credential: str = names.PUSH_CREDENTIAL, creds: tuple[str, ...] = CREDS) -> bool:
-    """The signing key made where credential is not: a new P-256 key sealed by systemd-creds to this machine's host key
-    under credential's name, written beside it and renamed onto it; whether it was made. OSError or CalledProcessError
-    where a step fails, nothing left at credential."""
+def made(
+    credential: str = names.PUSH_CREDENTIAL,
+    folder: str = names.CREDSTORE,
+    name: str = names.PUSH_CREDENTIAL_NAME,
+    creds: tuple[str, ...] = CREDS,
+) -> bool:
+    """The signing key made where credential, name in folder, is not: a new P-256 key sealed by systemd-creds to this
+    machine's host key under name, written in a folder of its own in folder and renamed onto credential; whether it was
+    made. OSError or CalledProcessError where a step fails, nothing left in folder."""
+    import shutil
     import subprocess
+    import tempfile
     from pathlib import Path
 
-    path = Path(credential)
-    if path.exists():
+    if Path(credential).exists():
         return False
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    Path(folder).mkdir(mode=0o700, parents=True, exist_ok=True)
     pem = ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
     )
-    making = path.with_name(f"{path.name}.made")
-    words = [*creds, "encrypt", f"--name={path.name}", "--with-key=host", "-", str(making)]
+    making = tempfile.mkdtemp(dir=folder)
     try:
-        subprocess.run(words, input=pem, capture_output=True, check=True, timeout=60)
-        making.chmod(KEY_FILE)
-        making.replace(path)
+        sealed = Path(making) / name
+        subprocess.run(
+            [*creds, "encrypt", f"--name={name}", "--with-key=host", "-", str(sealed)],
+            input=pem,
+            capture_output=True,
+            check=True,
+            timeout=60,
+        )
+        sealed.chmod(KEY_FILE)
+        sealed.replace(credential)
     finally:
-        making.unlink(missing_ok=True)
+        shutil.rmtree(making, ignore_errors=True)
     return True
 
 

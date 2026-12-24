@@ -432,14 +432,15 @@ def test_the_signing_key_is_the_unit_s_credential_read_where_systemd_hands_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     key = ec.generate_private_key(ec.SECP256R1())
-    assert main.signing({}) is None and main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)}) is None
-    assert capsys.readouterr().err.count("no push is made: the push's signing key is not there") == 2
+    missing = (None, f"{names.SERVICE}: no push is made: the push's signing key is not there")
+    assert main.signing({}) == missing == main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)})
     (tmp_path / names.PUSH_CREDENTIAL_NAME).write_bytes(key.private_bytes(*_PEM))
-    found = main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)})
-    assert found is not None and push.public(found) == push.public(key) and capsys.readouterr().err == ""
+    found, said = main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)})
+    assert found is not None and push.public(found) == push.public(key) and said == ""
     (tmp_path / names.PUSH_CREDENTIAL_NAME).write_bytes(b"not a key")
-    assert main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)}) is None
-    assert "no push is made: the push's signing key cannot be read" in capsys.readouterr().err
+    found, said = main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)})
+    assert found is None and "no push is made: the push's signing key cannot be read" in said
+    assert capsys.readouterr().err == ""
     unsent = notices.Notices(cast(Any, None), cast(Any, None), NAME, lambda device, job: False, key)
     assert not unsent.on
     unsent.ended(JOBS["deploy"], "succeeded")
@@ -588,9 +589,16 @@ async def test_the_service_s_run_sends_pushes_exactly_where_its_signing_key_is_t
     class Made(Exception):
         pass
 
-    def parts(*args: object, key: object = None, pushes: object = None, **kwargs: object) -> None:
+    def parts(*args: object, key: object = None, pushes: object = None, **kwargs: object) -> object:
         given.append({"key": key, "pushes": pushes})
+        return Made
+
+    async def started(made: object) -> None:
+        assert made is Made
         raise Made
+
+    async def stopped(made: object) -> None:
+        return None
 
     async def at(*args: object, **kwargs: object) -> object:
         return None
@@ -603,6 +611,8 @@ async def test_the_service_s_run_sends_pushes_exactly_where_its_signing_key_is_t
 
     monkeypatch.setattr(fleet_opened, "at", at)
     monkeypatch.setattr(main, "parts", parts)
+    monkeypatch.setattr(main, "started", started)
+    monkeypatch.setattr(main, "stopped", stopped)
     monkeypatch.setattr(main, "_store", opening)
     monkeypatch.setattr(main, "_trail", trail)
     credentials = tmp_path / "credentials"
@@ -640,16 +650,16 @@ def test_the_signing_key_is_made_once_sealed_to_the_host_s_key_under_its_name_ne
     written leaves nothing."""
     creds = tmp_path / "creds.py"
     creds.write_text(STAND_IN_CREDS)
-    credential = tmp_path / "credstore" / names.PUSH_CREDENTIAL_NAME
+    folder, name = tmp_path / "credstore", names.PUSH_CREDENTIAL_NAME
     argv = (sys.executable, "-I", str(creds))
-    assert push.made(str(credential), argv)
-    sealed = credential.read_bytes()
-    said = (tmp_path / "argv").read_text()
-    assert said == f"encrypt --name={names.PUSH_CREDENTIAL_NAME} --with-key=host - {credential}.made"
+    assert push.made(str(folder / name), str(folder), name, argv)
+    sealed = (folder / name).read_bytes()
+    said = (tmp_path / "argv").read_text().split()
+    assert said[:4] == ["encrypt", f"--name={name}", "--with-key=host", "-"] and len(said) == 5
+    assert Path(said[4]).name == name and Path(said[4]).parent.parent == folder
     assert sealed.startswith(b"sealed:") and push.public(push.loaded(sealed.removeprefix(b"sealed:")))
-    assert credential.stat().st_mode & 0o777 == 0o600 and credential.parent.stat().st_mode & 0o777 == 0o700
-    assert not push.made(str(credential), argv) and credential.read_bytes() == sealed
-    refused = tmp_path / "credstore" / "refused"
+    assert (folder / name).stat().st_mode & 0o777 == 0o600 and folder.stat().st_mode & 0o777 == 0o700
+    assert not push.made(str(folder / name), str(folder), name, argv) and (folder / name).read_bytes() == sealed
     with pytest.raises(Exception, match="returned non-zero"):
-        push.made(str(refused), argv)
-    assert sorted(path.name for path in credential.parent.iterdir()) == [names.PUSH_CREDENTIAL_NAME]
+        push.made(str(folder / "refused"), str(folder), "refused", argv)
+    assert sorted(path.name for path in folder.iterdir()) == [name]
