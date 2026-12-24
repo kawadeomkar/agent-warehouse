@@ -845,11 +845,17 @@ host key (card L99), so the last step puts each machine this computer's `machine
 list (`bootstrap._owed`, written with the record naming the controller, after the pools' marks), its key line and marker
 standing, and says so (`REPROVING`, the plan before the yes `on.REPROVED`, and NEXT STEPS); it names each machine only
 the export's `machines.yml` lists (`bootstrap._theirs`, from the restore's folder), which this computer cannot reach,
-with what to do (`THEIRS`: its entry copied here before the review ends, as the next send of this computer's file
-otherwise drops it from the controller's copy; the review's end proves it where this computer holds its host key, and
-one it holds none of is named, `UNFILED`, for `aw deploy` at a terminal to file before `aw control` run again; its
-name is said only in a machine name's form, `machines.named`; proving such a machine from where it was adopted is
-card L98's). The rebuilt
+with what to do (`THEIRS`: its entry copied here; the review's end, or `aw control` run again, proves it where this
+computer holds its host key, and one it holds none of is named, `UNFILED`, for `aw deploy` at a terminal to file
+before `aw control` run again; its name is said only in a machine name's form, `machines.named`). Card L98 keeps such
+a machine listed and named until it is proved: the last step puts it on the hand-over list beside this computer's and
+keeps its name in the bootstrap record (`bootstrap.THEIRS_KEPT`); while it is on that list and this computer's
+`machines.yml` lists it not (`bootstrap._waiting`), the file is not sent (`_relisted` says `LISTED_KEPT` and sends
+nothing, so the controller's copy, the export's, keeps it), the hand-over does not take it off the list
+(`_unlisted`), and the run ends failed; once listed here and proved it leaves the list and the record, this
+computer's from then on, so taking it out of `machines.yml` afterwards narrows the controller's copy as before. A
+machine this computer took out of its file since the export cannot be told from one adopted elsewhere and is held
+alike: listed here, proved, then taken out, it leaves. The rebuilt
 controller's review admits no job, so `aw control reviewed`, once it has ended the review, goes on to prove each as a
 run again of the adopted machines' hand-over (below, `client/remote.py`), one not reached staying on the list for
 `aw control` run again, which a second `aw control reviewed`, none owed, names (`client/control.py`'s `UNOWED_LISTED`);
