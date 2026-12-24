@@ -541,6 +541,18 @@ def own_secrets(host: fleet.Host, target: fleet.Target) -> Mapping[str, Secret]:
     return {name: value for name, value in host.secrets.items() if name != vpn_join.SECRET}
 
 
+def tailscale_of(target: fleet.Target) -> dict[str, object]:
+    """What Tailscale's join reads of target beside its host's settings (guest/layer2/tailscale.py's wanted), here and
+    at a controller's Tailscale jobs alike: its name, whether its record names Tailscale, and whether the store's key
+    may reach it, a VM's record keeping whether it joined."""
+    held = target.record
+    return {
+        "vm_name": target.name,
+        "tailscale_joined_before": held is not None and TAILSCALE in held.joined,
+        "tailscale_key_allowed": target.kind != fleet.MACHINE,
+    }
+
+
 GITHUB_APP = "github_app"
 
 
@@ -568,10 +580,8 @@ def settings_of(
         found[GITHUB_APP] = github_app_on(True, host.fleet.controller)
     held = target.record
     found.update(
-        vm_name=target.name,
+        tailscale_of(target),
         host_flag=flag_of(host, target),
-        tailscale_joined_before=held is not None and TAILSCALE in held.joined,
-        tailscale_key_allowed=target.kind != fleet.MACHINE,
         claude_code_key_marked=target.kind == fleet.MACHINE,
         vm_repos=None if held is None else held.repositories,
         vm_push=held is not None and held.push,
@@ -1053,12 +1063,17 @@ class Configuring:
         return listed_settings(self.host, self.target)
 
     def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
-        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile); with
-        wait false, the play's wait for cloud-init left out."""
+        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile, taken where
+        a controller's take job left it with the fleet key alone, Host.taken); with wait false, the play's wait for
+        cloud-init left out."""
         values = self._settings()
         if not wait:
             values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
-        return wiring.role_variables(values, self.name, parts, self._profile())
+        return wiring.role_variables(values, self.name, parts, self._profile(), self._taken())
+
+    def _taken(self) -> bool:
+        """Whether a controller's take job left the machine with the fleet key alone (Host.taken)."""
+        return bool(self.target.identity) and self.target.identity in self.host.taken
 
     def _wanted(self) -> str:
         from ..guest import desired
@@ -1066,7 +1081,7 @@ class Configuring:
         key = self.host.tokens.get(self.host.name)
         values = self._settings()
         chosen = desired.choices(self.name, values, password=self.host.password, key=key)
-        return desired.digest(values, chosen, desired.version(), self._profile())
+        return desired.digest(values, chosen, desired.version(), self._profile(), self._taken())
 
     def _ask(self) -> desired.Ask:
         from ..guest import desired

@@ -910,7 +910,11 @@ sentences (`account.PLAN`, `account.TAKE_OVER`). Then every act of the product t
 write (J5), the system layer, `--remove-key`'s lines (J17), configure's last write of the marker, and every act of layer
 2's as root (the step context's `root`, `layer2/step.py`), the Tailscale join's among them; the marker's reads before
 it, layer 2's acts as the person, the home and the alias stay the person's, as F23's automation account leaves them on a
-VM, and so do the sign-ins (`aw login`). `aw release` removes it through `user`'s `sudo` before the marker, whatever
+VM, and so do the sign-ins (`aw login`) but for their acts as root: `aw login` reaches such a machine as `aw-auto` too,
+a machine where it does not answer failing (where it lets in no key this computer's ssh offers, said as `aw-auto`'s,
+with `aw deploy <name>`, which makes it with the listed keys: `AUTO_NOT_LET_IN`, review 682's M2), and the step
+context's `root` is it, so Tailscale's sign-in and the keeper's unit go as `aw-auto`, never through the person's `sudo`
+(`login.reach`, card L55). `aw release` removes it through `user`'s `sudo` before the marker, whatever
 went before, so that a drop that stops keeps the marker and is said as a failed step; it does so on a machine no longer
 opted in too, where its `/etc/passwd` line, read as the person, has the product's GECOS or cannot be read; where there
 is none, or an `aw-auto` the product did not make, it says nothing and leaves it, and its question names the account
@@ -926,7 +930,16 @@ before the rename, reads the rule back by `sudo -n -l -U`, and makes the keys ex
 alone: over every file `sshd -T -C user=aw-auto` names (read by keylines' `said_files`), the first holds exactly the
 keys given, 0600 in a 0700 `.ssh` of the account's, each other in the home is removed, and one outside the home is named
 and left (`left`, which deploy says beside `MADE_ACCOUNT`, or alone as `KEYS_OUTSIDE`); a first file outside the home is
-refused (`first-outside-home`). `sshd -T` is asked as a login from the loopback alone: a `Match Address` or `Match Host`
+refused (`first-outside-home`). Deploy gives the keys `vm_ssh_public_keys` lists and the key of each active controller a
+hand-over writes a line for, the record's own and the one it hands over to, once each (`deploy._handing`,
+`_with_controllers`; review 636's L6), never a retired one's, whose lines its retire takes out (review 682's H1), so the
+person's next deploy never takes a controller's line off the account. So after an opted machine's hand-over `aw-auto`
+keeps the person's listed keys beside the active controllers' (the owner's ruling on X73's item 2 and L19c's Q3, card
+L55), and the hand-over makes no keys exact to the controllers' and ends no other key's sessions: a session ended would
+be opened again with the person's key, which stays for the person's own ssh and, once the controller is retired, for a
+deploy at this computer again: while the record names the controller, a deploy is asked of it (`cli/dispatch.py`'s
+`controlled`), so no deploy of the person's uses that key. `sshd -T` is asked as a login from the loopback alone: a
+`Match Address` or `Match Host`
 block for the addresses the computer or a controller come from, which may name other files of keys, is not seen, and a
 certificate login through `TrustedUserCAKeys` is neither made exact nor told by `account-end`; that is the limit.
 `account-end`, given `keep` or `end` (fingerprints), ends the account's logins of the keys `end` names, or of every key

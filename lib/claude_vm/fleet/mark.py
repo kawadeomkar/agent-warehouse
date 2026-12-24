@@ -142,6 +142,11 @@ RETIRING = (
     "error: this fleet's control VM {controller}, which the pool's mark still names, is being retired, and this"
     " computer's record says so: control --retire run again at this computer finishes the retire"
 )
+RETIRED_MARK = (
+    "error: the pool's mark names the control VM {controller}, which this computer's record keeps as retired: where its"
+    " retire stopped before the mark (its client folder still at this computer), control --retire run again there"
+    " finishes it; where that retire finished, the mark was set back by hand, and is to name none again"
+)
 
 
 def render(mark: Mark, comment: str) -> str:
@@ -204,6 +209,13 @@ def unnamed(mark: Mark, comment: str) -> str:
     return f"{comment[: where.start()]}{Mark(mark.fleet, NONE).line}{comment[where.end() :]}"
 
 
+def kept_retired(record: FleetRecord, controller: str) -> bool:
+    """Whether record retires controller (retires) with no retire's list naming it: a retire of a fleet with no VM
+    stopped before the mark, or a mark set back by hand once a retire finished, which the record cannot tell apart."""
+    retire = record.retiring
+    return retires(record, controller) and (retire is None or retire.controller != controller)
+
+
 def retires(record: FleetRecord, controller: str) -> bool:
     """Whether record, naming no control VM, retires controller: its retire's, or one it keeps as retired (a retire
     of a fleet with no VM keeps no list), so that a mark still naming it is a retire stopped before the mark."""
@@ -238,7 +250,8 @@ def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
         if handing is not None and handing.controller == mark.controller and record.controller == NONE:
             return FINISHING.format(controller=mark.controller)
         if retires(record, mark.controller):
-            return RETIRING.format(controller=mark.controller)
+            words = RETIRED_MARK if kept_retired(record, mark.controller) else RETIRING
+            return words.format(controller=mark.controller)
         return _controlled(mark)
     return None
 

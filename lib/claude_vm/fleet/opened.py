@@ -99,6 +99,8 @@ class Host:
     proxmox: bool = True
     # §16.11
     unvaulted: str = ""
+    # §16.11
+    taken: frozenset[str] = frozenset()
 
     def __enter__(self) -> Host:
         return self

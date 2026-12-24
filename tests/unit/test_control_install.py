@@ -692,3 +692,34 @@ def test_the_key_holder_takes_its_two_sockets_by_name_beside_the_kept_identity()
     finally:
         for each in made:
             each.close()
+
+
+# what a scenario's files may name of a .pth: the job scenario's, which puts its lib/ on the path and runs no code, and
+# the glob of the controller scenario's check of a release's site-packages; a name of any other spelling shows as its
+# ".pth" alone
+PTH = re.compile(r"[\w*-]*[\w.*-]*\.pth\b")
+CHECKS = "molecule/controller/driver.py"
+PATH_ALONE = {("molecule/job/driver.py", "agent-warehouse-job.pth"), (CHECKS, "*.pth")}
+SCENARIOS = ("molecule", "roles/*/molecule", "tests/molecule")
+# what runs a module in the place of another, or a file of the interpreter's own start; the controller scenario names
+# the two its check looks for
+STANDS_IN = ("runpy", "__import__", "sitecustomize", "usercustomize")
+LOOKED_FOR = {(CHECKS, "sitecustomize"), (CHECKS, "usercustomize")}
+
+
+def test_no_scenario_installs_a_pth_that_stands_a_module_in() -> None:
+    """L46l, folded into L18k: the controller scenario's service runs on the fleet's record the hand-over's import
+    writes, never on a .pth hook that swaps a module in (L17c's FLEET_HOOK, gone): in every file git holds under a
+    scenario's folder, whatever its suffix, the one .pth named is the job scenario's line of its lib/ (and the
+    controller scenario's glob, which checks a release's environment for any other), and nothing names runpy,
+    __import__ or a customize module. The controller scenario's job case holds the rule where it matters, in the
+    release's site-packages."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--", *SCENARIOS], cwd=REPO, capture_output=True, check=True)
+    files = sorted(name for name in listed.stdout.decode().split("\0") if name)
+    assert any(name.startswith("molecule/controller/") for name in files)
+    named, wrapped = set(), set()
+    for where in files:
+        text = (REPO / where).read_bytes().decode("utf-8", errors="replace")
+        named |= {(where, each) for each in PTH.findall(text)}
+        wrapped |= {(where, word) for word in STANDS_IN if word in text}
+    assert named == PATH_ALONE and wrapped == LOOKED_FOR

@@ -31,9 +31,11 @@ from claude_vm.control.job import (
     github_app,
     github_manifest,
     images,
+    opening,
     prove,
     signin,
     status_read,
+    tailscale,
     units,
     verbs,
 )
@@ -209,6 +211,19 @@ class Context:
         except layer.Unread as unread:
             raise Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
 
+    def layers(self, host: str | None) -> overrides.Layers:
+        """The three layers a run against host reads (overrides.Layers) from the fleet's layer and the controller's own
+        rows the service handed: what a run's reads of the fleet's settings files take in the job's home (paths.Handed,
+        card L58); overrides.Refused where it handed no layer or either cannot be read."""
+        from claude_vm.fleet import overrides as files
+
+        if self._job.layer is None:
+            raise files.Refused("The service handed the job no fleet's settings.")
+        try:
+            return layer.layers(self._job.layer, host, controller=self._job.controller)
+        except layer.Unread as unread:
+            raise files.Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
+
     @property
     def files(self) -> Mapping[str, Any] | None:
         """The fleet's record and its hosts' files the service handed the job (control/layer.py's files), a host opened
@@ -278,8 +293,8 @@ class Context:
         return str(said.get("keyed") or "")
 
     async def unfile(self, host: str) -> bool:
-        """host, a VM's identity, taken out of the hosts the fleet key signs for through the relay, where the grant's
-        kind may take one out: whether it was filed."""
+        """host, a VM's identity (or a proof's own listed machine's), taken out of the hosts the fleet key signs for
+        through the relay, where the grant's kind may take one out: whether it was filed."""
         said = await self._job.granted().ask("host.unfile", {"host": host})
         return said.get("unfiled") is True
 
@@ -348,13 +363,16 @@ class Context:
         if run not in self._job.runs:
             self._job.runs.append(run)
 
-    async def exported(self) -> str:
-        """The key holder's store as its document, ciphertext alone, where the grant's kind allows (store.export)."""
+    async def exported(self) -> tuple[str, dict[str, str]]:
+        """The key holder's store as its document, ciphertext alone, and the public host key it files under each VM's
+        identity, where the grant's kind allows (store.export)."""
         said = await self._job.granted().ask("store.export", {})
-        document = said.get("store")
+        document, hosts = said.get("store"), said.get("hosts")
         if not isinstance(document, str):
             raise Refused("The key holder answered no store.")
-        return document
+        if not isinstance(hosts, dict) or not all(isinstance(each, str) for each in (*hosts, *hosts.values())):
+            raise Refused("The key holder answered no host keys of the fleet's VMs.")
+        return document, hosts
 
     async def fleet_opted(self) -> bool:
         """The fleet's github_app as the service reads it now (api.FLEET_OPTED, asked on its API's socket as the job's
@@ -1019,6 +1037,11 @@ class Reach(Protocol):
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[images.Opened]: ...
 
+    def home(self, ctx: Context) -> Any:
+        """The fleet's home of the job's own, whose machines.yml a deploy's names are held to before its host is opened
+        (opening.home)."""
+        ...
+
     async def opened(self, ctx: Context, host: str, words: Sequence[str]) -> images.Opened:
         """host opened for one run of a verb (control/job/verbs.py), as a computer opens it for a run with the run's
         --set words (words), its secrets the job's grant's, and the engine's run it works under, whose events the kind
@@ -1029,9 +1052,9 @@ class Reach(Protocol):
 def works(reach: Reach | None = None) -> Mapping[str, Work]:
     """Each kind of job's work by its method, each reaching its machines and hosts through reach, the one reach every
     kind shares; with none, the sign-ins', the renewal's and the mint's machines reached at their places by their
-    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the images' kinds'
-    hosts opened from what the service handed the job (opening.Fleet), and each other kind its own defaults: deploy and
-    destroy refuse (verbs.unopened) until cards L46q and L46r switch them on (§16.11)."""
+    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the images' and a
+    deploy's hosts opened from what the service handed (opening.Fleet), the deploy's opt-in asked as it runs
+    (github.opted_now), and each other kind its own defaults: destroy refuses (verbs.unopened) until card L46r."""
     if reach is None:
         found, fleet = Machines(), Fleet()
 
@@ -1050,11 +1073,13 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.BUILD_IMAGES: images.Build(hosts=fleet.hosts),
                 names.COLLECT_IMAGES: images.Collect(hosts=fleet.hosts),
                 names.EXPORT_BACKUP: backup.work,
-                names.DEPLOY: verbs.Deploy(),
+                names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
                 names.DESTROY: verbs.Destroy(),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
                 names.SCAN_MACHINE: prove.scan,
                 names.PROVE_MACHINE: prove.Prove(),
+                names.START_TAILSCALE: tailscale.Web(machine=found.machine, opened=fleet.opened, starts=True),
+                names.CHECK_TAILSCALE: tailscale.Web(machine=found.machine, opened=fleet.opened, starts=False),
             }
         )
 
@@ -1073,11 +1098,13 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
             names.EXPORT_BACKUP: backup.work,
-            names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
+            names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted, homed=reach.home),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
             names.TAKE_MACHINE: taking.Take(machine=reach.machine),
             names.SCAN_MACHINE: prove.scan,
             names.PROVE_MACHINE: prove.Prove(),
+            names.START_TAILSCALE: tailscale.Web(machine=reach.machine, opened=reach.opened, starts=True),
+            names.CHECK_TAILSCALE: tailscale.Web(machine=reach.machine, opened=reach.opened, starts=False),
         }
     )
 

@@ -7,6 +7,7 @@ reader, bytes in and the members by name out, writing nothing; `export` is the h
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -38,6 +39,8 @@ SERVICE_STORE = "service.sqlite.gz"
 KEYS_STORE = "keys.json"
 AUDIT_HEAD = "audit.json"
 CONTROLLER_TOP = (MANIFEST, SERVICE_STORE, KEYS_STORE, AUDIT_HEAD)
+VM_HOST_KEYS = "vm_host_keys"  # §16.11
+CONTROLLER_KEPT = (*CONTROLLER_TOP, VM_HOST_KEYS)
 HOST_FILES = (hosts.HOST_FILE, overrides.SETTINGS, hosts.ANCHOR, hosts.STAGED)
 HOST_MEMBER = re.compile(
     rf"{overrides.HOSTS}/(?:{patterns.PATTERNS['current_host'].text})/(?:{'|'.join(map(re.escape, HOST_FILES))})"
@@ -165,6 +168,13 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
         for name in HOST_FILES:
             found[f"{overrides.HOSTS}/{host}/{name}"] = _file(folder / overrides.HOSTS / host / name)
     return {name: data for name, data in found.items() if data is not None}
+
+
+def listed_digest(where: paths.Home) -> str:
+    """The SHA-256 of the fleet's machines.yml as an export carries it (_file), in hex; "" where there is none, Refused
+    where an export would refuse it (review 663's M7)."""
+    found = _file(paths.fleet_dir(where) / machines.FILE)
+    return "" if found is None else hashlib.sha256(found).hexdigest()
 
 
 def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tuple[bytes, tuple[str, ...]]:
@@ -451,7 +461,7 @@ def _entry(header: bytes) -> tuple[str, int]:
         raise Refused(f"error: the export holds {said_name}, a link, which an export never holds: nothing is read")
     if kind not in (b"0", b"\x00"):
         raise Refused(f"error: the export holds {said_name}, which is no plain file: nothing is read")
-    if whole not in TOP and whole not in CONTROLLER_TOP and HOST_MEMBER.fullmatch(whole) is None:
+    if whole not in TOP and whole not in CONTROLLER_KEPT and HOST_MEMBER.fullmatch(whole) is None:
         raise Refused(f"error: the export holds {said_name}, which an export never carries: nothing is read")
     size = _octal(header[124:136])
     if size is None or size > (MOST_PACKED if whole == SERVICE_STORE else MOST_MEMBER):
@@ -482,6 +492,40 @@ def _members(plain: bytes) -> dict[str, bytes]:
     return found
 
 
+def vm_host_keys_member(hosts: Mapping[str, str]) -> bytes:
+    """hosts, each VM's public host key "<type> <base64>" by its identity, as VM_HOST_KEYS holds them: one known-hosts
+    line each, in the identities' order. ValueError where an identity or a key is of no such form."""
+    from claude_vm import checks
+    from claude_vm.ssh import hostkeys
+
+    lines = []
+    for identity, key in sorted(hosts.items()):
+        if not checks.HOST_KEY_ALIAS_RE.fullmatch(identity) or hostkeys.parse(key).text != key:
+            raise ValueError("a VM's host key is filed by its identity alone, as one key's type and base64")
+        lines.append(f"{identity} {key}\n")
+    return "".join(lines).encode()
+
+
+def vm_host_keys(members: Mapping[str, bytes]) -> dict[str, str]:
+    """Each VM's public host key "<type> <base64>" by its identity, as members' VM_HOST_KEYS holds them: {} where
+    the export holds none (one written before it carried them). Refused where a line is not one vm_host_keys_member
+    writes or names an identity twice."""
+    from claude_vm import checks
+    from claude_vm.ssh import hostkeys
+
+    found: dict[str, str] = {}
+    for line in members.get(VM_HOST_KEYS, b"").decode("utf-8", "replace").splitlines():
+        identity, _, key = line.partition(" ")
+        try:
+            held = hostkeys.parse(key).text
+        except ValueError:
+            held = None
+        if held != key or not checks.HOST_KEY_ALIAS_RE.fullmatch(identity) or identity in found:
+            raise Refused(f"error: the export's {VM_HOST_KEYS} holds a line that is no VM's host key: nothing is read")
+        found[identity] = key
+    return found
+
+
 def manifest_of(members: Mapping[str, bytes]) -> dict[str, object]:
     """The manifest members hold, as JSON's object; {} where there is none or it is no object."""
     try:
@@ -496,13 +540,13 @@ def _held(members: Mapping[str, bytes]) -> None:
     manifest is none this program reads."""
     manifest = manifest_of(members)
     mode = manifest.get("mode", MODE)
-    needed, other = (CONTROLLER_TOP, TOP[1:]) if mode == CONTROLLER else (NEEDED, CONTROLLER_TOP[1:])
+    needed, other = (CONTROLLER_TOP, TOP[1:]) if mode == CONTROLLER else (NEEDED, CONTROLLER_KEPT[1:])
     missing = [name for name in needed if name not in members]
     if missing:
         raise Refused(f"error: the export lacks {', '.join(missing)}, which every export holds: nothing is read")
     if mode not in (MODE, CONTROLLER):
         raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")
-    crossed = [name for name in members if name in other or (mode == CONTROLLER and name not in CONTROLLER_TOP)]
+    crossed = [name for name in members if name in other or (mode == CONTROLLER and name not in CONTROLLER_KEPT)]
     if crossed:
         said_name = one_line(crossed[0], NAME_SAID)
         raise Refused(

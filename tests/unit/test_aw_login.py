@@ -395,6 +395,51 @@ def test_a_login_the_machine_answered_and_let_no_key_in_is_said_in_the_product_s
         assert reached == [] and "Permission denied" not in failed["id-a"], failed
 
 
+def test_a_machine_opted_in_to_aw_auto_is_reached_as_it_too_and_its_acts_as_root_go_as_it(job, monkeypatch) -> None:
+    """Card L55 (the coordinator's Note from L20d): on a machine machines.yml opts in, login reaches aw-auto beside the
+    person's account, and its acts as root (Tailscale's sign-in among them, layer 2's root) go as aw-auto, never
+    through the person's sudo; a machine that does not opt in keeps its own; aw-auto letting in no key fails the
+    machine, said as aw-auto's with the deploy that makes it (review 682's M2)."""
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    host = SimpleNamespace(host_flag="", environ={}, password=None)
+    a = fleet.Target("vm", "a", "id-a", "pve", "pve", 9001, "dev", "203.0.113.20", None, True)
+    opted = dataclasses.replace(a, name="b", identity="id-b", automation="aw-auto")
+    asked: list[str] = []
+
+    async def targets(found):
+        at = {"control_dir": Path("/x"), "known_hosts": Path("/k")}
+        made = [dict(address=each.address, account=each.user, **at) for each in found]
+        return [
+            runner.Target(identity=runner.listed_identity(each.name), **one)
+            for each, one in zip(found, made, strict=True)
+        ]
+
+    async def ensure(reached):
+        asked.append(reached.account)
+        shut = reached.account == "aw-auto" and reached.identity == runner.listed_identity("c")
+        return connections.Master(False, False, "Permission denied (publickey).") if shut else None
+
+    async def answered(*_):
+        return runner.Done(0, (), "")
+
+    monkeypatch.setattr(runner, "run", answered)
+    monkeypatch.setattr(login, "settings_of", lambda *_: {})
+    reaching = SimpleNamespace(ready=_ready, targets=targets, ensure=ensure)
+    reached, failed = asyncio.run(login.reach(run, host, reaching, [a, opted], "tailscale", "tailscale"))
+    assert failed == {} and [(each[1].account, getattr(each[2], "account", None)) for each in reached] == [
+        ("dev", None),
+        ("dev", "aw-auto"),
+    ]
+    made = login.targets(run, host, reached, False)  # type: ignore[arg-type]
+    assert [each.ctx.root for each in made] == [None, reached[1][2]]
+    shut = dataclasses.replace(opted, name="c", identity="id-c")
+    reached, failed = asyncio.run(login.reach(run, host, reaching, [shut], "tailscale", "tailscale"))
+    assert reached == [] and list(failed) == ["id-c"] and asked[-2:] == ["dev", "aw-auto"]
+    told = failed["id-c"]
+    assert told.startswith("c was not signed in: aw-auto, the account machines.yml opts it into, answered and let")
+    assert "though dev did: aw deploy c makes aw-auto with the keys" in told and "add your key" not in told
+
+
 def _reaching(monkeypatch, provider) -> None:
     """login's queue with provider alone, every machine reached."""
 

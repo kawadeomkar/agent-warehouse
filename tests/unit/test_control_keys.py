@@ -224,9 +224,35 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": True,
-        "unfile": False,
+        "unfile": True,
         "handed": False,
         "hosted": False,
+        "facts": False,
+    },
+    "tailscale.start": {
+        "get": ["hop_key", "token"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": True,
+        "facts": False,
+    },
+    "tailscale.check": {
+        "get": ["hop_key", "token"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": True,
         "facts": False,
     },
     "credentials.renew": {
@@ -531,6 +557,8 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
     holder = _holder(folder)
     sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "refused": [], "grants": 0}
+    assert holder.store is not None
+    sealed["exported"] = store.handed(holder.store.exported(), {})
     assert await _ok(holder, SERVICE, "status") == sealed
     assert await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token") == {}
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
@@ -1765,4 +1793,54 @@ async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leav
         "slots": ["passphrase"],
         "refused": [],
         "grants": 0,
+        "exported": store.handed(holder.store.exported(), {}),
     }
+
+
+@pytest.mark.anyio
+async def test_an_export_s_grant_is_told_each_vm_s_public_host_key_filed_beside_the_store(tmp_path: Path) -> None:
+    """Card L62: store.export answers, beside the store's document, the public host key filed under each VM's identity
+    (relay.filed_keys), so that the export carries the keys of the VMs the controller made; a line under no VM's
+    identity, a comment and an identity with two keys are left out; a holder with no agent loaded answers none."""
+    from test_control_backup import host_key
+
+    from claude_vm.control.keys.relay import Agent
+
+    known = tmp_path / "known_hosts"
+    one, two = host_key(1), host_key(2)
+    known.write_text(f"{FILED_A} {one}\n# {FILED_B} {one}\nlab {two}\n{FILED_B} {one}\n{FILED_B} {two}\n")
+    holder = _unsealed(tmp_path / "keys", agent=Agent(known, tmp_path / "agent"))
+    peer = await _redeemed(holder, kind=names.EXPORT_BACKUP)
+    said = await _ok(holder, peer, "store.export")
+    assert said == {"store": holder.store.exported(), "hosts": {FILED_A: one}}  # type: ignore[union-attr]
+    alone = _unsealed(tmp_path / "alone")
+    assert (await _ok(alone, await _redeemed(alone, kind=names.EXPORT_BACKUP), "store.export"))["hosts"] == {}
+
+
+@pytest.mark.anyio
+async def test_the_hold_s_digest_is_the_hand_back_s_and_changes_with_a_host_key_filed_after_it(tmp_path: Path) -> None:
+    """Review 673's M2: status's exported, the digest the retire's hold answers, is the digest of the store's document
+    and the host keys filed beside it, the same an export's archive gives (KEYS_STORE and VM_HOST_KEYS read back); a
+    VM a drained job made after the export, its key filed then, changes it, so the retire exports again. A known-hosts
+    file that cannot be read gives no digest, the status answered all the same (review 681's L1)."""
+    from test_control_backup import host_key
+
+    from claude_vm.control.job import backup
+    from claude_vm.control.keys.relay import Agent
+    from claude_vm.fleet import export
+
+    known = tmp_path / "known_hosts"
+    known.write_text(f"{FILED_A} {host_key(1)}\n")
+    holder = _unsealed(tmp_path / "keys", agent=Agent(known, tmp_path / "agent"))
+    said = await _ok(holder, await _redeemed(holder, kind=names.EXPORT_BACKUP), "store.export")
+    members = export._members(backup.archive(export.packed(b"s" * 64), said["store"], {"seq": 0}, 0.0, said["hosts"]))
+    before = (await _ok(holder, SERVICE, "status"))["exported"]
+    with known.open("a") as filed:
+        filed.write(f"{FILED_B} {host_key(2)}\n")
+    after = (await _ok(holder, SERVICE, "status"))["exported"]
+    assert before == store.handed(members[export.KEYS_STORE], export.vm_host_keys(members))
+    assert after != before and before != store.digest(said["store"])
+    known.rename(tmp_path / "kept_hosts")
+    known.symlink_to(tmp_path / "kept_hosts")
+    linked = await _ok(holder, SERVICE, "status")
+    assert linked["exported"] is None and linked["made"] is True

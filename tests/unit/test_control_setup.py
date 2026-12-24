@@ -713,6 +713,33 @@ async def test_the_service_s_list_reads_the_key_holder_s_names_the_settings_and_
 
 
 @pytest.mark.anyio
+async def test_an_answer_that_would_take_a_secret_out_is_refused_while_a_retire_holds_the_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 681's L4: the retire has taken the store's digest, so while held an answer that leaves a task's secret
+    way is refused controller.held, kept nowhere and removing nothing; one that removes no secret is kept."""
+    removed: list[str] = []
+
+    async def remove(self: holder.Holder, name: str) -> None:
+        removed.append(name)
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    monkeypatch.setattr(holder.Holder, "remove", remove)
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        held = "INSERT INTO settings (name, value, changed_at) VALUES ('retire.held', 'phone1', 0)"
+        await opened.write(lambda connection: connection.execute(held))
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"), clock=lambda: NOW)
+        made = main.parts(opened, trail, NAME, "3.1.0", folder=tmp_path)
+        caller = api.Caller(frozenset({setup.ANSWER}), device="phone1")
+        each = await made.api.dispatch(api.Request(setup.ANSWER, {"task": "claude", "way": "each"}), caller)
+        signin = await made.api.dispatch(api.Request(setup.ANSWER, {"task": "github", "way": "signin"}), caller)
+        kept = await opened.read(lambda connection: connection.execute("SELECT name FROM settings").fetchall())
+        await trail.aclose()
+    assert each["error"]["data"]["code"] == "controller.held" and removed == []  # type: ignore[index]
+    assert "result" in signin and ("setup.claude",) not in kept
+
+
+@pytest.mark.anyio
 async def test_the_key_holder_s_names_are_read_from_its_status_never_a_value_and_none_while_it_is_sealed() -> None:
     said = [
         {"sealed": False, "secrets": {GITHUB_LOGIN: 3, setup.API_KEY: 1}, "refused": [GITHUB_LOGIN]},

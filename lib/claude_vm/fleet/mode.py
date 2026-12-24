@@ -38,6 +38,11 @@ HEAD = "this computer's record of the fleet ({file}) names {held}, where the poo
 IMPORT = "bring in a current export of the fleet over this record with the add-on's import"
 WAY = f", or {IMPORT}"
 ELSEWHERE = f"where the control VM was retired at another computer, {IMPORT}"
+RETIRED_COPY = (
+    "error: the pool's mark names the control VM {mark}, which this computer's record ({file}) keeps as retired:"
+    " nothing is copied into it; where its retire stopped before the mark, control --retire run again at this computer"
+    " finishes it, and where it finished, the mark was set back by hand and is to name none again"
+)
 NAMED = (
     "error: the pool's mark names no control VM, where this computer's record ({file}) names the control VM {record}:"
     " nothing is copied over it, since a hand-over names the mark before the record and a retire the record before"
@@ -49,6 +54,9 @@ BEHIND = {
     "changed": HEAD + " behind the pool; where the change of control VM stopped half way, make it again" + WAY,
     "retiring": HEAD + " ahead of the pool, whose mark is behind it: the retire of that control VM stopped between the"
     " two, and control --retire run again at this computer finishes it",
+    "retired_mark": HEAD + " ahead of the pool, whose mark names a control VM it keeps as retired: where that retire"
+    " stopped before the mark, control --retire run again at this computer finishes it; where it finished, the mark was"
+    " set back by hand and is to name none again",
 }
 
 # §16.11
@@ -86,7 +94,7 @@ def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRec
     if retire is not None and mark.controller != marks.NONE:
         raise Refused(RETIRING.format(mark=mark.controller, file=records.FILE, retiring=retire.controller))
     if marks.retires(record, mark.controller):
-        raise Refused(RETIRING.format(mark=mark.controller, file=records.FILE, retiring=mark.controller))
+        raise Refused(RETIRED_COPY.format(mark=mark.controller, file=records.FILE))
     if mark.controller == marks.NONE:
         raise Refused(NAMED.format(file=records.FILE, record=record.controller))
     handing = record.handing_over
@@ -112,7 +120,8 @@ def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
     if mark.fleet != record.fleet or mark.controller == record.controller:
         return None
     if marks.retires(record, mark.controller):
-        case, held, marked = "retiring", "no control VM", f"the control VM {mark.controller}"
+        case = "retired_mark" if marks.kept_retired(record, mark.controller) else "retiring"
+        held, marked = "no control VM", f"the control VM {mark.controller}"
     elif record.controller == marks.NONE:
         case, held, marked = "added", "no control VM", f"the control VM {mark.controller}"
     elif mark.controller == marks.NONE:

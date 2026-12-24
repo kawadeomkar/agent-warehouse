@@ -218,8 +218,11 @@ def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:
     if isinstance(vms, str):
         raise TypeError("vms is the fleet's VMs' names, never one string")
     path = paths.fleet_dir(home) / FILE
+    handed = home.handed
+    if handed is not None and handed.unlisted:
+        raise Refused(handed.unlisted)
     try:
-        raw, lines = overrides.literals(path, WHAT)
+        raw, lines = overrides.literals(path, WHAT, text=None if handed is None else handed.machines)
     except overrides.Refused as error:
         raise Refused(str(error)) from None
     taken = {vm.lower() for vm in vms}

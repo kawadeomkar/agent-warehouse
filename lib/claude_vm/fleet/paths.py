@@ -31,9 +31,10 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 # The one variable that moves the home, the state folder and the key file with it. Every test sets it to a directory
 # of its own (tests/unit/conftest.py), and the harness passes it on to every run it starts.
@@ -88,6 +89,20 @@ class Refused(ValueError):
 
 
 @dataclass(frozen=True)
+class Handed:
+    """What a job at a controller is handed in place of the fleet's files its home does not hold (card L58):
+    machines.yml's text ("" for none) or why the service could not read it (unlisted), the managed SSH config's text
+    ("" for none), and the layers a run against a host reads (overrides.Layers, by the host's name), each read in place
+    of a file; unread, each host whose files the service could not read, which the job's home therefore lacks."""
+
+    machines: str
+    unlisted: str
+    aliases: str
+    layers: Callable[[str | None], Any]
+    unread: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Home:
     """The fleet's home and what is derived from it.
 
@@ -101,6 +116,8 @@ class Home:
     key_file: Path
     how: str
     pointer: Path | None = None
+    # §16.11
+    handed: Handed | None = None
 
 
 def _user_home(environ: Mapping[str, str]) -> Path:

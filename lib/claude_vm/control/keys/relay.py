@@ -132,6 +132,16 @@ def file(path: Path, host: str, key: str) -> bool:
     return True
 
 
+def filed_keys(path: Path) -> dict[str, str]:
+    """Each VM's identity the known-hosts file at path (_read) files one key under, with that key, "<type> <base64>",
+    in the identities' order: the public host keys a controller's export carries (fleet/export.py's VM_HOST_KEYS)."""
+    from claude_vm.ssh import hostkeys
+
+    data = _read(path)
+    found = {host: hostkeys.keys_in(data, host) for host in sorted(_filed(data))}
+    return {host: keys[0].text for host, keys in found.items() if len(keys) == 1}
+
+
 def kept(path: Path, host: str) -> str | None:
     """The key filed under host, a VM's identity or a listed machine's, in the known-hosts file at path (_read),
     "<type> <base64>": None where none is. ValueError for a host of no such form."""

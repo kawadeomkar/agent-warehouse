@@ -676,16 +676,28 @@ def _raw(
     return data, lines
 
 
-def literals(path: Path, what: tuple[str, str] = SETTING) -> tuple[dict[object, object], dict[tuple[str, ...], int]]:
+def literals(
+    path: Path, what: tuple[str, str] = SETTING, *, text: str | None = None
+) -> tuple[dict[object, object], dict[tuple[str, ...], int]]:
     """A file of literals the fleet keeps, as a plain mapping, with the line each key is on by the keys that lead to
-    it: the one reader of such a file, the three files of overrides and a host's host.yml (fleet/hosts.py) alike. Empty
-    where the file is not there. Refused, by its path and line, where it holds more than MOST bytes, is not UTF-8,
-    holds an expression anywhere, or is no mapping of literals: an anchor, an alias, a merge, a key given twice or a
-    second document among it. what names one of what the file holds and all of them, as a refusal says them."""
-    data = _bytes(path, what)
+    it: the one reader of such a file, the three files of overrides and a host's host.yml (fleet/hosts.py) alike, or of
+    text, given, the file's handed to a job ("" for none). Empty where there is none. Refused, by its path and line,
+    past MOST bytes, not UTF-8, with an expression anywhere, or no mapping of literals: an anchor, an alias, a merge, a
+    key given twice or a second document. what names one of what the file holds and all of them, as a refusal says."""
+    data = _bytes(path, what) if text is None else text.encode("utf-8") or None
     if data is None:
         return {}, {}
+    if len(data) > MOST:
+        many = what[1]
+        raise Refused(f"{path} holds more than a file of {many} does ({MOST} bytes at most): the {many} are not known")
     return _raw(_text(data, path, what), path, what)
+
+
+def text_of(path: Path, what: tuple[str, str] = SETTING) -> str:
+    """The text of a file of literals the fleet keeps, read as literals reads it, "" where it is not there: what the
+    service hands a job in its place (paths.Handed). Refused as literals refuses its bytes."""
+    data = _bytes(path, what)
+    return "" if data is None else _text(data, path, what)
 
 
 def _text(data: bytes, path: Path, what: tuple[str, str] = SETTING) -> str:
@@ -911,6 +923,8 @@ def files(home: paths.Home, host: str | None) -> tuple[Path, Path | None, Path]:
 def read(home: paths.Home, host: str | None, *, environ: Mapping[str, str] | None = None) -> Layers:
     """The three layers of overrides a host's run reads, each file held whole: a file that is not there is empty, and
     one that holds what it may not is refused, by its path and line, before anything is used."""
+    if home.handed is not None:
+        return home.handed.layers(host)
     env = os.environ if environ is None else environ
     fleet, own, client = files(home, host)
     return Layers(

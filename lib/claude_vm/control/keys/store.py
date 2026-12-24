@@ -322,6 +322,21 @@ def _document(recipient: str | None, slots: Mapping[str, str], kept: Mapping[str
     return json.dumps(document, indent=1) + "\n"
 
 
+def handed(document: str | bytes, hosts: Mapping[str, str]) -> str:
+    """The digest of a hand-back as the retire's hold compares it (§16.11, review 673's M2): the store's document's
+    and each VM's public host key filed beside it by identity, as fleet/export.py's VM_HOST_KEYS lines them, so that a
+    key filed while the hold drains changes it."""
+    filed = "".join(f"{identity} {key}\n" for identity, key in sorted(hosts.items()))
+    return hashlib.sha256(f"{digest(document)}\n{filed}".encode()).hexdigest()
+
+
+def digest(document: str | bytes) -> str:
+    """The SHA-256 of document, a store's document as Store.exported gives it (or its bytes as an export carries it),
+    in hex: the store's part of the hand-back's digest (handed) the retire's hold compares (§16.11)."""
+    data = document.encode() if isinstance(document, str) else document
+    return hashlib.sha256(data).hexdigest()
+
+
 def exported_document(data: bytes) -> tuple[dict[str, str], dict[str, Kept]]:
     """The slots and secrets of data, a store's document as Store.exported gives it, with no recipient; Unreadable where
     it is not one this code wrote."""

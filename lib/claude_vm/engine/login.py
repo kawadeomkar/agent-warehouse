@@ -43,6 +43,11 @@ SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED = "signed in", "skipped", "faile
 ENDS = (SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED)
 UNREACHED = "{name} could not be reached, so it was not signed in: {why} {line} signs it in later."
 NOT_LET_IN = "{name} was not signed in: {why} {line} signs it in later."
+AUTO_NOT_LET_IN = (
+    "{name} was not signed in: {user}, the account machines.yml opts it into, answered and let in no key this"
+    " computer's ssh offered it, though {person} did: {deploy} makes {user} with the keys vm_ssh_public_keys lists,"
+    " then {line} signs it in."
+)
 STOPPED_VM = "{name} is stopped, so it was not signed in: {line} starts it and configures it, then {login} signs it in."
 RUNS_UNREAD = "{name} was not signed in: {why}; {login} tries it again."
 UNNAMED = "{name} was not reached, since a machine is reached by its name."
@@ -338,11 +343,11 @@ def _again(name: str, only: str | None, host_flag: str) -> Line:
 
 async def reach(
     run: Context, host: fleet.Host, route: routes.Route, found: Sequence[fleet.Target], only: str | None, matter: str
-) -> tuple[list[tuple[fleet.Target, runner.Target]], dict[str, str]]:
-    """Each of found reached at once, `true` answered over its connection: those reached, with their runner Target,
-    and the sentence of each that was not (stopped, its state unread, no address, refused by the route, or no answer),
-    by key, said under matter with NEXT STEPS's line; one with no name said by its target.said and passed.
-    routes.Unusable is the run's stop."""
+) -> tuple[list[tuple[fleet.Target, runner.Target, runner.Target | None]], dict[str, str]]:
+    """Each of found reached at once, `true` answered, one that opts in to aw-auto as it too (its acts as root then
+    go as it, card L55): those reached, their runner Targets (aw-auto's last, else None), and the sentence of each that
+    was not (stopped, its state unread, no address, refused by the route, or no answer), by key, said under matter
+    with NEXT STEPS's line; one with no name said by its target.said and passed. routes.Unusable stops the run."""
     import asyncio
 
     failed: dict[str, str] = {}
@@ -380,16 +385,19 @@ async def reach(
             failed[target.identity] = sentence
         else:
             running.append(target)
-    made: list[tuple[fleet.Target, runner.Target]] = []
+    made: list[tuple[fleet.Target, runner.Target, runner.Target | None]] = []
     for target in running:
         try:
             [reached] = await route.targets([target])
+            root = None
+            if target.automation:
+                [root] = await route.targets([dataclasses.replace(target, user=target.automation)])
         except routes.Unusable:
             raise
         except routes.Refused as refused:
             unreached(target, refused.sentence)
             continue
-        made.append((target, reached))
+        made.append((target, reached, root))
 
     async def one(target: fleet.Target, reached: runner.Target) -> str:
         master = await route.ensure(reached)
@@ -400,30 +408,48 @@ async def reach(
             return ""
         return getattr(result, "said", "") or "it did not answer"
 
-    whys = await asyncio.gather(*(one(target, reached) for target, reached in made))
-    kept: list[tuple[fleet.Target, runner.Target]] = []
-    for (target, reached), why in zip(made, whys, strict=True):
-        if why:
-            unreached(target, why)
+    async def both(target: fleet.Target, reached: runner.Target, root: runner.Target | None) -> tuple[str, bool]:
+        why = await one(target, reached)
+        return (why, False) if why or root is None else (await one(target, root), True)
+
+    def unauto(target: fleet.Target) -> None:
+        flag = flag_of(host, target)
+        line, deploy = _again(target.name, only, flag), Line("deploy", {"names": [target.name]}, host_flag=flag)
+        values = {"name": target.name, "user": target.automation, "person": target.user, "deploy": deploy, "line": line}
+        sentence = said(AUTO_NOT_LET_IN, values)
+        report.say(run, target.identity, matter, sentence, _line(deploy))
+        failed[target.identity] = sentence
+
+    whys = await asyncio.gather(*(both(*each) for each in made))
+    kept: list[tuple[fleet.Target, runner.Target, runner.Target | None]] = []
+    for each, (why, auto) in zip(made, whys, strict=True):
+        if auto and runner.key_refused(why):
+            unauto(each[0])
+        elif why:
+            unreached(each[0], why)
         else:
-            kept.append((target, reached))
+            kept.append(each)
     return kept, failed
 
 
 def targets(
-    run: Context, host: fleet.Host, reached: Sequence[tuple[fleet.Target, runner.Target]], attended: bool
+    run: Context,
+    host: fleet.Host,
+    reached: Sequence[tuple[fleet.Target, runner.Target, runner.Target | None]],
+    attended: bool,
 ) -> list[Target]:
     """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of: the
     host's for a VM, configure.listed_settings for a listed machine), no sign-in following, as its account, its sudo
-    the machine's own, asking the run's password where it must."""
+    the machine's own, asking the run's password where it must; its acts as root as aw-auto where it opts in."""
     made = []
-    for target, runner_target in reached:
+    for target, runner_target, root in reached:
         own = listed_settings(host, target) if target.kind == fleet.MACHINE else None
         settings = {**settings_of(host, target, own), "claude_code_sign_in_follows": False}
         password = remote.Password(lambda: host.password)
         ctx = step.Context(
             run.job, runner_target, target.identity, settings, dict(host.environ), run.cancelled, None, SUDO, password
         )
+        ctx = dataclasses.replace(ctx, root=root) if root is not None else ctx
         made.append(Target(target.name, target.identity, ctx, run, flag_of(host, target), target, attended))
     return made
 
