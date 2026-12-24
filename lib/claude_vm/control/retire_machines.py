@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator, Callable, Collection, Mapping, Seque
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Final, Protocol
 
+from ..fleet.mode import way_off
 from ..guest import account, bundle, keylines, marker, remote
 from ..guest import keys as ssh_keys
 from ..schema import printer
@@ -79,12 +80,6 @@ UNJOINED_HELD: Final = (
     + ENTRY
     + ", and {retire} run again takes {them} as yours ({deploy} files {their} host key here where this computer holds"
     " none)"
-)
-JOINED_WAY: Final = (
-    "{name} is listed by the controller's machines.yml alone, not by yours: list it in machines.yml here, copying its"
-    " entry from machines.yml in the fleet's folder at the computer that adopted it, and run {retire} again, and it is"
-    " yours from then on; taking it out of machines.yml then takes it off the retire's list, a line of the retired"
-    " controller's key it may still hold left there."
 )
 JOINED_UNREAD: Final = (
     "error: the controller's machines.yml the export carries is not read ({why}): nothing was recorded, and no run"
@@ -270,12 +265,6 @@ def seen(read: marker.Absent | marker.Fields | marker.Unreadable) -> str:
 
 def _filled(sentence: str, **values: object) -> str:
     return printer.said(sentence, {"retire": RETIRE, **values})
-
-
-def way_off(name: str) -> str:
-    """The way off the retire's list of name, a machine the controller's machines.yml alone lists (JOINED_WAY, review
-    746's H2)."""
-    return _filled(JOINED_WAY, name=name)
 
 
 async def judged(

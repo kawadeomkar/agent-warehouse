@@ -1651,9 +1651,12 @@ change to it alone takes the import again (`retire._changed`: review 746's L5). 
 retire's (`retire_run.Here._listed_machines`, `take_over._split`), and once this computer's `machines.yml` lists it,
 it is this computer's for good (`retire.MINE` in `retire.json`): taken out again, the retire takes it off the list as
 `GONE` (review 746's H2). Until then each sentence that keeps it on the list (not reached, another's marker, a line
-left) names that way off (`retire_machines.JOINED_WAY`). `aw status` says the machines still on the list that this
-computer's `machines.yml` lists (`status_pool.Listed`, `mode.left`), not yet one only the export's lists (review 746's
-L2: a card of its own). The take-over judges the machines
+left) names that way off (`mode.JOINED_WAY`, in the base beside `retire.json`'s two keys, `mode.JOINED` and
+`mode.MINE`, since status imports nothing of `control/`). `aw status` says every machine still on the list in the
+retire's one line, this computer's `machines.yml`'s and the export's (`status_inputs.listed` reads `retire.json`'s
+`JOINED` of the retire under way, its controller's alone), and that way off for each one only the export's lists and
+`MINE` does not name (`status_pool.Listed`, `mode.left`, `mode.joined`: card L98b, review 746's L2). The take-over
+judges the machines
 after the typed ID in its own words (`judged`'s `TAKING`) and lists them in its record with no rekey
 (`take_over.Taken.adopted`), counting and naming them apart from the VMs it keys, and `aw control --retire` finishes
 them as above (`tests/unit/test_control_retire_machines.py`).

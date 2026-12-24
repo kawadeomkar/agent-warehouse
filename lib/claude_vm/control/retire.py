@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from ..fleet import mark as marks
+from ..fleet import mode
 from ..fleet import record as records
 from ..guest import keys as ssh_keys
 from ..schema import printer
@@ -43,11 +44,11 @@ PROVED: Final = "proved"
 GONE_: Final = "gone"
 UNREACHED_: Final = "unreached"
 ADOPTED: Final = "machines"
-JOINED: Final = "joined"
-MINE: Final = "joined_listed"
+JOINED: Final = mode.JOINED
+MINE: Final = mode.MINE
 PASSED: Final = "passed"
 WORD: Final = "untold"
-RETIRE: Final = Line("control", {"retire": True}, host_flag="")
+RETIRE: Final = mode.RETIRE
 UNRECORDED: Final = "error: {file} is not there: there is no fleet's record here, so no controller to retire"
 HANDING: Final = (
     "error: {file} is handing the fleet over to the controller {controller}: control run again finishes the hand-over"

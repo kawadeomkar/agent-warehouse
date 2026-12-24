@@ -632,6 +632,39 @@ def _status_says(world: World, names: str) -> None:
     assert [each["text"] for each in said] == [mode.LEFT.format(controller=CONTROLLER, names=names)], said
 
 
+def test_status_names_a_machine_only_the_export_lists_while_the_retire_holds_it_with_its_way_off(tmp_path) -> None:
+    """Card L98b (review 746's L2): while the record's retire holds j, which the export's machines.yml alone lists
+    (retire.JOINED), status names it with m in the retire's line and says its way off (JOINED_WAY); listed here, or this
+    computer's since (retire.MINE), it is named once with no way off; the retire.json of another controller's retire,
+    or no retire, names it not."""
+    from claude_vm.cli import status_inputs
+
+    world = World(_home(tmp_path, _retiring("m", "j")))
+    _client(world.home)
+    retire._keep(world.home, CONTROLLER, **{retire.JOINED: JOINED_LIST})
+    listing = paths.fleet_dir(world.home) / "machines.yml"
+
+    def said(text: str) -> list[str]:
+        listing.write_text(text)
+        ours = records.read(world.home)
+        given = status_inputs.listed(world.home, {}, ("none-asked",), environ=dict(os.environ), ours=ours)
+        return [each["text"] for each in status_pool.Listed({**given, "machines": []}).said()]
+
+    m, j = "m:\n  address: 192.0.2.10\n  user: dev\n", "J:\n  address: 192.0.2.12\n  user: dev\n"
+    both = mode.LEFT.format(controller=CONTROLLER, names="m, j")
+    assert said(m) == [both, retire_machines.way_off("j")]
+    assert "j is listed by the controller's machines.yml alone" in said(m)[1]
+    assert said(m + j) == [both]
+    retire._keep(world.home, CONTROLLER, **{retire.MINE: ["j"]})
+    assert said(m) == [both]
+    kept = paths.retire_record(world.home)
+    kept.write_text(kept.read_text().replace(f'"{CONTROLLER}"', '"another"'))
+    assert said(m) == [mode.LEFT.format(controller=CONTROLLER, names="m")]
+    retire._keep(world.home, CONTROLLER, **{retire.JOINED: JOINED_LIST})
+    records.write(world.home, _controlled())
+    assert said(m) == []
+
+
 def test_the_vault_refused_at_the_proof_is_said_as_itself_and_only_retired_controllers_read_lines_go(
     tmp_path, monkeypatch
 ) -> None:
