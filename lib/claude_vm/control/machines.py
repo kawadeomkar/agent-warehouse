@@ -1,8 +1,8 @@
 """control's hand-over of the fleet's VMs on every host (cards L19, L19b, §16.11): every VM of each host's pool the
 fleet owns listed (engine/fleet.py's members and refusal), each running and of a name the record can list, then, one at
-a time, the fleet's key put on the account a run logs in as beside the person's, the VM's sshkeys set to that line and
-aw-reader made (L93); and control --retire's acts on a VM (card L25): the person's login proved (proved), the retired
-controller's keys taken out of every file sshd reads and aw-reader removed whole (unkeyed)."""
+a time, the fleet's key put on the account a run logs in as beside the person's, the VM's sshkeys set to that line,
+the read job's account made (L93); and control --retire's acts on a VM (card L25): the person's login proved
+(proved), the retired controller's keys taken out of every file sshd reads, that account removed whole (unkeyed)."""
 
 from __future__ import annotations
 
@@ -57,14 +57,14 @@ UNKEYED: Final = (
 STOPPED: Final = "error: the run stopped: the hand-over's list keeps the VMs left, and control run again goes on"
 # §16.11
 UNREAD: Final = (
-    "error: {name} took the fleet's key, but the controller's read job's account aw-reader was not made there ({why}):"
+    "error: {name} took the fleet's key, but the controller's read job's account {account} was not made there ({why}):"
     " the hand-over's list keeps it, and control run again goes on from it"
 )
-READ_MADE: Final = "The controller's read job's account aw-reader is made on {name}, its rule the held probe's alone."
+READ_MADE: Final = "The controller's read job's account {account} is made on {name}, its rule the held probe's alone."
 READ_UNTAKEN: Final = (
     "The controller's status does not read {person} on {name} ({why}), so no read account is made there."
 )
-READER_GONE: Final = "The read job's account aw-reader, its rule and its key line are removed, read back so."
+READER_GONE: Final = "The read job's account {account}, its rule and its key line are removed, read back so."
 RETIRE_GONE: Final = (
     "{name} is no VM of the fleet's pools now (the pool {pool} on the host {host} read last), so it is taken off the"
     " retire's list."
@@ -266,7 +266,7 @@ async def _reader_made(ctx: Context, host: Host, reached: runner.Target, person:
         home = home_of(found.lines, person)
     except ValueError as error:
         why = f"the home of {person} could not be read: {one_line(str(error), 300)}"
-        raise Refused(UNREAD.format(name=name, why=why)) from None
+        raise Refused(UNREAD.format(name=name, why=why, account=read.ACCOUNT)) from None
     given = host.values.get("vm_projects_dir")
     folder = sessions.projects_dir(given.value if given is not None else None, home)
     why = read.unreadable(person, folder)
@@ -278,8 +278,9 @@ async def _reader_made(ctx: Context, host: Host, reached: runner.Target, person:
     )
     if not isinstance(made, account.Made):
         assert isinstance(made, (account.Refused, account.SudoRefused, account.NotReached))
-        raise Refused(UNREAD.format(name=name, why=one_line(account.sentence(made, read.ACCOUNT), 300)))
-    return READ_MADE.format(name=name)
+        why = one_line(account.sentence(made, read.ACCOUNT), 300)
+        raise Refused(UNREAD.format(name=name, why=why, account=read.ACCOUNT))
+    return READ_MADE.format(name=name, account=read.ACCOUNT)
 
 
 async def handed(
@@ -500,7 +501,7 @@ async def unkeyed(
 
 
 async def _reader_dropped(ctx: Context, host: Host, reached: runner.Target) -> tuple[str, tuple[str, ...]]:
-    """Step 8's last act on a VM (card L93): the read job's account aw-reader removed whole through reached's sudo,
+    """Step 8's last act on a VM (card L93): the read job's account removed whole through reached's sudo,
     its rule and key line first, then read back (account.reader_drop): why it was not ("" where it was), and what is
     said where one was removed."""
     from ..guest import account
@@ -514,7 +515,7 @@ async def _reader_dropped(ctx: Context, host: Host, reached: runner.Target) -> t
     except runner.Refused as refused:
         return one_line(str(refused), 300), ()
     if isinstance(dropped, account.Dropped):
-        return "", (READER_GONE,) if dropped.dropped else ()
+        return "", (READER_GONE.format(account=read.ACCOUNT),) if dropped.dropped else ()
     assert isinstance(dropped, (account.Refused, account.SudoRefused, account.NotReached))
     why = one_line(account.sentence(dropped, read.ACCOUNT), 300)
     return f"its read job's account {read.ACCOUNT} was not removed: {why}", ()

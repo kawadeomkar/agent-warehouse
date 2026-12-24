@@ -52,7 +52,8 @@ def test_step_8_removes_aw_reader_from_each_vm_after_its_keys_and_keeps_a_vm_whe
     removed = [machines.REMOVED.format(name=name, account="aw-auto") for name in ("a", "b")]
     why = "its read job's account aw-reader was not removed: it has an account aw-reader that agent-warehouse did not"
     why += " make"
-    assert told == (f"{removed[0]} {machines.READER_GONE}", removed[1], machines.UNREMOVED.format(name="c", why=why))
+    gone = machines.READER_GONE.format(account=reader.ACCOUNT)
+    assert told == (f"{removed[0]} {gone}", removed[1], machines.UNREMOVED.format(name="c", why=why))
 
 
 def test_the_hand_over_makes_aw_reader_on_each_vm_as_configure_does_and_stops_at_one_where_it_was_not_made(
@@ -80,7 +81,7 @@ def test_the_hand_over_makes_aw_reader_on_each_vm_as_configure_does_and_stops_at
         return SimpleNamespace(environ={}, password=None, values={"vm_projects_dir": SimpleNamespace(value=projects)})
 
     said = asyncio.run(machines._reader_made(ctx, host(None), reached, "dev", "alpha", PROBE))
-    assert said == machines.READ_MADE.format(name="alpha")
+    assert said == machines.READ_MADE.format(name="alpha", account=reader.ACCOUNT)
     assert made == [("aw-auto", "dev", FOLDER, PROBE.split()[1], machines.SUDO)], made
     untaken = asyncio.run(machines._reader_made(ctx, host("/srv/my work"), reached, "dev", "beta", PROBE))
     why = reader.unreadable("dev", "/srv/my work")
@@ -88,7 +89,8 @@ def test_the_hand_over_makes_aw_reader_on_each_vm_as_configure_does_and_stops_at
     with pytest.raises(machines.Refused) as refused:
         asyncio.run(machines._reader_made(ctx, host("/srv/work"), reached, "dev", "gamma", PROBE))
     why = "it has an account aw-reader that agent-warehouse did not make"
-    assert str(refused.value) == machines.UNREAD.format(name="gamma", why=why) and made[-1][2] == "/srv/work"
+    unread = machines.UNREAD.format(name="gamma", why=why, account=reader.ACCOUNT)
+    assert str(refused.value) == unread and made[-1][2] == "/srv/work"
     assert asyncio.run(machines._reader_made(ctx, host(None), reached, "dev", "delta", "")) == ""
     assert len(made) == 2
     passed: list[str] = []

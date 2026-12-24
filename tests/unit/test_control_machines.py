@@ -182,7 +182,7 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
 
             async def reader_made(_ctx, _host, reached, person, name, line, readers=readers) -> str:
                 readers.append((name, reached.account, person, line))
-                return machines.READ_MADE.format(name=name)
+                return machines.READ_MADE.format(name=name, account="aw-reader")
 
             monkeypatch.setattr(machines, "_reader_made", reader_made)
             probe = _line(200)
@@ -190,7 +190,7 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             again = asyncio.run(machines.handed(ctx, host, admin, ("alpha",), key, **told, **ids))
             keyed = machines.KEYED.format(name="alpha", account="aw", file=".ssh/authorized_keys")
             unsaid = machines.UNSAID.format(name="alpha", file=".ssh/authorized_keys")
-            read = machines.READ_MADE.format(name="alpha")
+            read = machines.READ_MADE.format(name="alpha", account="aw-reader")
             assert again == (f"{machines.ELSEWHERE.format(keyed=keyed, sources=unsaid)} {read}",), again
             assert readers == [("alpha", "aw", "dev", probe)], readers  # test: review 730's M1, after the keys
             assert len(fake.writes()) == writes

@@ -518,7 +518,7 @@ async def _handed_readers(root: Path, made: list[Any], probe: str, monkeypatch) 
         for vm in made:
             reached = SimpleNamespace(address=vm.address, account=vm.account)
             said = await machines._reader_made(SimpleNamespace(job=None), host, reached, vm.account, vm.name, probe)
-            assert said == machines.READ_MADE.format(name=vm.name), said
+            assert said == machines.READ_MADE.format(name=vm.name, account=verb.READER.account), said
 
 
 def test_with_no_host_s_facts_the_listed_machines_read_is_unread_for_that_cause_never_each_unfiled() -> None:
