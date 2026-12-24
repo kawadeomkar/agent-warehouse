@@ -1,7 +1,7 @@
 """A gathered fact is read through ansible_facts, never as a top-level ansible_* variable.
 
 ansible-core deprecates injecting facts as top-level variables (INJECT_FACTS_AS_VARS)
-and 2.24 stops: the first `just deploy` of a new VM printed a deprecation for each
+and 2.24 stops: the first deploy of a new VM printed a deprecation for each
 of the ten reads common and dev_tools made that way, and each would have become an
 undefined variable on that upgrade. ansible.cfg and Molecule's shared config turn the
 injection off now, and so does every ansible.cfg these tests write, so a read that
@@ -40,9 +40,6 @@ NOT_FACTS = {
     "ansible_control_path",
     "ansible_ssh_timeout",
     "ansible_check_mode",
-    "ansible_play_batch",
-    "ansible_play_hosts",
-    "ansible_play_hosts_all",
     "ansible_ssh_args",
     "ansible_ssh_executable",
     "ansible_control_path_dir",
@@ -52,6 +49,10 @@ NOT_FACTS = {
     "ansible_inventory_sources",
     "ansible_managed",
 }
+# And every variable of the connection the new engine's system play holds to the inventory it writes, which it names in
+# a list of its own (playbooks/system.yml): none is a fact.
+(SYSTEM_PLAY,) = yaml.safe_load((REPO / "playbooks" / "system.yml").read_text())
+NOT_FACTS |= set(SYSTEM_PLAY["vars"]["system_connection_variables"])
 # A variable read at the top level, or through hostvars[host]., vars. or
 # ansible_facts., none of which holds a fact under its ansible_ name with the
 # injection off; not a key read off a register (job.ansible_job_id) or a path
@@ -138,8 +139,9 @@ def test_every_run_a_test_makes_leaves_facts_out_of_the_top_level():
     elsewhere = [
         f"{path.name}:{line}"
         for path in sorted((REPO / "tests" / "unit").glob("*.py"))
-        # test_mcp_server.py names ANSIBLE_CONFIG as a variable a run must never get from the server's environment.
-        if path.name not in {"harness.py", Path(__file__).name, "test_mcp_server.py"}
+        # test_mcp_server.py and test_aw_mcp_server.py name ANSIBLE_CONFIG as a variable a run must never get from the
+        # server's environment.
+        if path.name not in {"harness.py", Path(__file__).name, "test_mcp_server.py", "test_aw_mcp_server.py"}
         for line in _config_spellings(path.read_text())
     ]
     assert not elsewhere, "write and name the run's ansible.cfg with harness.ansible_config: " + ", ".join(elsewhere)
@@ -159,7 +161,6 @@ def test_the_scan_sees_what_it_guards():
     assert NAME.findall("{{ ansible_facts.ansible_architecture }}") == ["ansible_facts", "ansible_architecture"]
     assert NAME.findall("{{ ansible_facts['ansible_architecture'] }}") == ["ansible_facts", "ansible_architecture"]
     assert REPO / "roles" / "common" / "handlers" / "main.yml" in _tracked()
-    assert REPO / "inventory" / "group_vars" / "all" / "local.yml.example" in _tracked()
 
 
 def test_the_config_guard_sees_what_it_guards():

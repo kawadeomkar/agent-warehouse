@@ -1,7 +1,7 @@
 # --- Local, environment-specific configuration (never commit) ---
 # Mirrors tests/check_no_local_files.sh, which explains each rule; the two must
 # agree. Ansible loads group_vars/ and host_vars/ beside every inventory source
-# and every playbook - deploy.yml at the root, the rest in playbooks/ - so these
+# and every playbook - those in playbooks/ - so these
 # match at any depth, and tracked fixtures are re-included by name.
 #
 # Real inventories.
@@ -35,6 +35,13 @@ vault*.json
 # The checkout's hosts but the first (just host, just init --host): each one's
 # address, settings and token, and which is current.
 /hosts/
+# The new engine's home in a checkout (lib/claude_vm/fleet/paths.py): the fleet's
+# files, its secrets and the key that opens them, the computer's own settings,
+# and the state of its runs.
+.aw/
+# The new engine's key and its encrypted files, wherever a fleet's home lies.
+vault-key
+*.age
 # The certificate just init trusts the Proxmox API's by, beside each host's hosts.yml.
 proxmox-trust.pem
 # Credentials.
@@ -49,6 +56,14 @@ proxmox-trust.pem
 .cache/status/
 # The state a run drawn in parts keeps between its parts (tools/live): its reports name every VM by address.
 .cache/live/
+# Claude Code's files of one person's, at any depth: the local settings, a session's worktrees, the scheduled tasks'
+# lock and the rest. The project's .claude/settings.json and its rules, .claude/rules/*.md, are committed, but a rules
+# file whose name starts with a dot (.env.md): a secret's name never comes in under a rule's.
+**/.claude/*
+!/.claude/settings.json
+!/.claude/rules/
+/.claude/rules/*
+!/.claude/rules/[!.]*.md
 # A committed template carries no real values.
 !*.example
 
@@ -61,6 +76,8 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+# The extract of Proxmox VE 9.2's API schema that tests/unit/pve_schema.py makes: Proxmox's, never committed.
+/tests/unit/pve_schema.json
 
 # --- Ansible / Molecule ---
 *.retry

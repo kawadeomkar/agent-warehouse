@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<header class="ph"><h1>Hosts</h1><label class="switch"><input type="checkbox" id="show-commands">Show commands</label></header>
+<p class="sub muted small">Each host the controller reads. It keeps no current host: a run reaches the host its --host names, or the fleet's one host.</p>
+{% for notice in notices %}<p class="{% if notice.level == 'todo' %}note{% else %}warnline{% endif %}">{{ notice.text }}</p>{% endfor %}
+{% for host in hosts %}
+<section class="card">
+  <div class="row spread"><h2>{{ host.name }}</h2><span class="age{% if host.age.old %} old{% endif %}" title="job {{ host.age.job }}">{{ host.age.words }}</span>{% if host.age.clock %} <time class="small muted" datetime="{{ host.age.at }}">{{ host.age.clock }}</time>{% endif %}</div>
+  {% if host.age.missed %}<p class="warnline">{{ host.age.missed }}</p>{% endif %}
+  <div class="grid3">
+    <div class="stat"><b>Machines</b><span>{{ host.machines }} · {{ host.running }} running</span></div>
+    {% if host.read %}
+    <div class="stat"><b>CPU</b><span>{{ host.threads }} threads · {{ host.busy }}% busy</span><meter min="0" max="100" value="{{ host.busy }}"></meter></div>
+    <div class="stat"><b>Memory</b><span>{{ host.memory }}</span><meter min="0" max="100" value="{{ host.used }}"></meter></div>
+    {% else %}
+    <div class="stat"><b>CPU and memory</b><span class="muted">Not read with the API token</span></div>
+    {% endif %}
+  </div>
+</section>
+{% else %}<p class="note">No host has been read yet.</p>
+{% endfor %}
+<section class="card">
+  <div class="row"><h2>Add a host</h2><span class="tag">your computer</span></div>
+  <p class="muted small">A host's administrator's sign-in is given at a terminal, never on this page.</p>
+  <div class="cline"><code>{{ add_line }}</code></div>
+</section>
+{% endblock %}

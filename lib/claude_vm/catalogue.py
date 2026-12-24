@@ -1,5 +1,5 @@
-"""The choices a checkout makes once - the editor, the VPN, and later the host's OS - each a setting naming one row of a
-list in the inventory defaults: CHOICES, the rows parsed the one way (rows_from) and a value held to them (pick).
+"""The choices a checkout makes once - the editor, the VPN and the route to the VMs - each a setting naming one member
+of a list: CHOICES, the rows parsed the one way (rows_from) and a value held to them (pick).
 Stdlib only (docs/architecture/custom-code.md §7.11)."""
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from typing import Any, Final
 
 from .records import plain
 
-# Each choice's setting: the inventory defaults' list of its members, and the values it takes that are no member.
-# tools/settings (CHOICES_FROM, CHOICES_ALSO) and tools/check settings (CHOICES) say the same, held by a test.
+# Each choice's setting: the list of its members, by 2.x's name for it, and the values it takes that are no member.
+# The settings table's choices say the same, held by tests/unit/test_choices.py.
 CHOICES: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
     "editor": ("claude_editors", ()),
     "vpn": ("claude_vpns", ("none",)),
@@ -19,7 +19,7 @@ CHOICES: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
 
 
 def rows_from[Row](raw: object, where: str, build: Callable[[str, dict[str, Any]], Row]) -> dict[str, Row]:
-    """A list of the inventory defaults, as the core's filters are handed it, each row built into its record: parsed on
+    """A list of rows, as the core's filters are handed it, each row built into its record: parsed on
     every call, in the list's order."""
     rows = plain(raw, where)
     if not isinstance(rows, dict) or not all(isinstance(row, dict) for row in rows.values()):

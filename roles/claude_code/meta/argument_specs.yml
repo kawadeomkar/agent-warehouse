@@ -1,214 +1,26 @@
 ---
+# What is left of this role is no entry layer 1 runs: Claude Code is installed by layer 2's step claude-install. This
+# entry names the options that install is built with in a golden image (guest/image.py's option_names), each typed
+# here for the settings that pass it through.
 argument_specs:
-  main:
-    short_description: Install and configure Claude Code for a user
+  image_options:
+    short_description: The options Claude Code's install in a golden image is built with
     options:
-      claude_code_user: &cc_user
+      claude_code_user:
         type: str
-        description: User Claude Code is set up for. Its ~/.claude is written, its login read, and Remote Control run as it.
-      claude_code_install_method: &cc_install_method
+        description: User Claude Code is installed for.
+      claude_code_install_method:
         type: str
         choices: [native, npm]
         description:
           - native installs Anthropic's signed release, its manifest's signature checked on the controller and the binary
             held to the manifest's digest, a self-updating binary in the user's ~/.local/bin; npm installs
             @anthropic-ai/claude-code globally and needs Node.js.
-      claude_code_version: &cc_version
+      claude_code_version:
         type: str
         description: stable, latest or an exact semantic version.
-      claude_code_download_url: &cc_download_url
+      claude_code_download_url:
         type: str
         description:
           - Where the native method reads a release - the channels, each release's manifest and its signature, and its
             binaries. The manifest must verify by Anthropic's key, whatever serves it. Tests point it at a stand-in.
-      claude_code_anthropic_api_key:
-        type: str
-        no_log: true
-        description:
-          - Written to the env block of ~/.claude/settings.json. Clearing it removes the key an earlier run wrote there.
-      claude_code_settings:
-        type: dict
-        no_log: true
-        description:
-          - Merged recursively into ~/.claude/settings.json. Its env block can
-            carry a key or a token, which is why it is no_log.
-      claude_code_global_instructions:
-        type: str
-        description:
-          - Content of ~/.claude/CLAUDE.md, the instructions Claude Code applies in every project. Empty writes nothing
-            and leaves a file already there.
-      claude_code_remote_control:
-        type: bool
-        description:
-          - Run a Claude Code Remote Control server on the VM, so its session appears at claude.ai/code and in the Claude
-            mobile app while executing here. On by default, but it means "when this VM can". The role turns it off when
-            claude_code_anthropic_api_key is set, because a key outranks the claude.ai login Remote Control requires; and
-            it prepares but does not start the service when no login exists yet, because nothing can create one non-
-            interactively. Set false to turn it off. Either way off, the service an earlier run installed is stopped,
-            disabled and its unit removed.
-      claude_code_remote_control_name: &cc_remote_control_name
-        type: str
-        description: Session title at claude.ai/code. Defaults to the VM name.
-      claude_code_remote_control_dir: &cc_remote_control_dir
-        type: str
-        description:
-          - Directory the sessions open in. Empty resolves to ~/projects. Not the home directory - Claude Code never saves
-            workspace trust for one.
-      claude_code_remote_control_permission_mode: &cc_remote_control_permission_mode
-        type: str
-        description:
-          - Starting permission mode for sessions the server creates, such as acceptEdits or plan. Passed as --permission-
-            mode, which outranks permissions.defaultMode in claude_code_settings, so that setting does not reach these
-            sessions. Deliberately not constrained to a list of choices here. Claude Code validates the mode at startup
-            and prints the ones it accepts, so a mode added upstream works without a change to this role - whereas a hard-
-            coded list would reject it before Claude Code ever saw it.
-      claude_code_remote_control_spawn: &cc_remote_control_spawn
-        type: str
-        choices: [same-dir, worktree, session]
-        description: How the server creates sessions.
-      claude_code_remote_control_service: &cc_remote_control_service
-        type: str
-        description: Name of the systemd unit installed for the server.
-      claude_code_sign_in_follows:
-        type: bool
-        description:
-          - Set by just deploy's configure step, whose sign-in comes next in the
-            same run. The message for a VM with no login then says so, rather
-            than naming just login --only claude.
-      claude_code_host_flag:
-        type: str
-        description:
-          - What ends each just line naming this VM, in NEXT STEPS, a retry or a message - " --host <name>" where
-            the checkout has more than one Proxmox host (claude_host_flag), so a line pasted later reaches the
-            VM's host. Empty with one host.
-      claude_code_ssh_via:
-        type: str
-        description:
-          - What each ssh line a message prints for this VM gains after ssh - -J and the Proxmox host, where the
-            VM is reached through it (claude_vm_ssh_via, vm_ssh_route). Empty where it is reached directly or by a
-            jump of its own.
-
-  # tasks_from: login, which playbooks/claude_login.yml runs on VMs this role
-  # has configured.
-  login:
-    short_description: Say whether Claude Code is signed in the way Remote Control needs, and sign it in when asked
-    description:
-      - Runs `claude auth status` as claude_code_user and prints either that the
-        VM is ready, or how to sign it in and what else to change.
-      - With claude_code_login_interactive, signs a VM with no login in by the
-        browser flow. Remote Control then starts from the after_login entry
-        point, which the playbook runs once every VM has had its turn.
-      - Decides with the same definitions the main entry point starts Remote
-        Control from.
-    options:
-      claude_code_user:
-        type: str
-        description:
-          - The user whose login is read and, when asked, made. The commands that read or make it run as this user,
-            through become.
-      claude_code_anthropic_api_key:
-        type: str
-        no_log: true
-        description:
-          - With a key set the browser sign-in is not offered, and the report says Remote Control is off on purpose. Set
-            through vault_anthropic_api_key in vault.yml.
-      claude_code_login_interactive:
-        type: bool
-        description:
-          - Sign a VM with no Claude login and no API key in by the browser flow
-            (browser_login.yml), then start Remote Control. Set by the
-            playbooks; without it this entry point only reports.
-      claude_code_login_desktop:
-        type: bool
-        description: Open the sign-in page in the controller's browser. Off in every test.
-      claude_code_host_flag:
-        type: str
-        description: What ends each just line for this VM, as main has it.
-      claude_code_ssh_via:
-        type: str
-        description: What each ssh line for this VM gains after ssh, as main has it.
-      claude_code_login_redirect:
-        type: bool
-        description:
-          - Bring the browser back to the VM by itself once you authorise, with nothing to paste - claude's callback
-            port forwarded from the controller over SSH for the sign-in. Defaults to claude_code_login_desktop, since
-            only a browser on the controller reaches that forward; where the forward fails, the code is pasted.
-      claude_code_login_approval_timeout:
-        type: int
-        description:
-          - Seconds the run waits for you to authorise in the browser when it comes back by itself.
-      claude_code_login_args:
-        type: list
-        elements: str
-        description: Extra arguments for `claude auth login`, such as --sso or --email.
-      claude_code_login_timeout:
-        type: int
-        description: Seconds to wait, once the code is pasted, for claude to accept it.
-      claude_code_login_code:
-        type: str
-        no_log: true
-        description:
-          - The code the sign-in page shows, given instead of the prompt, for
-            tests and scripts. No task logs it; pass it from a vars file
-            (-e @file), never -e key=value, which ps and -vvvv show.
-
-  # tasks_from: after_login, which playbooks/claude_login.yml runs for a VM it
-  # has just signed in: Remote Control's start, validated as main validates it.
-  after_login:
-    short_description: Start Remote Control on a VM that was signed in just now
-    description:
-      - Includes remote_control.yml as root when Remote Control is wanted, as
-        just deploy --only configure would, now that the login it was waiting for exists.
-    options:
-      claude_code_remote_control:
-        type: bool
-        description: Run a Remote Control server on the VM. See the main entry point.
-      claude_code_remote_control_name: *cc_remote_control_name
-      claude_code_remote_control_dir: *cc_remote_control_dir
-      claude_code_remote_control_permission_mode: *cc_remote_control_permission_mode
-      claude_code_remote_control_spawn: *cc_remote_control_spawn
-      claude_code_remote_control_service: *cc_remote_control_service
-
-  # tasks_from: release, which playbooks/destroy.yml runs on each VM before it
-  # is deleted.
-  release:
-    short_description: Stop Remote Control and sign Claude Code out before the VM is destroyed
-    description:
-      - Stops the Remote Control service and the path unit that starts it, then runs `claude auth logout` as
-        claude_code_user. Records what became of the login in claude_code_release_said, for destroy's report.
-    options:
-      claude_code_user: *cc_user
-      claude_code_remote_control_service: *cc_remote_control_service
-
-  # tasks_from: release_pause and release_resume, which playbooks/destroy.yml
-  # runs around its save of the VM's Claude Code sessions.
-  release_pause:
-    short_description: Stop Remote Control while destroy saves the VM's Claude Code sessions
-    description:
-      - Stops the path unit that starts Remote Control, then the service, so that the transcript of the session it
-        serves is whole when just destroy saves it. Nothing here fails the run. The release entry point's report says
-        Remote Control was stopped.
-    options:
-      claude_code_remote_control_service: *cc_remote_control_service
-  release_resume:
-    short_description: Start again what release_pause stopped, on a VM destroy keeps
-    description:
-      - Starts the service, then the path unit, that release_pause stopped in the same run, for a VM whose sessions
-        could not be saved and that just destroy therefore neither releases nor deletes.
-    options:
-      claude_code_remote_control_service: *cc_remote_control_service
-
-  image:
-    short_description: What a golden template carries of Claude Code - the binary, by install method, and an empty ~/.claude
-    options:
-      claude_code_user: *cc_user
-      claude_code_install_method: *cc_install_method
-      claude_code_version: *cc_version
-      claude_code_download_url: *cc_download_url
-  image_options:
-    short_description: Record the options the image entry point is built with, for a golden template's key
-    options:
-      claude_code_user: *cc_user
-      claude_code_install_method: *cc_install_method
-      claude_code_version: *cc_version
-      claude_code_download_url: *cc_download_url

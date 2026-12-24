@@ -1,14 +1,13 @@
-"""The Claude Code sessions just code carries from this machine to a VM, and just destroy brings back: the filters of
-filter_plugins/sessions.py.
+"""The Claude Code sessions aw code carries from this machine to a VM, and aw destroy brings back.
 
-playbooks/tasks/session_read.yml reads both ends with the modules in
-playbooks/library/ and decides here, from what they read, which session goes
+aw code's window reads both ends with the modules its helper carries
+and decides here, from what they read, which session goes
 to which checkout on the VM. A session belongs to the repository its first
 recorded directory is a checkout of, by that checkout's git origin: never by
 a folder's name, which a renamed clone, a subfolder or another owner's
 repository of the same name all get wrong (docs/architecture/lifecycle.md §4.9).
-playbooks/tasks/session_save.yml decides here what of a VM's sessions exists
-only there, before just destroy deletes it (§4.5).
+aw destroy's save decides here what of a VM's sessions exists
+only there, before aw destroy deletes it (§4.5).
 Nothing here reads a file: the modules do, and only these values reach a filter. A refusal is a ValueError.
 """
 
@@ -17,7 +16,9 @@ from __future__ import annotations
 import math
 import re
 import shlex
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 # Claude Code names a directory's folder under ~/.claude/projects/ by turning every character but an ASCII
 # letter or digit into "-", and shortens a name longer than this with a hash of its own.
@@ -25,7 +26,7 @@ _FOLDER_LENGTH = 200
 # A Claude Code worktree: <checkout>/.claude/worktrees/<name>, or a folder inside one.
 _WORKTREE = re.compile(r"^(?P<checkout>/.+?)/\.claude/worktrees/[^/]+(?:/.*)?\Z")
 _VERSION = re.compile(r"^(\d+(?:\.\d+)*)")
-# What just destroy saves by: a folder as Claude Code names one, and a session's ID. Anything else
+# What aw destroy saves by: a folder as Claude Code names one, and a session's ID. Anything else
 # a VM reports is left out, since the names travel to tar and become paths on this machine.
 _SAVED_FOLDER = re.compile(r"[A-Za-z0-9-]+")
 _SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -37,9 +38,14 @@ _GITHUB = re.compile(
     r"(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?\Z",
     re.IGNORECASE,
 )
+# A value Ansible hands a filter, of what a module of guest/helper/ read: JSON's, read where it is used (§7.6).
+type Json = Any
+type Record = Mapping[str, Json]
+# A plan or a save as session_read.yml and session_save.yml read it: a value of its own kind under each key (§7.6).
+type Plan = dict[str, Json]
 
 
-def claude_project_folder(path):
+def claude_project_folder(path: object) -> str:
     """Return the folder Claude Code files ``path``'s sessions and memory under.
 
     Every character but an ASCII letter or digit becomes "-": /home/dev/projects/my_app.v2 is
@@ -50,12 +56,12 @@ def claude_project_folder(path):
     if len(folder) > _FOLDER_LENGTH:
         raise ValueError(
             f"{path} is too long a path for a Claude Code project folder ({len(folder)} characters, at most"
-            f" {_FOLDER_LENGTH}): Claude Code shortens such a name in a way just code does not repeat."
+            f" {_FOLDER_LENGTH}): Claude Code shortens such a name in a way aw code does not repeat."
         )
     return folder
 
 
-def git_repository(url):
+def git_repository(url: object) -> str:
     """Return the ``owner/repo`` a git remote URL names, lowercased, or "" for none.
 
     https, ssh and scp-like URLs alike (https://github.com/Owner/Repo.git, git@github.com:owner/repo,
@@ -79,10 +85,10 @@ def git_repository(url):
     return f"{owner}/{repo}".lower() if repo else ""
 
 
-def github_repository(url):
+def github_repository(url: object) -> str:
     """Return the ``owner/repo`` a GitHub origin names, lowercased, or "" for any other URL.
 
-    The VM's checkouts are the ones just deploy cloned from GitHub, so on the VM nothing else names
+    The VM's checkouts are the ones aw deploy cloned from GitHub, so on the VM nothing else names
     a repository: not a local path, which names only folders, nor another host's repository of the
     same owner and name, which is another repository.
     """
@@ -92,48 +98,39 @@ def github_repository(url):
     return f"{found.group('owner')}/{found.group('repo')}".lower()
 
 
-def projects_dir(given, home):
+def projects_dir(given: object, home: object) -> str:
     """Where a VM's repositories live: ``given`` (vm_projects_dir), else projects in ``home``, the VM user's home.
 
-    configure.yml's alias, just code, just status, destroy's save and the roles that clone into it and open Remote
-    Control there all name it so, and the save must name exactly what just code names to find its manifest
+    configure.yml's alias, aw code, aw status, destroy's save and the roles that clone into it and open Remote
+    Control there all name it so, and the save must name exactly what aw code names to find its manifest
     (just_code_dir): one definition, so none can say it another way. No trailing "/".
     """
     path = str(given or "") or f"{str(home).rstrip('/')}/projects"
     return path.rstrip("/") or "/"
 
 
-def just_code_dir(projects, given=""):
-    """just code's own directory on a VM: ``given`` (editor_files_dir), else .agent-warehouse in ``projects``.
+def just_code_dir(projects: object, given: object = "") -> str:
+    """aw code's own directory on a VM: ``given`` (editor_files_dir), else .agent-warehouse in ``projects``.
 
-    code.yml keeps the workspace files and the session copies' manifest there, and just destroy's
+    code.yml keeps the workspace files and the session copies' manifest there, and aw destroy's
     save reads the manifest from it: one definition, so the two cannot disagree. No trailing "/".
     """
     path = str(given or "") or f"{str(projects).rstrip('/')}/.agent-warehouse"
     return path.rstrip("/") or "/"
 
 
-def just_code_dir_1x(projects, given=""):
-    """The same directory by its 1.x name, .claude-on-proxmox in ``projects``, or "" when ``given`` names one.
-
-    code.yml moves it to just_code_dir's, once, and just destroy's save reads the manifest from it while it is the one
-    there. A directory of the user's own (editor_files_dir) has no other name.
-    """
-    return "" if str(given or "") else f"{str(projects).rstrip('/')}/.claude-on-proxmox"
-
-
-def _worktree_checkout(path):
+def _worktree_checkout(path: object) -> str:
     """The checkout a Claude Code worktree belongs to, or "" when ``path`` is in none."""
     found = _WORKTREE.match(str(path or ""))
     return found.group("checkout") if found else ""
 
 
-def claude_session_dirs(sessions):
+def claude_session_dirs(sessions: Iterable[Record] | None) -> list[str]:
     """Return the directories to ask git about for ``sessions``: each first directory, and its worktree's checkout.
 
     The checkout is asked too because a worktree that is gone leaves its checkout, and the branch, behind.
     """
-    dirs = []
+    dirs: list[str] = []
     for session in sessions or []:
         cwd = session.get("cwd") or ""
         for path in (cwd, _worktree_checkout(cwd)):
@@ -142,18 +139,18 @@ def claude_session_dirs(sessions):
     return dirs
 
 
-def _version(text):
+def _version(text: object) -> tuple[int, ...] | None:
     found = _VERSION.match(str(text or "").strip())
     return tuple(int(part) for part in found.group(1).split(".")) if found else None
 
 
-def _under(path, top):
+def _under(path: str, top: str) -> bool:
     """Whether ``path`` is ``top`` or inside it, ignoring case: macOS paths are not case-sensitive."""
     path, top = path.rstrip("/").lower(), top.rstrip("/").lower()
     return bool(top) and (path == top or path.startswith(top + "/"))
 
 
-def _repository(session, here, repo_paths):
+def _repository(session: Record, here: Mapping[str, Record], repo_paths: Record | None) -> tuple[str, str, str]:
     """The repository a session belongs to, the directory that says so, and how: (repo, dir, how).
 
     Its first directory's origin; for a directory that is gone, the origin of the checkout its worktree
@@ -183,7 +180,7 @@ def _repository(session, here, repo_paths):
     return "", "", f"{cwd} is gone"
 
 
-def _checkout(repo, by_repo, project):
+def _checkout(repo: str, by_repo: Mapping[str, list[Record]], project: object) -> tuple[Record | None, str]:
     """The VM's checkout of ``repo``, or None and why: the one, or of several the one named like the repository."""
     found = by_repo.get(repo, [])
     if project:
@@ -199,20 +196,20 @@ def _checkout(repo, by_repo, project):
 
 
 def claude_sessions_plan(
-    sessions,
-    here,
-    there,
-    version,
-    repo_paths=None,
-    dest="",
-    wanted="",
-    project="",
-    vm="the VM",
-    open_there=None,
-    cap=0,
-    subagents=True,
-    mirrored=None,
-):
+    sessions: Iterable[Record] | None,
+    here: Iterable[Record] | None,
+    there: Iterable[Record] | None,
+    version: object,
+    repo_paths: Record | None = None,
+    dest: object = "",
+    wanted: object = "",
+    project: object = "",
+    vm: object = "the VM",
+    open_there: Iterable[object] | None = None,
+    cap: float = 0,
+    subagents: object = True,
+    mirrored: Record | None = None,
+) -> Plan:
     """Decide which of this machine's sessions go to which checkout on the VM.
 
     ``sessions`` is claude_sessions_info's list for this machine, ``here`` git_checkouts_info's for
@@ -248,14 +245,14 @@ def claude_sessions_plan(
     then what is sent and what is left. ``mirror`` names, as ``<folder>/<id>``, every session whose copy in the
     mirror stays: each of a repository the VM has, sent this time or not.
     """
-    here = {item["path"]: item for item in here or [] if item.get("path")}
-    by_repo = {}
+    checkouts = {item["path"]: item for item in here or [] if item.get("path")}
+    by_repo: dict[str, list[Record]] = {}
     for checkout in there or []:
         repo = github_repository(checkout.get("origin"))
         if repo:
             by_repo.setdefault(repo, []).append(checkout)
     vm_version = _version(version)
-    plan = {
+    plan: Plan = {
         "sessions": [],
         "files": [],
         "newer": [],
@@ -266,14 +263,15 @@ def claude_sessions_plan(
         "mirror": [],
         "session": {},
     }
-    kept = []
-    folders_of = {}
+    kept: list[tuple[Record, Record, str, bool]] = []
+    folders_of: dict[object, set[object]] = {}
     for session in sessions or []:
         folders_of.setdefault(session.get("id"), set()).add(session.get("folder"))
     open_there = {str(sid) for sid in open_there or []}
-    plan["claude"], repositories = vm_version is not None, set()
+    repositories: set[str] = set()
+    plan["claude"] = vm_version is not None
     for session in sorted(sessions or [], key=lambda item: (item.get("id", ""), item.get("folder", ""))):
-        repo, path, how = _repository(session, here, repo_paths)
+        repo, path, how = _repository(session, checkouts, repo_paths)
         own = session.get("id") == wanted
         checkout, why = _checkout(repo, by_repo, project if own else "") if repo else (None, "none")
         newer = (_version(session.get("version")) or ()) > (vm_version or ())
@@ -314,7 +312,7 @@ def claude_sessions_plan(
         elif why != "none":
             plan["ambiguous"].append({"id": session["id"], "repository": repo, "names": why})
     plan["over"], plan["bytes"], plan["over_bytes"] = _within(kept, cap, subagents, mirrored)
-    for session, checkout, repo, _own in kept:
+    for session, checkout, repo, _ in kept:
         if session["id"] in plan["over"]:
             continue
         plan["sessions"].append(
@@ -336,18 +334,20 @@ def claude_sessions_plan(
     plan["repositories"] = sorted(repositories)
     # The Claude Code a session left out as newer needs: the newest of theirs.
     newer = [session.get("version") for session in sessions or [] if session.get("id") in plan["newer"]]
-    plan["newer_version"] = max((str(found) for found in newer if _version(found)), key=_version, default="")
+    plan["newer_version"] = max(
+        (str(found) for found in newer if _version(found)), key=lambda found: _version(found) or (), default=""
+    )
     return plan
 
 
-def _bytes(value):
+def _bytes(value: object) -> int:
     """``value`` as a count of bytes; 0 for anything that is none, as the VM's own reading may hold."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0
     return max(0, int(value))
 
 
-def _lacking(session, subagents, mirrored):
+def _lacking(session: Record, subagents: object, mirrored: Record | None) -> int:
     """The bytes of ``session`` the VM's mirror lacks: its transcript's and tool results' growth since an earlier run
     sent them, and its subagents' while they go with it; the whole of it where the mirror holds none, or holds a
     longer transcript, which this one was not written on to.
@@ -371,15 +371,19 @@ def _lacking(session, subagents, mirrored):
     return transcript + tools + agents
 
 
-def _within(kept, cap, subagents=True, mirrored=None):
+def _within(
+    kept: Iterable[tuple[Record, Record, str, bool]],
+    cap: float,
+    subagents: object = True,
+    mirrored: Record | None = None,
+) -> tuple[list[str], int, int]:
     """Which of ``kept`` (session, checkout, repository, whether it is --session's) one copy sends under ``cap``
     bytes, 0 for no bound: (the IDs left out, the bytes sent, the bytes left out). --session's own first, then the
     newest; one that does not fit in what is left is left out, and an older one that does is kept. What a session
     counts is what the VM's mirror lacks of it (_lacking)."""
-    out, sent, over = [], 0, 0
-    for session, _checkout, _repo, own in sorted(
-        kept, key=lambda item: (not item[3], -float(item[0].get("mtime") or 0))
-    ):
+    out: list[str] = []
+    sent, over = 0, 0
+    for session, _, _, own in sorted(kept, key=lambda item: (not item[3], -float(item[0].get("mtime") or 0))):
         size = _lacking(session, subagents, mirrored)
         if cap and not own and sent + size > cap:
             out.append(session["id"])
@@ -389,7 +393,15 @@ def _within(kept, cap, subagents=True, mirrored=None):
     return out, sent, over
 
 
-def _session_problem(entry, sessions, wanted, by_repo, project, version, vm):
+def _session_problem(
+    entry: Record,
+    sessions: Iterable[Record] | None,
+    wanted: object,
+    by_repo: Mapping[str, list[Record]],
+    project: object,
+    version: object,
+    vm: object,
+) -> str:
     """Why --session cannot be opened on the VM, or "". The git checks come after, in session_read.yml."""
     found = [session for session in sessions or [] if session.get("id") == wanted]
     if not found:
@@ -414,17 +426,17 @@ def _session_problem(entry, sessions, wanted, by_repo, project, version, vm):
             " cannot be checked."
         )
     if _version(version) is None:
-        return f"Claude Code is not installed on {vm} yet: just deploy {vm} --only configure installs it."
+        return f"Claude Code is not installed on {vm} yet: aw deploy {vm} --only configure installs it."
     if not entry.get("checkout") and project and names:
         return f"--project {project} on {vm} is not a checkout of {repo}; {names} is."
     if not entry.get("checkout") and names:
         return f"{vm} has more than one checkout of {repo} ({names}): name the one to open with --project <folder>."
     if not entry.get("checkout"):
         return (
-            f"{vm} has no checkout of {repo}. just deploy {vm} --only configure clones your own repositories; one of"
+            f"{vm} has no checkout of {repo}. aw deploy {vm} --only configure clones your own repositories; one of"
             " another owner's, or a fork, is not cloned."
         )
-    if (_version(session.get("version")) or ()) > _version(version):
+    if (_version(session.get("version")) or ()) > (_version(version) or ()):
         return (
             f"Session {wanted} was last written by Claude Code {session.get('version')}, newer than {vm}'s {version}."
             " Update it there (claude update), then run this again."
@@ -434,18 +446,18 @@ def _session_problem(entry, sessions, wanted, by_repo, project, version, vm):
     return ""
 
 
-def _written(mtime):
+def _written(mtime: Json) -> str:
     try:
         return datetime.fromtimestamp(float(mtime or 0), UTC).isoformat(timespec="seconds")
     except (OverflowError, OSError, ValueError):
         return ""
 
 
-def claude_sessions_saved(sessions, memory, dest):
-    """What of a VM's Claude Code sessions just destroy saves into ``dest``, and the list kept beside them.
+def claude_sessions_saved(sessions: Iterable[Record] | None, memory: Iterable[object] | None, dest: object) -> Plan:
+    """What of a VM's Claude Code sessions aw destroy saves into ``dest``, and the list kept beside them.
 
     ``sessions`` and ``memory`` are claude_sessions_info's for the VM, read with its manifest. Saved:
-    every session that holds a message and is not a copy just code wrote that is still as written -
+    every session that holds a message and is not a copy aw code wrote that is still as written -
     this machine has that one - with the folder beside it, and every auto memory folder. What the VM
     reports is not trusted: a session or folder not named as Claude Code names them is left out and
     counted, never handed on. Returns ``files``, relative to the VM's projects folder, for
@@ -456,7 +468,7 @@ def claude_sessions_saved(sessions, memory, dest):
     were left out.
     """
     refused = 0
-    kept = []
+    kept: list[Record] = []
     for session in sorted(sessions or [], key=lambda item: (str(item.get("folder", "")), str(item.get("id", "")))):
         if not session.get("conversation") or session.get("copied"):
             continue
@@ -466,7 +478,8 @@ def claude_sessions_saved(sessions, memory, dest):
             refused += 1
             continue
         kept.append(session)
-    files, listed = [], []
+    files: list[str] = []
+    listed: list[dict[str, Json]] = []
     for session in kept:
         key = f"{session['folder']}/{session['id']}"
         files.append(f"{key}.jsonl")
@@ -496,7 +509,7 @@ def claude_sessions_saved(sessions, memory, dest):
     return {
         "files": files,
         "sessions": listed,
-        "newest": max(versions, key=_version) if versions else "",
+        "newest": max(versions, key=lambda found: _version(found) or ()) if versions else "",
         "started": started,
         "continued": len(listed) - started,
         "memory": folders,
@@ -504,7 +517,7 @@ def claude_sessions_saved(sessions, memory, dest):
     }
 
 
-def claude_sessions_cap(size):
+def claude_sessions_cap(size: object) -> int:
     """destroy_sessions_max_size in bytes: the most the files of one VM's save may hold (4G, 500M, 4096B; a number
     alone is gigabytes, as vm_disk_size's is). 0 for a value that is no size, or none - "", 0, false: destroy.yml
     refuses it before any VM starts, rather than take the default in its place."""
@@ -516,8 +529,8 @@ def claude_sessions_cap(size):
     return int(float(match.group(1)) * 1024 ** ("KMGT".index((match.group(2) or "G").upper()) + 1))
 
 
-def claude_sessions_listed(rows):
-    """just code's words for the sessions it left out: each ``[before, ids, after]`` with IDs, the IDs between.
+def claude_sessions_listed(rows: Iterable[Sequence[Json]] | None) -> str:
+    """aw code's words for the sessions it left out: each ``[before, ids, after]`` with IDs, the IDs between.
 
     An ID is said by its first eight characters, as /resume lists it; nothing of a transcript is.
     """

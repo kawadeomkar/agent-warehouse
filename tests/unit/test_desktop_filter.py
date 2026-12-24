@@ -1,5 +1,6 @@
-"""Unit tests for lib/claude_vm/desktop.py, the filters of filter_plugins/desktop.py: the argv that opens a sign-in page
-on this machine, and the run waiting here for a sign-in, as a VM records it and this machine is asked about it."""
+"""Unit tests for lib/claude_vm/desktop.py: the argv that opens a sign-in page on this machine, which the sign-ins of
+lib/claude_vm/guest/signin/ run, and the run waiting here for a sign-in, as a machine records it and this machine is
+asked about it (guest/signin/keeper.py)."""
 
 from __future__ import annotations
 

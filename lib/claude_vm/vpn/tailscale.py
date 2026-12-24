@@ -21,7 +21,7 @@ def tailscale_label(name: str) -> str:
     return re.sub(r"-+\Z", "", re.sub(r"^-+|-+\Z", "", label)[:63])
 
 
-def tailscale_sibling_labels(others, hostname: str, name: str) -> list[str]:
+def tailscale_sibling_labels(others: object, hostname: str, name: str) -> list[str]:
     """The machine names the VMs named ``others`` join as, each made from its name as this VM's ``hostname`` is made
     from its own ``name``: with whatever this VM's machine name has around its name's label (dev-web for web gives
     dev-web-2 for web-2), each place it has it there.
@@ -43,8 +43,8 @@ def tailscale_sibling_labels(others, hostname: str, name: str) -> list[str]:
 
 def _unwritten(vm: str) -> str:
     return (
-        f"{vm}: Proxmox could not record that it joined Tailscale ({{reason}}), so vault_tailscale_auth_key could be"
-        f" sent to it again if it is logged out. The next just deploy {vm} --only configure records it."
+        f"{vm}: Proxmox could not record that it joined Tailscale ({{reason}}), so tailscale_auth_key could be"
+        f" sent to it again if it is logged out. The next aw deploy {vm} --only configure records it."
     )
 
 

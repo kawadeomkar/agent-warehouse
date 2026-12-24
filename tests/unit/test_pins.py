@@ -7,7 +7,11 @@ uv is held to be no older than the one the controller's lock pins.
 
 The vendored apt keys are what apt trusts a repository's packages by, as root on every VM. Nothing else holds a key file
 to its vendor's: a changed or added key would pass every other test. Each file's keys are held to the fingerprints the
-vendors publish, computed here from the file's own packets, with no gpg.
+vendors publish, computed here from the file's own packets, with no gpg. The new engine's table of the two signing keys
+it verifies a download by (lib/claude_vm/vendors/keys.py) is held to the same files and the same fingerprints.
+
+The product's own packages, pyrage and certifi, are pinned exactly, and the lock holds a wheel of each for Linux and
+macOS, x86-64 and arm64, on Python 3.13 and 3.14: a system without one would build pyrage from source, with Rust.
 """
 
 from __future__ import annotations
@@ -18,9 +22,12 @@ import re
 import struct
 from pathlib import Path
 
+import pytest
 import tomllib
 import yaml
 from harness import _version
+
+from claude_vm.vendors import keys
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -37,13 +44,82 @@ def test_the_vm_s_uv_is_no_older_than_the_controller_s() -> None:
     assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in defaults["dev_tools_uv_sha256"].values())
 
 
+# The product's own packages, and the systems each needs a wheel for: (platform's prefix, machine), on Python 3.13
+# and 3.14.
+OWN = ("pyrage", "certifi")
+SYSTEMS = (("manylinux", "x86_64"), ("manylinux", "aarch64"), ("macosx", "x86_64"), ("macosx", "arm64"))
+MINORS = (13, 14)
+
+
+def _serves(wheel: str, system: str, machine: str, minor: int) -> bool:
+    """Whether a wheel, by its file name's tags, installs on that system and machine under CPython 3.<minor>."""
+    pythons, abis, platforms = wheel.removesuffix(".whl").split("-")[-3:]
+    python_ok = any(
+        (python == "py3" and abi == "none")
+        or (abi == "abi3" and re.fullmatch(r"cp3\d+", python) and int(python[3:]) <= minor)
+        or python == abi == f"cp3{minor}"
+        for python in pythons.split(".")
+        for abi in abis.split(".")
+    )
+    machines = (f"_{machine}", "_universal2") if system == "macosx" else (f"_{machine}",)
+    return python_ok and any(
+        platform == "any" or (platform.startswith(f"{system}_") and platform.endswith(machines))
+        for platform in platforms.split(".")
+    )
+
+
+def test_the_product_s_own_packages_are_pinned_and_locked_for_both_systems() -> None:
+    pinned = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
+    locked = {package["name"]: package for package in tomllib.loads((REPO / "uv.lock").read_text())["package"]}
+    for name in OWN:
+        version = next(pin.split("==")[1] for pin in pinned if re.fullmatch(rf"{name}==[0-9][0-9.]*", pin))
+        assert locked[name]["version"] == version, name
+        wheels = [wheel["url"].rsplit("/", 1)[1] for wheel in locked[name]["wheels"]]
+        lacking = [
+            (system, machine, minor)
+            for system, machine in SYSTEMS
+            for minor in MINORS
+            if not any(_serves(wheel, system, machine, minor) for wheel in wheels)
+        ]
+        assert lacking == [], f"{name} {version} has no wheel for {lacking}"
+
+
+@pytest.mark.parametrize(
+    ("wheel", "serves"),
+    [
+        ("p-1-py3-none-any.whl", {*SYSTEMS}),
+        ("p-1-cp310-abi3-macosx_10_12_x86_64.macosx_11_0_arm64.whl", {("macosx", "x86_64"), ("macosx", "arm64")}),
+        ("p-1-cp310-abi3-macosx_10_12_universal2.whl", {("macosx", "x86_64"), ("macosx", "arm64")}),
+        ("p-1-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", {("manylinux", "aarch64")}),
+        ("p-1-cp310-abi3-musllinux_1_2_x86_64.whl", set()),
+        ("p-1-cp310-abi3-win_amd64.whl", set()),
+    ],
+)
+def test_the_wheel_s_tags_say_which_systems_it_serves(wheel, serves) -> None:
+    assert {(s, m) for s, m in SYSTEMS if all(_serves(wheel, s, m, minor) for minor in MINORS)} == serves
+
+
+@pytest.mark.parametrize(
+    ("wheel", "minors"),
+    [
+        ("p-1-cp313-cp313-manylinux_2_17_x86_64.whl", {13}),
+        ("p-1-cp314-abi3-manylinux_2_17_x86_64.whl", {14}),
+        ("p-1-cp312-cp312-manylinux_2_17_x86_64.whl", set()),
+        ("p-1-cp314-cp314t-manylinux_2_17_x86_64.whl", set()),
+        ("p-1-cp313-cp313.cp314-manylinux_2_17_x86_64.whl", {13}),
+    ],
+)
+def test_the_wheel_s_tags_say_which_pythons_it_serves(wheel, minors) -> None:
+    assert {minor for minor in MINORS if _serves(wheel, "manylinux", "x86_64", minor)} == minors
+
+
 # Each vendored key file's primary keys, by v4 fingerprint, as their vendors publish them. GitHub's file holds its
 # keyring as GitHub ships it: the key of 2022, expired 2026-09-05, which apt ignores, and the one after it (both named
 # in cli/cli#13118 and in the Linux install page of its repository).
 KEYS = {
     # Anthropic's Claude Code release key, which signs each release's manifest from 2.1.89
     # (https://code.claude.com/docs/en/setup, "Binary integrity and code signing").
-    "roles/claude_code/files/claude-code.asc": {"31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"},
+    "lib/claude_vm/vendors/claude-code.asc": {"31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"},
     "roles/dev_tools/files/docker.asc": {"9DC858229FC7DD38854AE2D88D81803C0EBFCD88"},
     "roles/dev_tools/files/github-cli.asc": {
         "2C6106201985B60E6C7AC87323F3D4EA75716059",
@@ -52,8 +128,14 @@ KEYS = {
     "roles/dev_tools/files/nodesource.asc": {"6F71F525282841EEDAF851B42F59B5F99B1BE0B4"},
     # Ubuntu's cloud image key, which signs SHA256SUMS: the copy with its 2025 SHA-512 self-signature, as
     # ubuntu-keyring and keyserver.ubuntu.com have it.
-    "roles/proxmox_template/files/ubuntu-cloudimage.asc": {"D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"},
+    "lib/claude_vm/vendors/ubuntu-cloudimage.asc": {"D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"},
     "roles/tailscale/files/tailscale.asc": {"2596A99EAAB33821893C0A79458CA832957F5868"},
+    # The controller's role's copies of the two (card L17): the same keys for the same repositories.
+    "roles/controller/files/github-cli.asc": {
+        "2C6106201985B60E6C7AC87323F3D4EA75716059",
+        "7F38BBB59D064DBCB3D84D725612B36462313325",
+    },
+    "roles/controller/files/tailscale.asc": {"2596A99EAAB33821893C0A79458CA832957F5868"},
 }
 
 
@@ -104,18 +186,22 @@ def _primary_fingerprints(data: bytes) -> set[str]:
     return found
 
 
-def test_the_release_keys_the_roles_verify_by_are_the_pinned_ones() -> None:
-    # The fingerprint a role finds its key by, and the one held here, are one.
-    claude = yaml.safe_load((REPO / "roles" / "claude_code" / "vars" / "main.yml").read_text())
-    template = yaml.safe_load((REPO / "roles" / "proxmox_template" / "defaults" / "main.yml").read_text())
-    assert {claude["claude_code_release_fingerprint"]} == KEYS["roles/claude_code/files/claude-code.asc"]
-    assert {template["proxmox_template_image_fingerprint"]} == KEYS[
-        "roles/proxmox_template/files/ubuntu-cloudimage.asc"
-    ]
+def test_the_new_engine_verifies_by_the_pinned_files_and_fingerprints() -> None:
+    # lib/claude_vm/vendors/keys.py, the table the new engine's verified downloads find a key by, names the vendored
+    # files and the fingerprints held here, each beside it.
+    table = {key.file.relative_to(REPO).as_posix(): {key.fingerprint} for key in keys.KEYS.values()}
+    assert set(table) == {
+        "lib/claude_vm/vendors/claude-code.asc",
+        "lib/claude_vm/vendors/ubuntu-cloudimage.asc",
+    }
+    for path, fingerprints in table.items():
+        assert fingerprints == KEYS[path], path
+        assert _primary_fingerprints(_dearmor((REPO / path).read_text())) == fingerprints, path
 
 
 def test_every_vendored_signing_key_is_its_vendor_s() -> None:
-    vendored = {path.relative_to(REPO).as_posix() for path in REPO.glob("roles/*/files/*.asc")}
+    found = [*REPO.glob("roles/*/files/*.asc"), *REPO.glob("lib/claude_vm/vendors/*.asc")]
+    vendored = {path.relative_to(REPO).as_posix() for path in found}
     assert vendored == set(KEYS), "a key file was added or removed: pin its fingerprints here, from its vendor's page"
     for path, fingerprints in KEYS.items():
         assert _primary_fingerprints(_dearmor((REPO / path).read_text())) == fingerprints, path

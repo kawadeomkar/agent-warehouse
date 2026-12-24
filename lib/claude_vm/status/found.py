@@ -1,10 +1,10 @@
-"""What a VM's reads mean: the probe's answers (playbooks/module_utils/status_probe.py) made the parts just status's
+"""What a VM's reads mean: the probe's answers (guest/helper/status_probe.py) made the parts aw status's
 model keeps, with the words the roles themselves say (claude_vm.status.lines).
 
-The state is worked out here as the roles' vars/main.yml work it out from their own reads, for ansible-core's check
-mode, which is what just status is to them: tests/unit/test_status_vms.py runs the roles' own tasks and these on the
-same stand-in VMs, and holds the two equal. Whatever a VM sent is data, read with care for its shape: its root
-chooses every byte.
+The state is worked out here as the 2.x roles' vars/main.yml worked it out from their own reads, for ansible-core's
+check mode, which is what aw status was to them: tests/unit/test_aw_status_roles.py holds the two equal on stand-in VMs,
+the roles' answers frozen at their last commit (tests/unit/status_roles.json). Whatever a VM sent is data, read with
+care for its shape: its root chooses every byte.
 
 Nothing here reads or writes anything.
 """
@@ -14,22 +14,25 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable, Collection
 
+from ..guest import marker
+from ..guest.keys import file_word
 from ..proxmox import tailnet_ipv4
-from ..text import plain_text
+from ..text import one_line, plain_text
 from . import model
-from .lines import github_login_report, tailscale_report
+from .lines import APP_ACCOUNT, REFUSED, github_app_refused, github_login_report, tailscale_report
 
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 PATH_KEYS = ("LoadState", "ActiveState", "SubState")
 VERSION = re.compile(r"^[0-9]+[.][0-9]+[.][0-9]+")
 
 
-def _map(value):
+def _map(value: model.Json) -> model.Record:
     return value if isinstance(value, dict) else {}
 
 
-def _parsed(text):
+def _parsed(text: model.Json) -> model.Record:
     """The JSON object a tool printed, or {}."""
     try:
         said = json.loads(text or "")
@@ -38,9 +41,9 @@ def _parsed(text):
     return said if isinstance(said, dict) else {}
 
 
-def parts_wanted(sections):
+def parts_wanted(sections: Collection[str]) -> set[str]:
     """Which of a VM's reads these sections ask for, by the name each has in the probe's answer."""
-    wanted = set()
+    wanted: set[str] = set()
     if "system" in sections or "work" in sections:
         wanted.add("system")
     if "sign-ins" in sections:
@@ -52,11 +55,11 @@ def parts_wanted(sections):
     return wanted
 
 
-def _count(value):
+def _count(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def system_found(part):
+def system_found(part: model.Part) -> model.Record | None:
     """What the probe read of the system, the model's keys alone, each of the shape the report draws: a VM's root
     chooses what is sent."""
     system = model.status_system_read(part)
@@ -79,7 +82,7 @@ def system_found(part):
     return system
 
 
-def claude_found(part, settings):
+def claude_found(part: model.Part, settings: model.Part) -> model.Record:
     target = os.path.basename(str(part.get("target") or ""))
     return {
         "installed": bool(part.get("installed")),
@@ -95,7 +98,7 @@ def claude_found(part, settings):
     }
 
 
-def github_found(part, settings, host):
+def github_found(part: model.Part, settings: model.Part, host: str) -> model.Record:
     found = bool(part.get("found"))
     status = _map(part.get("status"))
     rc = status.get("rc", 0)
@@ -106,11 +109,13 @@ def github_found(part, settings, host):
     state = account.get("state", "")
     signed_in = state == "success"
     error = str(account.get("error") or "")
-    unchecked = state == "error" and not re.match(r"HTTP 40[13]", error)
+    unchecked = state == "error" and REFUSED.match(error) is None
     if not signed_in:
         kind = "none"
     elif re.match(r".*_TOKEN\Z", str(account.get("tokenSource") or "")):
         kind = "env"
+    elif APP_ACCOUNT.fullmatch(str(account.get("login") or "")):
+        kind = "app"
     else:
         kind = part.get("kind") if part.get("kind") in ("pat", "oauth") else "other"
     is_ours = signed_in and bool(part.get("marked"))
@@ -130,13 +135,18 @@ def github_found(part, settings, host):
             "user": settings["user"],
             "host": host,
             "via": settings.get("via", ""),
+            "alias": settings.get("alias", ""),
             "auth": settings["auth"],
             "auth_method": settings["auth_method"],
+            "token_name": settings.get("token_name", ""),
             "token_wanted": settings["token_wanted"],
             "token_set": settings["token_set"],
             "role_follows": False,
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
+            "app": settings.get("app") is True,
+            "app_waits": settings.get("app_waits") is True,
+            "refused": state == "error" and not unchecked,
         }
     )
     return {
@@ -148,14 +158,32 @@ def github_found(part, settings, host):
         "account": str(account.get("login") or "") if signed_in else "",
         "kind": kind,
         "managed": settings["auth"],
-        "line": report["line"],
-        "left": report["left"] and not unchecked,
+        **_app_refused(found, rc, state, error, account, settings, report, unchecked),
+        **({"unnamed": str(settings["unnamed"])} if settings.get("unnamed") else {}),
     }
 
 
-def _set_flags(prefs, settings):
+def _app_refused(
+    found: bool,
+    rc: object,
+    state: object,
+    error: str,
+    account: model.Part,
+    settings: model.Part,
+    report: dict[str, object],
+    unchecked: bool,
+) -> dict[str, object]:
+    """The line and whether it is left: a login gh holds as a GitHub App's bot whose token GitHub refused is said as
+    the App's, past its hour, with the mint its next step, as layer 2 says it; any other, the report's."""
+    login = str(account.get("login") or "")
+    if found and rc == 0 and state == "error" and not unchecked and settings["auth"] and APP_ACCOUNT.fullmatch(login):
+        return {"line": github_app_refused(login, plain_text(error).strip()), "left": True}
+    return {"line": report["line"], "left": report["left"] and not unchecked}
+
+
+def _set_flags(prefs: model.Part, settings: model.Part) -> list[str]:
     """What tailscale set would change, as settings.yml holds the node to its settings."""
-    flags = []
+    flags: list[str] = []
     if prefs.get("Hostname", "") != settings["hostname"]:
         flags.append(f"--hostname={settings['hostname']}")
     if prefs.get("RunSSH", False) != settings["ssh"]:
@@ -167,7 +195,7 @@ def _set_flags(prefs, settings):
     return flags
 
 
-def tailscale_found(part, settings, name, joined_before):
+def tailscale_found(part: model.Part, settings: model.Part, name: str, joined_before: bool) -> model.Record:
     wanted = settings["wanted"]
     package = part.get("package") == "installed"
     installed = package or bool(part.get("foreign"))
@@ -210,6 +238,7 @@ def tailscale_found(part, settings, name, joined_before):
             "first_join": no_login and not joined_before,
             "key_wanted": key_wanted,
             "key_refused_locally": locally,
+            "key_not_allowed": settings.get("key_not_allowed") is True,
             "key_held_back": no_login and joined_before and key_wanted,
             "join_ran": False,
             "join_stderr": "",
@@ -229,14 +258,17 @@ def tailscale_found(part, settings, name, joined_before):
             "tags_missing": [tag for tag in dict.fromkeys(tags) if tag not in mine] if tags else [],
             "settle_seconds": 0,
             "expired_elsewhere": joined and not login_ours and not pending,
-            "joined_tag": settings["joined_tag"],
             "joined_before": joined_before,
             "sign_in_follows": False,
             "auth_method": settings["auth_method"],
             "admin_page": settings["admin_page"],
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
-        }
+            # The line that configures it again and the key's name and vault line, where the settings give them.
+            **{key: settings[key] for key in ("reconfigure_command", "key_name", "vault_command") if settings.get(key)},
+        },
+        # The program the line names where it names one of its own.
+        settings["program"],
     )
     case = report["case"] if wanted else "unmanaged" if unmanaged else "off"
     return {
@@ -254,7 +286,9 @@ def tailscale_found(part, settings, name, joined_before):
     }
 
 
-def _part(side, key, make, unread):
+def _part(
+    side: model.Part, key: str, make: Callable[[model.Part], model.Record | None], unread: dict[str, str]
+) -> model.Record | None:
     """``make`` of the probe's answer for ``key``, or None with why it was not read in ``unread``."""
     part = side.get(key)
     if not isinstance(part, dict):
@@ -270,7 +304,50 @@ def _part(side, key, make, unread):
         return None
 
 
-def ssh_found(read, settings, name, host, sections, joined_before):
+FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
+UNLISTED_MOST = 64
+
+
+def _unlisted(given: object) -> list[dict[str, str]]:
+    shape = isinstance(given, list) and len(given) <= UNLISTED_MOST
+    if not shape or not all(
+        isinstance(one, dict)
+        and set(one) == {"file", "fingerprint"}
+        and file_word(one["file"])
+        and isinstance(one["fingerprint"], str)
+        and FINGERPRINT.match(one["fingerprint"])
+        for one in given
+    ):
+        raise ValueError("its key lines are not a list of files and fingerprints")
+    return [{"file": one["file"], "fingerprint": one["fingerprint"]} for one in given]
+
+
+def keys_found(part: model.Part) -> model.Record:
+    """The probe's keys read (aw status's): the fingerprints of the listed keys the VM user's authorized_keys does not
+    hold, and, where any, each key line of the files sshd reads that no list names, by its file and fingerprint, with
+    how many more past UNLISTED_MOST (unlisted_more); defaults where sshd did not answer and lines.KEY_FILES were read,
+    with sshd_said, why in the probe's words, as one plain line, where the probe was root."""
+    missing = part["missing"]
+    if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
+        raise ValueError("its keys are not a list of fingerprints")
+    unlisted = _unlisted(part.get("unlisted", []))
+    more = part.get("unlisted_more", 0)
+    if type(more) is not int or more < 0 or (more and len(unlisted) < UNLISTED_MOST):
+        raise ValueError("its count of key lines past those named is not one")
+    defaults = part.get("defaults", False)
+    if type(defaults) is not bool:
+        raise ValueError("its mark of the default files is not true or false")
+    said = part.get("sshd_said")
+    if said is not None and (not isinstance(said, str) or not defaults):
+        raise ValueError("its words of sshd are not a line where the default files were read")
+    shown = {"unlisted": unlisted, **({"unlisted_more": more} if more else {})} if unlisted else {}
+    unasked = {"sshd_said": one_line(said) or "it said nothing"} if said is not None else {}
+    return {"missing": list(missing), **shown, **({"defaults": True} if defaults else {}), **unasked}
+
+
+def ssh_found(
+    read: model.Part, settings: model.Part, name: str, host: str, sections: Collection[str], joined_before: bool
+) -> model.Record:
     """A VM's "ssh" part of what the report keeps, from what its probe found."""
     unread = dict.fromkeys(("system", "claude", "github", "tailscale", "work"), "")
     if read.get("unreachable"):
@@ -278,7 +355,7 @@ def ssh_found(read, settings, name, host, sections, joined_before):
         return {
             "reached": False,
             "unreachable": said,
-            "refusal": model.status_refusal(said),
+            "refusal": "floor" if read.get("refusal") == "floor" else model.status_refusal(said),
             "system": None,
             "claude": None,
             "github": None,
@@ -322,7 +399,7 @@ def ssh_found(read, settings, name, host, sections, joined_before):
             "line": tailscale["line"],
             "left": tailscale["left"],
         }
-    return {
+    found = {
         "reached": True,
         "unreachable": "",
         "refusal": "",
@@ -334,3 +411,32 @@ def ssh_found(read, settings, name, host, sections, joined_before):
         "work": work,
         "unread": unread,
     }
+    # aw status's alone (cli/status_inputs.py asks it).
+    if "keys" in user:
+        found["keys"] = _part(user, "keys", keys_found, unread) or {"unread": unread.pop("keys")}
+    if "adopted" in user:
+        found["marker"] = held(user["adopted"], str(settings.get("fleet_id") or ""))
+        found["unfinished"] = found["marker"] == {"state": marker.THIS, "unfinished": True}
+    return found
+
+
+def held(answer: object, fleet: str) -> dict[str, object] | None:
+    """What the probe's read of a listed machine's marker (guest/helper/marker_read.py's at) says for the fleet fleet,
+    by guest/marker.py's read_line and state: its state and the values a person is shown (§16.4: the reason, IDs held
+    to their pattern, never a byte of it), for this fleet's whether it is unfinished; why it was not read, for a read
+    that failed or an answer of no such shape (card J21, review 557's L1). None for no fleet."""
+    read = marker.read_line(answer)
+    if isinstance(read, marker.NotReached):
+        if isinstance(answer, dict) and answer.get("failed"):
+            return {"unread": str(answer.get("msg") or "it failed")}
+        return {"unread": read.why}
+    if not fleet:
+        return None
+    state = marker.state(fleet, read)
+    if isinstance(read, marker.Unreadable):
+        return {"state": state, "reason": read.reason}
+    if state == marker.THIS:
+        return {"state": state, "unfinished": marker.unfinished(fleet, read)}
+    if isinstance(read, marker.Fields):
+        return {"state": state, "fleet": read.fleet, "controller": read.controller}
+    return {"state": state}

@@ -1,4 +1,4 @@
-"""What of this machine's Claude Code just code carries to a VM beside the sessions (docs/architecture/custom-code.md
+"""What of this machine's Claude Code aw code carries to a VM beside the sessions (docs/architecture/custom-code.md
 §7.6): the auto memory of each repository the VM has a checkout of. ``claude_config_plan`` is the one entry point,
 each part a function of its own.
 
@@ -10,13 +10,14 @@ the VM what this decides. A refusal is a ``ValueError``.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
-from claude_vm.sessions import claude_project_folder, git_repository, github_repository
+from claude_vm.sessions import Json, Plan, Record, claude_project_folder, git_repository, github_repository
 
-# The note just code writes beside a carried memory folder's notes, and the line that indexes it in MEMORY.md.
-NOTE = "carried-by-just-code.md"
+# The note aw code writes beside a carried memory folder's notes, and the line that indexes it in MEMORY.md.
+NOTE = "carried-by-aw-code.md"
 NOTE_LINE = (
-    f"- [Carried by just code]({NOTE}) - where the paths of the machine these notes were copied from are on this VM"
+    f"- [Carried by aw code]({NOTE}) - where the paths of the machine these notes were copied from are on this VM"
 )
 # The settings carried by default: the model and effort the person works at, preferences - a name, a level, a switch
 # that names no path and runs nothing - and what commits made there say of Claude. Each is an item of its own.
@@ -96,14 +97,14 @@ _NOTE_PATH = re.compile(r"/[^`\x00-\x1f\x7f\ud800-\udfff]{0,1023}")
 _FILE = re.compile(r"[^./\x00-\x1f\x7f][^/\x00-\x1f\x7f]{0,254}(?:/[^./\x00-\x1f\x7f][^/\x00-\x1f\x7f]{0,254}){0,4}")
 
 
-def _vm_checkouts(there):
+def _vm_checkouts(there: Iterable[Record] | None) -> dict[str, Record]:
     """{owner/repo: the VM's checkout of it}: the one, or of several the one named after the repository, else none."""
-    by_repo = {}
+    by_repo: dict[str, list[Record]] = {}
     for checkout in there or []:
         repo = github_repository(checkout.get("origin"))
         if repo:
             by_repo.setdefault(repo, []).append(checkout)
-    chosen = {}
+    chosen: dict[str, Record] = {}
     for repo, found in by_repo.items():
         named = [item for item in found if str(item.get("name", "")).lower() == repo.split("/")[1]]
         pick = found if len(found) == 1 else named
@@ -112,12 +113,14 @@ def _vm_checkouts(there):
     return chosen
 
 
-def claude_config_paths(repo_paths, there, more=()):
+def claude_config_paths(
+    repo_paths: Record | None, there: Iterable[Record] | None, more: Iterable[object] | None = ()
+) -> list[str]:
     """The directories here to ask git about for the memory plan, each once, in order: every path Claude Code's
     ``githubRepoPaths`` lists for a repository the VM has a checkout of, then ``more`` (the copied sessions' first
     directories)."""
     repos = set(_vm_checkouts(there))
-    paths = []
+    paths: list[str] = []
     for repo, listed in sorted((repo_paths or {}).items()):
         if str(repo).lower() in repos:
             paths.extend(str(path) for path in listed or [] if path)
@@ -125,7 +128,7 @@ def claude_config_paths(repo_paths, there, more=()):
     return list(dict.fromkeys(paths))
 
 
-def memory_note(here_checkout, there_checkout, here_memory, there_memory):
+def memory_note(here_checkout: object, there_checkout: object, here_memory: object, there_memory: object) -> str:
     """The note a carried memory folder gets on the VM: where the other machine's paths are now, or "" when a path
     is not one the note can name as it is."""
     paths = (here_checkout, there_checkout, here_memory, there_memory)
@@ -133,13 +136,13 @@ def memory_note(here_checkout, there_checkout, here_memory, there_memory):
         return ""
     return (
         "---\n"
-        "name: carried-by-just-code\n"
-        'description: "Where the paths of the machine just code copied these notes and sessions from are on this VM"\n'
+        "name: carried-by-aw-code\n"
+        'description: "Where the paths of the machine aw code copied these notes and sessions from are on this VM"\n'
         "metadata:\n"
         "  type: reference\n"
         "---\n"
         "\n"
-        "agent-warehouse's just code copied this repository's auto memory, and its Claude Code sessions, from another\n"
+        "agent-warehouse's aw code copied this repository's auto memory, and its Claude Code sessions, from another\n"
         "machine. Older notes and resumed sessions name that machine's paths:\n"
         "\n"
         f"- `{here_checkout}` is `{there_checkout}` here.\n"
@@ -148,12 +151,20 @@ def memory_note(here_checkout, there_checkout, here_memory, there_memory):
         "  it reaches this checkout through git alone.\n"
         "- That machine's own SSH hosts, keys and tools may not be reachable from here.\n"
         "\n"
-        "**How to apply:** read a path from before the copy through this list before acting on it. just code writes\n"
-        "this file again on each copy while it is as just code wrote it.\n"
+        "**How to apply:** read a path from before the copy through this list before acting on it. aw code writes\n"
+        "this file again on each copy while it is as aw code wrote it.\n"
     )
 
 
-def claude_memory_plan(memory, here, there, here_dir, dest, note=True, unread=()):
+def claude_memory_plan(
+    memory: Record,
+    here: Iterable[Record] | None,
+    there: Iterable[Record] | None,
+    here_dir: object,
+    dest: object,
+    note: object = True,
+    unread: Iterable[str] | None = (),
+) -> Plan:
     """Which of this machine's auto memory folders go to which of the VM's checkouts, and the files that carries.
 
     ``memory`` is claude_config_info's: each folder under this machine's ``projects/`` whose ``memory/`` holds a
@@ -173,7 +184,8 @@ def claude_memory_plan(memory, here, there, here_dir, dest, note=True, unread=()
     or below: what of a folder carried claude_config_info could not read here (``unread``, paths under ``here_dir``).
     """
     vm_checkouts = _vm_checkouts(there)
-    candidates, tops = {}, {}
+    candidates: dict[str, dict[str, Json]] = {}
+    tops: dict[str, set[Json]] = {}
     for item in here or []:
         if not item.get("exists") or not item.get("git") or not item.get("toplevel"):
             continue
@@ -185,7 +197,7 @@ def claude_memory_plan(memory, here, there, here_dir, dest, note=True, unread=()
         repo = git_repository(item.get("origin"))
         if repo in vm_checkouts and folder in (memory or {}):
             candidates.setdefault(repo, {})[folder] = item["toplevel"]
-    shared = []
+    shared: list[dict[str, str]] = []
     for repo, found in candidates.items():
         for folder in [folder for folder in found if len(tops.get(folder, ())) > 1]:
             shared.append({"repository": repo, "folder": folder})
@@ -196,7 +208,7 @@ def claude_memory_plan(memory, here, there, here_dir, dest, note=True, unread=()
         holding = {folder: source for folder, source in found.items() if memory[folder]}
         if len(found) > 1 and len(holding) == 1:
             candidates[repo] = holding
-    plan = {
+    plan: Plan = {
         "folders": [],
         "files": [],
         "scopes": [],
@@ -242,8 +254,8 @@ def claude_memory_plan(memory, here, there, here_dir, dest, note=True, unread=()
     return plan
 
 
-def claude_settings_refused(extra):
-    """The names of ``extra`` (claude_settings_sync_keys) just code never carries, sorted: a tier-0 setting, one
+def claude_settings_refused(extra: Iterable[object] | None) -> list[str]:
+    """The names of ``extra`` (claude_settings_sync_keys) aw code never carries, sorted: a tier-0 setting, one
     carried part by part, or a name that is no settings key."""
     return sorted(
         {
@@ -254,14 +266,16 @@ def claude_settings_refused(extra):
     )
 
 
-def claude_settings_asked(extra=()):
-    """What claude_config_info reads values of: the settings carried by default, ``extra`` that just code may carry,
+def claude_settings_asked(extra: Iterable[object] | None = ()) -> Plan:
+    """What claude_config_info reads values of: the settings carried by default, ``extra`` that aw code may carry,
     and the parts of SETTINGS_PARTS. Never a value of anything else."""
     keys = list(dict.fromkeys([*SETTINGS, *(str(key) for key in extra or [] if not claude_settings_refused([key]))]))
     return {"keys": keys, "parts": {key: list(parts) for key, parts in SETTINGS_PARTS.items()}}
 
 
-def claude_settings_plan(found, managed=(), extra=()):
+def claude_settings_plan(
+    found: Record | None, managed: Iterable[object] | None = (), extra: Iterable[object] | None = ()
+) -> Plan:
     """The settings items to carry, from claude_config_info's ``settings``: each to its value, and every item this run
     manages, so that one gone here is removed there while still as carried.
 
@@ -271,23 +285,23 @@ def claude_settings_plan(found, managed=(), extra=()):
     names - while it is still as carried, but never one of ``managed``. Where this machine's file could not be read
     there are no items, so nothing there changes, nor is removed for seeming gone here. ``left`` names what of
     this machine's settings stays here and why: ``role``, ``program`` (SETTINGS_PROGRAMS, unless named in ``extra``),
-    ``never`` (SETTINGS_NEVER and the parts of SETTINGS_PARTS not carried) and ``other`` (a setting just code does
+    ``never`` (SETTINGS_NEVER and the parts of SETTINGS_PARTS not carried) and ``other`` (a setting aw code does
     not know).
     """
     found = found or {}
     asked = claude_settings_asked(extra)
-    managed = {str(key) for key in managed or []}
-    items = [key for key in asked["keys"] if key not in managed]
-    items += [f"{key}.{part}" for key, parts in asked["parts"].items() if key not in managed for part in parts]
+    managed_names = {str(key) for key in managed or []}
+    items: list[str] = [key for key in asked["keys"] if key not in managed_names]
+    items += [f"{key}.{part}" for key, parts in asked["parts"].items() if key not in managed_names for part in parts]
     if found.get("unreadable"):
         items = []
     values = found.get("values") or {}
     present = [str(key) for key in found.get("present") or []]
-    left = {"role": [], "program": [], "never": [], "other": []}
+    left: dict[str, list[str]] = {"role": [], "program": [], "never": [], "other": []}
     for key in present:
         if key in SETTINGS_NEVER:
             left["never"].append(key)
-        elif key in managed:
+        elif key in managed_names:
             left["role"].append(key)
         elif key in asked["keys"] or key in asked["parts"]:
             continue
@@ -299,13 +313,13 @@ def claude_settings_plan(found, managed=(), extra=()):
     return {
         "values": {item: values[item] for item in items if item in values},
         "items": items,
-        "managed": sorted(managed),
+        "managed": sorted(managed_names),
         "left": {kind: sorted(names) for kind, names in left.items()},
         "unreadable": bool(found.get("unreadable")),
     }
 
 
-def claude_plugins_plan(here, there):
+def claude_plugins_plan(here: Record | None, there: Record | None) -> Plan:
     """Which of this machine's plugins to install on the VM, and which marketplaces to add for them.
 
     ``here`` is claude_config_info's ``plugins``: the user-scope plugins enabled here, and each marketplace's GitHub
@@ -315,7 +329,7 @@ def claude_plugins_plan(here, there):
     source is this machine's; nothing is ever uninstalled.
     """
     here, there = here or {}, there or {}
-    plan = {"install": [], "marketplaces": [], "left": [], "unread": False}
+    plan: Plan = {"install": [], "marketplaces": [], "left": [], "unread": False}
     if not here.get("enabled"):
         return plan
     if not there.get("readable"):
@@ -342,25 +356,33 @@ def claude_plugins_plan(here, there):
     return plan
 
 
-def claude_history_plan(lines, projects):
+def claude_history_plan(lines: Iterable[Json] | None, projects: Record | None) -> list[dict[str, Json]]:
     """The prompt-history lines to append on the VM: each of ``lines`` (claude_config_info's, this machine's lines of
     the sessions copied) whose session is in ``projects`` (session ID to the VM checkout it continues in), its
     ``project`` that checkout, as the copy's relocated entry names it, in time order."""
-    found = []
+    found: list[dict[str, Json]] = []
+    known = projects or {}
     for line in lines or []:
         session = line.get("sessionId") if isinstance(line, dict) else None
-        if session in (projects or {}):
-            found.append(dict(line, project=projects[session]))
+        if session in known:
+            found.append(dict(line, project=known[session]))
     return sorted(found, key=lambda line: (_when(line.get("timestamp")), str(line.get("sessionId"))))
 
 
-def _when(value):
+def _when(value: object) -> float:
     """A history line's time, as a number to order by: Claude Code writes milliseconds since the epoch."""
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
-def claude_config_plan(here, here_checkouts, there, here_dir, dest, options=None):
-    """Everything just code carries beside the sessions, as one plan: the parts ``options`` turns on, from ``here``,
+def claude_config_plan(
+    here: Record | None,
+    here_checkouts: Iterable[Record] | None,
+    there: Iterable[Record] | None,
+    here_dir: object,
+    dest: object,
+    options: Record | None = None,
+) -> Plan:
+    """Everything aw code carries beside the sessions, as one plan: the parts ``options`` turns on, from ``here``,
     claude_config_info's reading of this machine's Claude Code directory.
 
     ``options``: ``memory`` (claude_memory_sync) and ``note``, the memory folders' note; ``instructions``
@@ -382,7 +404,7 @@ def claude_config_plan(here, here_checkouts, there, here_dir, dest, options=None
     here = here or {}
     missing = bool(here.get("missing"))
     unread = [str(path) for path in here.get("unread") or []]
-    plan = {
+    plan: Plan = {
         "files": [],
         "generated": [],
         "appended": {},
@@ -442,11 +464,11 @@ def claude_config_plan(here, here_checkouts, there, here_dir, dest, options=None
         plan["held"] += [path for path in unread if path.split("/")[0] in tops]
         plan["extensions"] = {"files": files, "over": bool(here.get("extensions_over"))}
     if missing:
-        plan["scopes"] = []
-        plan["settings"] = dict(plan["settings"], items=[], values={}, unreadable=True)
+        plan["scopes"] = list[str]()
+        plan["settings"] = dict(plan["settings"], items=list[str](), values={}, unreadable=True)
     return plan
 
 
-def claude_config_rsync(plan):
+def claude_config_rsync(plan: Record) -> list[str]:
     """The paths, relative to this machine's Claude Code directory, rsync sends into the VM's mirror for ``plan``."""
     return sorted({item["source"] for item in plan.get("files", [])})

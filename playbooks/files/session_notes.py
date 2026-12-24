@@ -3,9 +3,10 @@
 `python3 session_notes.py <notes> <vm> <Remote Control unit> <time zone>`, on the VM, as the VM user. It reads,
 at once and 2 seconds each, claude auth status, the Remote Control unit, gh's login and tailscale status, and
 rewrites only the part of the notes between the live markers, atomically, mode 0600, and only in a regular file
-that has them. Every value is cleaned as plain_text cleans (filter_plugins/text.py), no command it runs prints a
+that has them. Every value is cleaned as plain_text cleans (lib/claude_vm/text.py), no command it runs prints a
 token, and the Tailscale row carries the way in over Tailscale, which only the VM knows. Fixed text, copied to the
-VM unchanged by just code (playbooks/code.yml); it runs on the VM's own Python 3.
+VM unchanged by code (aw code's notes step); it runs on the VM's own Python 3. Every command it writes names aw,
+whichever program the notes say wrote them (2.x's said just).
 """
 
 import json
@@ -23,11 +24,19 @@ from datetime import datetime, timezone
 START, END = "<!-- agent-warehouse:live -->", "<!-- /agent-warehouse:live -->"
 # The section's markers through 1.x, in notes 1.x wrote: found too, and written over with the new ones.
 START_1X, END_1X = "<!-- claude-on-proxmox:live -->", "<!-- /claude-on-proxmox:live -->"
-# With more than one Proxmox host, the one the VM is on, which just code writes into the notes: every just line here
-# ends with it, as the notes' own lines do. A host's name, and nothing else.
+# With more than one Proxmox host, the one the VM is on, which code writes into the notes: every command here ends
+# with it, as the notes' own lines do. A host's name, and nothing else.
 ON = re.compile(r"^<!-- agent-warehouse:on --host ([a-z0-9][a-z0-9-]{0,30}) -->$", re.M)
 on = ""
-# What plain_text removes (filter_plugins/text.py): whole escape sequences, then every control character.
+# Under the GitHub App opt-in, which code marks in the notes, the controller's mint signs gh in, never a device flow:
+# the GitHub row says the mint for a login of the App's bot (status/lines.py's APP_ACCOUNT) or none, by its job's name.
+APP = re.compile(r"^<!-- agent-warehouse:github-app -->$", re.M)
+app = False
+BOT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\[bot\]")
+MINT = "credentials.mint"
+# The program every command here starts with.
+PROGRAM = "aw"
+# What plain_text removes (lib/claude_vm/text.py): whole escape sequences, then every control character.
 SEQUENCES = re.compile(
     r"(?:\x1b[\]PX^_]|[\x9d\x90\x98\x9e\x9f])[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?"
     r"|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]?"
@@ -85,7 +94,7 @@ def claude_row(answer):
     if not isinstance(status, dict):
         return "unknown (claude auth status gave no status)"
     if not status.get("loggedIn"):
-        return f"not signed in: just login {vm} --only claude{on} on your machine"
+        return f"not signed in: {PROGRAM} login {vm} --only claude{on} on your machine"
     if status.get("apiKeySource") or status.get("authMethod") == "api_key":
         return f"an API key ({clean(status.get('apiKeySource') or 'ANTHROPIC_API_KEY')})"
     plan = status.get("subscriptionType")
@@ -107,13 +116,20 @@ def github_row(answer):
     report = parsed(answer)
     hosts = report.get("hosts") if isinstance(report, dict) else None
     if not isinstance(hosts, dict):
-        return "unknown (gh auth status gave no status; it needs gh 2.81.0 or newer)"
+        return "unknown (gh gave no status as JSON; it needs gh 2.81.0 or newer)"
     accounts = hosts.get("github.com") or []
     active = next((account for account in accounts if isinstance(account, dict) and account.get("active")), None)
+    if active is None and app:
+        return f"not signed in: under the GitHub App opt-in the controller's mint signs gh in, a mint now ({MINT})"
     if active is None:
-        return f"not signed in: just login {vm} --only github{on} on your machine"
+        return f"not signed in: {PROGRAM} login {vm} --only github{on} on your machine"
     if active.get("state") != "success":
-        return f"`{clean(active.get('login') or '?')}`, but its token is refused: just login {vm} --only github{on}"
+        login = clean(active.get("login") or "?")
+        if app and BOT.fullmatch(str(active.get("login") or "")):
+            return f"`{login}`, the GitHub App's, its hour out: a mint now ({MINT}) signs gh in with its next token"
+        if app:
+            return f"`{login}`, which GitHub refused or did not answer for: a login of your own, left as it is"
+        return f"`{login}`, but its token is refused: {PROGRAM} login {vm} --only github{on}"
     return f"`{clean(active.get('login') or '?')}` · git over {clean(active.get('gitProtocol') or '?')}"
 
 
@@ -123,7 +139,9 @@ def tailscale_row(answer, user):
         return "unknown (tailscale status gave no status)"
     backend = clean(status.get("BackendState") or "unknown")
     if backend != "Running":
-        return f"{backend}: just login {vm} --only tailscale{on} signs it in" if backend == "NeedsLogin" else backend
+        if backend == "NeedsLogin":
+            return f"{backend}: {PROGRAM} login {vm} --only tailscale{on} signs it in"
+        return backend
     node = status.get("Self") or {}
     name = clean(str(node.get("DNSName") or "").rstrip("."))
     addresses = [clean(address) for address in node.get("TailscaleIPs") or [] if ":" not in str(address)]
@@ -132,7 +150,7 @@ def tailscale_row(answer, user):
 
 
 def now():
-    # In the zone of the machine just code ran on, the user's; UTC where the VM's tzdata lacks it.
+    # In the zone of the machine code ran on, the user's; UTC where the VM's tzdata lacks it.
     try:
         from zoneinfo import ZoneInfo
 
@@ -152,9 +170,10 @@ def main():
         start, end, end_marker = text.find(START_1X), text.find(END_1X), END_1X
     if start < 0 or end < start:
         return
-    global on
+    global on, app
     named = ON.search(text)
     on = f" --host {named.group(1)}" if named else ""
+    app = APP.search(text) is not None
     user = pwd.getpwuid(os.getuid()).pw_name
     with ThreadPoolExecutor(max_workers=4) as pool:
         claude = pool.submit(run, "claude", "auth", "status")

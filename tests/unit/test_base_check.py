@@ -1,6 +1,6 @@
-"""What configure needs of a VM's base, checked first and by name (playbooks/configure.yml), and the checks of a base
-before it is built on (docs/architecture/lifecycle.md §4.1). The script runs here against a folder standing in for the
-VM, its paths pointed there."""
+"""What configure needs of a VM's base, checked first and by name (the system play, playbooks/system.yml), and the
+checks of a base before it is built on (docs/architecture/lifecycle.md §4.1). The script runs here against a folder
+standing in for the VM, its paths pointed there."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ EVERYTHING = ("apt-get", "systemctl", "cloud-init")
 
 
 def _script(cloud_init: bool) -> str:
-    plays = yaml.safe_load((REPO / "playbooks" / "configure.yml").read_text())
+    plays = yaml.safe_load((REPO / "playbooks" / "system.yml").read_text())
     (task,) = [t for play in plays for t in play.get("pre_tasks", []) if t.get("name") == "Read what the VM's base has"]
     return re.sub(r"\{\{.*?\}\}", " cloud-init" if cloud_init else "", task["ansible.builtin.raw"])
 
@@ -164,18 +164,3 @@ def test_cloud_init_is_not_asked_for_where_it_is_not_waited_for(tmp_path):
 )
 def test_an_image_s_family_is_read_from_its_os_release(text, debian):
     assert proxmox.os_release_debian(text) is debian
-
-
-def test_a_template_with_this_project_s_record_is_recorded_and_one_without_is_not():
-    built = {"description": proxmox.proxmox_template_record({"build": 1, "image": "u", "packages": "", "sha256": "a"})}
-    assert proxmox.template_recorded(built)
-    assert proxmox.template_recorded({"description": "Built by claude-on-proxmox: build=1"})
-    assert not proxmox.template_recorded({"description": "my own template"})
-    assert not proxmox.template_recorded({})
-
-
-def test_the_default_image_is_named_the_same_in_the_role_s_two_files():
-    defaults = yaml.safe_load((REPO / "roles" / "proxmox_template" / "defaults" / "main.yml").read_text())
-    internals = yaml.safe_load((REPO / "roles" / "proxmox_template" / "vars" / "main.yml").read_text())
-    assert defaults["proxmox_template_image_url"] == internals["proxmox_template_image_url_default"]
-    assert defaults["proxmox_template_image_checksum"] == internals["proxmox_template_image_checksum_default"]

@@ -1,0 +1,234 @@
+---
+# First, after the idempotence stage, whether a configure leaves layer 1 out (lib/claude_vm/guest/desired.py): skip.py
+# decides as the next configure would and starts no child; with a package of common's taken off it names the package,
+# and the child it starts, converge.py, puts it back.
+- name: Leave layer 1 out where nothing changed, and run it once a package is gone
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Decide as a configure decides, then again with a package taken off
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/skip.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_skip
+      changed_when: true
+
+    - name: Assert the second configure starts no child, and the one after the package went starts it
+      ansible.builtin.assert:
+        that:
+          - (system_side_effect_skip.stdout_lines | last | from_json).again == ''
+          - (system_side_effect_skip.stdout_lines | last | from_json).removed is search('package jq')
+        quiet: true
+
+    - name: Run the child the decision starts
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_child
+      changed_when: true
+
+    - name: Assert the child put the package back
+      ansible.builtin.assert:
+        that: (system_side_effect_child.stdout_lines | last | from_json).changed > 0
+        quiet: true
+
+# The helper (card F9), after the idempotence stage: a helper of another release in its place, which the next converge
+# replaces with this release's, a change; verify.yml holds the file to this release's digest, root's, mode 0755.
+- name: Put another release's helper in the helper's place
+  hosts: all
+  become: true
+  tasks:
+    - name: Write a helper of another release
+      ansible.builtin.copy:
+        content: "#!/usr/bin/python3 -IB\n# another release's helper\n"
+        dest: /usr/local/lib/agent-warehouse/helper
+        owner: root
+        group: root
+        mode: "0755"
+
+- name: Converge the system play over another release's helper
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play on the container through layer 1's child
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_helper
+      changed_when: true
+
+    - name: Assert the converge replaced it
+      ansible.builtin.assert:
+        that: (system_side_effect_helper.stdout_lines | last | from_json).changed > 0
+        quiet: true
+
+# A machine of the person's own (lib/claude_vm/guest/wiring.py's profile): the system play converged under the machine's
+# profile, with the play's cloud-init drop-in and the helper's folder taken off first, leaves sshd_config.d with
+# common's PATH drop-in and the editor's alone, no hardening, and writes no cloud-init drop-in and no helper (F9,
+# decision 8); converged so a second time, it changes nothing. Then the container is converged as a VM again, which
+# puts each back, so that what follows finds it as converge left it.
+- name: Take the play's cloud-init drop-in and the helper off
+  hosts: all
+  become: true
+  tasks:
+    - name: Remove the play's cloud-init drop-in and the helper's folder
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
+        - /usr/local/lib/agent-warehouse
+
+- name: Converge the container under a machine's profile
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play under a machine's profile
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+          - machine
+      register: system_side_effect_machine
+      changed_when: true
+
+    - name: Run the system play under a machine's profile a second time
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+          - machine
+      register: system_side_effect_machine_again
+      changed_when: false
+
+    - name: Assert the machine's second converge changed nothing
+      ansible.builtin.assert:
+        that:
+          - (system_side_effect_machine_again.stdout_lines | last | from_json).status == 0
+          - (system_side_effect_machine_again.stdout_lines | last | from_json).changed == 0
+        quiet: true
+
+- name: Read what the machine's converge left
+  hosts: all
+  become: true
+  tasks:
+    - name: Read sshd's drop-ins and cloud-init's
+      ansible.builtin.find:
+        paths: [/etc/ssh/sshd_config.d, /etc/cloud/cloud.cfg.d]
+        patterns: ["*"]
+      register: system_side_effect_machine_files
+
+    - name: Look for the helper's folder
+      ansible.builtin.stat:
+        path: /usr/local/lib/agent-warehouse
+      register: system_side_effect_machine_helper
+
+    - name: Assert sshd_config.d holds common's PATH drop-in and the editor's alone, no cloud-init drop-in, no helper
+      ansible.builtin.assert:
+        that:
+          - (hostvars['localhost'].system_side_effect_machine.stdout_lines | last | from_json).status == 0
+          - not system_side_effect_machine_helper.stat.exists
+          - >-
+            system_side_effect_machine_files.files | map(attribute='path') | sort
+            == ['/etc/ssh/sshd_config.d/15-agent-warehouse-path.conf', '/etc/ssh/sshd_config.d/20-vscode-server.conf']
+        quiet: true
+
+- name: Converge the container as a VM again
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play as a VM's again
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_vm
+      changed_when: true
+
+    - name: Assert the VM's converge put the hardening, the drop-in and the helper back
+      ansible.builtin.assert:
+        that: (system_side_effect_vm.stdout_lines | last | from_json).changed > 0
+        quiet: true
+
+# The person's keys, after the idempotence stage (lib/claude_vm/guest/keys.py; docs/architecture/testing.md §11.3):
+# keys vm_ssh_public_keys does not list put on the account - two keys, the first commented out too, and two lines of
+# the second whose comment or forced command names the listed key - then the system play converged again, which keeps
+# every one and changes nothing, since the list only adds and finds a key where sshd reads a line's key.
+- name: Put keys the list does not name on the account
+  hosts: all
+  become: true
+  tasks:
+    - name: Look up the user's home
+      ansible.builtin.getent:
+        database: passwd
+        key: dev
+
+    - name: Name the keys the side effect puts there
+      ansible.builtin.set_fact:
+        system_side_effect_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII+WnaSrsrnAx87V3OPq8fj/Bg0UGyIpMDc+RUxTWmFo gone@side-effect
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJyjqrG4v8bN1Nvi6fD3/gUMExohKC82PURLUllgZ251 kept@side-effect
+          - "# ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII+WnaSrsrnAx87V3OPq8fj/Bg0UGyIpMDc+RUxTWmFo gone@side-effect"
+          - >-
+            ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJyjqrG4v8bN1Nvi6fD3/gUMExohKC82PURLUllgZ251 names
+            ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000
+          - >-
+            command="echo ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000 x"
+            ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJyjqrG4v8bN1Nvi6fD3/gUMExohKC82PURLUllgZ251 forced
+
+    - name: Add the keys after the listed one
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_facts.getent_passwd.dev[4] }}/.ssh/authorized_keys"
+        line: "{{ item }}"
+      become: true
+      become_user: dev
+      loop: "{{ system_side_effect_keys }}"
+
+- name: Converge the system play again
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play on the container through layer 1's child
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_converged
+      changed_when: false
+
+    - name: Assert the converge changed nothing
+      ansible.builtin.assert:
+        that: (system_side_effect_converged.stdout_lines | last | from_json).changed == 0
+        quiet: true
+
+- name: Read the keys the converge left
+  hosts: all
+  become: true
+  tasks:
+    - name: Read the user's authorized keys
+      ansible.builtin.slurp:
+        src: "{{ ansible_facts.getent_passwd.dev[4] }}/.ssh/authorized_keys"
+      register: system_side_effect_before
+
+    - name: Assert the converge kept every key the list does not name
+      ansible.builtin.assert:
+        that:
+          - (system_side_effect_before.content | b64decode).splitlines()[1:] == system_side_effect_keys
+        quiet: true

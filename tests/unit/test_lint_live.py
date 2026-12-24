@@ -14,7 +14,7 @@ import sys
 
 import live_kit as kit
 import pytest
-from test_justfile import JUST, _env, _linters, _merged, _stand_in
+from test_justfile import JUST, JUSTFILE, _env, _linters, _merged, _stand_in
 
 SAYS = 'for n in 1 2 3; do echo "{tool}: checked file-$n"; sleep 0.1; done'
 
@@ -27,7 +27,7 @@ def _drawn_just(root, settings, *words, says, logs, timeout=120):
     (root / "bin" / "python").unlink()
     (root / "bin" / "python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
     (root / "bin" / "python").chmod(0o755)
-    for tool in ("yamllint", "ansible-lint", "ruff", "ansible-playbook", "pre-commit"):
+    for tool in ("yamllint", "ansible-lint", "ruff", "pyrefly", "ansible-playbook", "pre-commit"):
         _stand_in(root / "bin", tool, says(tool))
     env = kit.environment(root, "", **_env())
     env.pop("ANSIBLE_LOG_PATH")
@@ -85,6 +85,14 @@ def test_a_check_that_fails_is_said_whole_and_what_it_left_unrun_named(failed):
     assert failed.screen.titles[-1] == "lint yaml ansible python syntax · failed"
 
 
+def test_the_types_check_is_a_row_of_its_own_after_python(tmp_path):
+    ran = _lint(tmp_path, "types", "python")
+    assert ran.rc == 0, ran.text
+    table = ran.table("CHECKS")
+    assert [line.split()[1] for line in table.splitlines()[1:]] == ["python", "types"], table
+    assert "| pyrefly: checked file-3\n" in ran.log, ran.log
+
+
 def test_a_just_that_is_not_the_pinned_one_leaves_its_check_out_and_the_run_done(tmp_path):
     # Only the just CI pins checks the justfile's format: with another, the check is no step of the run, not one
     # it stopped before.
@@ -95,8 +103,8 @@ def test_a_just_that_is_not_the_pinned_one_leaves_its_check_out_and_the_run_done
     assert "not run" not in screen and "just: not checked" in screen, screen
 
 
-def test_a_v_in_ansible_args_through_the_justfile_passes_every_check_through(tmp_path):
-    # The justfile hands ANSIBLE_ARGS to tools/live in its = form, so a bare -vvv is the option's value.
-    ran = _lint(tmp_path, "yaml", settings_too=["ANSIBLE_ARGS=-vvv"])
-    assert ran.rc == 0 and kit.SYNC_ON not in ran.raw, ran.text
-    assert "yamllint: checked file-3" in ran.text
+def test_the_justfile_hands_tools_live_no_ansible_args_so_lint_is_drawn(tmp_path):
+    # ANSIBLE_ARGS went with the product's recipes (K14), whose -v passed every check through: lint is drawn.
+    assert "ANSIBLE_ARGS" not in JUSTFILE.read_text() and "--ansible-args" not in JUSTFILE.read_text()
+    ran = _lint(tmp_path, "yaml")
+    assert ran.rc == 0 and kit.SYNC_ON in ran.raw, ran.text

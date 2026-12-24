@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from .records import Checked
 
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a VM name as just takes it, and its SSH alias
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")  # a VM name as aw takes it, and its SSH alias
 RECIPE = re.compile(r"[a-z][a-z0-9-]*")  # a recipe's name
 
 
@@ -24,14 +24,14 @@ class VmRef(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Action(Checked):
-    """A just command as data: what a NEXT STEPS record or a status fix says to run."""
+    """An aw command as data: what a NEXT STEPS record or a status fix says to run."""
 
     recipe: str
     args: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if not RECIPE.fullmatch(self.recipe) or not all(arg.isprintable() for arg in self.args):
-            raise ValueError(f"not a just command: {self.recipe!r} {self.args!r}")
+            raise ValueError(f"not a command: {self.recipe!r} {self.args!r}")
 
     @property
     def line(self) -> str:
@@ -41,7 +41,7 @@ class Action(Checked):
 
 def command_line(action: Action) -> str:
     """The one display form of a command, as a person would type it."""
-    return shlex.join(("just", action.recipe, *action.args))
+    return shlex.join(("aw", action.recipe, *action.args))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -51,4 +51,4 @@ class NextStep(Checked):
     vm: VmRef
     matter: str
     action: Action | None
-    text: str = ""  # what is left, said as it is, where it is no just command: a step taken outside the project
+    text: str = ""  # what is left, said as it is, where it is no command of aw's: a step taken outside it

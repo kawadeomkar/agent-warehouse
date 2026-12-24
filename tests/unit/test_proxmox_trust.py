@@ -1,28 +1,26 @@
-"""What makes the Proxmox API's certificate verify, as just init works it out (lib/claude_vm/trust.py): against a local
+"""What makes the Proxmox API's certificate verify, as aw init works it out (lib/claude_vm/trust.py): against a local
 TLS server that serves a node's certificate alone, as pveproxy does, signed by a CA made the way Proxmox makes one -
 with no keyUsage, as every Proxmox VE 8 host's, or with it - and never a real host.
 
-What it rests on (docs/getting-started/proxmox-access.md): Python 3.13 and later verify strictly, refuse a CA without
-keyUsage and take the node's own certificate as an anchor of its own; Python 3.12 does neither. Each case is held to
-the Python it runs on, since the run's clients - Ansible's uri, requests - verify as that Python does.
+What it rests on (docs/getting-started/proxmox-access.md): every Python the project runs on (3.13 or later) verifies
+strictly, refuses a CA without keyUsage and takes the node's own certificate as an anchor of its own, and the run's
+clients - Ansible's uri, requests - verify as that Python does.
 """
 
 from __future__ import annotations
 
 import ssl
-import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 import pytest
-import yaml
 from harness import REPO
 from pki import proxmox_pki
+from servers import ThreadingServer
 
 from claude_vm import trust
 
-STRICT = sys.version_info >= (3, 13)
 # A key's PEM block, as a file read from the host could hold beside a certificate: spelt in parts, since the secret
 # scanners take the whole header for a key committed.
 A_KEY = "-----BEGIN " + "PRIVATE KEY-----\nAAAA\n-----END " + "PRIVATE KEY-----\n"
@@ -31,38 +29,38 @@ A_KEY = "-----BEGIN " + "PRIVATE KEY-----\nAAAA\n-----END " + "PRIVATE KEY-----\
 class _Proxmox(BaseHTTPRequestHandler):
     """Proxmox's answer to a request with no token."""
 
-    def do_GET(self):  # noqa: N802 - http.server's name
+    def do_GET(self):  # http.server's name
         self.send_response(401, "No ticket")
         self.end_headers()
 
-    def do_HEAD(self):  # noqa: N802 - http.server's name
+    def do_HEAD(self):  # http.server's name
         self.send_response(501, "method 'HEAD' not available")
         self.end_headers()
 
-    def log_message(self, format, *args):  # noqa: A002 - http.server's signature
+    def log_message(self, format, *args):  # http.server's signature
         pass
 
 
 class _Silent(_Proxmox):
     """Something in the host's place that says nothing to a request with no token: it sees which request carries one."""
 
-    def do_GET(self):  # noqa: N802 - http.server's name
+    def do_GET(self):  # http.server's name
         pass
 
-    def do_HEAD(self):  # noqa: N802 - http.server's name
+    def do_HEAD(self):  # http.server's name
         pass
 
 
 class _ProxmoxDelaying(_Proxmox):
     """pveproxy as it is: a GET with no token waits three seconds for its 401 (live, 2026-11-15)."""
 
-    def do_GET(self):  # noqa: N802 - http.server's name
+    def do_GET(self):  # http.server's name
         time.sleep(3)
         super().do_GET()
 
 
 def _serve(pki, handler=_Proxmox):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server = ThreadingServer(("127.0.0.1", 0), handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(pki["cert"], pki["key"])
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -90,17 +88,16 @@ def _candidates(pki):
     return [{"name": "store", "pem": None}, {"name": "ca", "pem": pki["ca"]}, {"name": "node", "pem": pki["node"]}]
 
 
-def test_a_ca_without_key_usage_is_refused_where_python_is_strict_and_the_node_s_certificate_kept(pve_8):
+def test_a_ca_without_key_usage_is_refused_and_the_node_s_certificate_kept(pve_8):
     pki, url = pve_8
     picked = trust.proxmox_trust_pick(_candidates(pki), url)
-    assert picked["name"] == ("node" if STRICT else "ca")
-    assert picked["pem"] == (pki["node"] if STRICT else pki["ca"])
+    assert picked["name"] == "node"
+    assert picked["pem"] == pki["node"]
     assert picked["fingerprint"] == trust.pem_fingerprint(picked["pem"]) and picked["fingerprint"].count(":") == 31
-    # This machine's trust store never trusts a Proxmox CA, and where Python is strict, its CA alone is refused.
+    # This machine's trust store never trusts a Proxmox CA, and checked strictly, its CA alone is refused.
     whys = {refusal["name"]: refusal["why"] for refusal in picked["refusals"]}
     assert "store" in whys
-    if STRICT:
-        assert "key usage" in whys["ca"].lower()
+    assert "key usage" in whys["ca"].lower()
 
 
 def test_a_ca_with_key_usage_is_kept_wherever(pve_9):
@@ -120,8 +117,8 @@ def test_a_certificate_that_names_another_address_verifies_against_nothing(tmp_p
     assert [refusal["name"] for refusal in picked["refusals"]] == ["store", "ca", "node"]
     whys = {refusal["name"]: refusal["why"].lower() for refusal in picked["refusals"]}
     assert "mismatch" in whys["ca"]
-    # Python 3.12 takes no certificate but a CA's as an anchor: the node's is refused for its chain before its name.
-    assert ("mismatch" in whys["node"]) if STRICT else ("issuer" in whys["node"])
+    # The node's own certificate is an anchor of its own: it is refused for its name, as the CA is.
+    assert "mismatch" in whys["node"]
 
 
 def test_nothing_answering_is_said_and_no_candidate_is_kept():
@@ -165,122 +162,24 @@ def test_the_fingerprint_is_the_one_openssl_prints(pve_9, tmp_path):
 # ------------------------------------------------------------------ every request reads the same ---
 
 
-def test_just_status_checks_against_the_trust_file_and_says_a_certificate_that_changed(pve_8, tmp_path):
-    from claude_vm import proxmox
-    from claude_vm.status import engine
-
-    pki, url = pve_8
-    kept = tmp_path / "proxmox-trust.pem"
-    kept.write_text(
-        trust.proxmox_trust_pick([{"name": "ca", "pem": pki["ca"]}, {"name": "node", "pem": pki["node"]}], url)["pem"]
-    )
-    fleet = {"url": url, "headers": {}, "timeout": 5, "validate": True}
-    api = engine.Proxmox({**fleet, "ca_path": str(kept)})
-    try:
-        # Proxmox's answer to no token: the certificate verified.
-        assert api.get("version")["status"] == 401
-    finally:
-        api.pool.shutdown()
-    kept.write_text(proxmox_pki(tmp_path / "renewed", key_usage=True)["ca"])
-    api = engine.Proxmox({**fleet, "ca_path": str(kept)})
-    try:
-        refused = api.get("version")
-    finally:
-        api.pool.shutdown()
-    assert refused["status"] == -1
-    hint = proxmox.proxmox_untrusted_hint(refused["msg"], str(kept))
-    assert hint.startswith(f"Proxmox presents a certificate that does not verify against {kept}. If Proxmox renewed it")
-
-
-@pytest.mark.parametrize(
-    ("msg", "trust_file", "said"),
-    [
-        (
-            "Request failed: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get"
-            " local issuer certificate (_ssl.c:1032)>",
-            "inventory/proxmox-trust.pem",
-            "does not verify against inventory/proxmox-trust.pem. If Proxmox renewed it, the host was reinstalled, or"
-            " this machine's Python changed",
-        ),
-        (
-            "certificate verify failed: self-signed certificate in certificate chain",
-            "",
-            "does not verify against this machine's trust store. If Proxmox renewed it",
-        ),
-        (
-            "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not"
-            " valid for '192.0.2.10'",
-            "inventory/proxmox-trust.pem",
-            "does not name the address it was reached at, the Proxmox host's ansible_host in its hosts.yml: give that a"
-            " name or address the certificate holds - on a tailnet, the node's own name, which MagicDNS resolves there",
-        ),
-        ("HTTP Error 401: No ticket", "inventory/proxmox-trust.pem", ""),
-        ("Request failed: [Errno 61] Connection refused", "", ""),
-        ("", "", ""),
-    ],
-)
-def test_a_certificate_that_did_not_verify_is_said_with_what_to_do(msg, trust_file, said):
-    from claude_vm import proxmox
-
-    hint = proxmox.proxmox_untrusted_hint(msg, trust_file)
-    assert (said in hint) if said else hint == "", hint
-    # Never a way out through a run that checks nothing: no turning checking off, no deleting the file it checks by.
-    assert "false" not in hint and "delete" not in hint, hint
-    if "verify against" in said:
-        assert "just init reads the host's own over root SSH and asks before it trusts one in its place" in hint
-
-
 def test_every_request_to_the_api_checks_as_one_value_says():
-    # proxmox_api_validate (inventory defaults) - the setting, or the trust file just init wrote - and the CA beside it;
-    # never the setting alone, which a trust file turns on without changing. The proxmox_vm role has its own, wired.
+    # proxmox_api_validate - the setting, or the trust file 2.x's init wrote - and the CA beside it; never the
+    # setting alone, which a trust file turns on without changing. The inventory defaults that worked the two out went
+    # with K27, and the engine's client checks by the host's anchor (pve/pin.py).
     import re
 
     paths = [
         *(REPO / "playbooks").rglob("*.yml"),
         *(path for path in (REPO / "roles").rglob("*.yml") if "molecule" not in path.parts),
     ]
-    found = 0
+    # None is left since K26 deleted 2.x's checks play: a play or role that asks the API again is held here.
     for path in paths:
         for number, line in enumerate(path.read_text().splitlines(), 1):
             match = re.match(r"\s*validate_certs: (.*)$", line)
             if match:
-                found += 1
                 assert match.group(1) in ('"{{ proxmox_api_validate }}"', '"{{ proxmox_vm_validate_certs }}"'), (
                     f"{path}:{number}"
                 )
-    assert found > 30
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert defaults["proxmox_vm_validate_certs"] == "{{ proxmox_api_validate }}"
-    assert defaults["proxmox_vm_ca_path"] == "{{ proxmox_api_ca_path }}"
-    assert defaults["proxmox_api_module_defaults"]["validate_certs"] == "{{ proxmox_api_validate }}"
-    assert defaults["proxmox_api_module_defaults"]["ca_path"] == "{{ proxmox_api_ca_path }}"
-
-
-def test_just_status_reads_the_same_and_its_snapshot_sees_the_file_come_and_go(tmp_path):
-    from claude_vm.status import settings
-
-    assert settings.API["validate"] == "{{ proxmox_api_validate | bool }}"
-    assert settings.API["ca_path"] == "{{ proxmox_api_ca_path | default('', true) }}"
-    assert settings.API["trust_file"] == "{{ proxmox_trust_file if proxmox_trust_kept | bool else '' }}"
-    # Another host's hosts.yml is given alone: the file beside it is part of the snapshot's key all the same.
-    hosts = tmp_path / "hosts" / "nuc" / "hosts.yml"
-    hosts.parent.mkdir(parents=True)
-    hosts.write_text("all: {}\n")
-    assert tmp_path / "hosts" / "nuc" / "proxmox-trust.pem" in set(settings._inventory_files(hosts))
-
-
-# ------------------------------------------------------------------- either Python's verification ---
-# CI runs 3.12 and the environment just install makes 3.13 or later: each candidate is tried with both Python's flags
-# forced, so both paths run on either.
-
-
-@pytest.mark.parametrize("strict", [True, False])
-def test_which_candidate_verifies_follows_python_s_strictness_forced(pve_8, strict):
-    pki, url = pve_8
-    picked = trust.proxmox_trust_pick(_candidates(pki), url, strict=strict)
-    # Strict: Proxmox VE 8's CA, with no keyUsage, is refused and the node's own certificate is its own anchor; not:
-    # the CA verifies, and the node's certificate alone would not.
-    assert picked["name"] == ("node" if strict else "ca"), picked["refusals"]
 
 
 def test_of_a_node_certificate_file_only_the_node_s_own_is_kept(pve_9):
@@ -288,7 +187,7 @@ def test_of_a_node_certificate_file_only_the_node_s_own_is_kept(pve_9):
     pki, url = pve_9
     chained = pki["node"] + pki["ca"]
     assert trust.pem_first(chained) == pki["node"]
-    picked = trust.proxmox_trust_pick([{"name": "node", "pem": chained}], url, strict=True)
+    picked = trust.proxmox_trust_pick([{"name": "node", "pem": chained}], url)
     assert (picked["name"], picked["pem"]) == ("node", pki["node"])
 
 
@@ -336,7 +235,7 @@ def test_nothing_answering_presents_nothing():
 
 
 def test_no_probe_waits_on_the_answer_proxmox_delays(tmp_path):
-    # A GET took three seconds a probe, nine for the certificate's step of a live just init.
+    # A GET took three seconds a probe, nine for the certificate's step of a live aw init.
     pki = proxmox_pki(tmp_path / "pve9", key_usage=True)
     server, url = _serve(pki, _ProxmoxDelaying)
     try:
@@ -386,24 +285,9 @@ def test_a_block_shaped_as_a_certificate_that_is_none_is_refused_not_raised(pve_
     assert trust.pem_fingerprint(fake) == ""
 
 
-def test_the_modules_http_client_verifies_against_the_file_kept(pve_8, tmp_path):
-    # proxmoxer, under every community.proxmox module, hands requests the ca_path as verify=: the file kept is one
-    # requests takes as Ansible's uri does.
-    import requests
-
-    pki, url = pve_8
-    kept = tmp_path / "proxmox-trust.pem"
-    kept.write_text(trust.proxmox_trust_pick(_candidates(pki), url)["pem"])
-    assert requests.get(f"{url}/version", verify=str(kept), timeout=5).status_code == 401
-    renewed = proxmox_pki(tmp_path / "renewed")
-    kept.write_text(renewed["node"])
-    with pytest.raises(requests.exceptions.SSLError):
-        requests.get(f"{url}/version", verify=str(kept), timeout=5)
-
-
 def test_every_request_that_carries_the_token_follows_no_redirect():
     # Ansible's uri follows a GET's redirect with its headers, the token's among them: a redirect is an answer, never
-    # a place to send the token to. just status refuses redirects too (its _NoRedirect).
+    # a place to send the token to. The engine's one transport follows none (lib/claude_vm/vendors/transport.py).
     import re
 
     for path in [*(REPO / "playbooks").rglob("*.yml"), *(REPO / "roles").rglob("*.yml")]:
@@ -412,17 +296,3 @@ def test_every_request_that_carries_the_token_follows_no_redirect():
         for task in re.split(r"(?m)^\s*- name: ", path.read_text()):
             if 'headers: "{{ proxmox_api_headers }}"' in task:
                 assert re.search(r"(?m)^\s+follow_redirects: none$", task), (path, task.splitlines()[0])
-
-
-def test_just_status_says_while_nothing_checks_a_host_s_certificate():
-    from claude_vm.status import model, settings
-
-    assert settings.FLEET["settings"]["api_checked"] == "{{ proxmox_api_validate | bool }}"
-    for checked, said in ((False, True), (True, False)):
-        given = {"api_checked": checked, "host_flag": " --host nuc", "editor_name": "VS Code"}
-        fleet = model.status_fleet([], settings=given)
-        report = model.status_report({"localhost": {"fleet": fleet}}, "now")
-        items = [it for it in report["attention"] if it["vm"] == "proxmox" and "not checked" in it["text"]]
-        assert bool(items) is said, report["attention"]
-        if said:
-            assert items[0]["level"] == "todo" and items[0]["command"] == "just init --host nuc sets checking up"

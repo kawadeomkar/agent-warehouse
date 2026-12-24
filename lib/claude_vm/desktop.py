@@ -1,5 +1,5 @@
-"""The steps the sign-ins take on this machine: its desktop, and the run waiting here for a sign-in; the filters of
-filter_plugins/desktop.py."""
+"""The steps the sign-ins take on this machine: the argv that opens a sign-in page on its desktop, and the run waiting
+here for Claude's sign-in kept on a machine (guest/signin/keeper.py)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import socket
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 # The openers tried when BROWSER names none, in this order: macOS's, then the
@@ -22,11 +23,11 @@ INTERPRETERS = frozenset(
 )
 
 
-def _through_interpreter(argv):
+def _through_interpreter(argv: list[str]) -> bool:
     """Whether argv starts an interpreter before it reaches the page: a word ahead of the one that holds %s (any word,
     when none does) named as one of INTERPRETERS. Every word counts, not only the first, so a launcher before one -
     env and its options, nohup, sudo -u - cannot hide it, and each of a word's own words, which env -S splits."""
-    ahead = []
+    ahead: list[str] = []
     for word in argv:
         if "%s" in word:
             break
@@ -34,12 +35,12 @@ def _through_interpreter(argv):
     return any(_name(word) in INTERPRETERS for word in ahead)
 
 
-def _name(word):
+def _name(word: object) -> str:
     name = os.path.basename(str(word).replace("\\", "/")).lower()
     return name[: -len(".exe")] if name.endswith(".exe") else name
 
 
-def page_opener(url, browser, found):
+def page_opener(url: object, browser: object, found: Iterable[object] | None) -> list[str]:
     """Return the argv that opens ``url`` in a browser on this machine, or ``[]`` when nothing can.
 
     ``browser`` is the ``BROWSER`` environment variable, which is a list of
@@ -67,7 +68,7 @@ def page_opener(url, browser, found):
             argv = shlex.split(entry)
         except ValueError:
             # Unbalanced quotes: no command can be read out of it.
-            argv = []
+            argv: list[str] = []
         if argv:
             if _through_interpreter(argv):
                 return []
@@ -83,9 +84,9 @@ def page_opener(url, browser, found):
 
 
 # ------------------------------------------------- the run waiting for a sign-in
-# A sign-in started on a VM outlives a run stopped while it waits - a Ctrl-C, a closed terminal - since no `always`
-# runs then: the VM records the run that waits for it, and the next run of this machine asks this machine whether
-# that run is still under way. The record is the VM's to hand back, so it is read as text that may say anything.
+# A sign-in started on a machine outlives a run stopped while it waits - a Ctrl-C, a closed terminal - since no `always`
+# runs then: the machine records the run that waits for it, and the next run of this machine asks this machine whether
+# that run is still under way. The record is the machine's to hand back, so it is read as text that may say anything.
 
 # Linux's id of this boot: one machine's, never another's, and a new one each time it starts.
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
@@ -96,7 +97,7 @@ HOST_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
 PS_ENV = {"LC_ALL": "C", "TZ": "UTC0"}
 
 
-def _proc(pid):
+def _proc(pid: int) -> str | None:
     """A process's start in ticks since boot, from Linux's /proc: '' when there is none at pid, None when unreadable."""
     try:
         stat = Path(f"/proc/{int(pid)}/stat").read_text()
@@ -109,7 +110,7 @@ def _proc(pid):
     return fields[19] if len(fields) > 19 else None
 
 
-def _ps(pid):
+def _ps(pid: int) -> str | None:
     """A process's start as ps says it in C and UTC: '' when there is none at pid, None when ps cannot say."""
     import subprocess
 
@@ -132,7 +133,7 @@ def _ps(pid):
     return "" if done.returncode == 1 and not said and not done.stderr.strip() else None
 
 
-def _machine():
+def _machine() -> tuple[str | None, Callable[[int], str | None]]:
     """This machine as it is now, and how to read a process's start on it: where Linux names its boot, that boot and
     /proc's ticks, which a clock set since leaves alone; elsewhere (macOS) the start of PID 1, and ps's, which keeps
     a process's start as it was recorded then."""
@@ -142,26 +143,26 @@ def _machine():
         return _ps(1), _ps
 
 
-def _record(pid):
+def _record(pid: int) -> dict[str, object]:
     """The process at pid as a record names it: this machine's name, this start of it, the pid and that process's
     start; '' where one cannot be read, which no check takes for gone."""
     boot, started = _machine()
     return {"host": socket.gethostname(), "boot": boot or "", "pid": pid, "start": started(pid) or ""}
 
 
-def controller_run(_=None):
-    """This ansible-playbook run, as a VM records the run waiting for what it started there: {host, boot, pid, start}.
-
-    The pid is the run's own process: the parent of the worker a task's templates run in - a fork, multiprocessing's,
-    which ansible-core makes for each task - or this process where there is none. The input is not read.
-    """
+def controller_run(_: object = None) -> dict[str, object]:
+    """This run, as a machine records the run waiting for the sign-in it started there (guest/signin/keeper.py):
+    {host, boot, pid, start}. The pid is the run's own process: this one, or the parent of a multiprocessing worker
+    it runs in. The input is not read."""
     import multiprocessing
 
     parent = multiprocessing.parent_process()
-    return _record(parent.pid if parent is not None else os.getpid())
+    pid = parent.pid if parent is not None else os.getpid()
+    assert pid is not None, "a parent process is one that started"
+    return _record(pid)
 
 
-def controller_run_state(recorded):
+def controller_run_state(recorded: object) -> dict[str, object]:
     """Whether the run a VM recorded (controller_run's, as JSON text) is still under way: {state, host, pid}.
 
     state is ``running`` - this machine's, and its process still the one of that start; ``gone`` - this machine's,
@@ -188,6 +189,7 @@ def controller_run_state(recorded):
         return {"state": "unknown", **said}
     if host != socket.gethostname() or boot != here:
         return {"state": "elsewhere", **said}
+    assert isinstance(pid, int), "said holds a pid only where the record's is an int"
     now = started(pid)
     if now is None:
         return {"state": "unknown", **said}

@@ -1,13 +1,46 @@
 ---
-# Before anything writes them, the files this role keeps by their 1.x names.
-- name: Move this role's files from their 1.x names
-  ansible.builtin.include_tasks: names.yml
+# The automation account, before anything is changed: a name sudoers and useradd read as one account (no ALL, no
+# alias, no dot), never root nor common_user, never beside sudo that asks a password, which its rule would undo, and
+# never an account the system has for itself (a uid below 1000, or nobody's).
+- name: Refuse an automation account the role cannot make
+  when: common_automation_user | length > 0
+  block:
+    - name: Refuse an automation account by its name, or beside sudo that asks a password
+      ansible.builtin.assert:
+        that:
+          - common_automation_user is match('(?!root\\Z)[a-z_][a-z0-9_-]{0,31}\\Z')
+          - common_automation_user != common_user
+          - common_user_passwordless_sudo | bool
+        fail_msg: >-
+          common_automation_user is an account's name other than root and common_user ({{ common_user }}): lower-case
+          letters, digits, hyphens and underscores, starting with a letter or an underscore, at most 32 characters;
+          and it is never set while common_user_passwordless_sudo is false, since the account is root without a
+          password and holds the same keys. Nothing was changed.
+        quiet: true
+
+    - name: Read the automation account, where it is there
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ common_automation_user }}"
+        fail_key: false
+
+    - name: Refuse an automation account the system has for itself
+      ansible.builtin.assert:
+        that: >-
+          ansible_facts['getent_passwd'].get(common_automation_user) is none
+          or (ansible_facts['getent_passwd'][common_automation_user][1] | int >= 1000
+              and ansible_facts['getent_passwd'][common_automation_user][1] | int < 60000)
+        fail_msg: >-
+          common_automation_user names {{ common_automation_user }}, an account the system has for itself: the role
+          would give it a login, the keys and passwordless sudo. Name another. Nothing was changed.
+        quiet: true
 
 - name: Configure apt, and bring the packages up to date
   ansible.builtin.include_tasks: apt.yml
 
 - name: Set the timezone
   ansible.builtin.include_tasks: timezone.yml
+  when: common_manage_timezone | bool
 
 - name: Set hostname
   ansible.builtin.hostname:
@@ -18,25 +51,28 @@
 
 - name: Create the user
   ansible.builtin.include_tasks: user.yml
+  when: common_manage_user | bool
+
+- name: Create the automation account
+  ansible.builtin.include_tasks: user.yml
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when:
+    - common_automation_user | length > 0
+    - common_manage_user | bool
 
 - name: Grant or take away passwordless sudo
   ansible.builtin.include_tasks: sudo.yml
+  when: common_manage_sudo | bool
 
-# As the user, not root: authorized_key follows a symlink at ~/.ssh, so as root
-# it made the keys file in the link's target and set that directory to 0700,
-# wherever it was (ansible.posix 2.2.1 stopped it following a link at the keys
-# file, not at the directory). As the user, a link reaches nothing the user
-# could not change already.
 - name: Authorise SSH keys
-  ansible.posix.authorized_key:
-    user: "{{ common_user }}"
-    key: "{{ item }}"
-    state: present
-  become: true
-  become_user: "{{ common_user }}"
-  loop: "{{ common_user_ssh_public_keys }}"
-  loop_control:
-    label: "{{ item.split(' ')[-1] if item.count(' ') > 1 else item[:32] ~ '...' }}"
+  ansible.builtin.include_tasks: keys.yml
+
+- name: Authorise the same SSH keys for the automation account
+  ansible.builtin.include_tasks: keys.yml
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when: common_automation_user | length > 0
 
 - name: Harden sshd, or take the hardening away
   ansible.builtin.include_tasks: sshd.yml

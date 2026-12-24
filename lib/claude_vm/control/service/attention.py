@@ -1,0 +1,337 @@
+"""The attention list: what waits for a person, derived each time it is asked from the newest succeeded status read
+job's documents, the events of the newest image build job of each host a row still names and of the newest export, and
+the store, and never kept as text; a person's dismissal is a mark by the item's kind and machine, which is forgotten
+once its item is gone (docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+import re
+import sqlite3
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Final, Protocol
+
+from claude_vm.control import names
+from claude_vm.control.job import backup, images
+from claude_vm.control.names import Role
+from claude_vm.control.service import approvals, schedule
+from claude_vm.schema import patterns, printer
+from claude_vm.schema.words import VERBS, Line
+from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    from claude_vm.control.service.store import Store
+
+LEVELS: Final = ("unread", "problem", "todo")
+FIELDS: Final = ("level", "vm", "source", "subject", "text", "command")
+NAMED: Final = frozenset({"vm", "subject"})
+FIELD_LIMIT: Final = 120
+LINE_LIMIT: Final = 400
+SEALED: Final = "sealed"
+UNREAD: Final = "seal.unread"
+COPIED: Final = "passkey.copied"
+BROKEN: Final = "audit.broken"
+LARGE: Final = "store.large"
+JOBS: Final = "jobs"
+CONTROLLER: Final = "controller"
+STATUS: Final = "status"
+SOURCE: Final = Role.SERVICE.value
+FAILED: Final = ("failed", "lost")
+BROKEN_SAID: Final = (
+    "the audit trail's last break is at row {seq}: a row was changed or removed outside the service, and each export"
+    " holds the trail as it is"
+)
+LARGE_SAID: Final = "the service's store is {size} MiB, and an export carries {most} MiB of it: past that none is made"
+SEALED_SAID: Final = (
+    "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
+)
+UNREAD_SAID: Final = "the controller cannot tell whether its store is sealed: the key holder did not answer"
+COPIED_SAID: Final = (
+    "passkey {passkey} of {device} signed with a counter that did not rise: two approvals sent out of order or a "
+    "restored key do that, and so does a copy: where neither of the first is so, revoke it and enrol a new one"
+)
+_DIGITS: Final = re.compile(r"[0-9]+")
+_LOGS: Final = VERBS["logs"]
+_ENDED: Final = (
+    f"SELECT id, kind, state, device, request_id FROM jobs WHERE state IN ({', '.join('?' * (1 + len(FAILED)))}) "
+    "ORDER BY coalesce(ended_at, created_at), created_at, id"
+)
+_EXPORTED: Final = (
+    "SELECT id FROM jobs WHERE kind = ? AND state = ? ORDER BY coalesce(ended_at, created_at) DESC, id DESC LIMIT 1"
+)
+_BUILT: Final = (
+    "SELECT id, request_id FROM jobs AS j WHERE kind = ? AND state IN (?, ?) "
+    "AND NOT EXISTS (SELECT 1 FROM jobs AS n "
+    "WHERE n.kind = j.kind AND n.arguments = j.arguments AND n.state IN (?, ?) "
+    "AND (coalesce(n.ended_at, n.created_at), n.created_at, n.id) "
+    "> (coalesce(j.ended_at, j.created_at), j.created_at, j.id)) "
+    "ORDER BY id"
+)
+_COPIED: Final = (
+    "SELECT DISTINCT audit.subject, devices.name FROM audit "
+    "JOIN passkeys ON audit.subject = ? || lower(hex(passkeys.id)) JOIN devices ON devices.id = passkeys.device "
+    "WHERE audit.outcome = ? AND passkeys.revoked_at IS NULL ORDER BY audit.subject"
+)
+
+
+Said = Callable[[str], Awaitable[Sequence[Mapping[str, object]]]]
+
+
+class Documents(Protocol):
+    """The documents a status read job wrote: status --json's report of each host the job read, by the host."""
+
+    async def read(self, job: str) -> Mapping[str, object]: ...
+
+
+@dataclass(frozen=True)
+class Item:
+    """An item of the list: its kind and what it is of (a machine, or a job by its ID), which a dismissal's mark is kept
+    by; its line, an item of status's attention as status prints it; and when a person dismissed it, if one did."""
+
+    kind: str
+    machine: str
+    line: Mapping[str, str | None]
+    dismissed_at: int | None = None
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def copied_from(connection: sqlite3.Connection) -> int | None:
+    """The oldest row of the trail a passkey.copied item reads, its passkey still standing (_COPIED): the trail is never
+    folded past it while the item stands; None where none is."""
+    found = connection.execute(
+        "SELECT min(audit.seq) FROM audit JOIN passkeys ON audit.subject = ? || lower(hex(passkeys.id)) "
+        "WHERE audit.outcome = ? AND passkeys.revoked_at IS NULL",
+        (approvals.PASSKEY, approvals.COUNTER),
+    ).fetchone()[0]
+    return None if found is None else int(found)
+
+
+def newest_read(connection: sqlite3.Connection) -> tuple[str, int] | None:
+    """The status read job that ended last of those that succeeded, and when it ended; None where none has."""
+    found = read_jobs(connection)
+    return None if not found else (found[0][0], found[0][1])
+
+
+def read_jobs(
+    connection: sqlite3.Connection, state: str = "succeeded", most: int = 1, after: int | None = None
+) -> list[tuple[str, int, str]]:
+    """The status read jobs in state, the last ended first, at most most of them, each ended after after where it is
+    given: each one's ID, its end and its arguments."""
+    since = "" if after is None else " AND ended_at > ?"
+    query = (
+        f"SELECT id, ended_at, arguments FROM jobs WHERE kind = ? AND state = ?{since} ORDER BY ended_at DESC, id DESC"
+    )
+    given = (names.READ_STATUS, state, *(() if after is None else (after,)), most)
+    return [
+        (str(job), int(ended or 0), str(said)) for job, ended, said in connection.execute(f"{query} LIMIT ?", given)
+    ]
+
+
+def line(level: str, text: str, command: str = "") -> dict[str, str | None]:
+    """An item's line in status's shape, the service's own: of no VM and no subject."""
+    return {"level": level, "vm": None, "source": SOURCE, "subject": None, "text": text, "command": command}
+
+
+def documented(documents: Mapping[str, object]) -> list[Item]:
+    """The items of each host's document, each line as status said it, each string one line at status's limits; an
+    item not of status's shape is passed over."""
+    items: list[Item] = []
+    for host in sorted(documents):
+        report = documents[host]
+        said = report.get("attention") if isinstance(report, Mapping) else None
+        for one in said if isinstance(said, list) else []:
+            kept = _kept(one)
+            if kept is not None:
+                items.append(Item(_kind(host, kept), kept["subject"] or "", kept))
+    return items
+
+
+def stored(
+    sealed: bool | None,
+    ended: Sequence[tuple[str, str, str]],
+    copied: Sequence[tuple[str, str]] = (),
+    size: int = 0,
+) -> list[Item]:
+    """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended, one
+    that ended failed or lost, with the command that shows its log, each passkey of copied, by its audit subject and
+    its device, one not revoked whose counter did not rise, and the store's size, in bytes, once it is half the bound
+    an export carries (fleet/export.py's MOST_STORE) or more."""
+    from claude_vm.fleet import export
+
+    items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
+    if 2 * size >= export.MOST_STORE:
+        said = LARGE_SAID.format(size=size >> 20, most=export.MOST_STORE >> 20)
+        items.append(Item(LARGE, CONTROLLER, line("problem", said)))
+    items += [Item(UNREAD, CONTROLLER, line("problem", UNREAD_SAID))] if sealed is None else []
+    for job, kind, state in ended:
+        said = f"job {job}, {kind}, ended {state}"
+        items.append(Item(f"{JOBS}.{state}", job, line("problem", said, _logs(job))))
+    for passkey, device in copied:
+        said = COPIED_SAID.format(passkey=passkey.removeprefix(approvals.PASSKEY)[:16], device=device)
+        items.append(Item(COPIED, passkey, line("problem", said)))
+    return items
+
+
+def repairs(events: Sequence[Mapping[str, object]]) -> list[Item]:
+    """The items of an image build job's events: each host whose base template waits for a computer's repair
+    (images.REPAIR), with its sentence and the command that repairs it, each string one line at status's limits."""
+    items: list[Item] = []
+    for event in events:
+        data, host, text = event.get("data"), event.get("machine"), event.get("text")
+        command = data.get("command") if isinstance(data, Mapping) else None
+        if event.get("kind") != images.REPAIR or not isinstance(host, str) or not host:
+            continue
+        kept = _kept(line("todo", text, command)) if isinstance(text, str) and isinstance(command, str) else None
+        if kept is not None:
+            items.append(Item(images.REPAIR, host, kept))
+    return items
+
+
+def broken(events: Sequence[Mapping[str, object]]) -> list[Item]:
+    """The item of an export job's events where the audit trail it exported breaks (backup.BROKEN): one, by the last
+    row it breaks at, so that a dismissal holds for each export after that finds the same last break, and a row changed
+    after it is an item of its own."""
+    for event in events:
+        data = event.get("data")
+        seq = data.get("seq") if isinstance(data, Mapping) else None
+        if event.get("kind") == backup.BROKEN and isinstance(seq, int) and not isinstance(seq, bool):
+            return [Item(BROKEN, str(seq), line("problem", BROKEN_SAID.format(seq=seq)))]
+    return []
+
+
+def failures(ended: Sequence[tuple[str, str, str, int | None, str]]) -> list[tuple[str, str, str]]:
+    """Of the jobs that ended succeeded, failed or lost, in the order they ended, the newest of each row that started
+    one, or of each kind where none did, where that job failed or was lost: its ID, kind and state."""
+    newest: dict[tuple[str, str], tuple[int, str, str, str]] = {}
+    for at, (job, kind, state, device, request) in enumerate(ended):
+        row = schedule.row_of(request) if device is None else None
+        newest[("row", row) if row is not None else ("kind", kind)] = (at, job, kind, state)
+    return [(job, kind, state) for _, job, kind, state in sorted(newest.values()) if state in FAILED]
+
+
+def _logs(job: str) -> str:
+    words = _LOGS.words
+    if words is None or words.pattern is None or not patterns.full(words.pattern, job):
+        return ""
+    return printer.as_aw(Line(_LOGS.name, {words.field: job}))
+
+
+class Attention:
+    """The list over store, the documents of its newest status read job (documents), whether the store is sealed
+    (sealed), and the events of the newest image build job that ended of each host a row still names, whose failure
+    too is listed only while that row is, and of the newest export that succeeded (said, where given); clock is the
+    time a dismissal is marked at."""
+
+    def __init__(
+        self,
+        store: Store,
+        documents: Documents,
+        sealed: schedule.Sealed,
+        clock: Callable[[], int] = _now,
+        said: Said | None = None,
+    ) -> None:
+        self.store = store
+        self.documents = documents
+        self.sealed = sealed
+        self.clock = clock
+        self.said = said
+
+    async def items(self) -> list[Item]:
+        """Every item now, ranked by level as status ranks them, each with its dismissal where it has one."""
+        newest, ended, copied, marks, built, exported, size = await self.store.read(_known)
+        sealed = await self._sealed()
+        said = await self.documents.read(newest[0]) if newest is not None else {}
+        repaired = [item for job in built for item in repairs(await self.said(job))] if self.said is not None else []
+        breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
+        listed = [*stored(sealed, ended, copied, size), *documented(said), *repaired, *breaks]
+        items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
+        return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
+
+    async def _sealed(self) -> bool | None:
+        try:
+            return bool(await self.sealed())
+        except Exception:
+            return None
+
+    async def dismiss(self, kind: str, machine: str) -> bool:
+        """The item of kind and machine marked dismissed, where it is on the list now: whether it is."""
+        if not any((item.kind, item.machine) == (kind, machine) for item in await self.items()):
+            return False
+        await self.store.write(functools.partial(_dismissed, kind, machine, self.clock()))
+        return True
+
+    async def forget(self) -> int:
+        """Each mark whose item is gone, its cause with it, removed, so that it comes back undismissed: how many."""
+        present = sorted({(item.kind, item.machine) for item in await self.items()})
+        return await self.store.write(functools.partial(_forgotten, present))
+
+
+def _kept(one: object) -> dict[str, str | None] | None:
+    if not isinstance(one, Mapping) or one.get("level") not in LEVELS:
+        return None
+    kept: dict[str, str | None] = {}
+    for field in FIELDS:
+        value = one.get(field)
+        if isinstance(value, str):
+            kept[field] = one_line(value, LINE_LIMIT if field == "command" else FIELD_LIMIT)
+        elif field in NAMED and value is None:
+            kept[field] = None
+        else:
+            return None
+    return kept
+
+
+def _kind(host: str, kept: Mapping[str, str | None]) -> str:
+    shape = [host, kept["source"], kept["level"], _DIGITS.sub("#", kept["text"] or "")]
+    return f"{STATUS}:" + hashlib.sha256(json.dumps(shape).encode()).hexdigest()[:16]
+
+
+def _known(
+    connection: sqlite3.Connection,
+) -> tuple[
+    tuple[str, int] | None,
+    list[tuple[str, str, str]],
+    list[tuple[str, str]],
+    dict[tuple[str, str], int],
+    list[str],
+    str | None,
+    int,
+]:
+    rows = schedule.named(connection)
+    every = connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall()
+    ended = failures([job for job in every if job[1] != names.BUILD_IMAGES or _rowed(job[4], rows)])
+    copied = connection.execute(_COPIED, (approvals.PASSKEY, approvals.COUNTER)).fetchall()
+    marks = connection.execute("SELECT kind, machine, dismissed_at FROM attention_marks").fetchall()
+    ended_as = (schedule.SUCCEEDED, "failed")
+    newest = connection.execute(_BUILT, (names.BUILD_IMAGES, *ended_as, *ended_as)).fetchall()
+    built = [job for job, request in newest if _rowed(request, rows)]
+    found = {(kind, machine): at for kind, machine, at in marks}
+    exported = connection.execute(_EXPORTED, (names.EXPORT_BACKUP, schedule.SUCCEEDED)).fetchone()
+    count = connection.execute("PRAGMA page_count").fetchone()[0]
+    size = int(count) * int(connection.execute("PRAGMA page_size").fetchone()[0])
+    return newest_read(connection), ended, copied, found, built, None if exported is None else str(exported[0]), size
+
+
+def _rowed(request: object, rows: frozenset[str]) -> bool:
+    return isinstance(request, str) and schedule.row_of(request) in rows
+
+
+def _dismissed(kind: str, machine: str, now: int, connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO attention_marks (kind, machine, dismissed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+        (kind, machine, now),
+    )
+
+
+def _forgotten(present: Sequence[tuple[str, str]], connection: sqlite3.Connection) -> int:
+    kept = set(present)
+    gone = [mark for mark in connection.execute("SELECT kind, machine FROM attention_marks") if tuple(mark) not in kept]
+    connection.executemany("DELETE FROM attention_marks WHERE kind = ? AND machine = ?", gone)
+    return len(gone)

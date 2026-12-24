@@ -21,4 +21,4 @@
       {{ omit if item | regex_replace('[.]service$', '') == 'qemu-guest-agent'
                  and not common_guest_agent_port_found.stat.exists
          else 'started' }}
-  loop: "{{ common_enabled_services }}"
+  loop: "{{ common_enabled_services_wanted }}"

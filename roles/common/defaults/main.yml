@@ -9,8 +9,8 @@ common_user_groups: [sudo]
 # as the role's, and the groups below, whose members reach root or read the
 # password's hash without sudo.
 common_user_passwordless_sudo: true
-# The password sudo asks for when common_user_passwordless_sudo is false. Set
-# through vault_vm_password in vault.yml.
+# The password sudo asks for when common_user_passwordless_sudo is false: the
+# fleet's vm_password, which the engine hands the play itself.
 common_user_password: ""
 # Taken from common_user when common_user_passwordless_sudo is false, unless
 # common_user_groups lists one: lxd (LXD on first use, root wherever snapd
@@ -18,9 +18,22 @@ common_user_password: ""
 # system log). cloud-init gives the user it creates all three.
 common_user_groups_revoked: [adm, cdrom, lxd]
 common_user_ssh_public_keys: []
+# An account of the product's own beside common_user, which the playbooks may
+# log in as: made as common_user is, with the same shell, groups and keys, and
+# a passwordless sudo rule, so root without a password to whoever holds those
+# keys; refused while common_user_passwordless_sudo is false. "" (the default):
+# no second account.
+common_automation_user: ""
 
 common_timezone: Etc/UTC
 common_manage_hostname: true
+# What a machine of the person's own keeps as its owner set it (the machines
+# profile turns each off): the account's shell and groups, its sudo rule, the
+# timezone, and the guest agent's package and unit. On a VM each is the role's.
+common_manage_user: true
+common_manage_sudo: true
+common_manage_timezone: true
+common_guest_agent: true
 common_hostname: "{{ inventory_hostname }}"
 
 # SSH daemon hardening drop-in: key-only logins, no root password login.

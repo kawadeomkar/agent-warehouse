@@ -1,6 +1,6 @@
-"""`just status`: what each VM this project created is doing, and what needs doing next, as one model.
+"""`aw status`: what each VM this project created is doing, and what needs doing next, as one model.
 
-The engine (claude_vm.status.engine) reads, and these turn what it read into one model: what `just status --json`
+The engine (claude_vm.status.engine) reads, and these turn what it read into one model: what `aw status --json`
 prints. claude_vm.tui.status draws the report from it twice: once finished, when the run ends, and over and over while
 it runs, with a spinner wherever a value is still being read (docs/architecture/lifecycle.md §4.6).
 
@@ -13,16 +13,18 @@ from __future__ import annotations
 
 import functools
 import re
+import shlex
 import time
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from typing import Any
 
 from .. import route as routes
 from ..checks import proxmox_name
 from ..proxmox import (
-    NO_TEMPLATE_RECORD,
+    BLOCK_RE,
+    ORIGIN_RE,
     built_template,
-    pool_fix,
-    pool_outside,
     proxmox_notes_repos,
     proxmox_tags,
     scsi0_storage,
@@ -32,6 +34,15 @@ from ..proxmox import (
 from ..proxmox import proxmox_read_grant as grant
 from ..refs import NAME
 from ..text import and_list, one_line, plural
+from .lines import sshd_unasked, unlisted_keys
+
+# What status reads and makes has JSON's shape, not a record's: Proxmox's answers and a VM's (whose root chooses every
+# byte), the settings, what each host found (a host's child sends it back as JSON) and the report --json prints. A value
+# of it is Json, an object of it read is a Part and one made here a Record, each narrowed where it is read, as the
+# functions below do (docs/architecture/lifecycle.md §4.6).
+type Json = Any
+type Part = Mapping[str, Any]
+type Record = dict[str, Any]
 
 # The report's sections, in the order they are drawn: vms, storage and capacity read only the API, the rest the VMs
 # over SSH too - access for the tailnet column, sign-ins for the roles' reads, system for the probe's system read, work
@@ -39,10 +50,14 @@ from ..text import and_list, one_line, plural
 SECTIONS = ("vms", "storage", "capacity", "access", "sign-ins", "system", "work")
 SSH_SECTIONS = frozenset({"access", "sign-ins", "system", "work"})
 # A field a VM supplies is cut to this; a role's whole line, which carries a command, to the longer - and a node's
-# grant lines, which carry just init's with the host's --host, and would lose their end to a field's limit.
+# grant lines, which carry aw init's with the host's --host, and aw's printed lines (key "lines", which other
+# settings have not got), each the printer's whole line with its --host, which would lose their end to a field's limit.
 FIELD_LIMIT = 120
 LINE_LIMIT = 400
-LINE_KEYS = frozenset({"line", "grant"})
+LINE_KEYS = frozenset({"line", "grant", "lines", "ways"})
+# The keys that carry a command beside those ending _command: an attention item's, and the way on of a VM not read
+# for the hop's sake or with no host key filed (the engine's unread_through), which the report makes an item's.
+COMMAND_KEYS = frozenset({"command", "hop_hint"})
 GIB = 1024**3
 LEVELS = ("unread", "problem", "todo")
 # The configuration keys the report reads from a VM's config: nothing else, cipassword among what is left out. The
@@ -70,29 +85,70 @@ CONFIG_KEYS = (
 # ------------------------------------------------------------------------------------------------- cleaning ----
 
 
-def _host_flag(settings):
-    """What ends every just line status says of a VM, with more than one host: " --host <name>", as a run's own lines
+# The VM's name in a line the settings give printed whole (aw status's, cli/status_inputs.py's): each VM's put in its
+# place, as status/inputs.py's PLACEHOLDER is.
+LINE_NAME = "status_placeholder.vm"
+
+
+def printed_line(settings: Part, key: str, default: str, name: object = "") -> str:
+    """The line key names: the one the settings give under "lines", printed whole with its host's flag by aw's printer
+    (cli/status_inputs.py's LINES), or the sentence they give under "ways" (its ways), the VM called name put in for
+    LINE_NAME; else default, the line as aw says it where the settings give none. A name a shell would read otherwise is
+    quoted."""
+    printed = (settings.get("lines") or {}).get(key) or (settings.get("ways") or {}).get(key)
+    if printed is None:
+        return default
+    return printed.replace(LINE_NAME, shlex.quote(str(name))) if name else printed
+
+
+def aliases_line(on: str, name: str = "") -> str:
+    """The aliases' line where the settings give none: deploy --only ssh-config as aw's printer writes it, then on,
+    the host's flag; of the machine called name alone where name is given, which opens no host."""
+    from ..schema import printer
+
+    values = {"names": [name], "only": "ssh-config"} if name else {"only": "ssh-config"}
+    return printer.line("deploy", values, refused=False, host_flag="") + on
+
+
+def _proxmox_way(settings: Part) -> str:
+    """What to do where Proxmox was not read: the settings' own way, by the key the engine gave, else its hint."""
+    return printed_line(settings, str(settings.get("proxmox_way") or ""), str(settings.get("proxmox_hint") or ""))
+
+
+def _host_flag(settings: Part) -> str:
+    """What ends every aw line status says of a VM, with more than one host: " --host <name>", as a run's own lines
     end - its space put back, since status_clean made the setting one line, trimmed - else ""."""
     flag = str(settings.get("host_flag") or "").strip()
     return f" {flag}" if flag else ""
 
 
-def status_clean(value, limit=FIELD_LIMIT):
-    """``value`` with every string in it made one line of plain text: a role's line (key "line") and a node's grant
-    lines (key "grant") cut to LINE_LIMIT, every other string to ``limit``. Keys are cleaned too. Numbers, booleans and
-    None are kept."""
+def _commands_key(key: object) -> bool:
+    return key in COMMAND_KEYS or str(key).endswith("_command")
+
+
+def status_clean(value: Json, limit: int = FIELD_LIMIT, commands: int = FIELD_LIMIT) -> Json:
+    """``value`` with every string in it made one line of plain text: a role's line (key "line"), a node's grant
+    lines (key "grant") and aw's printed lines (key "lines") cut to LINE_LIMIT, a command (keys ending _command and
+    COMMAND_KEYS) to ``commands``, every other string to ``limit``. aw's road gives LINE_LIMIT for ``commands``: its
+    commands are the printer's whole lines, whose --host comes last, after a checkout's path of any length. Keys are
+    cleaned too. Numbers, booleans and None are kept."""
     if isinstance(value, dict):
-        return {one_line(k, limit): status_clean(v, LINE_LIMIT if k in LINE_KEYS else limit) for k, v in value.items()}
+        return {
+            one_line(k, limit): status_clean(
+                v, LINE_LIMIT if k in LINE_KEYS else commands if _commands_key(k) else limit, commands
+            )
+            for k, v in value.items()
+        }
     if isinstance(value, (list, tuple)):
-        return [status_clean(v, limit) for v in value]
+        return [status_clean(v, limit, commands) for v in value]
     if isinstance(value, str):
         return one_line(value, limit)
     return value
 
 
-def status_sections(only):
+def status_sections(only: str | Sequence[str] | None) -> list[str]:
     """The sections asked for, in report order: all of them for none. Refuses one the report has not got."""
-    if only in (None, "", []):
+    if only is None or only in ("", []):
         return list(SECTIONS)
     asked = [s.strip() for s in (only.split(",") if isinstance(only, str) else only) if str(s).strip()]
     unknown = [s for s in asked if s not in SECTIONS]
@@ -101,15 +157,22 @@ def status_sections(only):
     return [s for s in SECTIONS if s in asked]
 
 
-def status_needs_ssh(sections):
+def status_needs_ssh(sections: Iterable[str]) -> bool:
     """Whether any of these sections reads the VMs over SSH."""
     return any(s in SSH_SECTIONS for s in sections)
+
+
+def status_listed_read(sections: Iterable[str]) -> bool:
+    """Whether these sections read a machine machines.yml lists over SSH: any that reads a VM so, and vms, whose row of
+    a machine is what its probe read (§16.3)."""
+    asked = set(sections)
+    return "vms" in asked or status_needs_ssh(asked)
 
 
 # ------------------------------------------------------------------------------------------------ the fleet ----
 
 
-def _data(result):
+def _data(result: Json) -> Json:
     """The "data" of a registered uri result, or None when the request failed or was skipped."""
     if not isinstance(result, dict) or result.get("status") != 200:
         return None
@@ -117,25 +180,25 @@ def _data(result):
     return body.get("data") if isinstance(body, dict) else None
 
 
-def _config_value(config, key):
+def _config_value(config: Json, key: str) -> Json:
     return config.get(key) if isinstance(config, dict) else None
 
 
-def _ctime(config):
+def _ctime(config: Json) -> int | None:
     match = re.search(r"(?:^|,)ctime=(\d+)", str(_config_value(config, "meta") or ""))
     return int(match.group(1)) if match else None
 
 
-def _made(entry, config, disk_ctimes):
+def _made(entry: Part, config: Json, disk_ctimes: Mapping[object, int]) -> int | None:
     """When a VM or the template was made: its disk's ctime, else its config's."""
     return disk_ctimes.get(entry.get("vmid")) or _ctime(config)
 
 
-def _pick(config):
+def _pick(config: Json) -> Record:
     return {key: config[key] for key in CONFIG_KEYS if isinstance(config, dict) and key in config}
 
 
-def _found(entry, config):
+def _found(entry: Part, config: Json) -> Record:
     """What reading a VM adds to its listing: its address, the config the report keeps, and its own list of
     repositories, taken from its notes here, since the notes are a person's and stay out of that config."""
     return {
@@ -146,37 +209,37 @@ def _found(entry, config):
 
 
 def status_fleet(
-    listing,
-    tagged=None,
-    requested=None,
-    addressed=None,
-    configs=None,
-    lists=None,
-    contents=None,
-    template_config=None,
-    template_drift=None,
-    aliases=None,
-    settings=None,
-    unread="",
-    hosts=None,
-    pending=False,
-):
+    listing: Json,
+    tagged: Json = None,
+    requested: Json = None,
+    addressed: Json = None,
+    configs: Json = None,
+    lists: Json = None,
+    contents: Json = None,
+    template_config: Json = None,
+    template_drift: Iterable[object] | None = None,
+    aliases: Sequence[str] | None = None,
+    settings: Part | None = None,
+    unread: str = "",
+    hosts: Sequence[str] | None = None,
+    pending: bool = False,
+    hostless: bool = False,
+) -> Record:
     """The fleet's findings, as one value: Proxmox, the VMs this project created (with what the listing, their config
     and their agent's address say), the other VMs as totals, the storages, the template and the SSH aliases.
 
     ``listing`` is /cluster/resources?type=vm; ``tagged`` and ``requested`` which VMs are this project's and which were
-    asked for; ``addressed`` the requested VMs with an address, ``configs`` its config results, each with
-    the VM it read as ``claude_vm_item``; ``lists`` the results of reading /version and the storages' listing;
-    ``contents`` the results of reading each storage's disks, each with its ``item``; ``template_config`` the result
-    of reading the template's config, and ``template_drift`` how it differs from what its settings would build
-    (proxmox_template_drift), which the next just deploy rebuilds; ``aliases`` the names the managed SSH config holds,
-    or None with the aliases off; ``settings`` what the inventory says; ``unread`` why Proxmox could not be read, if it
+    asked for; ``addressed`` the requested VMs with an address, ``configs`` its config results, each with the VM it read
+    as ``claude_vm_item``; ``lists`` the results of reading /version and the storages' listing; ``contents`` the results
+    of reading each storage's disks, each with its ``item``; ``template_config`` the result of reading the template's
+    config (base_template's), and ``template_drift`` how it differs from what its settings would build
+    (pve/template.py's judge), which the next aw deploy rebuilds; ``aliases`` the names the managed SSH config holds, or
+    None with the aliases off; ``settings`` what the inventory says; ``unread`` why Proxmox could not be read, if it
     could not; ``hosts`` the inventory's own hosts (claude_vm_inventory_hosts), whose names a VM is never read under;
-    with ``pending``, the fleet as the listing alone has it, drawn while the rest of Proxmox is read.
+    with ``pending``, the fleet as the listing alone has it, drawn while the rest of Proxmox is read; with
+    ``hostless``, a read of the listed machines alone, which reads no Proxmox host and so has no template.
     """
     settings = dict(settings or {})
-    if not settings.get("discovery", True):
-        return {"settings": settings, "proxmox": {"unread": "", "off": True}, "vms": [], "aliases": aliases}
     if unread or not isinstance(listing, list):
         return {"settings": settings, "proxmox": {"unread": unread or "Proxmox did not list the VMs"}, "vms": []}
     read = {r["item"]: _data(r) for r in lists or [] if isinstance(r, dict) and isinstance(r.get("item"), str)}
@@ -197,12 +260,14 @@ def status_fleet(
     template_config = _data(template_config) or {}
     # When each VM was made: its disk's ctime in the storage's content. A clone's config carries the template's
     # meta ctime (Proxmox VE 9.2, checked on a real clone), so that says nothing of the clone.
-    disk_ctimes = {}
+    disk_ctimes: dict[object, int] = {}
     for volumes in contents.values():
         for volume in volumes if isinstance(volumes, list) else []:
             if not isinstance(volume, dict) or not re.search(r":(base|vm)-\d+-disk-\d+\Z", str(volume.get("volid"))):
                 continue
             try:
+                # A volume whose ID or time is no number is skipped, by the int() that raises on it.
+                # pyrefly: ignore[bad-argument-type]
                 vmid, ctime = int(volume.get("vmid")), int(volume.get("ctime"))
             except (TypeError, ValueError):
                 continue
@@ -217,9 +282,8 @@ def status_fleet(
     unmatched = [n for n in given if n not in named]
     nameless = [{"vmid": e.get("vmid"), "node": e.get("node")} for e in ours if "name" not in e] if unmatched else []
     tag = str(settings.get("tag", "agent-warehouse")).lower()
-    owned = [str(t).lower() for t in settings.get("tags_owned") or [tag]]
     # Each config by the VM its result names, never by position: a read that was skipped would shift the rest.
-    read_configs = {}
+    read_configs: dict[object, Part] = {}
     for result in (configs or {}).get("results", []) if isinstance(configs, dict) else configs or []:
         if isinstance(result, dict):
             item = result.get("claude_vm_item") or result.get("item") or {}
@@ -233,8 +297,8 @@ def status_fleet(
         if "name" in entry:
             counts[entry["name"]] = counts.get(entry["name"], 0) + 1
     template_name = settings.get("template_name")
-    # The one whose config was read.
-    built = built_template(entries, template_name)
+    # The one whose config was read; a container at the base template's ID too, which deploy refuses.
+    built = base_template([e for e in listing if isinstance(e, dict)], settings)
     template = (
         {
             "name": template_name,
@@ -281,9 +345,8 @@ def status_fleet(
                 "address": found.get("address", ""),
                 # The name its host key is filed under, from its config's SMBIOS UUID: never the address it reports.
                 "key_alias": ssh_host_key_alias(config),
-                "unfinished": bool(
-                    {f"{t}-unfinished" for t in owned} & {t.lower() for t in proxmox_tags(entry.get("tags"))}
-                ),
+                # The reader's to say, from the VM's record (cli/status_pool.py's Pool.fleet).
+                "unfinished": False,
                 "config": config,
                 "own_repos": found["own_repos"]["names"] if found.get("own_repos", {}).get("own") else None,
                 "created": _made(entry, config, disk_ctimes),
@@ -336,10 +399,12 @@ def status_fleet(
             nodes,
             [e for e in listing if isinstance(e, dict) and e.get("type", "qemu") in ("qemu", "lxc")],
             settings.get("api_user") or "",
+            settings.get("api_token") or "",
             _host_flag(settings),
+            printed_line(settings, "init", ""),
         ),
         "template": template
-        if template
+        if template or hostless
         else {"name": template_name, "missing": True, "custom": bool(settings.get("template_custom"))},
         "goldens": {
             "count": len(
@@ -355,26 +420,29 @@ def status_fleet(
         },
         "aliases": aliases,
         "pending": bool(pending),
-        # The guests of the fleet that are no member of the project's pool, where one is set and the token may read
-        # its members; whether it may.
-        "pool_outside": pool_outside(
-            entries, _pool(settings) if _pool(settings) in pools_read else "", owned, template_name
-        ),
+        # The guests of the fleet that are no member of the project's pool: the reader's to say (Pool.fleet), none
+        # here; whether the token may read its members.
+        "pool_outside": [],
         "pool_read": _pool(settings) in pools_read,
     }
 
 
-def status_capacity(nodes, entries, user="", host_flag=""):
+def status_capacity(
+    nodes: Json, entries: Sequence[Part], user: str, token: str, host_flag: str = "", init: str = ""
+) -> list[Record]:
     """Each node's CPU threads and memory beside what the guests on it hold - every VM and container, this project's and
-    others' - for
-    the size of the next one: how much memory is in use now and free, and how much the running VMs could take of it
-    (``unallocated``, which ballooning and an idle guest can leave above what is free). A node's figures are read only
-    with Sys.Audit; without it Proxmox lists the node alone, ``read`` is false, and ``grant`` says how to give it to
-    ``user``, the API token's: the lines the report prints, and an agent reads in the JSON - just init's run, ending
-    with ``host_flag``, on a host of one node, and the commands in a cluster, where that run grants it on
-    one node only."""
-    named = sorted((n for n in nodes or [] if isinstance(n, dict) and n.get("node")), key=lambda n: n["node"])
-    shown = []
+    others' - for the size of the next one: how much memory is in use now and free, and how much the running VMs could
+    take of it (``unallocated``, which ballooning and an idle guest can leave above what is free). A node's figures are
+    read only with Sys.Audit; without it Proxmox lists the node alone, ``read`` is false, and ``grant`` says how to
+    give it to the API token ``token`` of ``user`` (the host file's token_id and token_user): the lines the report
+    prints, and an agent reads in the JSON - aw init's run, ending with ``host_flag``, on a host of one node, and the
+    commands in a cluster, where that run grants it on one node only. init is that run's line where the caller printed
+    it (aw status's), else the default."""
+    # Each node a JSON object of Proxmox's, its figures read as numbers only where read holds each to be one.
+    named: list[Json] = sorted(
+        (n for n in nodes or [] if isinstance(n, dict) and n.get("node")), key=lambda n: n["node"]
+    )
+    shown: list[Record] = []
     for node in named:
         on = [e for e in entries if e.get("node") == node["node"] and not e.get("template")]
         held = {
@@ -405,13 +473,13 @@ def status_capacity(nodes, entries, user="", host_flag=""):
                 **held,
                 "grant": []
                 if read or node.get("status", "") not in ("online", "")
-                else grant(node["node"], user, host_flag, cluster=len(named) > 1),
+                else grant(node["node"], user, token, host_flag, cluster=len(named) > 1, init=init),
             }
         )
     return shown
 
 
-def status_storages(lists, storage):
+def status_storages(lists: Json, storage: str) -> list[Record]:
     """The storages to read the disks of: those named ``storage`` in the storages' listing, one per node."""
     for result in lists or []:
         if isinstance(result, dict) and result.get("item") == "cluster/resources?type=storage":
@@ -423,18 +491,36 @@ def status_storages(lists, storage):
     return []
 
 
-def status_aliases(text, enabled=True):
+def status_aliases(text: str, enabled: bool = True) -> list[str] | None:
     """The VM names the managed SSH config has an alias for, or None with the aliases off: its blocks as the prune and
-    the writes read them (``ssh_config_blocks``), by either version's markers."""
+    the writes read them (``ssh_config_blocks``), by their markers."""
     if not enabled:
         return None
     return [block["name"] for block in ssh_config_blocks(text or "")]
 
 
+# §16.4
+LISTED_ORIGIN = "machines"
+FLEET_LINE = re.compile(r"^# fleet: (?P<fleet>\S+)$", re.M)
+
+
+def status_listed_aliases(text: str, fleet_id: str) -> list[str]:
+    """The names of the machines machines.yml lists whose alias the managed SSH config holds for the fleet fleet_id:
+    each block that records the listed machines' origin and that fleet's ID, as engine/aliases.py's ours reads one."""
+    found = []
+    for match in BLOCK_RE.finditer(text or ""):
+        origin, fleet = ORIGIN_RE.search(match.group("body")), FLEET_LINE.search(match.group("body"))
+        if origin and origin.group("origin") == LISTED_ORIGIN and fleet and fleet.group("fleet") == fleet_id:
+            found.append(match.group("name"))
+    return found
+
+
 # ------------------------------------------------------------------------------------------- one VM's API ----
 
 
-def _buckets(points, now, hours=24, count=12, key="cpu", since=None):
+def _buckets(
+    points: Json, now: float, hours: int = 24, count: int = 12, key: str = "cpu", since: Json = None
+) -> list[float | None]:
     """``points`` (rrddata) as ``count`` averages of ``key`` over the last ``hours``, by timestamp; None where the
     VM has no point in a bucket. Either resolution reads the same: Proxmox VE 9's minute or 8's twenty minutes.
     Nothing from before ``since``, when the VM was made: Proxmox keeps a VMID's history, and an ID used again
@@ -455,7 +541,7 @@ def _buckets(points, now, hours=24, count=12, key="cpu", since=None):
     return [round(sums[i] / ns[i], 4) if ns[i] else None for i in range(count)]
 
 
-def _pressure(points, now, since=None):
+def _pressure(points: Json, now: float, since: Json = None) -> float | None:
     """The VM's CPU pressure ("some") over the last hour, as a fraction; None where Proxmox keeps none (VE 8)."""
     floor = max(now - 3600, since) if isinstance(since, (int, float)) else now - 3600
     values = [
@@ -472,7 +558,7 @@ def _pressure(points, now, since=None):
     return round(sum(values) / len(values) / 100, 4)
 
 
-def status_vm_api(results, now=None, since=None):
+def status_vm_api(results: Json, now: float | None = None, since: Json = None) -> Record:
     """One VM's API reads (status/current, rrddata, pending and the agent) as its "api" part.
 
     ``results`` is each read's result, with ``item.name`` saying which read it was; ``since`` when
@@ -531,12 +617,12 @@ SYSTEM_KEYS = (
 )
 
 
-def _read(result):
+def _read(result: Json) -> bool:
     """Whether a module's registered result holds what it read: a result, not failed, unreachable or skipped."""
     return isinstance(result, dict) and not (result.get("failed") or result.get("unreachable") or result.get("skipped"))
 
 
-def status_system_read(result):
+def status_system_read(result: Json) -> Record | None:
     """What the probe read of a VM's system, as the "system" part: its fields alone, or None when it was not read."""
     if not _read(result):
         return None
@@ -546,14 +632,14 @@ def status_system_read(result):
 # ------------------------------------------------------------------------------------------------ the model ----
 
 
-def fmt_gib(value):
+def fmt_gib(value: object) -> str:
     if not isinstance(value, (int, float)) or value <= 0:
         return "—"
     gib = value / GIB
     return f"{gib:.1f}" if gib < 10 else f"{gib:.0f}"
 
 
-def uptime_said(seconds):
+def uptime_said(seconds: object) -> str:
     if not isinstance(seconds, (int, float)) or seconds <= 0:
         return ""
     s = int(seconds)
@@ -566,7 +652,8 @@ def uptime_said(seconds):
     return f"{s} s"
 
 
-def _ago(seconds):
+def ago(seconds: object) -> str:
+    """How long ago seconds back was, as the report says a time past; "" for no time or one to come."""
     if not isinstance(seconds, (int, float)) or seconds < 0:
         return ""
     s = int(seconds)
@@ -579,29 +666,30 @@ def _ago(seconds):
     return "just now"
 
 
-def _item(level, vm, text, command="", source="status"):
+def _item(level: str, vm: str | None, text: str, command: str = "", source: str = "status") -> Record:
     """An attention item about vm - a VM, a storage, the template or Proxmox - which is also what it is said under."""
     return {"level": level, "vm": vm, "source": source, "subject": vm, "text": text, "command": command}
 
 
-def _add(items, vm, level, text, command="", source="status"):
+def _add(items: list[Record], vm: str | None, level: str, text: str, command: str = "", source: str = "status") -> None:
     """An attention item about vm, appended to items."""
     items.append(_item(level, vm, text, command, source))
 
 
-def _full(used, total):
+def _full(used: float, total: float) -> tuple[float, str | None]:
     """How full a disk is, and what that asks for: a problem from 90%, something to do from 80%, else nothing."""
     fill = used / total
     return fill, "problem" if fill >= 0.9 else "todo" if fill >= 0.8 else None
 
 
-def _drift_item(vm, drift, settings):
+def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
     on = _host_flag(settings)
     hardware = drift.get("hardware") or []
     cloud_init = drift.get("cloud_init") or []
     if not hardware and not cloud_init:
         return None
-    asks, has = [], []
+    asks: list[str] = []
+    has: list[str] = []
     wanted = {d.get("setting"): d.get("wanted") for d in hardware}
     # A fixed allocation, the default, asks for its memory twice: said once.
     if "memory" in wanted and wanted.get("balloon") == wanted.get("memory"):
@@ -630,18 +718,31 @@ def _drift_item(vm, drift, settings):
     if cloud_init:
         parts.append(f"{'Its' if parts else 'its'} cloud-init {and_list(cloud_init)} differ from the settings")
     text = ". ".join(parts)
-    command = f"just ANSIBLE_ARGS='-e proxmox_vm_force_update=true' deploy {name} --only provision{on}"
+    command = f"aw deploy {name} --only provision --set proxmox_vm_force_update=true{on}"
     note = f"(this also resets {name}'s tags, and starts it if it is stopped"
+    if "repair" in (settings.get("lines") or {}):
+        # The repair one run's --set gives (card G3's), which keeps the VM's tags as they are.
+        command = printed_line(settings, "repair", command, name)
+        note = "(this also starts it if it is stopped"
     if cloud_init:
-        note += "; its next boot then runs as a new cloud-init instance, which regenerates its SSH host keys"
+        note += "; its next boot then runs as a new cloud-init instance"
+        # aw's VMs keep their host keys at a new instance once the system play or their image wrote its drop-in
+        # (playbooks/system.yml, card F22). One whose first deploy did not finish may have none, and no read says.
+        if "repair" not in (settings.get("lines") or {}):
+            note += ", which regenerates its SSH host keys"
+        elif vm.get("unfinished"):
+            note += ", which may regenerate its SSH host keys"
     return _item("todo", name, text, f"{command} {note})")
 
 
-def _vm_items(vm, settings, live):
-    """The attention items of one VM, from what was read of it."""
-    items = []
+def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
+    """The attention items of one VM, from what was read of it; of a machine read over SSH alone, which has no Proxmox
+    half, its alias's (_unaliased) and its marker's (_marker_items)."""
+    items: list[Record] = []
+    if vm.get("kind") == "machine":
+        return [*_unaliased(vm, settings), *_marker_items(vm)]
     name = vm.get("name") or f"VMID {vm.get('vmid')}"
-    # With more than one host, what ends each just line, so that pasted later it reaches this host's VM.
+    # With more than one host, what ends each aw line, so that pasted later it reaches this host's VM.
     on = _host_flag(settings)
     add = functools.partial(_add, items, name)
     skipped = vm.get("skipped")
@@ -666,11 +767,11 @@ def _vm_items(vm, settings, live):
     if skipped == "nameless":
         return items
     if vm.get("unfinished"):
-        add("todo", "its first deploy did not finish", f"just deploy {name}{on}")
+        deploy = printed_line(settings, "deploy", f"aw deploy {name}{on}", name)
+        add("todo", "its first deploy did not finish", deploy)
 
     api = vm.get("api")
-    # A VM of the inventory's, with discovery off, is never asked of Proxmox.
-    if api is None and not live and vm.get("read") and not vm.get("inventory"):
+    if api is None and not live and vm.get("read"):
         add("unread", "Proxmox did not answer for it")
     status = vm.get("state")
     if status == "running" and not vm.get("address") and api is not None:
@@ -701,27 +802,39 @@ def _vm_items(vm, settings, live):
                 level,
                 f"its root disk is {fill:.0%} full ({fmt_gib(root['used'])} of {fmt_gib(root['total'])} GiB):"
                 " Claude, Docker and apt fail on a full one",
-                f"free space on {name}, or grow vm_disk_size in local.yml",
+                printed_line(settings, "disk", "", name),
             )
-    aliases = settings.get("aliases_enabled")
-    if aliases and vm.get("address") and vm.get("alias") is False and status == "running":
-        add("todo", "it has no SSH alias", f"just deploy --only ssh-config{on}")
-    return items
+    return items + _unaliased(vm, settings)
 
 
-def short_kernel(release):
+def _unaliased(vm: Part, settings: Part) -> list[Record]:
+    """The line of a running VM, or a machine its probe reached, of which the managed SSH config holds no alias, where
+    the aliases are on."""
+    if not settings.get("aliases_enabled") or vm.get("alias") is not False:
+        return []
+    if not vm.get("address") or vm.get("state") != "running":
+        return []
+    if _is_machine(vm):
+        # §16.3
+        line = aliases_line("", str(vm.get("name")))
+    else:
+        line = printed_line(settings, "ssh_config", aliases_line(_host_flag(settings)))
+    return [_item("todo", vm.get("name"), "it has no SSH alias", line)]
+
+
+def short_kernel(release: object) -> str:
     """A kernel release as the report shows it: Ubuntu's flavour suffix dropped (6.8.0-85-generic is 6.8.0-85)."""
     return re.sub(r"-(generic|virtual|kvm|lowlatency)$", "", str(release or ""))
 
 
-def status_work_read(result, directory):
+def status_work_read(result: Json, directory: str) -> Record | None:
     """What the probe read of a VM's checkouts, as the "work" part: the directory read, how many
     checkouts and extra worktrees it holds, and per checkout what is on no remote or not committed. None when it was
     not read."""
     if not _read(result):
         return None
     checkouts = [c for c in result.get("checkouts") or [] if isinstance(c, dict) and isinstance(c.get("work"), dict)]
-    repositories = []
+    repositories: list[Record] = []
     for checkout in checkouts:
         work = checkout["work"]
         trees = [t for t in work.get("worktrees") or [] if isinstance(t, dict)]
@@ -745,7 +858,7 @@ def status_work_read(result, directory):
     }
 
 
-def work_said(repository):
+def work_said(repository: Part) -> str:
     """What of one checkout is on no remote or not committed, in words; "" for nothing."""
     parts = []
     if repository.get("commits_on_no_remote"):
@@ -771,10 +884,16 @@ def work_said(repository):
 NO_ROUTE_RE = re.compile(r"no route to host|network is unreachable|host is down", re.I)
 
 
-def status_refusal(said):
-    """What kind of refusal ssh's message is, read from the whole of it before anything is cut: "changed" (a host
-    key other than the one this machine holds), "unknown" (none held), "timeout", "refused", "denied", or ""."""
+UNPINNED = "aw-gate: refused: not the pinned script"
+
+
+def status_refusal(said: object) -> str:
+    """What kind of refusal ssh's message is, read from the whole of it before anything is cut: "unpinned" (a reader's
+    gate that pins another release's probe), "changed" (a host key other than the one this machine holds), "unknown"
+    (none held), "timeout", "refused", "denied", or ""."""
     low = str(said or "").lower()
+    if UNPINNED in low:
+        return "unpinned"
     if "host identification has changed" in low or ("host key for" in low and "has changed" in low):
         return "changed"
     if "host key verification failed" in low or "host key is known" in low:
@@ -788,34 +907,187 @@ def status_refusal(said):
     return ""
 
 
-def _ssh_refusal(vm, ssh, settings):
+# What a machine machines.yml lists (aw status's kind "machine") is said with, where a VM's line would be false: it is
+# reached at its own account and port and is no Proxmox guest (card J4). Each is said by _for_machine. The rest of a
+# machine's own wording is _login's account and port, put into the lines a VM shares, and the branches of _ssh_refusal
+# and _ssh_items on _is_machine that drop a VM's way on (Proxmox's console, a new VM's host key, the direct route). Its
+# keys lines name its configure as a VM's do, since a listed machine's configure is a VM's (cards J7, J19).
+MACHINE_LINES: dict[str, str] = {
+    "check": "check that {name} is on, and that its sshd runs",
+    "denied": "check the authorized_keys of {user} on {name} against the key this machine offers",
+    "changed": "not read: the SSH host key at {address} is not the one this machine holds for {name}. {name}'s system"
+    " was installed again or its host keys made anew, or another machine answers at that address",
+    "unkeyed": "the line beside this files it: unasked from the fleet's vault where that keeps it, else at a terminal"
+    " alone, which shows its key's fingerprint and files it on your y, and asks before it adopts {name} where no"
+    " marker names this fleet",
+    "changed_way": "find out which first. If {name}'s host keys are new: {way}",
+    "restart": "restart it",
+    "restart_busy": "restart it once they are done",
+    "unfinished": "no deploy of it in this fleet has yet run every part, so a deploy with --tags refuses it",
+}
+
+
+# What a listed machine's marker says that refuses a run (status/found.py's held; §16.4), each said by _marker_items
+# with the deploy that takes it: by its state, or by its reason where something stands in its way or a newer release's.
+MARKER_LINES: dict[str, tuple[str, str, str]] = {
+    "absent": (
+        "todo",
+        "it carries no marker, so it is not adopted into this fleet: a run that names it with nobody there to answer"
+        " refuses it, and one that names none leaves it out",
+        "{deploy} at a terminal asks before it adopts it, and {adopt} adopts it with nobody there",
+    ),
+    "other-fleet": (
+        "problem",
+        "its marker names fleet {fleet}, another fleet's, so this fleet's runs refuse it: a machine is in one fleet"
+        " at a time",
+        "{deploy} at a terminal takes it from that fleet once you type {name}, and {adopt} with nobody there",
+    ),
+    "controller": (
+        "problem",
+        "its marker names a controller, {controller}, which holds it, so this fleet's runs refuse it",
+        "{deploy} at a terminal takes it from that controller once you type {name}",
+    ),
+    "unreadable": (
+        "problem",
+        "its marker cannot be read ({reason}), so this fleet's runs refuse it",
+        "{deploy} at a terminal replaces it once you type {name}",
+    ),
+    "content": (
+        "problem",
+        "its marker cannot be read ({reason}): a newer release may have written it, so this fleet's runs refuse it",
+        "{deploy} at a terminal replaces it once you type {name}",
+    ),
+    "directory": (
+        "problem",
+        "a directory stands where its marker goes, {path}, so this fleet's runs refuse it",
+        "remove that by hand, then {deploy} at a terminal asks before it adopts it",
+    ),
+    "not-a-regular-file": (
+        "problem",
+        "something that is not a folder stands on the way to its marker, {path}, so this fleet's runs refuse it",
+        "remove that by hand, then {deploy} at a terminal asks before it adopts it",
+    ),
+}
+
+
+def _marker_items(vm: Part) -> list[Record]:
+    """What a listed machine's marker, as its probe read it, says that refuses a run (MARKER_LINES), or that it names no
+    whole configure yet (status/found.py's unfinished), or why it was not read; none for this fleet's finished marker,
+    or none asked."""
+    from ..guest import marker
+    from ..schema import printer
+
+    name = str(vm.get("name"))
+    deploy = printer.line("deploy", {"names": [name]}, refused=False, host_flag="")
+    if vm.get("unfinished"):
+        return [_item("todo", name, _for_machine("unfinished"), deploy)]
+    held = (vm.get("ssh") or {}).get("marker") or {}
+    if held.get("unread"):
+        return [_item("unread", name, f"its marker was not read: {held['unread']}")]
+    reason = held.get("reason")
+    key = reason if reason in MARKER_LINES else held.get("state")
+    if key not in MARKER_LINES:
+        return []
+    level, text, way = MARKER_LINES[key]
+    adopt = printer.line("deploy", {"names": [name], "adopt": True}, refused=False, host_flag="")
+    values = {**held, "name": name, "path": marker.PATH, "deploy": deploy, "adopt": adopt}
+    return [_item(level, name, text.format(**values), way.format(**values))]
+
+
+def _is_machine(vm: Part) -> bool:
+    return vm.get("kind") == "machine"
+
+
+def _for_machine(key: str, **values: object) -> str:
+    """The line key names for a machine machines.yml lists (MACHINE_LINES), values put in."""
+    return MACHINE_LINES[key].format(**values)
+
+
+def _login(vm: Part, settings: Part) -> tuple[str, str]:
+    """The account ssh logs in to vm as and what a person's ssh line takes for its port: a machine's own (" -p <port>"
+    where it is not 22), else vm_user and nothing."""
+    if _is_machine(vm):
+        port = vm.get("port")
+        return str(vm.get("user") or "dev"), f" -p {port}" if port and port != 22 else ""
+    return settings.get("vm_user") or "dev", ""
+
+
+def _ssh_to(vm: Part, settings: Part, via: str, terminal: bool = False) -> str:
+    """The words a person's ssh to vm takes before a command, with -t where terminal: a listed machine's alias where the
+    managed SSH config holds it, which carries its identity, its key file and its route (card J12a), else the
+    account at the address, through via and at the port _login gives."""
+    tty = " -t" if terminal else ""
+    if _is_machine(vm) and vm.get("alias"):
+        return f"ssh{tty} {vm.get('name')}"
+    user, port = _login(vm, settings)
+    return f"ssh{via}{port}{tty} {user}@{vm.get('address') or vm.get('name')}"
+
+
+def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     """What ssh's refusal of a VM means, and what to do about it: (text, command)."""
     name = vm.get("name")
     address = vm.get("address") or name
-    user = settings.get("vm_user") or "dev"
+    user = _login(vm, settings)[0]
+    machine = _is_machine(vm)
     on = _host_flag(settings)
     said = ssh.get("unreachable") or ""
+    configure = printed_line(settings, "configure", f"aw deploy {name} --only configure{on}", name)
     kind = ssh.get("refusal") or status_refusal(said)
     alias = vm.get("key_alias") or ""
     held = f"{alias} in {settings.get('known_hosts') or 'the project known_hosts file'}" if alias else address
+    if kind == "unpinned":
+        return (
+            f"not read: the read job's key on {name} pins another release's probe",
+            printed_line(settings, "deploy", f"aw deploy {name}{on}", name) if machine else configure,
+        )
+    if kind == "floor":
+        from ..guest import bundle
+
+        floor = ".".join(map(str, bundle.FLOOR))
+        way = f"install a system on {name} whose" if machine else f"make {name} again from a template whose system's"
+        return (
+            f"not read: {one_line(said, 160)}, which every run of aw's on it needs, so none reads or configures it",
+            f"{way} python3 is {floor} or later",
+        )
+    if kind == "unkeyed":
+        return (f"not read: {one_line(said, 240)}; {_for_machine('unkeyed', name=name)}", ssh.get("hop_hint") or "")
     if kind == "hop":
         # Through the Proxmox host: the hop's own words, never the VM's (the engine's recheck).
         return (f"not read: {one_line(said, 240)}", ssh.get("hop_hint") or "")
     if kind == "changed":
         forget = f"ssh-keygen -R {alias} -f {settings.get('known_hosts')}" if alias else f"ssh-keygen -R {address}"
+        if settings.get("lines"):
+            known = settings.get("known_hosts")
+            forget = f"put the new one in place of the old on the line that begins {alias} in {known}"
+        if machine:
+            from ..schema import printer
+            from . import lines
+
+            deploy = printer.line("deploy", {"names": [str(name)]}, refused=False, host_flag="")
+            return (
+                _for_machine("changed", name=name, address=address),
+                _for_machine("changed_way", name=name, way=lines.REKEY_WAY.format(deploy=deploy)),
+            )
+        # On aw's road a VM keeps its host keys over a rename once its drop-in is written (card F22; X42 saw it).
+        kept = " before a configure or its image set it to keep its keys" if settings.get("lines") else ""
+        renamed = f"renamed{kept}"
         return (
             f"not read: the SSH host key at {address} is not the one this machine holds for {name}. {name} was"
-            " renamed, another machine answers at that address, or another VM has its identity (a backup restored"
+            f" {renamed}, another machine answers at that address, or another VM has its identity (a backup restored"
             " without --unique)",
-            f"find out which first. If {name} was renamed, its host keys are new: {forget}, then just deploy"
-            f" {name} --only configure{on}",
+            f"find out which first. If {name} was {renamed}, its host keys are new: {forget}, then {configure}",
         )
     if kind == "unknown":
+        # aw's road, which the settings' lines are, has no key of before 2.6 to carry over.
+        carried = (
+            ""
+            if settings.get("lines")
+            else ". Nothing here has connected to it since its key was filed under its identity:"
+            f" aw deploy {name} --only ssh-config{on} carries over one this machine kept by its address before 2.6"
+        )
         return (
-            f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none. Nothing here"
-            f" has connected to it since its key was filed under its identity: just deploy {name} --only"
-            f" ssh-config{on} carries over one this machine kept by its address before 2.6",
-            f"just deploy {name} --only configure{on} takes a new VM's key, as every run does",
+            f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none{carried}",
+            "" if machine else f"{configure} takes a new VM's key, as every run does",
         )
     # By a jump it is given, ssh's words are the jump's as much as the VM's, and the route is none of the project's:
     # said, with where such a jump comes from - one exported for another command reads as any other.
@@ -823,33 +1095,32 @@ def _ssh_refusal(vm, ssh, settings):
     if jump:
         return (
             f"not read: SSH to {address} by a jump of its own, {one_line(jump, 80)}, failed: {one_line(said, 120)}",
-            "a jump in ansible_ssh_common_args or ansible_ssh_extra_args - the inventory's, ansible.cfg's or the"
-            " environment's (ANSIBLE_SSH_COMMON_ARGS, ANSIBLE_SSH_EXTRA_ARGS) - is its route, never the hop through the"
-            " Proxmox host: check that jump, or take it out",
+            printed_line(settings, "jump", ""),
         )
-    console = f"check {name} in Proxmox's console"
+    console = _for_machine("check", name=name) if machine else f"check {name} in Proxmox's console"
     # Through the hop, a time-out is the VM's answer coming too late - status's own limit or ssh's - over a link that
     # may be slow, never its address dialled from here.
     hop = settings.get("hop_label") if ssh.get("via") else ""
     if kind == "timeout" and hop:
         return (
             f"not read: through {hop}, it did not answer in time: {one_line(said, 120)}",
-            f"over a slow link to the Proxmox host a read can take longer than status waits: just status {name}{on}"
-            f" again, then {console}",
+            "over a slow link to the Proxmox host a read can take longer than status waits: "
+            + printed_line(settings, "status_one", f"aw status {name}{on}", name)
+            + f" again, then {console}",
         )
     # Straight to its address with a Proxmox host to go through: the setting that would, as the playbooks say it.
-    direct = routes.vm_unanswered({"route": "direct"}, "", "") if settings.get("direct_route") else ""
+    direct = routes.vm_unanswered({"route": "direct"}, "", "") if settings.get("direct_route") and not machine else ""
     if kind == "timeout":
         return (f"not read: it did not answer SSH at {address}", f"{console}. {direct}" if direct else console)
     if kind == "refused":
         return (
             f"not read: it refused SSH at {address}: sshd is not running there",
-            f"check {name} in Proxmox's console",
+            console,
         )
     if kind == "denied":
         return (
             f"not read: it refused this machine's SSH key as {user}",
-            "check vm_ssh_public_keys in local.yml against the key this machine offers",
+            _for_machine("denied", user=user, name=name) if machine else printed_line(settings, "keys", ""),
         )
     return (
         f"not read: SSH to {address} failed: {one_line(said, 160)}",
@@ -857,7 +1128,7 @@ def _ssh_refusal(vm, ssh, settings):
     )
 
 
-def _when(stamp, now):
+def _when(stamp: object, now: float) -> str:
     """How long ago systemd's timestamp (\"Sat 2026-10-25 10:02:11 UTC\") was, or "" when it cannot be read."""
     try:
         moment = datetime.strptime(" ".join(str(stamp).split()[1:3]), "%Y-%m-%d %H:%M:%S")
@@ -865,10 +1136,10 @@ def _when(stamp, now):
         return ""
     if str(stamp).split()[-1] not in ("UTC", "GMT"):
         return ""
-    return _ago(now - moment.replace(tzinfo=UTC).timestamp()).replace(" ago", "")
+    return ago(now - moment.replace(tzinfo=UTC).timestamp()).replace(" ago", "")
 
 
-def remote_control(claude, now):
+def remote_control(claude: Part, now: float) -> tuple[str, str]:
     """Remote Control as one state, ("running" | "down" | "waits" | "stopped" | "not-set-up" | "off"), and its words."""
     if not claude.get("remote_control_wanted"):
         return "off", "off: API key" if claude.get("api_key") else "off"
@@ -891,13 +1162,19 @@ def remote_control(claude, now):
     return "stopped", "stopped"
 
 
-def _ssh_items(vm, settings, live, now):
+def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]:
     """The attention items of what was read of a VM over SSH, each role's own line among them."""
-    items = []
+    items: list[Record] = []
     name = vm.get("name")
     add = functools.partial(_add, items, name)
-    user = settings.get("vm_user") or "dev"
+    machine = _is_machine(vm)
     on = _host_flag(settings)
+    ssh_config = printed_line(settings, "ssh_config", aliases_line(on))
+    claude_code = printed_line(settings, "claude_code", f"aw deploy {name} --tags claude_code{on}", name)
+    tailscale_line = printed_line(settings, "tailscale", f"aw deploy {name} --tags tailscale{on}", name)
+    if machine:
+        # §16.3
+        claude_code = tailscale_line = printed_line(settings, "configure", f"aw deploy {name} --only configure", name)
     ssh = vm.get("ssh")
     if not vm.get("needs_ssh"):
         return items
@@ -910,7 +1187,29 @@ def _ssh_items(vm, settings, live, now):
     if ssh.get("unreachable"):
         add("unread", *_ssh_refusal(vm, ssh, settings))
         return items
+    # The VM user's keys against vm_ssh_public_keys: aw status's alone (found.py's keys_found).
+    keys = ssh.get("keys")
+    said = keys.get("sshd_said") if isinstance(keys, dict) else None
+    if said:
+        add("unread", sshd_unasked(str(said)))
+    if isinstance(keys, dict) and keys.get("unread"):
+        add("unread", f"its account's authorized keys were not read: {keys['unread']}")
+    elif isinstance(keys, dict) and keys.get("missing"):
+        missing = [str(one) for one in keys["missing"]]
+        listed = (
+            f"{len(missing)} keys of vm_ssh_public_keys are" if len(missing) > 1 else "a key of vm_ssh_public_keys is"
+        )
+        text = f"{listed} not on its account ({', '.join(missing)}): its configure puts them there"
+        add("todo", text, printed_line(settings, "configure", "", name))
+    unlisted = keys.get("unlisted") if isinstance(keys, dict) else None
+    if isinstance(keys, dict) and unlisted:
+        form = f"aw deploy {name} --only configure --remove-key <fingerprint>{on}"
+        line = printed_line(settings, "remove_key", form, name)
+        more, defaults = int(keys.get("unlisted_more") or 0), bool(keys.get("defaults")) and not said
+        add("todo", unlisted_keys(list(unlisted), line, more, defaults))
     unread = ssh.get("unread") or {}
+    # §16.3
+    system_asked = not machine or _system_asked(settings)
     for part, said in (
         ("system", "its system"),
         ("claude", "Claude Code"),
@@ -918,9 +1217,9 @@ def _ssh_items(vm, settings, live, now):
         ("tailscale", "Tailscale"),
         ("work", "its checkouts"),
     ):
-        if unread.get(part):
+        if unread.get(part) and (part != "system" or system_asked):
             add("unread", f"{said} was not read: {unread[part]}")
-    system = ssh.get("system")
+    system = ssh.get("system") if system_asked else None
     if system:
         if (system.get("unread") or {}).get("upgrades"):
             add("unread", f"apt's upgrades were not read: {system['unread']['upgrades']}")
@@ -945,29 +1244,32 @@ def _ssh_items(vm, settings, live, now):
                 if busy
                 else ""
             )
-            add(
-                "todo",
-                text,
-                f"restart it from Proxmox once they are done, then just deploy --only ssh-config{on}"
-                if busy
-                else f"restart it from Proxmox, then just deploy --only ssh-config{on}",
-            )
+            if machine:
+                add("todo", text, _for_machine("restart_busy" if busy else "restart"))
+            else:
+                add(
+                    "todo",
+                    text,
+                    f"restart it from Proxmox once they are done, then {ssh_config}"
+                    if busy
+                    else f"restart it from Proxmox, then {ssh_config}",
+                )
         if isinstance(system.get("security"), int) and system["security"] > 0:
             waits = "waits" if system["security"] == 1 else "wait"
             add(
                 "todo",
                 f"{plural(system['security'], 'security upgrade')} {waits} to be installed",
-                f"ssh{via} -t {user}@{vm.get('address') or name} sudo apt-get upgrade",
+                f"{_ssh_to(vm, settings, via, terminal=True)} sudo apt-get upgrade",
             )
     claude = ssh.get("claude")
     if claude:
         if not claude.get("installed"):
-            add("todo", "Claude Code is not installed", f"just deploy {name} --tags claude_code{on}")
+            add("todo", "Claude Code is not installed", claude_code)
         elif not claude.get("api_key") and not claude.get("login_stored"):
             add(
                 "todo",
                 "not signed in. Run "
-                + (claude.get("login_command") or f"just login {name} --only claude{on}")
+                + (claude.get("login_command") or f"aw login {name} --only claude{on}")
                 + " to sign in from your machine: it opens the sign-in page and asks for the code the page shows.",
                 source="claude_code",
             )
@@ -977,16 +1279,15 @@ def _ssh_items(vm, settings, live, now):
             add(
                 "problem",
                 f"Remote Control is not running: {unit} is {said}",
-                f"ssh{via} {user}@{vm.get('address') or name} journalctl -u {unit} -n 50, then just deploy {name}"
-                f" --tags claude_code{on} starts it again",
+                f"{_ssh_to(vm, settings, via)} journalctl -u {unit} -n 50, then {claude_code} starts it again",
             )
         elif state == "not-set-up":
-            add("todo", "Remote Control is not set up", f"just deploy {name} --tags claude_code{on}")
+            add("todo", "Remote Control is not set up", claude_code)
         elif state == "stopped" and claude.get("login_stored"):
             add(
                 "todo",
                 "Remote Control is stopped",
-                f"just deploy {name} --tags claude_code{on} starts it, or says what stops it",
+                f"{claude_code} starts it, or says what stops it",
             )
     github = ssh.get("github")
     if github:
@@ -994,88 +1295,61 @@ def _ssh_items(vm, settings, live, now):
             add("unread", f"gh could not check its login with GitHub: {github.get('error')}")
         elif github.get("left") and github.get("line"):
             add("todo", github["line"], source="github_projects")
+        if github.get("unnamed"):
+            add("todo", github["unnamed"], source="github_projects")
     tailscale = ssh.get("tailscale")
     if tailscale and tailscale.get("enabled"):
         case = tailscale.get("case")
         if case == "check-daemon-down":
-            add("problem", "tailscaled is not running", f"just deploy {name} --tags tailscale{on} starts it")
+            add("problem", "tailscaled is not running", f"{tailscale_line} starts it")
         elif case == "check-no-package":
-            add("todo", "Tailscale is not installed", f"just deploy {name} --tags tailscale{on} installs it")
+            add("todo", "Tailscale is not installed", f"{tailscale_line} installs it")
         elif case == "would-join":
             add(
                 "todo",
-                "Tailscale is not signed in; vault_tailscale_auth_key joins it",
-                f"just deploy {name} --tags tailscale{on}",
+                printed_line(settings, "tailscale_key", "Tailscale is not signed in"),
+                tailscale_line,
             )
         elif tailscale.get("left") and tailscale.get("line"):
             add("todo", tailscale["line"], source="tailscale")
     return items
 
 
-def _pool(settings):
+def _pool(settings: Part) -> str:
     """The project's pool, where the settings name one that is a pool's name; else ""."""
     pool = str(settings.get("pool") or "")
     return pool if proxmox_name(pool, "pool") else ""
 
 
-def _pool_items(fleet, settings):
-    """Each guest of the fleet that is no member of the project's pool, where one is set, with the line that makes it
-    one: a VM, which a token granted the role on the pool alone never sees, and the template and golden templates,
-    which it could not clone (docs/getting-started/proxmox-access.md)."""
-    pool = _pool(settings)
-    # The early draw, before the pools are read, says nothing of them.
-    if pool and not fleet.get("pool_read", True) and not fleet.get("pending"):
-        text = (
-            f"the token may not read which guests are members of pool {pool} (Pool.Audit on /pool/{pool}), so what of"
-            " the fleet is outside it cannot be said"
-        )
-        return [_item("todo", "proxmox", text, f"just init{_host_flag(settings)} at a terminal offers to add it")]
-    outside = fleet.get("pool_outside") or [] if pool else []
-    items = []
-    for guest in outside:
-        elsewhere = f" (it is in {guest['pool']})" if guest.get("pool") else ""
-        if guest["kind"] == "vm":
-            text = (
-                f"it is no member of pool {pool}{elsewhere}, so a token granted the role on the pool alone never"
-                " sees it"
-            )
-            items.append(_item("todo", guest["name"], text, pool_fix(pool, [guest])))
-        elif guest["kind"] == "template":
-            text = (
-                f"the template {guest['name']} is no member of pool {pool}{elsewhere}, so a token granted the role on"
-                " the pool alone could not clone it"
-            )
-            items.append(_item("todo", "template", text, pool_fix(pool, [guest])))
-    goldens = [guest for guest in outside if guest["kind"] == "golden"]
-    if goldens:
-        one = len(goldens) == 1
-        text = (
-            f"{plural(len(goldens), 'golden template')} {'is' if one else 'are'} no member of pool {pool}, so a token"
-            f" granted the role on the pool alone could not clone {'it' if one else 'them'}"
-        )
-        items.append(_item("todo", "template", text, pool_fix(pool, goldens)))
-    return items
+def base_template(listing: Iterable[object], settings: Part) -> Part:
+    """The guest the listing has at the base template's ID (template_vmid), whatever it is, as aw deploy judges that
+    ID alone; with no ID given, a template of the person's own, the built template of its name. {} for none."""
+    vmid = settings.get("template_vmid")
+    entries = [entry for entry in listing if isinstance(entry, dict)]
+    if vmid is None:
+        return built_template(entries, settings.get("template_name"))
+    return next((entry for entry in entries if entry.get("vmid") == vmid), {})
 
 
-def _template_items(template, on=""):
-    """The template, when the next just deploy rebuilds it: it differs from what its settings would build, and
-    proxmox_template_rebuild leaves rebuilding on. Kept as it is, it is only said on its line."""
+def _template_items(template: Part, on: str = "", settings: Part | None = None) -> list[Record]:
+    """The template, when the next aw deploy rebuilds it: it differs from what its settings would build, and
+    proxmox_template_rebuild leaves rebuilding on. Kept as it is, it is only said on its line. settings give its lines
+    where they give them printed (printed_line)."""
+    settings = settings or {}
     drift = template.get("drift") or []
     if template.get("missing") or not drift or not template.get("rebuild", True):
         return []
-    if NO_TEMPLATE_RECORD in drift:
-        text = f"the template {template.get('name')} keeps no record of its build, so the next just deploy refuses it"
-        fix = "remove it in Proxmox if it is an old build of this project's, else set proxmox_template_rebuild to false"
-        return [_item("todo", "template", text, fix)]
+    deploy = printed_line(settings, "deploy_all", "aw deploy")
     text = (
-        f"the template {template.get('name')} differs from its settings ({'; '.join(drift)}), so the next just"
-        " deploy rebuilds it, over root SSH"
+        f"the template {template.get('name')} differs from its settings ({'; '.join(drift)}), so the next {deploy}"
+        " rebuilds it, over root SSH"
     )
-    return [_item("todo", "template", text, f"just deploy --only template{on} rebuilds it now")]
+    rebuilds = printed_line(settings, "template", f"aw deploy --only template{on}")
+    return [_item("todo", "template", text, f"{rebuilds} rebuilds it now")]
 
 
-def _storage_items(storages):
-    items = []
+def _storage_items(storages: Iterable[Part]) -> list[Record]:
+    items: list[Record] = []
     for s in storages:
         used, total = s.get("used"), s.get("total")
         if isinstance(used, (int, float)) and total:
@@ -1092,13 +1366,54 @@ def _storage_items(storages):
     return items
 
 
-def status_report(found, read_at="", now=None, live=False):
+def _system_asked(settings: Part) -> bool:
+    """Whether the run's sections ask a VM's system part (found.py's parts_wanted), which a machine's row reads under
+    vms too: its items are said only where they do."""
+    from . import found
+
+    return "system" in found.parts_wanted(status_sections(settings.get("sections")))
+
+
+def _listed_machine(vm: Record, parts: Part, ssh_wanted: bool, live: bool) -> Record:
+    """A machine aw status reads over SSH alone (its kind "machine"): its row with none of a VM's Proxmox half, up where
+    its probe reached it, its uptime and memory as the probe read them, its alias as its reader found it
+    (docs/architecture/engine/3-cli.md §16.3). ssh_wanted: whether the sections read it (status_listed_read)."""
+    ssh = parts.get("ssh")
+    system = (ssh or {}).get("system") or {}
+    memory = system.get("memory") or {}
+    counted = isinstance(memory.get("total"), int) and isinstance(memory.get("available"), int) and memory["total"]
+    vm.update(
+        api=None,
+        state="running" if (ssh or {}).get("reached") else "unknown",
+        uptime=system.get("uptime"),
+        root=None,
+        os=None,
+        drift=None,
+        alias=vm.get("alias"),
+        created_ago="",
+        min_mem=None,
+        pending_api=False,
+        ssh=ssh,
+        needs_ssh=ssh_wanted,
+        pending_ssh=live and ssh_wanted and ssh is None,
+        mem_used=memory["total"] - memory["available"] if counted else None,
+        mem_total=memory["total"] if counted else None,
+        mem_source="guest",
+        unfinished=bool((ssh or {}).get("unfinished")),
+    )
+    return vm
+
+
+def status_report(
+    found: Json, read_at: object = "", now: float | None = None, live: bool = False, commands: int = FIELD_LIMIT
+) -> Record:
     """The report's model, from what every host found: localhost's ``fleet``, and each VM's parts by its name.
 
     ``found`` is {host: status_found}. With ``live``, a VM's part not read yet is pending rather than "not read",
-    and nothing is ranked: the model of a frame drawn while the run goes on."""
+    and nothing is ranked: the model of a frame drawn while the run goes on. ``commands`` is how long a command is
+    kept (status_clean's, the engine's Run.commands): whole on aw's road."""
     now = time.time() if now is None else now
-    found = status_clean(found or {})
+    found = status_clean(found or {}, commands=commands)
     read_at = one_line(str(read_at or ""), FIELD_LIMIT)
     fleet = (found.get("localhost") or {}).get("fleet") or {}
     settings = dict(fleet.get("settings") or {})
@@ -1115,10 +1430,13 @@ def status_report(found, read_at="", now=None, live=False):
     ssh_wanted = status_needs_ssh(sections)
     template = dict(fleet.get("template") or {})
     if template.get("built"):
-        template["built_ago"] = _ago(now - template["built"])
+        template["built_ago"] = ago(now - template["built"])
     vms = []
     for listed in fleet.get("vms") or []:
         vm = dict(listed)
+        if vm.get("kind") == "machine":
+            vms.append(_listed_machine(vm, found.get(vm.get("name")) or {}, status_listed_read(sections), live))
+            continue
         parts = found.get(vm.get("name"), {}) if vm.get("read") else {}
         api = parts.get("api")
         vm["api"] = api
@@ -1134,7 +1452,7 @@ def status_report(found, read_at="", now=None, live=False):
         created = vm.get("created")
         if created and template.get("ctime") and created == template.get("ctime"):
             created = None
-        vm["created_ago"] = _ago(now - created) if created else ""
+        vm["created_ago"] = ago(now - created) if created else ""
         balloon = vm.get("config", {}).get("balloon")
         memory = vm.get("config", {}).get("memory")
         vm["min_mem"] = (
@@ -1161,45 +1479,9 @@ def status_report(found, read_at="", now=None, live=False):
         else:
             vm["mem_used"], vm["mem_total"], vm["mem_source"] = vm.get("mem"), vm.get("maxmem"), "proxmox"
         vms.append(vm)
-    # With discovery off the VMs are the inventory's (claude_vms), which the API never listed: each is shown from
-    # what was read of it over SSH.
-    listed = {vm.get("name") for vm in vms}
-    inventory = (
-        sorted(h for h in found if h != "localhost" and h not in listed and found[h]) if proxmox.get("off") else []
-    )
-    for host in inventory:
-        vms.append(
-            {
-                "name": host,
-                "read": True,
-                "status": "running",
-                "state": "running",
-                "api": None,
-                "address": "",
-                "inventory": True,
-                "config": {},
-                "own_repos": None,
-                "created_ago": "",
-                "pending_api": False,
-                "alias": None,
-                "ssh": found[host].get("ssh"),
-                "needs_ssh": ssh_wanted,
-                "pending_ssh": live and ssh_wanted and found[host].get("ssh") is None,
-            }
-        )
-    items = []
+    items: list[Record] = []
     if proxmox.get("unread"):
-        _add(items, "proxmox", "unread", proxmox["unread"], settings.get("proxmox_hint", ""))
-    elif not proxmox.get("off") and settings.get("api_checked") is False:
-        # Every recipe warns of it for the host its files name; a host of several that is read here, with its token,
-        # is said here too.
-        _add(
-            items,
-            "proxmox",
-            "todo",
-            "the API's certificate is not checked, so the token goes to whatever answers at the host's address",
-            f"just init{_host_flag(settings)} sets checking up",
-        )
+        _add(items, "proxmox", "unread", proxmox["unread"], _proxmox_way(settings))
     # Through the Proxmox host: a hop that could not be used, once, the VMs then each not read for its sake.
     if settings.get("hop_said") and ssh_wanted:
         _add(items, "proxmox", "problem", settings["hop_said"], settings.get("hop_hint", ""))
@@ -1209,13 +1491,13 @@ def status_report(found, read_at="", now=None, live=False):
         if nameless:
             vmids = ", ".join(str(n.get("vmid")) for n in nameless)
             text += f"; Proxmox lists {plural(len(nameless), 'VM')} without a name, on a node that is down: {vmids}"
-        _add(items, name, "unread", text, "just status lists every VM this project created")
+        lists = printed_line(settings, "status", "aw status") + " lists every VM this project created"
+        _add(items, name, "unread", text, lists)
     for vm in vms:
         items += _vm_items(vm, settings, live)
         items += _ssh_items(vm, settings, live, now)
     items += _storage_items(fleet.get("storages") or [])
-    items += _template_items(fleet.get("template") or {}, _host_flag(settings))
-    items += _pool_items(fleet, settings)
+    items += _template_items(fleet.get("template") or {}, _host_flag(settings), settings)
     # Two VMs of one name each say the same thing about it: once is enough.
     seen = set()
     items = [it for it in items if (key := (it["level"], it["vm"], it["text"])) not in seen and not seen.add(key)]
@@ -1225,17 +1507,16 @@ def status_report(found, read_at="", now=None, live=False):
     counts = {level: sum(1 for it in items if it["level"] == level) for level in LEVELS}
     exit_code = 2 if counts["unread"] else 1 if counts["problem"] else 0
     nodes = proxmox.get("nodes") or []
-    if proxmox.get("off"):
-        title = f"agent-warehouse  {read_at} · the inventory's VMs: claude_vm_discovery is off"
-    elif proxmox.get("unread"):
+    if proxmox.get("unread"):
         title = f"agent-warehouse  {read_at}"
     else:
+        machines = sum(1 for vm in vms if vm.get("kind") == "machine")
         what = (
             ", ".join(settings.get("names"))
             if settings.get("names")
             else "no VMs"
             if not vms
-            else plural(len(vms), "VM")
+            else plural(len(vms) - machines, "VM") + (f", {plural(machines, 'machine')}" if machines else "")
         )
         version = f", Proxmox VE {proxmox['version']}" if proxmox.get("version") else ""
         title = f"agent-warehouse  {read_at} · {', '.join(nodes)}{version} · {what}"

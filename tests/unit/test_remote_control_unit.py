@@ -1,7 +1,10 @@
-"""Remote Control's units render as they did for every unit a VM has: a unit whose text changed is restarted on the
-next configure, which ends every Remote Control session under it, on every VM at once. Each template is rendered by
-Ansible's own template module, as the role renders it, beside the one 2.5 shipped (tests/unit/units/, kept verbatim),
-with the values a VM has; and with a value systemd would expand, quoted as systemd reads it."""
+"""Remote Control's service unit renders as it did for every VM: a service unit whose text changed is restarted on the
+next configure, which ends every Remote Control session under it, on every VM at once. Its template is rendered by
+Ansible's own template module beside the one 2.5 shipped (tests/unit/units/, kept verbatim), with the values a VM has;
+and with a value systemd would expand, quoted as systemd reads it. Layer 2 renders it
+(guest/layer2/remote_control.py's render); its systemd_arg is handed to Ansible here by a filter plugin of the test's
+own. The path unit is not held to 2.5's text: layer 2 renders it only while the login is the one thing missing, when
+the service is stopped, and a changed one is installed and reloaded, never restarted, so its words end no session."""
 
 from __future__ import annotations
 
@@ -11,6 +14,8 @@ from pathlib import Path
 import pytest
 import yaml
 from harness import REPO, _failures, _run
+
+LIB = REPO / "lib"
 
 TEMPLATES = REPO / "roles" / "claude_code" / "templates"
 BEFORE = Path(__file__).resolve().parent / "units"
@@ -28,8 +33,8 @@ VALUES = {
 
 
 def _render(tmp_path: Path, values: dict) -> dict:
-    """Each unit as the template module renders it now and as 2.5's template did: {name: (now, before)}."""
-    units = ("claude-remote-control.service", "claude-remote-control.path")
+    """The service unit as the template module renders it now and as 2.5's template did: {name: (now, before)}."""
+    units = ("claude-remote-control.service",)
     tasks = [
         {
             "name": f"Render {unit} {when}",
@@ -40,7 +45,13 @@ def _render(tmp_path: Path, values: dict) -> dict:
     ]
     playbook = tmp_path / "render.yml"
     playbook.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": tasks}]))
-    report = _run(tmp_path, playbook, {}, "-e", json.dumps(values))
+    plugins = tmp_path / "filter_plugins"
+    plugins.mkdir(exist_ok=True)
+    (plugins / "systemd.py").write_text(
+        f"import sys\nsys.path.insert(0, {str(LIB)!r})\nfrom claude_vm.text import systemd_arg\n\n\n"
+        "class FilterModule:\n    def filters(self):\n        return {'systemd_arg': systemd_arg}\n"
+    )
+    report = _run(tmp_path, playbook, {}, "-e", json.dumps(values), env={"ANSIBLE_FILTER_PLUGINS": str(plugins)})
     assert report["rc"] == 0, _failures(report)
     rendered = {}
     for unit in units:

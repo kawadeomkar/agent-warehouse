@@ -6,14 +6,16 @@ allowed to fail, could fail and the pull request still merge. So the job set is 
 image every scenario runs, pinned by digest, which the weekly canary runs unpinned, and the wait for its containers'
 boot that every scenario starts with, since the boot empties /tmp under a module's payload.
 
-A release is an annotated SemVer tag on main (release.yml), its notes the pull requests merged since the last one,
-grouped by the label labels.yml gives each from its title's tag (.github/release.yml). Their scripts run here
-against a stand-in gh, which records what it was asked, and a scratch repository, never GitHub. What a version
+A release is an annotated SemVer tag on main (release.yml), signed under its own name by a key release_signers names
+at its commit, its notes the pull requests merged since the last one, grouped by the label labels.yml gives each from
+its title's tag (.github/release.yml). Their scripts run here against a stand-in gh, which records what it was asked,
+and a scratch repository with keys of the test's own, never GitHub. What a version
 number promises about, as CONTRIBUTING.md lists it, is held to the justfile.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -22,16 +24,21 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import tomllib
 import yaml
 from harness import GIT_ENV
 from molecule.constants import DEFAULT_CONFIG
+
+from claude_vm.cli import release
+from claude_vm.fleet import registry
 
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
 JOBS = WORKFLOW["jobs"]
 RESULT = JOBS["result"]
-# Not part of the gate: it runs on the weekly schedule against the unpinned image and may fail on purpose.
-OUTSIDE = {"canary"}
+# Not part of the gate: the canary runs on the weekly schedule against the unpinned image and may fail on purpose; the
+# trials of the runs layer run by hand alone, on a manual run with trials set, and keep their findings.
+OUTSIDE = {"canary", "trials"}
 NEEDS_JQ = pytest.mark.skipif(shutil.which("jq") is None, reason="jq is not installed (GitHub's runners have it)")
 
 
@@ -42,8 +49,9 @@ def test_ci_result_needs_every_job_but_the_canary():
 
 
 def test_ci_result_runs_whatever_its_jobs_did():
-    # Without always() a failed job skips it, and a skipped required check passes.
-    assert RESULT["if"] == "always()"
+    # Without always() a failed job skips it, and a skipped required check passes. The area stack's gate alone skips
+    # it, on a pull request of the stack, where no job runs (the tests below).
+    assert RESULT["if"] == f"always() && {STACK_GATE}"
 
 
 def test_no_job_of_the_gate_can_fail_and_still_succeed():
@@ -62,7 +70,7 @@ def test_no_job_of_the_gate_can_fail_and_still_succeed():
         ({}, True),
         ({"dependency-review": "skipped"}, True),
         ({"molecule": "failure"}, False),
-        ({"playbooks": "cancelled"}, False),
+        ({"system": "cancelled"}, False),
         ({"lint": "skipped", "molecule": "failure"}, False),
     ],
 )
@@ -73,6 +81,245 @@ def test_ci_result_passes_only_when_each_job_succeeded_or_was_skipped(tmp_path, 
     assert (run.returncode == 0) is passes, (results, run.stdout, run.stderr)
     for name in RESULT["needs"]:
         assert f"{name}: {results.get(name, 'success')}" in run.stdout
+
+
+# ---------------------------------------------------------------------------------- the area stack's pull requests ---
+
+# The gate every job runs under: a pull request from a branch whose name starts with stack/ onto another (the area
+# stack's above its lowest, each a part of the tree the pull request from base-first carries whole, whose run is a
+# batch's whole run) runs no job, CI result included. Both branches are read: a pull request to main from a branch
+# named stack/... runs every job, since CI result is main's required check and a skipped one passes. And a fork's pull
+# request is never skipped: its base changed to main afterwards starts no run (an edited), and the skipped check would
+# stand. github.head_ref and github.base_ref are a pull request's branches and empty for every other event, whose
+# github.event.pull_request is null.
+STACK_GATE = (
+    "!(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')"
+    " && github.event.pull_request.head.repo.full_name == github.repository)"
+)
+# A job's own condition, where it has one, which the gate is joined after.
+OWN_CONDITION = {
+    "dependency-review": "github.event_name == 'pull_request'",
+    "canary": "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
+    "trials": "github.event_name == 'workflow_dispatch' && github.event.inputs.trials == 'true'",
+    "result": "always()",
+}
+# Each kind of run that starts ci.yml, by the contexts GitHub hands its jobs' conditions.
+STACK_PULL = {
+    "github.event_name": "pull_request",
+    "github.head_ref": "stack/aw-11-batch-1",
+    "github.base_ref": "stack/aw-10-ci",
+    "github.ref": "refs/pull/322/merge",
+    "github.repository": "owner/agent-warehouse",
+    "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
+    "github.event.inputs.trials": None,
+}
+BASE_FIRST_PULL = {
+    "github.event_name": "pull_request",
+    "github.head_ref": "base-first",
+    "github.base_ref": "main",
+    "github.ref": "refs/pull/310/merge",
+    "github.repository": "owner/agent-warehouse",
+    "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
+    "github.event.inputs.trials": None,
+}
+# A pull request from a branch of another name onto base-first.
+OTHER_PULL = BASE_FIRST_PULL | {"github.head_ref": "ci/a35-stack-gate", "github.base_ref": "base-first"}
+# A stack/ head on main: the stack's lowest (#311), or any branch named stack/... a pull request to main comes from.
+STACK_HEAD_ON_MAIN = BASE_FIRST_PULL | {"github.head_ref": "stack/aw-01-foundations", "github.base_ref": "main"}
+# Another head on a stack/ base: a pull request onto a branch of the stack from a branch that is none of its.
+OTHER_HEAD_ON_STACK = STACK_PULL | {"github.head_ref": "ci/a35-stack-gate"}
+# A fork's stack/ onto a stack/ branch of the repository's: never skipped.
+FORK_STACK_ON_STACK = STACK_PULL | {"github.event.pull_request.head.repo.full_name": "someone/agent-warehouse"}
+PUSH = {
+    "github.event_name": "push",
+    "github.head_ref": "",
+    "github.base_ref": "",
+    "github.ref": "refs/heads/main",
+    "github.repository": "owner/agent-warehouse",
+    "github.event.pull_request.head.repo.full_name": None,
+    "github.event.inputs.trials": None,
+}
+SCHEDULE = PUSH | {"github.event_name": "schedule"}
+# A manual run's inputs are strings in github.event.inputs: a boolean left at its default reads 'false'.
+DISPATCH = PUSH | {"github.event_name": "workflow_dispatch", "github.event.inputs.trials": "false"}
+TRIALS = DISPATCH | {"github.event.inputs.trials": "true"}
+
+# The words of GitHub's expressions that ci.yml's conditions use; any other character is a token of its own, refused.
+EXPRESSION_TOKENS = re.compile(
+    r"\s*(?:(?P<string>'[^']*')|(?P<op>&&|\|\||==|!=|[!(),])|(?P<name>[A-Za-z_][\w.-]*)|(?P<other>\S))"
+)
+EXPRESSION_FUNCTIONS = {
+    # GitHub compares strings ignoring case, startsWith's included.
+    "startsWith": lambda text, prefix: str(text).casefold().startswith(str(prefix).casefold()),
+    # The status functions, read for a run in which every job a job needs passed.
+    "always": lambda: True,
+    "success": lambda: True,
+}
+
+
+def _runs(condition: str, context: dict[str, str]) -> bool:
+    """Whether a job whose if: is condition runs, for a run GitHub hands context: its expressions as far as ci.yml's
+    conditions use them (a string with no quote in it, a context, a call of EXPRESSION_FUNCTIONS, !, == and !=
+    between strings or null, && and ||, parentheses), each operator at GitHub's precedence. Anything else raises, so
+    that a condition this cannot read fails the test it is read in, rather than being taken for true or for false."""
+    wrapped = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", condition, re.S)
+    words = EXPRESSION_TOKENS.finditer(wrapped[1] if wrapped else condition)
+    tokens = [(each.lastgroup, each[each.lastgroup]) for each in words]
+    at = 0
+
+    def peek() -> str | None:
+        return tokens[at][1] if at < len(tokens) else None
+
+    def take(expected: str | None = None) -> tuple[str, str]:
+        nonlocal at
+        if at == len(tokens) or expected not in (None, tokens[at][1]):
+            raise ValueError(f"{condition!r}: {expected or 'a word'} expected at its token {at}")
+        at += 1
+        return tokens[at - 1]
+
+    def either():
+        value = both()
+        while peek() == "||":
+            take()
+            right = both()
+            value = value or right
+        return value
+
+    def both():
+        value = compared()
+        while peek() == "&&":
+            take()
+            right = compared()
+            value = value and right
+        return value
+
+    def compared():
+        left = negated()
+        if peek() not in ("==", "!="):
+            return left
+        _, operator = take()
+        right = negated()
+        if not all(isinstance(each, str) or each is None for each in (left, right)):
+            raise ValueError(f"{condition!r}: only strings and null are compared here")
+        same = left == right if None in (left, right) else left.casefold() == right.casefold()
+        return same is (operator == "==")
+
+    def negated():
+        if peek() == "!":
+            take()
+            return not negated()
+        return operand()
+
+    def operand():
+        kind, word = take()
+        if word == "(":
+            value = either()
+            take(")")
+            return value
+        if kind == "string":
+            return word[1:-1]
+        if kind == "name" and peek() == "(":
+            take("(")
+            arguments = []
+            while peek() != ")":
+                if arguments:
+                    take(",")
+                arguments.append(either())
+            take(")")
+            return EXPRESSION_FUNCTIONS[word](*arguments)
+        if kind == "name":
+            return context[word]
+        raise ValueError(f"{condition!r}: {word!r} where a value goes")
+
+    value = either()
+    if at != len(tokens):
+        raise ValueError(f"{condition!r}: words left after its token {at}")
+    return bool(value)
+
+
+def test_every_job_runs_under_the_area_stack_s_gate_joined_after_its_own_condition():
+    # Every job, read from the workflow, the canary too, which runs on no pull request, so that one rule reads every
+    # job: a job added later without the gate fails here, as does a gate written another way.
+    for name, job in JOBS.items():
+        own = OWN_CONDITION.get(name)
+        assert job.get("if") == (f"{own} && {STACK_GATE}" if own else STACK_GATE), (name, job.get("if"))
+    assert set(OWN_CONDITION) <= set(JOBS), sorted(OWN_CONDITION)
+
+
+@pytest.mark.parametrize(
+    ("context", "running"),
+    [
+        (STACK_PULL, set()),
+        (BASE_FIRST_PULL, set(JOBS) - OUTSIDE),
+        (OTHER_PULL, set(JOBS) - OUTSIDE),
+        (STACK_HEAD_ON_MAIN, set(JOBS) - OUTSIDE),
+        (OTHER_HEAD_ON_STACK, set(JOBS) - OUTSIDE),
+        (FORK_STACK_ON_STACK, set(JOBS) - OUTSIDE),
+        (PUSH, set(JOBS) - OUTSIDE - {"dependency-review"}),
+        (SCHEDULE, set(JOBS) - {"dependency-review", "trials"}),
+        (DISPATCH, set(JOBS) - {"dependency-review", "trials"}),
+        (TRIALS, set(JOBS) - {"dependency-review"}),
+    ],
+    ids=[
+        "stack/ onto stack/",
+        "base-first's",
+        "another branch's",
+        "stack/ onto main",
+        "another branch onto stack/",
+        "a fork's stack/ onto stack/",
+        "a push",
+        "the schedule",
+        "a manual run",
+        "a manual run with the trials",
+    ],
+)
+def test_a_pull_request_of_the_area_stack_runs_no_job_and_every_other_run_the_jobs_it_ran(context, running):
+    # Each job's if: read as GitHub reads it, a job with none run as GitHub runs it: on a pull request of the
+    # repository's own from stack/ onto stack/ no job takes a runner, CI result included; on any other pull request, a
+    # stack/ head on main, another head on a stack/ base and a fork's stack/ onto stack/ among them, every job of the
+    # gate, dependency review included; on a push the same but
+    # dependency review; on the schedule and a manual run those and the canary; on a manual run with trials set, the
+    # trials too.
+    ran = {name for name, job in JOBS.items() if _runs(job.get("if", "success()"), context)}
+    assert ran == running, (sorted(ran - running), sorted(running - ran))
+
+
+@pytest.mark.parametrize(
+    ("condition", "runs"),
+    [
+        ("!startsWith(github.head_ref, 'stack/')", False),
+        ("${{ !startsWith(github.head_ref, 'Stack/') }}", False),
+        ("!startsWith(github.head_ref, 'stack/aw-12')", True),
+        ("!(github.event_name == 'pull_request') || github.head_ref != 'stack/aw-11-batch-1'", False),
+        ("github.event_name == 'pull_request' || github.event_name == 'push' && github.head_ref == ''", True),
+        ("!github.base_ref", False),
+        ("'Base-First' == 'base-first'", True),
+    ],
+)
+def test_the_reading_of_a_condition_is_github_s(condition, runs):
+    # The reader the test above holds the jobs with, on a pull request of the stack: GitHub's precedence (&& before
+    # ||), its strings compared ignoring case, a string that is not empty true.
+    assert _runs(condition, STACK_PULL) is runs
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "contains(github.head_ref, 'stack/')",
+        "github.event.pull_request.head.ref == 'x'",
+        "always() &&",
+        "always() always()",
+        "github.head_ref == 1",
+        "(always()",
+        "always() & true",
+        "!github.base_ref == 'x'",
+        "github.head_ref == 'it''s'",
+    ],
+)
+def test_a_condition_the_reading_does_not_know_fails_it(condition):
+    # A function, a context or a form it was not taught is refused, never taken for true or false.
+    with pytest.raises((ValueError, KeyError)):
+        _runs(condition, STACK_PULL)
 
 
 # ------------------------------------------------------------------------------------------ the Molecule image ---
@@ -105,11 +352,255 @@ def test_every_scenario_runs_the_one_image_pinned_by_digest():
     assert IMAGE.fullmatch(image), image
 
 
+def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s_and_none_that_is_gone():
+    # The justfile's molecule_order names every scenario (test_justfile.py holds that), and CI runs each: a role's in
+    # the molecule job's matrix, by --role, and the new engine's five scenarios of molecule/, its system play, its
+    # adoption marker, the add-on's keeper, its job unit and its controller role, in the system job's matrix, by the
+    # part of just test that runs each. No job runs a scenario that is gone.
+    order = re.search(r"^molecule_order := '([^']*)'$", (REPO / "justfile").read_text(), re.M)[1].split()
+    roles = JOBS["molecule"]["strategy"]["matrix"]["role"]
+    runs = [step["run"] for step in JOBS["molecule"]["steps"] if "run" in step]
+    assert runs == ["just test --role ${{ matrix.role }}"]
+    parts = {"system": "system", "marker": "marker", "keeper": "keeper", "job": "job", "controller": "controller"}
+    assert sorted(order) == sorted([*roles, *parts])
+    assert sorted(path.parent.name for path in REPO.glob("molecule/*/molecule.yml")) == sorted(parts)
+    assert {entry["type"] for entry in JOBS["system"]["strategy"]["matrix"]["include"]} == set(parts.values())
+    runs = [step["run"] for step in JOBS["system"]["steps"] if "run" in step]
+    assert runs == ["just test ${{ matrix.type }}"]
+    canary = [step["run"] for step in JOBS["canary"]["steps"] if "run" in step and "just test" in step["run"]]
+    assert canary == ["just test system"]
+    every = "\n".join(step.get("run", "") for job in JOBS.values() for step in job.get("steps", []))
+    assert not re.search(r"just test (integration|provision)\b|molecule/(configure|image|provision)\b", every)
+
+
 def test_the_debian_job_runs_the_vpn_and_editor_roles_on_debian_pinned_by_digest():
     debian = JOBS["debian"]
     assert re.fullmatch(r"geerlingguy/docker-debian12-ansible@sha256:[0-9a-f]{64}", debian["env"]["MOLECULE_IMAGE"])
     assert debian["strategy"]["matrix"]["role"] == ["tailscale", "vscode_server"]
     assert [step["run"] for step in debian["steps"] if "run" in step] == ["just test --role ${{ matrix.role }}"]
+
+
+def test_one_unit_shard_runs_on_the_oldest_python_the_project_takes_and_every_other_job_on_the_actions():
+    # The setup action's default is the checkout's own environment's Python, the newest (test_justfile.py holds it
+    # to the launcher's managed_python); one shard of the unit suite runs again on requires-python's floor, so that
+    # what only a newer Python has fails there.
+    requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
+    floor = re.fullmatch(r">=([0-9]+\.[0-9]+)", requires)
+    assert floor, requires
+    oldest = JOBS["unit-oldest"]
+    assert oldest["name"] == f"Unit tests on Python {floor[1]} (1/6)"
+    setups = [step for step in oldest["steps"] if step.get("uses") == "./.github/actions/setup"]
+    assert [step.get("with") for step in setups] == [{"python-version": floor[1]}]
+    shards = len(JOBS["unit"]["strategy"]["matrix"]["shard"])
+    assert [step["run"] for step in oldest["steps"] if "run" in step] == [f"just test unit --shard 1/{shards}"]
+    # The engine job's matrix names the floor and the default both, which the test below holds it to.
+    named = {("ci.yml", "unit-oldest"), ("ci.yml", "engine")}
+    others = []
+    for workflow in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        for name, job in yaml.safe_load(workflow.read_text())["jobs"].items():
+            for step in job.get("steps", []):
+                if step.get("uses") == "./.github/actions/setup" and (workflow.name, name) not in named:
+                    others.append((workflow.name, name, (step.get("with") or {}).get("python-version")))
+    assert others and all(version is None for _, _, version in others), others
+
+
+# A hosted macOS runner named by its version alone: macos-26, never macos-latest or a larger runner's name.
+MACOS_BY_VERSION = re.compile(r"macos-[0-9]+\Z")
+# The engine job's limit by its row's system, as GitHub reads it: the first number on a macos- row, the other elsewhere.
+LIMIT_BY_SYSTEM = re.compile(r"\$\{\{ startsWith\(matrix\.os, 'macos-'\) && ([0-9]+) \|\| ([0-9]+) \}\}\Z")
+
+
+def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_oldest_python_and_the_actions():
+    # The new engine's suite on both systems it runs on and both ends of the Pythons it takes: requires-python's floor
+    # and the setup action's default (test_justfile.py holds that to the launcher's managed_python). Its macOS is
+    # named by its version, never macos-latest, which GitHub moves under a workflow; its Linux is the one every other
+    # job runs on.
+    requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
+    floor = re.fullmatch(r">=([0-9]+\.[0-9]+)", requires)
+    assert floor, requires
+    action = yaml.safe_load((REPO / ".github" / "actions" / "setup" / "action.yml").read_text())
+    default = str(action["inputs"]["python-version"]["default"])
+    engine = JOBS["engine"]
+    # The job whole, with no key of its own beyond these: an if: but the area stack's gate would skip it (on pull
+    # requests, say), which CI result takes as passed; an env: (a PYTEST_ADDOPTS) would narrow the suite it runs; and
+    # without its limit a job hung on a macOS runner would hold it for GitHub's 360 minutes.
+    assert set(engine) == {"name", "if", "runs-on", "timeout-minutes", "strategy", "steps"}, sorted(engine)
+    assert engine["if"] == STACK_GATE
+    assert set(engine["strategy"]) == {"fail-fast", "matrix"}, engine["strategy"]
+    assert engine["name"] == "Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2)"
+    assert engine["runs-on"] == "${{ matrix.os }}"
+    assert engine["strategy"]["fail-fast"] is False
+    matrix = engine["strategy"]["matrix"]
+    assert set(matrix) == {"os", "python", "half", "exclude"}, matrix
+    assert sorted(matrix["python"]) == sorted({floor[1], default}) and len(matrix["python"]) == 2, matrix["python"]
+    linux, macos = matrix["os"]
+    assert linux == JOBS["unit"]["runs-on"], matrix["os"]
+    assert MACOS_BY_VERSION.fullmatch(macos), macos
+    # Every row in two halves, and the one pair left out: the other jobs' Ubuntu on the default Python, where the unit
+    # shards run the same tests, every one of them, with nothing that narrows them.
+    assert matrix["half"] == [1, 2], matrix["half"]
+    assert matrix["exclude"] == [{"os": linux, "python": default}], matrix["exclude"]
+    unit = JOBS["unit"]
+    assert set(unit) == {"name", "if", "runs-on", "timeout-minutes", "strategy", "steps"}, sorted(unit)
+    assert set(unit["strategy"]["matrix"]) == {"shard"}, unit["strategy"]
+    shards = unit["strategy"]["matrix"]["shard"]
+    assert shards == list(range(1, len(shards) + 1)), shards
+    _, plain, every = unit["steps"]
+    assert plain == {"uses": "./.github/actions/setup"}
+    assert every["run"] == "just test unit --shard ${{ matrix.shard }}/${{ strategy.job-total }}"
+    assert set(every) == {"name", "run", "env"} and set(every["env"]) == {"PYTEST_XDIST_AUTO_NUM_WORKERS"}, every
+    # Its limit by the row's system, about twice what a half should take there; never one number for both.
+    limit = LIMIT_BY_SYSTEM.fullmatch(str(engine["timeout-minutes"]))
+    assert limit, engine["timeout-minutes"]
+    minutes = {system: int(limit[1] if system.startswith("macos-") else limit[2]) for system in matrix["os"]}
+    assert minutes == {linux: 25, macos: 35}, minutes
+    # Each step as the unit job's: its checkout, the setup action given the matrix's Python, then its half; before
+    # it, on Linux, the image of the guest helper's floor pulled, so that its test runs there and is not skipped (the
+    # test never pulls; macOS's runner has no docker).
+    checkout, setup, pull, run, processes = engine["steps"]
+    assert checkout == JOBS["unit"]["steps"][0]
+    assert setup == {"uses": "./.github/actions/setup", "with": {"python-version": "${{ matrix.python }}"}}
+    assert pull == {
+        "name": "Pull the guest helper's floor",
+        "if": "runner.os == 'Linux'",
+        "run": f"docker pull {_helper_floor_image()}",
+    }
+    assert run == {"name": "Engine tests", "run": "just test engine --shard ${{ matrix.half }}/2"}
+    # proc.py ends every run of aw's on a Mac too, and its tests are no engine file's: the first half of each macOS row
+    # runs them after its own, and Ubuntu's unit shards run them there.
+    # Read word by word: a test that names a run of pytest whole is one test_aw_guards.py takes for starting it.
+    assert {**processes, "run": processes["run"].split()} == {
+        "name": "The processes' tests on macOS",
+        "if": "runner.os == 'macOS' && matrix.half == 1",
+        "run": ["tools/env-run", "pytest", "tests/unit/test_processes.py", "-n", "auto", "--dist", "loadgroup"],
+    }
+    assert (REPO / "tests" / "unit" / "test_processes.py").is_file()
+
+
+def _helper_floor_image() -> str:
+    """The image tests/unit/test_aw_guest_helper.py runs the helper's floor on, its IMAGE, read without importing
+    it."""
+    tree = ast.parse((REPO / "tests" / "unit" / "test_aw_guest_helper.py").read_text())
+    (image,) = [
+        node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign) and [getattr(target, "id", None) for target in node.targets] == ["IMAGE"]
+    ]
+    return image
+
+
+# The trials' artifact: the folder their --trials names, under the runner's own temporary folder.
+TRIALS_FOLDER = "$RUNNER_TEMP/trials"
+PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
+
+
+def test_the_trials_run_by_hand_alone_on_linux_and_on_macos_outside_the_gate_and_keep_their_findings():
+    # A manual run with trials set starts them (the reading above holds when); no other run does, and CI result never
+    # waits on them. They run where the engine's tests run, each system's whatever the other's does, and the folder
+    # they write their findings into is kept as an artifact, also where a trial failed.
+    trials = JOBS["trials"]
+    assert "trials" not in RESULT["needs"]
+    asked = WORKFLOW["on"]["workflow_dispatch"]["inputs"]["trials"]
+    assert (asked["type"], asked["default"]) == ("boolean", False), asked
+    assert trials["runs-on"] == "${{ matrix.os }}"
+    assert trials["strategy"] == {"fail-fast": False, "matrix": {"os": JOBS["engine"]["strategy"]["matrix"]["os"]}}
+    checkout, setup, run, kept = trials["steps"]
+    assert checkout["with"] == {"persist-credentials": False} and setup["uses"] == "./.github/actions/setup"
+    assert run["run"].split()[:4] == ["tools/env-run", "pytest", "tests/unit/test_aw_trials.py", "--trials"]
+    assert run["run"].split()[4] == f'"{TRIALS_FOLDER}"', run["run"]
+    assert PINNED.fullmatch(kept["uses"]) and kept["uses"].startswith("actions/upload-artifact@"), kept
+    assert kept["if"] == "always()" and kept["with"]["path"] == "${{ runner.temp }}/trials", kept
+
+
+def test_nothing_at_the_workflow_s_level_narrows_or_skips_the_jobs_it_runs():
+    # Above every job's keys, the workflow's own: its env: reaches each job (a PYTEST_ADDOPTS there would narrow the
+    # engine's suite and the unit shards with every test green), its defaults: would run each step under another
+    # shell, and an on: without pull_request, or one that filters them, would leave CI result unsaid on a pull request.
+    assert set(WORKFLOW["env"]) == {"PY_COLORS", "ANSIBLE_FORCE_COLOR"}, WORKFLOW["env"]
+    assert "defaults" not in WORKFLOW, WORKFLOW["defaults"]
+    assert "pull_request" in WORKFLOW["on"], WORKFLOW["on"]
+    assert WORKFLOW["on"]["pull_request"] is None, WORKFLOW["on"]["pull_request"]
+
+
+ZEROS = "0" * 40
+
+
+def _commit_scan(tmp_path: Path, back: int | None, fail_git_log: bool = False):
+    """The lint job's commit scan, run as GitHub runs a step (bash -e) for a pull request onto a scratch repository's
+    HEAD~back (a base never fetched where back is None), with a docker that records each call: the run, the range the
+    pull request brings, and each call's argv with what was piped to it, or None."""
+    repo, bin_dir, calls = tmp_path / "repo", tmp_path / "bin", tmp_path / "calls"
+    for folder in (repo, bin_dir, calls):
+        folder.mkdir()
+    _git(repo, "init", "-q")
+    for word in ("init", "first", "second", "third"):
+        _git(repo, "commit", "--allow-empty", "-q", "-m", word, "-m", f"the body of {word}")
+    (bin_dir / "docker").write_text(
+        '#!/bin/bash\nn=$(ls "$CALLS" | grep -c argv)\nprintf "%s\\n" "$@" > "$CALLS/$n.argv"\n'
+        'case " $* " in *" stdin "*) cat > "$CALLS/$n.stdin";; esac\n'
+    )
+    (bin_dir / "git").write_text(
+        f'#!/bin/bash\n[ "$1" = log ] && [ -n "$FAIL_LOG" ] && exit 3\nexec {shutil.which("git")} "$@"\n'
+    )
+    for tool in ("docker", "git"):
+        (bin_dir / tool).chmod(0o755)
+    base = ZEROS if back is None else _git(repo, "rev-parse", f"HEAD~{back}").strip()
+    (step,) = [step for step in JOBS["lint"]["steps"] if step.get("name") == "Secret scan (new commits)"]
+    env = {**GIT_ENV, "PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "CALLS": str(calls)}
+    env |= {"EVENT_NAME": "pull_request", "PR_BASE": base, "PR_HEAD": _git(repo, "rev-parse", "HEAD").strip()}
+    env |= {"GITLEAKS_IMAGE": "gitleaks-image", "FAIL_LOG": "1" if fail_git_log else ""}
+    run = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-e", "-c", step["run"]],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    made = []
+    for argv in sorted(calls.glob("*.argv"), key=lambda path: int(path.stem)):
+        piped = argv.with_suffix(".stdin")
+        made.append((argv.read_text().splitlines(), piped.read_text() if piped.exists() else None))
+    return run, _git(repo, "log", "--format=%H%n%B", f"{base}..HEAD") if back is not None else None, made
+
+
+def test_the_commit_scan_reads_the_messages_the_pull_request_brings_under_the_session_rules(tmp_path):
+    """gitleaks' git scan reads a commit's patch and never its message, so a Claude-Session trailer or a session's
+    link in a message passed it (2026-11-29, v8.30.0 on a lane). The step pipes the messages of the commits a pull
+    request or a push brings, each after its hash, to the pinned image's stdin, under every rule .gitleaks.toml holds
+    of its own (test_tracked_files.py)."""
+    run, brought, calls = _commit_scan(tmp_path, back=2)
+    assert run.returncode == 0, run.stdout + run.stderr
+    rules = sorted(rule["id"] for rule in tomllib.loads((REPO / ".gitleaks.toml").read_text())["rules"])
+    expected = ["gitleaks-image", "stdin", "--config", ".gitleaks.toml"]
+    expected += [word for rule in rules for word in ("--enable-rule", rule)]
+    expected += ["--redact", "--no-banner", "--exit-code", "1"]
+    assert [(argv[argv.index("gitleaks-image") :], stdin) for argv, stdin in calls if stdin is not None] == [
+        (expected, brought)
+    ]
+    assert "the body of second" in brought and "the body of first" not in brought
+
+
+def test_the_commit_scan_reads_no_message_where_it_reads_all_of_head_s_history(tmp_path):
+    """Where the base was never fetched, the patches are read over all of head's history, and main's own history
+    from before the session rules names sessions in 56 messages (review 155): no message is read then, and a notice
+    says so."""
+    run, _, calls = _commit_scan(tmp_path, back=None)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert [argv for argv, stdin in calls if stdin is not None or "stdin" in argv] == []
+    assert [argv[argv.index("gitleaks-image") + 1] for argv, _ in calls] == ["rev-list", "git"]
+    assert "::notice::No base in the clone: no commit message is scanned" in run.stdout
+
+
+def test_the_commit_scan_fails_when_git_cannot_read_the_messages(tmp_path):
+    run, _, _ = _commit_scan(tmp_path, back=2, fail_git_log=True)
+    assert run.returncode != 0, run.stdout
+
+
+@pytest.mark.parametrize("runs_on", ["macos-latest", "macos-latest-large", "macos-26-xlarge", "macos-26\n", "macos"])
+def test_a_macos_runner_named_by_anything_but_its_version_is_not_taken(runs_on):
+    # The names GitHub gives the runners that move under a workflow (latest) or are larger, paid ones.
+    assert not MACOS_BY_VERSION.fullmatch(runs_on)
 
 
 def test_the_canary_runs_the_pinned_image_unpinned():
@@ -138,7 +629,7 @@ def test_every_scenario_waits_for_its_containers_to_boot_before_a_module_runs_th
     # boot is over: five scenarios lost their first module's payload on a busy CI round. So prepare comes straight
     # after create in every sequence the scenario has - Molecule's own, the converge and create ones too, and any it
     # sets - its own prepare.yml is the playbook prepare runs, and the first play of that, an import followed, is the
-    # wait. The image scenario's prepare.yml imports the configure scenario's, and so waits through it.
+    # wait.
     config = yaml.safe_load((scenario / "molecule.yml").read_text())
     sequences = {**DEFAULT_CONFIG["scenario"], **SHARED_MOLECULE.get("scenario", {}), **config.get("scenario", {})}
     for name, sequence in sequences.items():
@@ -247,16 +738,22 @@ def _step(workflow: dict, job: str) -> str:
 
 
 def _stand_in_gh(tmp_path: Path) -> Path:
-    """A gh that records each call, a line of its arguments, and does nothing."""
+    """A gh that records each call, a line of its arguments. release list answers with the file $GH_RELEASES, a tag a
+    line as its --jq leaves them, and fails where $GH_FAILS is set; release create adds its tag to that file."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$GH_CALLS"\n')
+    (bin_dir / "gh").write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$*" >> "$GH_CALLS"\ncase "$1 $2" in\n'
+        '  "release list") [ -z "$GH_FAILS" ] && cat "$GH_RELEASES" ;;\n'
+        '  "release create") printf "%s\\n" "$3" >> "$GH_RELEASES" ;;\nesac\n'
+    )
     (bin_dir / "gh").chmod(0o755)
     return bin_dir
 
 
 def _run(script: str, tmp_path: Path, cwd: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[str]]:
-    """script as GitHub runs a step's on ubuntu-latest, bash -e with pipefail, and the calls it made of gh."""
+    """script under bash -e with pipefail, and the calls it made of gh. GitHub runs a step that sets no shell: under
+    bash -e alone, without pipefail."""
     calls = tmp_path / "gh-calls"
     calls.unlink(missing_ok=True)
     if not (tmp_path / "bin").exists():
@@ -274,19 +771,24 @@ def _run(script: str, tmp_path: Path, cwd: Path, **env: str) -> tuple[subprocess
     return run, calls.read_text().splitlines() if calls.exists() else []
 
 
-def _label(tmp_path: Path, title: str, labels=(), author: str = "octocat"):
-    env = {"REPO": "o/r", "NUMBER": "7", "TITLE": title, "AUTHOR": author, "LABELS": json.dumps(list(labels))}
+def _label(tmp_path: Path, title: str, labels=(), author: str = "octocat", head: str = "o/r"):
+    env = {"REPO": "o/r", "HEAD_REPO": head, "NUMBER": "7", "TITLE": title, "AUTHOR": author}
+    env["LABELS"] = json.dumps(list(labels))
     return _run(_step(LABELS, "label"), tmp_path, tmp_path, **env)
 
 
-def test_the_labels_are_written_by_the_base_branchs_workflow_with_nothing_of_the_pull_requests():
-    # pull_request_target hands a token that writes: nothing of the pull request may be checked out, and its title
-    # reaches the script as a variable, never inside it.
-    assert set(LABELS["on"]) == {"pull_request_target"}
+def test_the_labels_are_written_on_pull_request_with_nothing_of_the_pull_request_checked_out():
+    """pull_request, which GitHub starts on a public repository where it no longer starts pull_request_target unless
+    an Actions policy allows it: the token writes for this repository's own branches, so nothing of the pull request
+    is checked out, its title reaches the script as a variable, never inside it, and a fork's is told by the head
+    repository GitHub writes into the event."""
+    assert LABELS["on"] == {"pull_request": {"types": ["opened", "edited", "reopened"]}}
     assert LABELS["permissions"] == {"pull-requests": "write"}
     (step,) = LABELS["jobs"]["label"]["steps"]
     assert "uses" not in step and "${{" not in step["run"]
     assert step["env"]["TITLE"] == "${{ github.event.pull_request.title }}"
+    assert step["env"]["REPO"] == "${{ github.repository }}"
+    assert step["env"]["HEAD_REPO"] == "${{ github.event.pull_request.head.repo.full_name }}"
 
 
 @NEEDS_JQ
@@ -316,7 +818,7 @@ def test_every_title_tag_is_a_label_and_every_label_a_section_of_the_notes(tmp_p
             ["enhancement", "python"],
             ["DELETE repos/o/r/issues/7/labels/enhancement", "POST repos/o/r/issues/7/labels -f labels[]=bug"],
         ),
-        ("[docs] Show just status", ["documentation"], []),
+        ("[docs] Show aw status", ["documentation"], []),
         ("[ci] Shard the unit tests", [], ["POST repos/o/r/issues/7/labels -f labels[]=ci"]),
     ],
 )
@@ -332,6 +834,22 @@ def test_a_title_without_a_tag_is_warned_of_and_its_old_label_taken_off(tmp_path
     assert run.returncode == 0, run.stderr
     assert made == ["api --method DELETE repos/o/r/issues/7/labels/enhancement"]
     assert "::warning::The title has none of [feat]" in run.stdout
+
+
+@NEEDS_JQ
+def test_a_forks_pull_request_is_left_unlabelled_with_one_notice_and_asks_nothing_of_gh(tmp_path):
+    """A fork's pull request gets a token that cannot write: no gh call, not even the old tag's label taken off, and
+    one notice naming the label its title's tag gives, for the maintainer, or that its title has none. A head
+    repository GitHub left empty (the fork deleted) is a fork's too."""
+    for title, head, said in (
+        ("[fix] Hold Ctrl-C off", "someone/agent-warehouse", "its title's [fix] gives bug,"),
+        ("[fix] Hold Ctrl-C off", "", "its title's [fix] gives bug,"),
+        ("Hold Ctrl-C off", "someone/agent-warehouse", "its title has no tag to give one"),
+    ):
+        run, made = _label(tmp_path, title, ["enhancement"], head=head)
+        assert run.returncode == 0 and made == [], (title, head, run.stdout, run.stderr, made)
+        (line,) = run.stdout.splitlines()
+        assert line.startswith("::notice::A pull request from a fork is not labelled here") and said in line, line
 
 
 @NEEDS_JQ
@@ -354,24 +872,71 @@ def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True).stdout
 
 
+def _signers(key: Path) -> str:
+    """release_signers naming key, an Ed25519 key made here with no passphrase, under git's namespace."""
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", key.name, "-f", str(key)], check=True)
+    return f'releases@agent-warehouse namespaces="git" {Path(f"{key}.pub").read_text().strip()}\n'
+
+
 @pytest.fixture(scope="module")
 def tagged(tmp_path_factory) -> Path:
     """An origin with main, a branch off it, and a tag of each kind; and a clone of it as actions/checkout leaves
-    one: every branch and tag fetched, each tag lightweight, since it fetches a pushed tag by its commit."""
+    one: every branch and tag fetched, each tag lightweight, since it fetches a pushed tag by its commit. main's
+    first commit has no release_signers (v0.0.1); the tags on its second are checked against a release_signers naming
+    the owner's key; its third names the owner's and the newcomer's (v1.0.0, v1.1.0-rc.1, v1.4.0, v1.5.0-rc.1 and
+    v1.6.0, signed by the owner), its fourth the newcomer's alone (v1.1.0-rc.2, v1.3.0-rc.1 and v1.3.0, signed by the
+    newcomer), and its tip, which the clone holds, the stranger's alone (v2.0.0 and v1.5.0, signed by the stranger, and
+    a lightweight v1.2.5). Which tags have a GitHub release is each test's own: _release's published."""
     root = tmp_path_factory.mktemp("release")
     origin, work, checkout = root / "origin.git", root / "work", root / "checkout"
+    owner, newcomer, stranger = root / "owner", root / "newcomer", root / "stranger"
+    signers = {key: _signers(key) for key in (owner, newcomer, stranger)}
     _git(root, "init", "--quiet", "--bare", "--initial-branch=main", str(origin))
     _git(root, "clone", "--quiet", str(origin), str(work))
-    _git(work, "commit", "--quiet", "--allow-empty", "-m", "one")
+    _git(work, "commit", "--quiet", "--allow-empty", "-m", "zero")
+    _git(work, "tag", "-a", "v0.0.1", "-m", "Before release_signers")
+    (work / "release_signers").write_text(signers[owner])
+    _git(work, "add", "release_signers")
+    _git(work, "commit", "--quiet", "-m", "one")
     _git(work, "push", "--quiet", "origin", "HEAD:main")
-    _git(work, "tag", "-a", "v0.1.0", "-m", "First release\n\nEvery VM in one command.")
-    _git(work, "tag", "-a", "v1.0.0-rc.1", "-m", "The first candidate")
+    by_owner, by_newcomer, by_stranger = (
+        ("-c", "gpg.format=ssh", "-c", f"user.signingkey={key}") for key in (owner, newcomer, stranger)
+    )
+    _git(work, *by_owner, "tag", "-s", "v0.1.0", "-m", "First release\n\nEvery VM in one command.")
+    _git(work, *by_owner, "tag", "-s", "v1.0.0-rc.1", "-m", "The first candidate")
+    _git(work, *by_stranger, "tag", "-s", "v0.4.0", "-m", "Signed by a key its commit does not name")
+    _git(work, "tag", "-a", "v0.5.0", "-m", "Unsigned")
+    _git(work, "update-ref", "refs/tags/v0.7.0", _git(work, "rev-parse", "refs/tags/v0.1.0").strip())
+    _git(work, *by_owner, "tag", "-s", "v0.8.0", "-m", "Signed, then an armoured block after its signature")
+    junk = _git(work, "cat-file", "tag", "refs/tags/v0.8.0") + "-----BEGIN JUNK-----\n"
+    env = {"PATH": os.environ["PATH"], "HOME": str(work), **GIT_ENV}
+    made = subprocess.run(["git", "mktag"], cwd=work, env=env, input=junk, capture_output=True, text=True, check=True)
+    _git(work, "update-ref", "refs/tags/v0.8.0", made.stdout.strip())
     _git(work, "tag", "-a", "v1.2", "-m", "Two parts")
     _git(work, "tag", "v0.2.0")
+    (work / "release_signers").write_text(signers[owner] + signers[newcomer])
+    _git(work, "commit", "--quiet", "-am", "two")
+    _git(work, *by_owner, "tag", "-s", "v1.0.0", "-m", "Names the newcomer's key beside the owner's")
+    _git(work, *by_owner, "tag", "-s", "v1.1.0-rc.1", "-m", "A candidate naming both keys")
+    _git(work, *by_owner, "tag", "-s", "v1.4.0", "-m", "Names both keys, after a refused v1.3.0")
+    _git(work, *by_owner, "tag", "-s", "v1.5.0-rc.1", "-m", "The candidate of a final refused and left on main")
+    _git(work, *by_owner, "tag", "-s", "v1.6.0", "-m", "Names both keys, after a refused v1.5.0")
+    (work / "release_signers").write_text(signers[newcomer])
+    _git(work, "commit", "--quiet", "-am", "three")
+    _git(work, *by_newcomer, "tag", "-s", "v1.3.0", "-m", "Names the newcomer's key alone")
+    _git(work, *by_newcomer, "tag", "-s", "v1.3.0-rc.1", "-m", "The candidate of the change's second release")
+    _git(work, *by_newcomer, "tag", "-s", "v1.1.0-rc.2", "-m", "A change of key begun in a candidate")
+    (work / "release_signers").write_text(signers[stranger])
+    _git(work, "commit", "--quiet", "-am", "four")
+    _git(work, *by_stranger, "tag", "-s", "v2.0.0", "-m", "Signed by a key only its own commit names")
+    _git(work, "tag", "v1.2.5")
+    _git(work, *by_stranger, "tag", "-s", "v1.5.0", "-m", "Signed by a key its candidate's commit does not name")
+    _git(work, "push", "--quiet", "origin", "HEAD:main")
     _git(work, "checkout", "--quiet", "-b", "side")
     _git(work, "commit", "--quiet", "--allow-empty", "-m", "off main")
     _git(work, "push", "--quiet", "origin", "side")
     _git(work, "tag", "-a", "v0.3.0", "-m", "Off main")
+    _git(work, "tag", "-a", "v1.2.0", "-m", "Off main, between the change of key's two releases")
     _git(work, "push", "--quiet", "origin", "--tags")
     _git(root, "clone", "--quiet", str(origin), str(checkout))
     for tag in _git(checkout, "tag", "--list").split():
@@ -379,27 +944,44 @@ def tagged(tmp_path_factory) -> Path:
     return checkout
 
 
-def _release(tmp_path: Path, checkout: Path, tag: str):
+LIST = "release list --exclude-drafts --limit 1000 --json tagName --jq .[].tagName"
+# Releases made by hand on GitHub, of a tag off main and of a name that is no version: neither is ever a release before.
+BY_HAND = ("v1.2.0", "v1.2")
+
+
+def _release(tmp_path: Path, checkout: Path, tag: str, published: tuple[str, ...] = (), **env: str):
+    """The step run for tag, with the GitHub releases published before the first run in tmp_path and those its runs
+    there published since."""
     runner = tmp_path / "runner"
-    runner.mkdir()
-    run, calls = _run(_step(RELEASE, "release"), tmp_path, checkout, TAG=tag, RUNNER_TEMP=str(runner))
+    runner.mkdir(exist_ok=True)
+    releases = tmp_path / "releases"
+    if not releases.exists():
+        releases.write_text("".join(f"{each}\n" for each in published))
+    script = _step(RELEASE, "release")
+    run, calls = _run(script, tmp_path, checkout, TAG=tag, RUNNER_TEMP=str(runner), GH_RELEASES=str(releases), **env)
     _git(checkout, "tag", "--force", tag, f"{tag}^{{commit}}")  # as the next run's checkout finds it
     return run, calls, runner
 
 
 def test_an_annotated_semver_tag_on_main_is_released_its_message_first(tmp_path, tagged):
+    """v0.1.0 is the first release: none is published before it, so its own commit's release_signers alone checks it."""
     run, calls, runner = _release(tmp_path, tagged, "v0.1.0")
     assert run.returncode == 0, (run.stdout, run.stderr)
     notes = runner / "notes.md"
-    assert calls == [f"release create v0.1.0 --verify-tag --title v0.1.0 --notes-file {notes} --generate-notes"]
+    assert calls == [LIST, f"release create v0.1.0 --verify-tag --title v0.1.0 --notes-file {notes} --generate-notes"]
     assert notes.read_text().startswith("First release\n\nEvery VM in one command.")
+    assert "SIGNATURE" not in notes.read_text()
 
 
 def test_a_prerelease_is_released_as_one(tmp_path, tagged):
     run, calls, _ = _release(tmp_path, tagged, "v1.0.0-rc.1")
     assert run.returncode == 0, (run.stdout, run.stderr)
-    (call,) = calls
-    assert call.startswith("release create v1.0.0-rc.1 ") and call.endswith(" --generate-notes --prerelease")
+    read, call = calls
+    assert (
+        read == LIST
+        and call.startswith("release create v1.0.0-rc.1 ")
+        and call.endswith(" --generate-notes --prerelease")
+    )
 
 
 @pytest.mark.parametrize(
@@ -414,12 +996,222 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
     run, calls, _ = _release(tmp_path, tagged, tag)
     assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
     assert f"::error::{tag} {said}" in run.stdout
+    assert ": delete the tag " in run.stdout.splitlines()[-1]
+
+
+UNSIGNED = "is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
+ARMOUR = "carries no SSH signature as its last armoured block: delete the tag and sign it again (git tag -s)"
+
+
+@pytest.mark.parametrize(
+    ("tag", "said"),
+    [
+        pytest.param("v0.4.0", UNSIGNED, id="signed-by-a-key-only-main-s-tip-names"),
+        pytest.param("v0.5.0", ARMOUR, id="unsigned"),
+        # Only this case catches an armour check that reads a block but the last: v0.8.0's signature is good.
+        pytest.param("v0.8.0", ARMOUR, id="an-armoured-block-after-its-ssh-signature"),
+        pytest.param(
+            "v0.7.0",
+            "is a signed tag named v0.1.0: delete the tag and sign the release again under its own name",
+            id="v0.1.0-s-signed-object-under-a-new-version-s-name",
+        ),
+    ],
+)
+def test_a_tag_aw_install_would_refuse_is_refused_before_anything_is_published(tmp_path, tagged, tag, said):
+    run, calls, _ = _release(tmp_path, tagged, tag)
+    assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
+    assert f"::error::{tag} {said}" in run.stdout
+    assert ": delete the tag " in run.stdout.splitlines()[-1]
+
+
+def test_the_tag_is_checked_against_release_signers_at_its_commit_as_aw_install_checks_it_before_it_is_published():
+    script = _step(RELEASE, "release")
+    checked = re.sub(r"\\\n\s*", "", script[: script.index("gh release create")])
+    assert 'git show "refs/tags/$1^{commit}:release_signers" > "$signers"' in checked
+    (settings,) = re.findall(r"! git ((?:-c \S+ )+)verify-tag \"refs/tags/\$TAG\"; then", checked)
+    words = release.git("$signers", "verify-tag")
+    pinned = [word for before, word in zip(words, words[1:], strict=False) if before == "-c"]
+    assert sorted(each.strip('"') for each in re.findall(r"-c (\S+)", settings)) == sorted(pinned)
+    armour = checked.index("grep -a -- '^-----BEGIN ' | tail -n 1)\" != '-----BEGIN SSH SIGNATURE-----' ]; then")
+    named = checked.index('done <<< "$(git cat-file tag "refs/tags/$TAG")"')
+    assert armour < checked.index("verify-tag") < checked.index('vouched "$TAG"\n') < named
+    assert named < checked.index('if [ "$named" != "$TAG" ]; then') < checked.index("gh release list")
+
+
+def _published(run, calls: list[str], tag: str) -> None:
+    assert run.returncode == 0, (tag, run.stdout, run.stderr)
+    read, made = calls
+    assert read == LIST and made.startswith(f"release create {tag} --verify-tag "), calls
+
+
+def _refused(run, calls: list[str], said: str) -> None:
+    assert run.returncode == 1 and calls == [LIST], (run.stdout, run.stderr, calls)
+    assert run.stdout.splitlines()[-1] == said
+
+
+def _upgrade_refusal(tag: str, at: str, what: str) -> str:
+    return (
+        f"::error::{tag} is not signed by a key release_signers names at {at}, {what}, which an upgrade from {at}"
+        " checks it against: delete the tag and sign it again with a key named both there and at its own commit, or,"
+        f" where no key is named at both, first commit to main a release_signers naming a key of {at}'s beside the new"
+        " one (a change of key takes two final releases: CONTRIBUTING.md, Releasing)"
+    )
+
+
+def test_a_change_of_key_in_two_final_releases_is_published_both_times(tmp_path, tagged):
+    """CONTRIBUTING's change of key: v1.0.0 names the newcomer's key beside the owner's and the owner signs it, as
+    v1.0.0-rc.1 and v0.1.0 ask; v1.3.0 names the newcomer's alone and the newcomer signs it, as v1.0.0, published by
+    the run before, asks. v1.0.0-rc.1, which names the owner's alone, is below v1.0.0 (sort -V puts it above), and
+    neither BY_HAND release counts, though each is newer than v1.0.0: v1.2.0 is off main and v1.2 no version."""
+    for tag in ("v1.0.0", "v1.3.0"):
+        run, calls, _ = _release(tmp_path, tagged, tag, ("v0.1.0", "v1.0.0-rc.1", *BY_HAND))
+        _published(run, calls, tag)
+
+
+def test_a_tag_signed_by_a_key_only_its_own_commit_names_is_refused_as_an_upgrade_would_refuse_it(tmp_path, tagged):
+    """v2.0.0's own release_signers names the stranger's key, which signed it, but v1.3.0's, the release before it,
+    names the newcomer's alone: every program installed from v1.3.0 checks v2.0.0 against that file (§16.3)."""
+    run, calls, _ = _release(tmp_path, tagged, "v2.0.0", ("v0.1.0", "v1.0.0", "v1.3.0"))
+    _refused(run, calls, _upgrade_refusal("v2.0.0", "v1.3.0", "the release before it"))
+
+
+def test_a_final_release_is_checked_against_the_final_release_before_it_across_a_candidate(tmp_path, tagged):
+    """v1.1.0-rc.1 names both keys and the owner signs it; v1.3.0, signed by the newcomer, passes it, but plain aw
+    install, which takes no prerelease, upgrades v0.1.0's programs to v1.3.0 straight, against v0.1.0's file."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.1.0-rc.1", ("v0.1.0",))
+    _published(run, calls, "v1.1.0-rc.1")
+    run, calls, _ = _release(tmp_path, tagged, "v1.3.0")
+    _refused(run, calls, _upgrade_refusal("v1.3.0", "v0.1.0", "the final release before it"))
+
+
+def test_a_change_of_key_begun_in_a_candidate_is_refused_at_the_candidate_s_own_push(tmp_path, tagged):
+    """v1.1.0-rc.1 names both keys and the owner signs it; v1.1.0-rc.2 names the newcomer's alone and the newcomer
+    signs it, as v1.1.0-rc.1 asks, but a program of v0.1.0, the final release before it, whose file names the owner's
+    alone, takes it by aw install --version v1.1.0-rc.2: a candidate is checked against the final release before it
+    too."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.1.0-rc.1", ("v0.1.0",))
+    _published(run, calls, "v1.1.0-rc.1")
+    run, calls, _ = _release(tmp_path, tagged, "v1.1.0-rc.2")
+    _refused(run, calls, _upgrade_refusal("v1.1.0-rc.2", "v0.1.0", "the final release before it"))
+
+
+def test_a_candidate_of_the_second_release_of_a_change_of_key_is_published_and_then_its_release(tmp_path, tagged):
+    """CONTRIBUTING's way with a candidate: after v1.0.0, naming both keys, v1.3.0-rc.1 and v1.3.0 name the newcomer's
+    alone and the newcomer signs them; v1.0.0 is the release before the candidate and the final release before both."""
+    for tag in ("v1.3.0-rc.1", "v1.3.0"):
+        run, calls, _ = _release(tmp_path, tagged, tag, ("v0.1.0", "v1.0.0"))
+        _published(run, calls, tag)
+
+
+def test_a_release_counts_as_published_by_its_whole_name_never_by_its_candidate_s(tmp_path, tagged):
+    """v1.5.0, signed by the stranger, is refused against v1.5.0-rc.1, its published candidate, and left on main; the
+    releases gh lists hold the name v1.5.0 inside v1.5.0-rc.1, but v1.6.0 is checked against the candidate, never
+    against v1.5.0's file, which names the stranger's alone."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.5.0", ("v0.1.0", "v1.5.0-rc.1"))
+    _refused(run, calls, _upgrade_refusal("v1.5.0", "v1.5.0-rc.1", "the release before it"))
+    run, calls, _ = _release(tmp_path, tagged, "v1.6.0")
+    _published(run, calls, "v1.6.0")
+
+
+def test_a_lightweight_tag_left_on_main_is_no_release_before_the_next(tmp_path, tagged):
+    """v1.2.5, lightweight on main's tip, which names the stranger's key alone, is refused and never published: v1.3.0
+    is checked against v1.0.0, the release before it, which its programs run."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.2.5", ("v0.1.0", "v1.0.0"))
+    assert run.returncode == 1 and calls == [], (run.stdout, run.stderr, calls)
+    assert run.stdout.splitlines()[-1].startswith("::error::v1.2.5 is a lightweight tag: delete the tag ")
+    run, calls, _ = _release(tmp_path, tagged, "v1.3.0")
+    _published(run, calls, "v1.3.0")
+
+
+def test_a_refused_tag_left_on_main_is_no_release_before_contributing_s_next_release(tmp_path, tagged):
+    """v1.3.0, signed by the newcomer alone straight after v0.1.0, is refused and left on main; v1.4.0, CONTRIBUTING's
+    first release of the change, naming both keys and signed by the owner, is checked against v0.1.0, not v1.3.0."""
+    run, calls, _ = _release(tmp_path, tagged, "v1.3.0", ("v0.1.0",))
+    _refused(run, calls, _upgrade_refusal("v1.3.0", "v0.1.0", "the release before it"))
+    run, calls, _ = _release(tmp_path, tagged, "v1.4.0")
+    _published(run, calls, "v1.4.0")
+
+
+def test_a_release_before_whose_commit_has_no_release_signers_refuses_the_tag(tmp_path, tagged):
+    """v0.0.1's commit has no release_signers, so no program of it can check v0.1.0: a missing file is refused, never
+    read as no release before."""
+    run, calls, _ = _release(tmp_path, tagged, "v0.1.0", ("v0.0.1",))
+    _refused(
+        run,
+        calls,
+        "::error::v0.0.1, the release before it, has no release_signers at its commit, so no program of it can check"
+        " v0.1.0: delete the tag",
+    )
+
+
+def test_a_failed_read_of_the_releases_or_the_tags_stops_the_step_before_anything_is_published(tmp_path, tagged):
+    """A gh release list or a git tag --merged that fails stops the step, never read as no release before: v0.1.0,
+    which none precedes, would be published."""
+    reading = tmp_path / "gh"
+    reading.mkdir()
+    run, calls, _ = _release(reading, tagged, "v0.1.0", GH_FAILS="1")
+    assert run.returncode != 0 and calls == [LIST], (run.stdout, run.stderr, calls)
+    failing = tmp_path / "git"
+    failing.mkdir()
+    _stand_in_gh(failing)
+    real = shutil.which("git")
+    (failing / "bin" / "git").write_text(
+        f'#!/bin/sh\ncase " $* " in *" --merged "*) exit 128 ;; esac\nexec {real} "$@"\n'
+    )
+    (failing / "bin" / "git").chmod(0o755)
+    run, calls, _ = _release(failing, tagged, "v0.1.0")
+    assert run.returncode != 0 and calls == [], (run.stdout, run.stderr, calls)
+
+
+# Semantic Versioning's precedence, rising: semver.org's item 11, its examples first; then numbers past 64 bits, ASCII
+# order and a release's own prereleases.
+RISING = (
+    "v1.0.0-alpha",
+    "v1.0.0-alpha.1",
+    "v1.0.0-alpha.beta",
+    "v1.0.0-beta",
+    "v1.0.0-beta.2",
+    "v1.0.0-beta.11",
+    "v1.0.0-rc.1",
+    "v1.0.0",
+    "v1.9.0",
+    "v1.10.0",
+    "v1.11.0",
+    "v2.0.0",
+    "v2.1.0",
+    "v2.1.1",
+    "v2.7.0",
+    "v3.0.0-RC.9",
+    "v3.0.0-rc.3",
+    "v3.0.0-rc.99999999999999999999",
+    "v3.0.0-rc.100000000000000000000",
+    "v3.0.0-rc.100000000000000000000.0",
+    "v3.0.0-rc-1",
+    "v3.0.0",
+    "v99999999999999999999.0.0",
+)
+
+
+def test_the_release_before_a_tag_is_found_by_semantic_versioning_s_precedence():
+    """The step's own order and below, run once over every pair of RISING in its order, each pair both ways and each
+    version against itself: sort -V and a comparison of the numbers as words both put a pair here the wrong way. Run
+    under en_US.UTF-8 where the system has it, whose collation is not ASCII's, which the step's order asks."""
+    script = _step(RELEASE, "release")
+    functions = script[script.index("order() {") : script.index("\n}\n", script.index("below() {")) + 3]
+    probe = functions + 'for a in "$@"; do for b in "$@"; do below "$a" "$b" && echo "$a $b"; done; done; true'
+    listed = subprocess.run(["locale", "-a"], capture_output=True, text=True, check=False).stdout.split()
+    env = dict(os.environ)
+    if any(name.lower().replace("-", "") == "en_us.utf8" for name in listed):
+        env["LC_ALL"] = "en_US.UTF-8"  # its collation puts rc below RC, where ASCII puts RC first
+    run = subprocess.run(
+        ["bash", "-c", probe, "-", *RISING], capture_output=True, text=True, check=False, timeout=60, env=env
+    )
+    assert run.returncode == 0 and run.stderr == "", run.stderr
+    said = run.stdout.splitlines()
+    assert said == [f"{a} {b}" for i, a in enumerate(RISING) for b in RISING[i + 1 :]], said
 
 
 # ----------------------------------------------------------------------------- what a version promises about ---
-
-# The justfile's settings that are no part of the interface: where a run keeps its working files.
-UNPROMISED_SETTINGS = {"STATUS_DIR", "LIVE_DIR"}
 
 
 def _promised(pattern: str) -> set[str]:
@@ -442,18 +1234,28 @@ def _recipes(group: str) -> set[str]:
     return found
 
 
-def test_the_interface_a_version_promises_is_the_justfiles():
-    """CONTRIBUTING.md names what a version number promises about - the recipes people use, the roles --tags takes,
-    the settings every recipe reads - and what it does not, the contributor recipes. A recipe added to the justfile's
-    use group, a role to configure_roles or a setting read from the environment would otherwise fall outside the
-    promise without a word."""
-    justfile = (REPO / "justfile").read_text()
-    assert _promised(r"the `just` commands people use - (.*?) - and their options") == _recipes("use") | {"help"}
-    assert _promised(r"The contributor commands - (.*?) - the justfile's other settings") == _recipes("develop")
-    roles = re.search(r"^configure_roles := '([^']*)'$", justfile, re.M).group(1).split()
-    assert _promised(r"the role names `just deploy --tags` takes: (.*?);") == set(roles)
-    settings = set(re.findall(r"^([A-Z_]+) := env\('\1'", justfile, re.M))
-    assert _promised(r"from the environment or before its name: (.*?);") == settings - UNPROMISED_SETTINGS
+def test_the_interface_a_version_promises_is_aw_s():
+    """CONTRIBUTING.md names what a version number promises about - aw's verbs, the roles --tags takes, what aw reads
+    from the environment, the verbs that print JSON - and what it does not, the justfile's tasks. A verb, a role, a
+    variable or a --json added to aw, or a recipe to the justfile, would otherwise fall outside the promise, or inside
+    it, without a word; the launcher reads PYTHON and UV."""
+    from claude_vm.cli import before
+    from claude_vm.engine import init
+    from claude_vm.fleet import paths, vaultkey
+    from claude_vm.schema.rules import CONFIGURE_ROLES
+    from claude_vm.schema.words import VERBS
+
+    assert _promised(r"the verbs of `aw` - (.*?) - with their words") == set(VERBS)
+    assert _promised(r"The repository's own tasks, the recipes of `just` - (.*?) - the\s+role variables") == _recipes(
+        "develop"
+    )
+    assert _promised(r"the role names `aw deploy --tags` takes: (.*?);") == set(CONFIGURE_ROLES)
+    own = {paths.VARIABLE, vaultkey.VARIABLE, init.SECRET_VARIABLE, *before.ENVIRONMENT, "PYTHON", "UV"}
+    assert _promised(r"what is read from the environment: (.*?);") == own
+    text = (REPO / "CONTRIBUTING.md").read_text()
+    printed = re.search(r"^- the JSON (.*?) print,", text[text.index("## Releasing") :], re.M | re.S).group(1)
+    json = {verb.name for verb in VERBS.values() if any(each.long == "json" for each in verb.options)}
+    assert set(re.findall(r"`aw (\w+) --json`", printed)) == json
 
 
 def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():
@@ -466,3 +1268,47 @@ def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():
                 if str(step.get("uses", "")).startswith("actions/checkout@"):
                     checkouts.append((workflow.name, name, (step.get("with") or {}).get("persist-credentials")))
     assert checkouts and all(kept is False for _, _, kept in checkouts), checkouts
+
+
+# A module of the Proxmox collection, or its group, as a task, a module_defaults or an action names it.
+PROXMOX_MODULE = re.compile(r"(?:group/)?community\.proxmox\.\w+")
+
+
+def _named(node: object) -> list[str]:
+    """Every mapping key and string of a YAML document that is a module of the Proxmox collection, or its group."""
+    if isinstance(node, dict):
+        return [found for key, value in node.items() for found in (*_named(key), *_named(value))]
+    if isinstance(node, list):
+        return [found for item in node for found in _named(item)]
+    return [node] if isinstance(node, str) and PROXMOX_MODULE.fullmatch(node.strip()) else []
+
+
+def test_no_tracked_yaml_names_a_module_of_the_proxmox_collection():
+    """Card K25: the collection left requirements.yml, so a task or a module_defaults that names one of its modules
+    would fail where it runs."""
+    listed = subprocess.run(["git", "ls-files", "-z", "*.yml", "*.yaml"], cwd=REPO, capture_output=True, text=True)
+    named = {}
+    for path in filter(None, listed.stdout.split("\0")):
+        try:
+            documents = list(yaml.safe_load_all((REPO / path).read_text(encoding="utf-8")))
+        except (yaml.YAMLError, UnicodeDecodeError, FileNotFoundError):
+            continue
+        if found := [each for document in documents for each in _named(document)]:
+            named[path] = found
+    assert named == {}
+    tasks = [{"community.proxmox.proxmox_kvm": {}, "vars": {"said": "community.proxmox is gone"}}]
+    assert _named({"tasks": tasks, "module_defaults": {"group/community.proxmox.proxmox": {}}}) == [
+        "community.proxmox.proxmox_kvm",
+        "group/community.proxmox.proxmox",
+    ]
+
+
+def test_the_canary_reads_the_image_and_its_list_from_the_rows_defaults():
+    # The two patterns of its step each find one literal of the settings table, the rows' defaults.
+    (step,) = [step["run"] for step in JOBS["canary"]["steps"] if "cloud-images" in step.get("run", "")]
+    assert "source=lib/claude_vm/fleet/registry.py" in step
+    source = (REPO / "lib" / "claude_vm" / "fleet" / "registry.py").read_text()
+    image = re.findall(r'"https://cloud-images\.ubuntu\.com/[^"]+\.img"', source)
+    sums = re.findall(r'"sha256:https://cloud-images\.ubuntu\.com/[^"]+/SHA256SUMS"', source)
+    assert [each.strip('"') for each in image] == [registry.row("proxmox_template_image_url").default]
+    assert [each.strip('"') for each in sums] == [registry.row("proxmox_template_image_checksum").default]

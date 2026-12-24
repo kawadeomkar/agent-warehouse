@@ -1,0 +1,17 @@
+---
+- name: Wait for the containers to boot
+  ansible.builtin.import_playbook: ../../tests/molecule/boot_wait.yml
+
+# A cloud image's cloud-init settings folder, which the container has not got, so that the system play's drop-in
+# (card F22) is written here as on a VM.
+- name: Give the container cloud-init's settings folder
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Make cloud-init's settings folder
+      ansible.builtin.file:
+        path: /etc/cloud/cloud.cfg.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"

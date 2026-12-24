@@ -1,0 +1,20 @@
+---
+# The add-on's job unit (lib/claude_vm/control/job/, card L13) under the systemd of a container that boots it, standing
+# in for the control VM: the card's own unit text, main.py and exit.py, and the service's starter as the service's
+# account, by driver.py over `docker exec`. Two jobs run at once, each in its unit, and neither reaches the other's folder.
+# Its converge makes the accounts, the jobs' folder and the units, the idempotence stage holding a second converge to no
+# change; MOLECULE_IMAGE runs it on another systemd (docs/architecture/testing.md §11.3).
+platforms:
+  - name: agent-warehouse-job
+    groups: [claude_vms]
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    # /run a tmpfs, as on a machine: systemd removes a unit's runtime directory from no other file system
+    tmpfs:
+      - /run
+      - /run/lock

@@ -4,6 +4,15 @@ dev_tools_user: dev
 # Feature toggles
 dev_tools_install_node: true
 dev_tools_install_docker: true
+# On a machine of the person's own (the machines profile turns this on): a
+# Docker or Node.js already there that this role did not install - its
+# repository file is not there - is left as it is, never replaced: docker-ce
+# conflicts with docker.io, and replacing it stops the machine's containers.
+dev_tools_keep_existing: false
+# Whether the role puts dev_tools_user in the docker group, which is root, and
+# takes them out where Docker is off. Off in the machines profile: on a machine
+# the owner decides, and the role neither adds nor removes them.
+dev_tools_docker_group: true
 dev_tools_install_gh: true
 dev_tools_install_uv: true
 # Rust is optional, and off: the toolchain takes about 520 MB of the user's home.
@@ -49,13 +58,13 @@ dev_tools_deb_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' el
 # Dependabot moves: tests/unit/test_pins.py fails when it is. Dependabot reads
 # no role default, and a pin nothing moved kept every VM on a uv with
 # published advisories.
-dev_tools_uv_version: "0.13.5"
+dev_tools_uv_version: "0.13.13"
 dev_tools_uv_arch_map:
   x86_64: x86_64-unknown-linux-gnu
   aarch64: aarch64-unknown-linux-gnu
 dev_tools_uv_sha256:
-  x86_64: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
-  aarch64: 4bb69cf95ed13f23713bb7bc09f241896ea0c75b7c557e615a20604b82f9c403
+  x86_64: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+  aarch64: 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
 dev_tools_uv_install_dir: /usr/local/bin
 
 # Rust (rustup from Ubuntu's archive, which conflicts with its rustc and cargo

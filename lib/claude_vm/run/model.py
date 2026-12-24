@@ -1,13 +1,13 @@
-"""A playbook run as a person reads it: its stages, steps and tasks, from the plays it will run and Ansible's events,
+"""A run as a person reads it: its stages, steps and tasks, from the plays or the parts it will run and their events,
 every drawn recipe's.
 
-The model reads and draws nothing. The engine (claude_vm.ansible.engine) feeds it the playbook's plays and
-Ansible's events, with the time passed in, and claude_vm.tui.run draws it, so every frame is a unit test
-(tests/unit/test_run_view.py); docs/architecture/custom-code.md §7.5 says how this works, §7.10 where it lives.
+The model reads and draws nothing. A run in parts (claude_vm.run.parts) feeds it its parts and their events, with
+the time passed in, and claude_vm.tui.run draws it, so every frame is a unit test (tests/unit/test_run_view.py);
+docs/architecture/custom-code.md §7.5 says how this works, §7.10 where it lives.
 
 What a run is made of is its recipe's declaration in lib/claude_vm/run/recipes.py, which the title's first word
 names; nothing here names a command. A play's stage is the first stage that names it - its file and play name, else
-its file; a play no stage names (discover.yml, which configure and each sign-in import, deploy.yml's first) takes the
+its file; a play no stage names takes the
 stage of the play after it, else of the one before. Within a stage, a task's step is the declared step its play's
 file names, else its role; tasks outside any role are the stage's own. A quiet stage - a last play that only raises
 again what failed earlier - is counted and never drawn, unless one of its tasks failed. A playbook in the
@@ -81,7 +81,7 @@ FAILURE_LINES = 20
 def stages_for(plays, recipe=None):
     """Each play's (stage, step), from its file and name, (file, play name) each; one the declaration does not name
     takes a neighbour's."""
-    recipe = recipe or recipes.RECIPES["deploy"]
+    recipe = recipe or recipes.recipe("")
     files, named = stage_files(recipe), _play_table(recipe)
     known = []
     for path, name in plays:
@@ -182,7 +182,7 @@ class Task:
         self.hosts = OrderedDict()  # host: [start, end, outcome]
         self.outcome = ""
         self.wait = None  # (since, seconds it may take), while the task waits for a person
-        self.tries = None  # (this try, of how many, until when): a retried task that is no wait for a person
+        self.tries = None  # (this try, of how many, the deadline): a task tried again that is no wait for a person
         self.batch = 0  # the play, or serial play's batch, it started in
         self.prompted = 0.0  # seconds a prompt of this task had the person's attention
         self.prompting = None  # since when a prompt of this task has been up
@@ -270,7 +270,7 @@ class Step:
 
     @property
     def expected(self):
-        # A step a run in parts has only listed is one task until a part reaches it.
+        # A step a run in parts has only listed is one task, and stays one before a part reaches it.
         listed = 1 if self.planned and not self.tasks else 0
         return max(sum(self.static.values()) + self.included + self.extra, len(self.tasks), listed)
 
@@ -366,7 +366,7 @@ class Stage:
 
     @property
     def expected(self):
-        # A stage a run in parts has only listed is one task until a part reaches it.
+        # A stage a run in parts has only listed is one task, and stays one before a part reaches it.
         listed = 1 if self.planned and not self.tasks else 0
         return max(sum(step.expected for step in self.steps.values()), listed)
 
@@ -545,7 +545,7 @@ class Run:
     # --- the events -------------------------------------------------------------------------------------------
     def task(self, key, name, role, now, waits=False, hidden=False, blocks=(), ends=False, file=""):
         # Ansible starts a meta task once per host, each just before that host's result: the same task again, not
-        # another, until a play or a serial play's next batch starts.
+        # another, while no play or serial play's next batch has started.
         if self.current is not None and self.current.key == key and self.current.batch == self.batch:
             self.current.end = None
             return self.current

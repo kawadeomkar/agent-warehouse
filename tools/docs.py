@@ -1,16 +1,18 @@
 """Generate the reference sections of the wiki in docs/ from the files they describe.
 
-    python tools/docs.py           # rewrite every generated section (just docs), with the project's Python
-    python tools/docs.py --check   # exit 1 naming each page that is out of date
+    python tools/docs.py                # rewrite every generated section (just docs), with the project's Python
+    python tools/docs.py --check        # exit 1 naming each page that is out of date
 
 Each generated section sits between two marker lines in a page that is otherwise written by hand,
 so context goes above and below it and survives every run:
 
-    docs/reference/commands.md       BEGIN_GENERATED: commands       the justfile's recipes, by `just --json`
-    docs/reference/settings.md       BEGIN_GENERATED: settings       local.yml.example and vault.yml.example,
-                                                                     with defaults and wiring from
-                                                                     defaults.yml and the roles' defaults,
-                                                                     and each role variable's description
+    docs/reference/commands.md       BEGIN_GENERATED: commands       the one table of verbs (schema/words.py),
+                                                                     written by cli/reference.py's commands(),
+                                                                     then the repository's own tasks
+                                                                     (REPOSITORY_TASKS), by `just --json`
+    docs/reference/settings.md       BEGIN_GENERATED: settings       the settings table (fleet/registry.py) and
+                                                                     the vault's named secrets
+                                                                     (fleet/secrets.py)
     docs/reference/roles/<role>.md   BEGIN_GENERATED: role           roles/<role>/: the variables from
                                                                      meta/argument_specs.yml, the internal
                                                                      values from vars/main.yml, and every
@@ -19,10 +21,13 @@ so context goes above and below it and survives every run:
                                                                      tools/templates/role.md.j2
     docs/architecture/security-model.md
                                      BEGIN_GENERATED: controller-writes
-                                                                     playbooks/vars/controller_writes.yml:
-                                                                     what the project writes on this
-                                                                     machine outside the checkout, the
-                                                                     list the session notes show too
+                                                                     the engine's own list
+                                                                     (engine/controller_writes.py): what the
+                                                                     product writes on this computer
+                                                                     outside the checkout
+
+The three readers of the new engine's tables name it, each inside itself (§16.1), and
+each gives its section and the source the page names.
 
 A role without a page gets one, holding only its title and the markers. Text taken from a source is
 escaped outside code spans, so a placeholder such as <name> reads as text on GitHub and on the site
@@ -46,13 +51,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-GROUP_VARS = ROOT / "inventory" / "group_vars" / "all"
+# A value that is another variable's value and nothing else ("{{ name }}").
+ALIAS = re.compile(r"^\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}\Z")
 
 sys.path.insert(0, str(ROOT / "lib"))  # the controller's package (docs/architecture/custom-code.md §7.10)
-from claude_vm import plugin  # noqa: E402
-from claude_vm.wiring import alias_of, parse_example, role_of, roles, set_by, specs, wiring  # noqa: E402
+import claude_vm
 
-plugin.own(str(ROOT / "lib"))  # this checkout's package, never another's that sys.path had first
+claude_vm.own(str(ROOT / "lib"))  # this checkout's package, never another's that sys.path had first
 
 ROLE_TEMPLATE = ROOT / "tools" / "templates" / "role.md.j2"
 
@@ -122,7 +127,7 @@ def _word(parameter: dict) -> str:
 
 
 def _usage(name: str, recipe: dict) -> str:
-    """`just deploy [<name>...]`: the recipe and the words it takes, its options in the rows below it."""
+    """`just test [<part>...]`: the task and the words it takes, its options in the rows below it."""
     words = []
     for parameter in recipe["parameters"]:
         if parameter["long"] or parameter["short"] or parameter["name"] == "EXTRA":
@@ -147,10 +152,11 @@ def _option(parameter: dict) -> str:
     return spelled if parameter["value"] is not None else f"{spelled} {parameter['name']}"
 
 
-def commands() -> str:
-    """One table per group of the justfile: every public recipe but help, its usage and [doc], and a row for each of
-    its options and the words it takes, with each one's help. Only these fields of `just --json` are read, and the
-    layout is this script's own, so a newer just generates the same page."""
+def commands(leave_out: frozenset[str] = frozenset(), group: str | None = None) -> str:
+    """One table per group of the justfile, or one under group where it is given: every public recipe but help and
+    those named in leave_out, its usage and [doc], and a row for each of its options and the words it takes, with each
+    one's help. Only these fields of `just --json` are read, and the layout is this script's own, so a newer just
+    generates the same page."""
     justfile = json.loads(_just("--json"))
     recipes = justfile["recipes"]
     # Each recipe has one name, and this page lists no other: an alias fails here rather than go unlisted.
@@ -159,9 +165,9 @@ def commands() -> str:
     groups: dict[str, list[str]] = {}
     for name in _just("--summary", "--unsorted").split():
         recipe = recipes[name]
-        if recipe["private"] or name == "help":
+        if recipe["private"] or name == "help" or name in leave_out:
             continue
-        groups.setdefault(_attribute(recipe, "group") or "other", []).append(name)
+        groups.setdefault(group or _attribute(recipe, "group") or "other", []).append(name)
     out = []
     for group, names in groups.items():
         out += [f"### {group.capitalize()}", "", "| Recipe | What it does |", "|---|---|"]
@@ -191,7 +197,8 @@ def value(v) -> str:
     if v == "":
         return '`""`'
     if isinstance(v, str) and "{{" in v:
-        same = alias_of(v)
+        same = ALIAS.match(v)
+        same = same.group(1) if same else None
         return f"same as `{same}`" if same else "computed"
     dumped = yaml.safe_dump(v, default_flow_style=True, width=1000).strip().removesuffix("...").strip()
     if "|" in dumped:
@@ -203,64 +210,6 @@ def value(v) -> str:
 def _prose(lines: list[str]) -> str:
     """A comment block as one paragraph, escaped, its docs/ paths linked from docs/reference/."""
     return re.sub(r"\bdocs/([\w./-]+\.md)", r"[docs/\1](../\1)", escape(" ".join(lines)))
-
-
-def _notes(name: str, feeds: dict[str, list[str]], role_specs: dict) -> list[str]:
-    """What a setting does, from the description of the role variable it is or ends up in."""
-    targets = [name] if role_of(name, role_specs) else set_by(name, feeds, role_specs)
-    notes = []
-    for var in targets:
-        role = role_of(var, role_specs)
-        sentence = first_sentence(role_specs[role][var].get("description"))
-        where = f"[`{role}`](roles/{role}.md)"
-        if var == name:
-            notes.append(f"{escape(sentence)} A variable of {where}." if sentence else f"A variable of {where}.")
-        else:
-            notes.append(f"Sets `{var}` ({where}): {escape(sentence)}" if sentence else f"Sets `{var}` ({where}).")
-    return notes
-
-
-def settings() -> str:
-    defaults, feeds = wiring()
-    role_specs = specs()
-    # The setting a role variable is set through, for a default that is one: vm_memory_mb, not
-    # proxmox_vm_memory_mb, is what the reader of this page sets.
-    fed_by = {var: setting for setting, variables in feeds.items() for var in variables}
-    out = []
-    for title, groups in parse_example(GROUP_VARS / "local.yml.example", secret=False):
-        out += [f"### {title}", ""]
-        for prose, found in groups:
-            out += [_prose(prose), ""] if prose else []
-            out += ["| Setting | Default | Notes |", "|---|---|---|"]
-            for name, example in found:
-                if name not in defaults:
-                    # A comment line read as a setting, or a typo: either way the page would lie.
-                    raise SystemExit(f"local.yml.example sets {name}, which has no default anywhere")
-                default = defaults[name]
-                computed = isinstance(default, str) and "{{" in default
-                if not computed and example is not None and default is not None:
-                    if not isinstance(example, type(default)) and not isinstance(default, type(example)):
-                        raise SystemExit(
-                            f"local.yml.example gives {name} a {type(example).__name__}, but its default is a "
-                            f"{type(default).__name__}: a comment line read as a setting?"
-                        )
-                notes = _notes(name, feeds, role_specs)
-                if example not in ("", [], {}, None) and example != default:
-                    notes.append(f"For example {value(example)}.")
-                shown = value(default)
-                same = alias_of(default)
-                if same in fed_by:
-                    shown = f"same as `{fed_by[same]}`"
-                out.append(f"| `{name}` | {shown} | {' '.join(notes)} |")
-            out.append("")
-    for title, groups in parse_example(GROUP_VARS / "vault.yml.example", secret=True):
-        out += [f"### Secrets: {title}", ""]
-        for prose, found in groups:
-            out += [_prose(prose), ""] if prose else []
-            out += ["| Secret, in `vault.yml` | Notes |", "|---|---|"]
-            out += [f"| `{name}` | {' '.join(_notes(name, feeds, role_specs))} |" for name, _ in found]
-            out.append("")
-    return "\n".join(out)
 
 
 # ---------------------------------------------------------------- roles ----
@@ -281,8 +230,8 @@ def internals(role: str) -> str:
     share = "All" if computed == len(values) else f"{computed} of the"
     count = f" {share} {len(values)} are computed during a run, from earlier tasks' results." if computed else ""
     return (
-        f"## Internal values\n\nSet in `roles/{role}/vars/main.yml`. These are not settings: Ansible ranks a "
-        f"role's vars above `local.yml`, so a value set there has no effect.{count} Each one's purpose is the first "
+        f"## Internal values\n\nSet in `roles/{role}/vars/main.yml`. These are not settings: no setting and no "
+        f"option reaches them.{count} Each one's purpose is the first "
         "sentence of the comment above it, where it has one of its own.\n\n"
         f"| Name | Purpose | Value |\n|---|---|---|\n{rows}"
     )
@@ -326,27 +275,17 @@ def _literal(v) -> str:
 
 
 def set_through() -> dict[str, str]:
-    """The sentence a role variable's description ends with when a setting of the example files reaches it through
-    the wiring: the nearest such setting, and the file it is set in. A variable that is a setting itself has none."""
-    _, feeds = wiring()
-    files = {}
-    for name, secret in (("local.yml.example", False), ("vault.yml.example", True)):
-        for _, groups in parse_example(GROUP_VARS / name, secret):
-            files.update({setting: name.removesuffix(".example") for _, found in groups for setting, _ in found})
-    sources: dict[str, list[str]] = {}
-    for setting, variables in feeds.items():
-        for var in variables:
-            sources.setdefault(var, []).append(setting)
+    """The sentence a role variable's description ends with when a setting of the fleet's reaches it
+    (passthrough.reached), or a secret of the vault's (passthrough.THE_VAULT_S). A variable that is a setting itself
+    has none."""
+    from claude_vm.fleet import passthrough, registry
+
     out = {}
-    for var in sources:
-        level, seen = [] if var in files else sources[var], set()
-        while level:
-            found = [setting for setting in level if setting in files]
-            if found:
-                out[var] = "Set through " + " or ".join(f"`{s}` in {files[s]}" for s in found) + "."
-                break
-            seen.update(level)
-            level = [source for setting in level for source in sources.get(setting, []) if source not in seen]
+    for row in registry.rows():
+        for var in passthrough.reached(row.name):
+            out.setdefault(var, f"Set through the setting `{row.name}`.")
+    for var, secret in passthrough.THE_VAULT_S.items():
+        out.setdefault(var, f"Set through the vault's `{secret}`.")
     return out
 
 
@@ -354,8 +293,10 @@ def _role_section(role: str, section: str) -> str:
     """docsible's output, finished: internal values put in, missing defaults filled, the setting each variable is set
     through said, text escaped and blank lines collapsed - outside the flowcharts' fences, which pass through as they
     are."""
+    from claude_vm.fleet import passthrough
+
     defaults = yaml.safe_load((ROOT / "roles" / role / "defaults" / "main.yml").read_text()) or {}
-    own = specs()[role]
+    own = passthrough.specs(passthrough.argument_specs(add_on=True))[role]
     through = {var: said for var, said in set_through().items() if var in own}
     out: list[str] = []
     fence = False
@@ -406,16 +347,94 @@ def role_page(role: str, page: Path, text: str) -> str:
 # ------------------------------------------------------- controller writes ----
 
 
-def controller_writes() -> str:
-    """What the project writes on this machine outside the checkout: the list the session notes show too."""
-    data = yaml.safe_load((ROOT / "playbooks" / "vars" / "controller_writes.yml").read_text())
-    rows = ["| Where | What | Written by | When | Taken out by |", "|---|---|---|---|---|"]
-    for w in data["code_controller_writes"]:
-        setting = f"`{w['setting']}`" if w.get("setting") else ""
-        where = w["path"] + (f" ({setting})" if setting and setting not in w["path"] else "")
-        cells = (where, w["what"], w["writer"], w["when"], w["removed_by"])
-        rows.append("| " + " | ".join(cell(c) for c in cells) + " |")
-    return "\n".join(rows + [""] + [f"- {escape(line)}" for line in data["code_controller_also"]])
+def writes_table(rows: list[tuple[str, str, str, str, str, str]], also: list[str]) -> str:
+    """The table of writes, each row (path, setting, what, writer, when, removed_by), then a line for each of also."""
+    out = ["| Where | What | Written by | When | Taken out by |", "|---|---|---|---|---|"]
+    for path, setting, what, writer, when, removed_by in rows:
+        named = f"`{setting}`" if setting else ""
+        where = path + (f" ({named})" if named and named not in path else "")
+        out.append("| " + " | ".join(cell(c) for c in (where, what, writer, when, removed_by)) + " |")
+    return "\n".join(out + [""] + [f"- {escape(line)}" for line in also])
+
+
+# ---------------------------------------------------------- from the tables ----
+
+
+# The justfile's recipes that are the repository's own tasks, which 3.0 keeps: install is aw install's, run
+# from the checkout. Every other recipe that names a verb of aw's is the product's, which the one table lists.
+REPOSITORY_TASKS = ("install", "lint", "test", "docs", "vagrant", "clean")
+# The heading the repository's tasks share on the commands page.
+REPOSITORY_GROUP = "develop"
+
+
+def commands_from_table() -> tuple[str, str]:
+    """The product's verbs as the one table's writer gives them (cli/reference.py), then the repository's own tasks
+    from the justfile, under one heading; and the source the page names."""
+    from claude_vm.cli import reference
+    from claude_vm.schema.words import VERBS
+
+    tasks = commands(leave_out=frozenset(VERBS) - set(REPOSITORY_TASKS), group=REPOSITORY_GROUP)
+    return reference.commands() + "\n" + tasks, "lib/claude_vm/schema/words.py, and the justfile's own tasks"
+
+
+# Where a setting is kept, by its row's home, and for whom, by its scope where the home alone does not say it.
+KEPT_IN = {"fleet": "the fleet", "host": "each host", "client": "this computer", "run": "no file: one run's `--set`"}
+KEPT_FOR = {"host": ", for each host", "machine": ", for each machine"}
+# What a worked-out default's function says of it: "<name>'s default: <what it is>."
+WORKED_OUT = re.compile(r"\S+ default: (.+)", re.S)
+
+
+def _setting_type(row) -> str:
+    choices = ", ".join(f"`{choice}`" for choice in row.choices)
+    return f"`{row.type}`" + (f", one of {choices}" if choices else "")
+
+
+def _setting_default(row, plain) -> str:
+    if not callable(row.default):
+        return value(plain(row.default))
+    said = WORKED_OUT.match(" ".join((row.default.__doc__ or "").split()))
+    if not said:
+        raise SystemExit(f"{row.name}: its default's function, {row.default.__name__}, does not say what it works out")
+    return f"worked out: {cell(first_sentence(said.group(1)))}"
+
+
+def _described(text: str) -> str:
+    """A description in a table's cell: escaped, its docs/ paths linked, its | kept from splitting the cell."""
+    return _prose([text]).replace("|", "\\|")
+
+
+def settings_from_table() -> tuple[str, str]:
+    """One table for each group of the settings table: each setting's type, default, where it is kept, whether it may
+    hold a secret, and its description; then the vault's named secrets; and the source the page names."""
+    from claude_vm.fleet import registry, secrets
+
+    out = []
+    for group in registry.GROUPS:
+        out += [f"### `{group}`", "", "| Setting | Type | Default | Kept in | Secret | What it is |"]
+        out.append("|---|---|---|---|---|---|")
+        for row in registry.group(group):
+            if row.home not in KEPT_IN:
+                raise SystemExit(f"{row.name}: kept in {row.home}, which this page does not know")
+            kept = KEPT_IN[row.home] + ("" if row.scope == row.home else KEPT_FOR.get(row.scope, ""))
+            cells = (_setting_type(row), _setting_default(row, registry.plain), kept, "yes" if row.secret else "")
+            out.append(f"| `{row.name}` | {' | '.join(cells)} | {_described(row.description)} |")
+        out.append("")
+    out += ["### Secrets, in the vault", "", "| Secret | Kept for | What it is |", "|---|---|---|"]
+    for each in secrets.ROWS:
+        kept = "the fleet" if each.scope == "global" else "each host"
+        out.append(f"| `{each.name}` | {kept} | {_described(each.description)} |")
+    return "\n".join(out + [""]), "lib/claude_vm/fleet/registry.py and secrets.py"
+
+
+def controller_writes_from(rows=None, also=None) -> tuple[str, str]:
+    """What the new engine writes on the computer outside the checkout, from its one list (engine/controller_writes.py),
+    or from the rows and lines given in its stead; and the source the page names."""
+    from claude_vm.engine import controller_writes as listed
+
+    rows = listed.ROWS if rows is None else rows
+    fields = [(w.path, w.setting, w.what, w.writer, w.when, w.removed_by) for w in rows]
+    section = writes_table(fields, list(listed.ALSO if also is None else also))
+    return section, "lib/claude_vm/engine/controller_writes.py"
 
 
 # ---------------------------------------------------------------- main ----
@@ -423,15 +442,16 @@ def controller_writes() -> str:
 
 def expected() -> dict[Path, str]:
     """Every generated page, as the sources say it should read now."""
+    from claude_vm.fleet import passthrough
+
     pages: dict[Path, str] = {}
     page = DOCS / "reference" / "commands.md"
-    pages[page] = inject(
-        page, page.read_text(), "commands", commands(), "the justfile's recipes, their `[doc]` and `[arg]` help"
-    )
+    made, source = commands_from_table()
+    pages[page] = inject(page, page.read_text(), "commands", made, source)
     page = DOCS / "reference" / "settings.md"
-    source = "inventory/group_vars/all/local.yml.example and vault.yml.example, the defaults and argument_specs"
-    pages[page] = inject(page, page.read_text(), "settings", settings(), source)
-    for role in roles():
+    made, source = settings_from_table()
+    pages[page] = inject(page, page.read_text(), "settings", made, source)
+    for role in passthrough.roles(add_on=True):
         page = DOCS / "reference" / "roles" / f"{role}.md"
         text = (
             page.read_text()
@@ -440,9 +460,8 @@ def expected() -> dict[Path, str]:
         )
         pages[page] = role_page(role, page, text)
     page = DOCS / "architecture" / "security-model.md"
-    pages[page] = inject(
-        page, page.read_text(), "controller-writes", controller_writes(), "playbooks/vars/controller_writes.yml"
-    )
+    made, source = controller_writes_from()
+    pages[page] = inject(page, page.read_text(), "controller-writes", made, source)
     return pages
 
 

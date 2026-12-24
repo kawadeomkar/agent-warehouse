@@ -9,10 +9,11 @@ finds every package current rewrites none of them. just install runs this with
 the environment's own Python before its sync, and reinstalls what it prints,
 so those commands name the environment itself again.
 
-Only the packages uv.lock lists are looked at, since only those can just
-install reinstall: a command of anything else in the environment - pip, which
-made it - stays as it is, or it would be reinstalled on every run and never
-change. A command is read only when its first line starts a Python by its
+Only the packages uv.lock reaches from the project's dependencies and its
+default groups are looked at. A command of anything else in the
+environment - pip, which made it, or a package only the add-on's group
+`control` brings, which just install names apart from the default
+groups - stays as it is. A command is read only when its first line starts a Python by its
 path, so `#!/usr/bin/env python3`, and uv's relocatable form, which names the
 Python relative to the command, never count.
 
@@ -50,10 +51,44 @@ def normalized(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def reached(packages: dict[str, dict], roots: list[dict]) -> set[str]:
+    """The names of the packages a uv.lock installs for these entries of a dependency list: each, its own
+    dependencies, and the optional ones of each extra an entry asks for, through the lock's packages by name."""
+    names: set[str] = set()
+    done: set[tuple[str, tuple[str, ...]]] = set()
+    todo = list(roots)
+    while todo:
+        entry = todo.pop()
+        name = normalized(entry["name"])
+        extras = tuple(entry.get("extra", ()))
+        if (name, extras) in done or name not in packages:
+            continue
+        done.add((name, extras))
+        names.add(name)
+        package = packages[name]
+        todo += package.get("dependencies", [])
+        for extra in extras:
+            todo += package.get("optional-dependencies", {}).get(extra, [])
+    return names
+
+
 def locked(lock: Path) -> set[str]:
-    """The names of the packages a uv.lock pins."""
+    """The names of the packages a uv.lock's default groups bring: those reached from the project's own dependencies
+    and from its default groups (uv's own default, dev, where the lock names none; every group for "all"), which is
+    what just install's sync installs but the add-on's group control, named apart. A lock with no project of its own:
+    every package it pins."""
     with lock.open("rb") as handle:
-        return {normalized(package["name"]) for package in tomllib.load(handle).get("package", [])}
+        listed = tomllib.load(handle).get("package", [])
+    packages = {normalized(package["name"]): package for package in listed}
+    project = next((package for package in listed if package.get("source", {}).get("virtual") == "."), None)
+    if project is None:
+        return set(packages)
+    groups = project.get("dev-dependencies", {})
+    default = project.get("default-groups", ["dev"])
+    roots = list(project.get("dependencies", []))
+    for group in groups if default == "all" else default:
+        roots += groups.get(group, [])
+    return reached(packages, roots)
 
 
 def interpreter(command: Path) -> str | None:

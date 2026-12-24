@@ -1,4 +1,19 @@
 ---
+# The automation account's rule: the playbooks become root through it. Only its
+# own file, which nothing below takes away; main.yml refuses the account while
+# common_user_passwordless_sudo is false.
+- name: sudo | Grant the automation account passwordless sudo
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "/etc/sudoers.d/90-{{ common_automation_user }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when: common_automation_user | length > 0
+
 # Passwordless sudo for common_user, or none at all. The user cloud-init creates
 # from Ubuntu's cloud image comes with a rule of cloud-init's own, NOPASSWD:ALL
 # in /etc/sudoers.d/90-cloud-init-users, and the groups adm, cdrom, dip, lxd and
@@ -73,7 +88,7 @@
     - name: sudo | Refuse to take the rules away while no other takes the password
       ansible.builtin.assert:
         that: >-
-          common_user_sudo_before.stdout_lines | select('match', '\s+[(]') | reject('search', 'NOPASSWD') | list
+          common_user_sudo_before.stdout_lines | select('match', '\\s+[(]') | reject('search', 'NOPASSWD') | list
           | length > 0
         fail_msg: >-
           {{ common_user }} has no sudo rule that takes a password, so taking its passwordless ones away would leave
@@ -108,8 +123,8 @@
       ansible.builtin.copy:
         content: |
           # agent-warehouse (common_user_passwordless_sudo: false): no sudo rule
-          # for the default user, its password never locked, and only the groups
-          # the common role gives it.
+          # for the person's account (common_user), the default user, its password
+          # never locked, and only the groups the common role gives it.
           system_info:
             default_user:
               sudo: null

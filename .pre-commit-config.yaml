@@ -1,5 +1,5 @@
 ---
-# Install once with:  just init, which puts tools/git-hook in git's hooks folder
+# Install once with:  aw install, which puts tools/git-hook in git's hooks folder
 # (never pre-commit install, whose hook names one worktree's Python for all of them)
 # The linters run from the project's Python environment, through tools/env-run,
 # which finds it the way the justfile does - never by name from PATH - so their
@@ -10,12 +10,18 @@ repos:
   # code, and pre-commit executes whatever it resolves to, in CI included.
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # v6.0.0
+    # axe-core's one file, vendored for the browser job, is held whole by its SHA-256
+    # (tests/unit/test_control_phone.py): neither fixer may touch it, and it is larger than
+    # the hook's 500 KB.
     hooks:
       - id: end-of-file-fixer
+        exclude: ^tests/browser/axe\.min\.js$
       - id: trailing-whitespace
+        exclude: ^tests/browser/axe\.min\.js$
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-added-large-files
+        exclude: ^tests/browser/axe\.min\.js$
       - id: detect-private-key
       - id: check-merge-conflict
 
@@ -47,6 +53,13 @@ repos:
         entry: tools/env-run ruff format
         language: system
         types: [python]
+      # The comment rule (docs/development/comments.md) over the Python files
+      # a commit changes; just lint runs it over the whole checkout.
+      - id: comments
+        name: comments (tools/comments)
+        entry: tools/env-run python -I tools/comments
+        language: system
+        types: [python]
       # The wiki's reference pages are generated from these files; a commit
       # that changes one rewrites the pages, and the hook fails until they
       # are added too, as a formatter does.
@@ -60,7 +73,7 @@ repos:
             justfile|
             roles/[^/]+/(meta/argument_specs|defaults/main|vars/main)\.yml|
             roles/[^/]+/tasks/.*|
-            inventory/group_vars/all/(defaults\.yml|[^/]+\.example)|
+            lib/claude_vm/(fleet/(registry|secrets|passthrough)|schema/(words|patterns|check|printer)|cli/(reference|help)|engine/controller_writes)\.py|
             tools/.*|
             docs/reference/.*
           )$

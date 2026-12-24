@@ -1,7 +1,6 @@
 #!/bin/sh
-# Stand-in for `claude`, for the browser sign-in's tests: tests/unit/
-# test_claude_login.py runs it on the controller, and the configure scenario's
-# side effect puts it in place of the real one on the container. Its state is
+# Stand-in for `claude`, for the browser sign-in's tests: aw's sign-in tests
+# (tests/unit/aw_signins.py, aw_machine.py) run it in place of the real one. Its state is
 # under $HOME/.claude/fake/, and every call is appended to calls.log there - the
 # arguments, and for the sign-in what happened, but never a line it read.
 #

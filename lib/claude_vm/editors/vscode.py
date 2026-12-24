@@ -1,5 +1,5 @@
 """VS Code's family: its settings reader - the user's own settings here, read and never written - and the plan of its
-window, the workspace file and the helpers just code writes on the VM, and what VS Code will ask."""
+window, the workspace file and the helpers aw code writes on the VM, and what VS Code will ask."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def jsonc_loads(text: str) -> object:
     return json.loads("".join(out))
 
 
-def _values_tree(settings: dict) -> dict:
+def _values_tree(settings: dict[str, object]) -> dict[str, object]:
     """Expand dotted keys into nested objects the way VS Code's ``toValuesTree`` does.
 
     Keys apply in file order, so the later of a flat and a nested spelling
@@ -60,16 +60,17 @@ def _values_tree(settings: dict) -> dict:
     it. A key whose path runs into a value that is not an object is dropped,
     as VS Code drops it (with a logged conflict).
     """
-    tree = {}
+    tree: dict[str, object] = {}
     for key, value in settings.items():
         node = tree
         parts = key.split(".")
         for part in parts[:-1]:
             if part not in node:
                 node[part] = {}
-            elif not isinstance(node[part], dict):
+            child = node[part]
+            if not isinstance(child, dict):
                 break
-            node = node[part]
+            node = child
         else:
             node[parts[-1]] = value
     return tree
@@ -102,14 +103,14 @@ def vscode_setting(text: str, key: str, default: object = "", unparsable: object
     return node
 
 
-# --- VS Code's family: the workspace file just code writes on the VM, its helpers, the window and what is said ------
+# --- VS Code's family: the workspace file aw code writes on the VM, its helpers, the window and what is said --------
 # VS Code's own helpers, which the workspace's tasks run by path with `bash -l <helper> <arguments>`.
 HELPERS = ("claude-terminal.sh", "session-notes.sh", "session_notes.py")
 WORKSPACE_SUFFIX = ".code-workspace"
 
 
 def _workspace_file(inputs: OpenInputs) -> str:
-    """The workspace file, under just code's directory: one project's in project/, so a repository that shares the
+    """The workspace file, under aw code's directory: one project's in project/, so a repository that shares the
     projects directory's name cannot collide with the whole directory's."""
     if inputs.project:
         return f"project/{inputs.project}{WORKSPACE_SUFFIX}"
@@ -118,38 +119,42 @@ def _workspace_file(inputs: OpenInputs) -> str:
 
 def _claude_lines(inputs: OpenInputs) -> list[str]:
     """The lines the Claude terminal is handed after its helper, in the helper's order."""
-    vm, on = inputs.vm.name, inputs.host_flag
+    vm, on, program = inputs.vm.name, inputs.host_flag, common.program(inputs)
     signed_in_watched = (
         "Signed in. Remote Control starts by itself in a moment, putting this VM in the Claude apps too; to keep it on"
-        f" across reboots, run on your machine: just deploy {vm} --tags claude_code{on}"
+        f" across reboots, run on your machine: {program} deploy {vm} --tags claude_code{on}"
         if inputs.remote_control
         else ""
     )
     signed_in_unwatched = (
-        "Signed in. To reach this VM from the Claude apps too, start Remote Control from your machine: just deploy"
-        f" {vm} --tags claude_code{on}"
+        "Signed in. To reach this VM from the Claude apps too, start Remote Control from your machine:"
+        f" {program} deploy {vm} --tags claude_code{on}"
         if inputs.remote_control
         else ""
     )
     return [
-        f"Claude Code is not installed on {vm} yet. On your machine, run just deploy {vm} --only configure{on}, then"
-        ' "Tasks: Run Task", Claude here.',
+        f"Claude Code is not installed on {vm} yet. On your machine, run {program} deploy {vm} --only configure{on},"
+        ' then "Tasks: Run Task", Claude here.',
         signed_in_watched,
         signed_in_unwatched,
         f"/etc/systemd/system/{inputs.remote_control_unit}.path",
         _github_said(inputs),
-        inputs.clone_protocol,
-        inputs.login_scopes,
+        "" if inputs.github_held else inputs.clone_protocol,
+        "" if inputs.github_held else inputs.login_scopes,
         vm,
     ]
 
 
 def _github_said(inputs: OpenInputs) -> str:
+    if inputs.github_held:
+        return inputs.github_held
+    if not inputs.github_signed_in:
+        return ""
+    if not inputs.github_user:
+        return "Signed in to GitHub."
     return (
-        "Signed in to GitHub. To clone your private repositories here too, run on your machine: just deploy"
-        f" {inputs.vm.name} --tags github_projects{inputs.host_flag}"
-        if inputs.github_signed_in
-        else ""
+        "Signed in to GitHub. To clone your private repositories here too, run on your machine:"
+        f" {common.program(inputs)} deploy {inputs.vm.name} --tags github_projects{inputs.host_flag}"
     )
 
 
@@ -160,7 +165,7 @@ def _notes_in_window(inputs: OpenInputs) -> bool:
     return inputs.notes and common.below(inputs.notes_dir, inputs.target)
 
 
-def _workspace(inputs: OpenInputs) -> dict:
+def _workspace(inputs: OpenInputs) -> dict[str, object]:
     """The workspace as data, written as to_nice_json writes it, so no path or message can break its JSON. Absolute
     paths throughout; the notes' folder a second one only where the window's own folder holds it."""
     vm, target, helpers = inputs.vm.name, inputs.target, posixpath.join(inputs.files_dir, common.HELPERS)
@@ -168,7 +173,9 @@ def _workspace(inputs: OpenInputs) -> dict:
     folder = _notes_in_window(inputs)
     folders = [{"path": target}] + ([{"path": inputs.notes_dir, "name": f"{vm} · session"}] if folder else [])
     own = posixpath.basename(inputs.files_dir)
-    settings = {"files.exclude": {own: True}} if posixpath.dirname(inputs.files_dir) == target else {}
+    settings: dict[str, dict[str, object]] = (
+        {"files.exclude": {own: True}} if posixpath.dirname(inputs.files_dir) == target else {}
+    )
     if inputs.notes:
         settings["workbench.editorAssociations"] = {f"**/{own}/session/*-session.md": "vscode.markdown.preview.editor"}
     shell = {
@@ -201,6 +208,8 @@ def _workspace(inputs: OpenInputs) -> dict:
             inputs.notes_file if inputs.notes else "",
             inputs.remote_control_unit,
             inputs.timezone,
+            *common.helper_program(inputs),
+            *([inputs.host_flag] if inputs.program else []),
             inputs.session_id,
         ],
         "options": {"cwd": target},
@@ -229,7 +238,7 @@ def _workspace(inputs: OpenInputs) -> dict:
 
 
 def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """What is said of the window, from what the user's own settings say VS Code will ask; again is the just code
+    """What is said of the window, from what the user's own settings say VS Code will ask; again is the aw code
     line that opens the whole projects directory's window."""
     vm, root, probe = inputs.vm.name, inputs.root, inputs.probe
     below = common.below(inputs.files_dir, root)
@@ -298,7 +307,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
                 + "."
             )
         notes_said += " editor_session_notes: false turns them off."
-    github = " and to GitHub" if _github_said(inputs) else ""
+    github = " and to GitHub" if _github_said(inputs) and not inputs.github_held else ""
     said = (
         f"VS Code is opening {inputs.target} on {vm} ({inputs.reach}).",
         "The first connection installs VS Code Server on the VM and takes a minute.",
@@ -306,6 +315,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
         + first_time
         if terminal
         else "",
+        inputs.github_held if terminal else "",
         (
             '"Tasks: Run Task", Shell opens a shell in the same folder beside it.'
             if auto == "off"
@@ -316,7 +326,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
         notes_said,
     )
     if inputs.session_id:
-        moved = ", where just code moved it" if inputs.session_moved else ""
+        moved = f", where {common.program(inputs)} code moved it" if inputs.session_moved else ""
         session = (
             f"The Claude terminal resumes session {inputs.session_id} in {inputs.target}, on {inputs.session_branch}"
             f" at {inputs.session_commit[:12]}{moved}. If that window is open already, VS Code only brings it to the"

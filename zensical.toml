@@ -36,6 +36,7 @@ nav = [
   { "Home" = "README.md" },
   { "Getting started" = [
     { "Requirements" = "getting-started/requirements.md" },
+    { "Installing aw" = "getting-started/install.md" },
     { "Proxmox access" = "getting-started/proxmox-access.md" },
     { "Your first deploy" = "getting-started/first-deploy.md" },
   ] },
@@ -52,8 +53,11 @@ nav = [
     { "Agents in other projects" = "guides/agents.md" },
     { "Tearing down" = "guides/destroy.md" },
     { "More than one Proxmox host" = "guides/hosts.md" },
+    { "Machines of your own" = "guides/machines.md" },
     { "What the VM trusts" = "guides/what-the-vm-trusts.md" },
-    { "Upgrading" = "guides/upgrading.md" },
+    { "A second computer, and the backup" = "guides/second-computer.md" },
+    { "A lost computer" = "guides/lost-computer.md" },
+    { "A control VM" = "guides/control-vm.md" },
   ] },
   { "Reference" = [
     { "Commands" = "reference/commands.md" },
@@ -64,10 +68,8 @@ nav = [
       { "vscode_server" = "reference/roles/vscode_server.md" },
       { "dev_tools" = "reference/roles/dev_tools.md" },
       { "claude_code" = "reference/roles/claude_code.md" },
-      { "github_projects" = "reference/roles/github_projects.md" },
       { "tailscale" = "reference/roles/tailscale.md" },
-      { "proxmox_vm" = "reference/roles/proxmox_vm.md" },
-      { "proxmox_template" = "reference/roles/proxmox_template.md" },
+      { "controller" = "reference/roles/controller.md" },
     ] },
   ] },
   { "Architecture" = [
@@ -84,10 +86,24 @@ nav = [
     { "13. Toolchain" = "architecture/toolchain.md" },
     { "14. File map" = "architecture/file-map.md" },
     { "15. Design decisions" = "architecture/decisions.md" },
+    { "16. The engine, a page a subpackage" = [
+      { "16.1 The rule between the two engines" = "architecture/engine/1-the-two-engines.md" },
+      { "16.2 schema/" = "architecture/engine/2-schema.md" },
+      { "16.3 cli/" = "architecture/engine/3-cli.md" },
+      { "16.4 engine/" = "architecture/engine/4-engine.md" },
+      { "16.5 pve/" = "architecture/engine/5-pve.md" },
+      { "16.6 ssh/" = "architecture/engine/6-ssh.md" },
+      { "16.7 vendors/" = "architecture/engine/7-vendors.md" },
+      { "16.8 runs/" = "architecture/engine/8-runs.md" },
+      { "16.9 fleet/" = "architecture/engine/9-fleet.md" },
+      { "16.10 guest/" = "architecture/engine/10-guest.md" },
+      { "16.11 control/" = "architecture/engine/11-control.md" },
+    ] },
   ] },
   { "Development" = [
     { "Testing" = "development/testing.md" },
     { "This wiki" = "development/docs.md" },
+    { "Comments" = "development/comments.md" },
   ] },
 ]
 

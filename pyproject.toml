@@ -7,23 +7,29 @@ name = "agent-warehouse"
 # The [project] table requires one; nothing is built or published, so it never changes.
 version = "0"
 description = "The controller's Python for the playbooks, and the linters and tests that check them."
-# The pinned ansible-core's controller range.
-requires-python = ">=3.12"
-# What the playbooks need on the controller.
+# The floor: the program aw and ansible-core 2.22 need Python 3.13 or later. just install refuses a virtualenv
+# of an older one, and CI runs one unit shard on it (tests/unit/test_justfile.py holds the floor to one version).
+requires-python = ">=3.13"
+# What the playbooks, and the new engine beside them (tools/aw), need on the controller.
 dependencies = [
-    "ansible-core==2.21.6",
-    # Required on the controller by the community.proxmox collection
-    "proxmoxer==2.3.0",
-    "requests==2.34.2",
+    "ansible-core==2.22.1",
+    # The new engine's vault: one age file of named secrets, encrypted whole (lib/claude_vm/fleet/sealed.py).
+    "pyrage==1.4.0",
+    # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py).
+    "certifi==2026.11.20",
+    # The seed ISO of a base template built through the API (lib/claude_vm/engine/seed.py), the add-on's route: a
+    # pure-Python wheel with no dependencies, licensed LGPL-2.1-only and accepted for that route alone. Here, not in a
+    # group, so that every install that runs the engine has it whatever its groups (tests/unit/test_aw_guards.py).
+    "pycdlib==1.22.0",
 ]
 
 [dependency-groups]
 # The linters, the tests and the git hooks: just lint, unit, molecule and init. uv installs this
 # group by default.
 dev = [
-    "ansible-lint==26.10.1",
-    "molecule==26.10.0",
-    "molecule-plugins[docker]==26.10.12",
+    "ansible-lint==26.11.1",
+    "molecule==26.12.0",
+    "molecule-plugins[docker]==26.11.0",
     # Required by the Docker driver for Molecule
     "docker==7.2.0",
     "yamllint==1.38.0",
@@ -32,10 +38,13 @@ dev = [
     # just test unit runs the unit tests on it, one worker per CPU, each module that shares a fixture whole
     # (tests/unit/conftest.py).
     "pytest-xdist==3.8.0",
-    "ruff==0.17.2",
+    "ruff==0.17.6",
+    # just lint types: the one type checker, over the new engine's code ([tool.pyrefly] below). Pinned exactly, since it
+    # releases often and a new release may find what the last did not.
+    "pyrefly==1.5.2",
     # The uv CI runs: .github/actions/setup installs the version uv.lock pins, so Dependabot
     # bumps it with everything else.
-    "uv==0.13.5",
+    "uv==0.13.13",
 ]
 # The wiki in docs/: docsible renders each role's reference page - its variables, tasks and a
 # flowchart of each task file - with tools/templates/role.md.j2 (just docs), and Zensical builds the
@@ -46,15 +55,33 @@ dev = [
 # Dependabot groups all five.
 docs = [
     "docsible==0.8.0",
-    "zensical==0.0.71",
-    "Markdown==3.11",
-    "pymdown-extensions==12.3",
-    "markdown-it-py==4.2.0",
+    "zensical==0.1.5",
+    "markdown==3.11.4",
+    "pymdown-extensions==13.1.2",
+    "markdown-it-py==4.3.0",
 ]
 # The MCP server through which Claude Code sessions in other projects run these recipes (tools/mcp, which just mcp
 # registers): the Model Context Protocol's Python SDK, on the 2026-07-28 revision Claude Code speaks.
 mcp = [
     "mcp==2.3.0",
+]
+# The add-on's own (lib/claude_vm/control/): fido2 for approvals and the page's login, segno for the QR code, and
+# Starlette and uvicorn for its service, at the versions the MCP SDK, which brings them to every install with mcp, has.
+# Not one of default-groups: just install names it, a release's aw install never; no module outside control/
+# imports one of them, and every other subpackage imports without fido2 and segno (tests/unit/test_aw_guards.py).
+# fido2 2.2.1 holds the lock's cryptography below 52. Dependabot groups the four.
+control = [
+    "fido2==2.2.1",
+    "segno==1.6.6",
+    "starlette==1.10.0",
+    "uvicorn==0.55.0",
+]
+# The browser job (tests/browser/, CI's job browser): Playwright for Python, greenlet with it, drives the
+# Chromium its own `playwright install` downloads through the page at a phone's widths and its passkey ceremonies, with
+# Chromium's virtual authenticator. Not one of default-groups, and no install syncs it: the job syncs it itself
+# (docs/development/testing.md).
+browser = [
+    "playwright==1.66.0",
 ]
 
 [tool.uv]
@@ -63,6 +90,11 @@ package = false
 # just install installs the docs and mcp groups too: just docs and the unit tests use the first, the MCP server the
 # second.
 default-groups = ["dev", "docs", "mcp"]
+# cryptography, which ansible-core brings, held at 50.0.2: 51 warns as ansible-core 2.22's _ssh_agent imports DSA, on
+# every start of ansible-playbook and in ansible-lint, which records every warning whatever a filter says
+# (tests/unit/test_justfile.py holds it). A constraint, not a dependency: no verb of the base needs it, and the add-on's
+# control/keys/service.py, which imports it, has it through fido2.
+constraint-dependencies = ["cryptography==50.0.2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
@@ -71,21 +103,113 @@ testpaths = ["tests/unit"]
 pythonpath = ["tests/unit", "lib"]
 addopts = "-ra -q"
 # Registered here too, so a run without xdist (-p no:xdist) knows the mark tests/unit/conftest.py sets.
-markers = ["xdist_group(name): run every test of the group on one xdist worker"]
+markers = [
+  "xdist_group(name): run every test of the group on one xdist worker",
+  "engine: a test of the new engine, every test of a file tests/unit/test_aw_*.py or test_control_*.py, which just test engine runs alone",
+  "tree: a test outside the engine's that reads the tree (tests/unit/conftest.py's TREE), which just test --short runs",
+]
+
+[tool.pyrefly]
+# just lint types: Pyrefly's strict preset over the new engine's code, at the floor's Python, a new file held from its
+# first commit (docs/architecture/toolchain.md).
+preset = "strict"
+python-version = "3.13"
+search-path = ["lib"]
+# The helper's modules import AnsibleModule from ansible.module_utils.basic, which Pyrefly finds as ansible-core's, while
+# a machine runs them against lib/claude_vm/guest/helper/basic.py's stand-in: a call the stand-in lacks types clean
+# here, and only tests/unit/test_aw_guest_helper.py's runs of each module's main, against the stand-in, hold the calls
+# they make.
+enabled-ignores = ["pyrefly"]
+use-ignore-files = false
+project-includes = [
+    "lib/claude_vm/schema",
+    "lib/claude_vm/cli",
+    "lib/claude_vm/engine",
+    "lib/claude_vm/pve",
+    "lib/claude_vm/ssh",
+    "lib/claude_vm/vendors",
+    "lib/claude_vm/runs",
+    "lib/claude_vm/fleet",
+    "lib/claude_vm/guest",
+    "lib/claude_vm/control",
+    "lib/claude_vm/secret.py",
+    "tools/aw",
+    "tools/comments",
+    # The modules the new engine reuses in place that pass the preset: a list that only grows.
+    "lib/claude_vm/store.py",
+    "lib/claude_vm/__init__.py",
+    "lib/claude_vm/catalogue.py",
+    "lib/claude_vm/wire.py",
+    "lib/claude_vm/openpgp.py",
+    "lib/claude_vm/proc.py",
+    "lib/claude_vm/status",
+    "lib/claude_vm/tui",
+    "lib/claude_vm/sessions.py",
+    "lib/claude_vm/claude_config.py",
+    "lib/claude_vm/mcp",
+    "lib/claude_vm/checks.py",
+    "lib/claude_vm/hosts",
+    "lib/claude_vm/trust.py",
+    "lib/claude_vm/init.py",
+    "lib/claude_vm/text.py",
+    "lib/claude_vm/editors",
+    "lib/claude_vm/desktop.py",
+    "lib/claude_vm/vpn",
+    "lib/claude_vm/golden.py",
+    "lib/claude_vm/run/next_steps.py",
+    "lib/claude_vm/route.py",
+    "lib/claude_vm/proxmox.py",
+    "lib/claude_vm/account.py",
+]
+# The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
+# that makes it pass. tests/unit/test_aw_types.py holds it.
+project-excludes = []
+
+# The kinds of finding Pyrefly 1.5 added, each either an error, every finding of it fixed so that none comes back, or
+# off for the reason beside it. An except clause that one before it already takes is dead code or a wrong order: fixed,
+# never turned off.
+[tool.pyrefly.errors]
+deprecated = "error"
+implicit-import = "error"
+redundant-cast = "error"
+redundant-condition = "error"
+unreachable-except-clause = "error"
+# A str(), int() or bool() of a value already typed so is how a value read from outside (the environment, a document,
+# a setting, a module's arguments) is held to the type its annotation only promises: the check cannot tell one from a
+# conversion that does nothing, and taking one away would change what a run does with a value of another type.
+unnecessary-type-conversion = false
+# PyYAML ships no types, and its stubs are a package of their own: what it gives is checked where it is read.
+untyped-import = false
 
 [tool.ruff]
 line-length = 120
 # Module code runs on the managed VM's Python (Ubuntu jammy ships 3.10), not
-# the controller's (3.12+ for the pinned ansible-core).
+# the controller's (3.13+, requires-python above).
 target-version = "py310"
 # lib/ is the controller's alone, and is imported as claude_vm (docs/architecture/custom-code.md §7.10).
-per-file-target-version = { "lib/**" = "py312" }
+per-file-target-version = { "lib/**" = "py313" }
 src = [".", "lib"]
 # The tools that are Python with no .py, which ruff finds by extension only: just lint checks them as the rest.
-extend-include = ["tools/live", "tools/mcp", "tools/settings", "tools/status"]
+extend-include = [
+    "tools/aw",
+    "tools/comments",
+    "tools/live",
+    "tools/mcp",
+]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP"]
+# And the comment rule's four (docs/development/comments.md): no code left commented out (ERA001), a
+# type: ignore or noqa only with its code (PGH003, PGH004), and no noqa that suppresses nothing (RUF100).
+select = ["E", "F", "W", "I", "B", "UP", "ERA001", "PGH003", "PGH004", "RUF100"]
 # Ansible modules must keep the module-level DOCUMENTATION/EXAMPLES/RETURN strings
 # and import AnsibleModule after them.
 ignore = ["E402"]
+# Only _ is a name kept unused, so F811 says a helper defined twice in a module: ruff's default takes any name that
+# starts with _ for one, and two _recording helpers of a test file went unsaid (tests/unit/test_justfile.py holds it).
+dummy-variable-rgx = "^_+$"
+
+[tool.ruff.lint.per-file-ignores]
+# The helper runs on a machine's own python3, Python 3.10 at the least, but lib/** is linted at py313, and ruff takes
+# no narrower target for a folder under it: so the rules that would write past 3.10 there are kept off (UP017 makes
+# datetime.timezone.utc datetime.UTC, from 3.11; B905 asks zip for strict=). tests/unit/test_aw_guest_helper.py holds it.
+"lib/claude_vm/guest/helper/**" = ["UP017", "B905"]

@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/">Fleet</a></p>
+<header class="ph"><h1>Controller</h1></header>
+{% for notice in control.notices %}<p class="warnline">{{ notice }}</p>{% endfor %}
+<div class="card">
+  <div class="row spread"><div class="row"><b>{{ control.health.name }}</b><span class="pill {{ control.health.pill }}">{{ control.health.words }}</span></div><span class="age">{{ control.health.age }}</span></div>
+  {% for warning in control.health.warnings %}<p class="warnline">{{ warning }}</p>{% endfor %}
+  {% if control.health.sealed %}<a class="btn" href="/unlock">Unlock</a>{% endif %}
+  <form method="post" class="act row end" data-method="controller.reboot" data-wait="{{ restart_wait }}" data-done="The controller restarts: this page comes back once it is up.">
+    <button class="btn primary" type="submit">Restart the controller</button>
+    <span class="cmd"><code>aw control --reboot</code><button class="copy" type="button" data-copy="aw control --reboot">Copy</button></span>
+  </form>
+</div>
+<p class="note" id="approve-note">{{ approve_note }}</p>
+<p class="okline" id="acted" role="status" hidden></p>
+<p class="warnline bad" id="said" role="alert" hidden></p>
+<details class="sect">
+  <summary><b>Devices</b> <span class="muted">{{ control.devices|length }}</span></summary>
+  <div class="rows">
+  {% for d in control.devices %}
+    <div class="r">
+      <div class="grow"><b>{{ d.name }}</b><span>{{ d.words }}</span></div>
+      <form method="post" class="act" data-method="device.revoke"><input type="hidden" name="device" value="{{ d.name }}"><button class="btn sm" type="submit">Revoke</button></form>
+    </div>
+    {% if d.editor %}
+    <form method="post" class="act row held" data-method="device.machines">
+      <input type="hidden" name="device" value="{{ d.name }}">
+      <label class="field grow"><span>Machines {{ d.name }} may open, comma-separated</span><input type="text" name="machines" value="{{ d.machines }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <button class="btn sm" type="submit">Set</button>
+    </form>
+    {% endif %}
+  {% else %}<p class="muted">No device.</p>{% endfor %}
+  </div>
+  <p class="note">{{ revoke_note }}</p>
+  <p class="note">{{ held_note }}</p>
+  <form method="post" class="act row" data-method="device.add" id="add">
+    <label class="field"><span>Add a device</span><select name="kind">
+      <option value="passkey">A passkey for this device</option>
+      <option value="phone">A phone</option>
+      <option value="computer">A computer</option>
+      <option value="agent">An agent</option>
+      <option value="editor">An editor</option>
+    </select></label>
+    <label class="field"><span>A computer's name: lower-case letters and digits</span><input type="text" name="name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <button class="btn" type="submit">Add a device</button>
+    <span class="cmd"><code>aw control --add-device</code><button class="copy" type="button" data-copy="aw control --add-device">Copy</button></span>
+  </form>
+  <div class="card" id="added" hidden>
+    <p><b id="added-device"></b>: <span id="added-where"></span></p>
+    <div id="added-line" hidden>
+      <div class="cline"><code id="added-link"></code><button class="copy" type="button" id="added-copy" data-copy="">Copy</button></div>
+      <p class="small muted">The page it opens shows the code <b id="added-code"></b>.</p>
+    </div>
+    <div id="added-qr" hidden></div>
+  </div>
+  <form class="row" id="enrol" method="post">
+    <label class="field grow"><span>An agent's or an editor's token, which Add a device here filled in</span><input type="text" name="link" autocomplete="off" spellcheck="false"></label>
+    <label class="field grow"><span>Its SSH public key: its type and key, without the comment</span><input type="text" name="key" autocomplete="off" spellcheck="false"></label>
+    <button class="btn" type="submit">Enrol it</button>
+  </form>
+</details>
+<details class="sect">
+  <summary><b>Agents' VMs</b> <span class="muted">{{ control.agents.words }}</span></summary>
+  <div class="rows">
+  {% for name in control.agents.counted %}
+    <div class="r">
+      <div class="grow"><b>{{ name }}</b><span>{% if name in control.agents.ended %}its create ended{% else %}its create runs{% endif %}</span></div>
+      {% if name in control.agents.ended %}<form method="post" class="act" data-method="agents.free"><input type="hidden" name="name" value="{{ name }}"><button class="btn sm" type="submit">Free</button></form>{% endif %}
+    </div>
+  {% else %}<p class="muted">No VM an agent made counts.</p>{% endfor %}
+  </div>
+  <p class="note">{{ free_note }}</p>
+</details>
+<details class="sect">
+  <summary><b>Passkeys</b> <span class="muted">{{ control.passkeys|length }}</span></summary>
+  <div class="rows">
+  {% for p in control.passkeys %}
+    <div class="r">
+      <div class="grow"><b>{{ p.device }}</b><span>{{ p.words }}</span></div>
+      <form method="post" class="act" data-method="passkey.remove"><input type="hidden" name="passkey" value="{{ p.passkey }}"><button class="btn sm" type="submit">Remove</button></form>
+    </div>
+  {% else %}<p class="muted">No passkey.</p>{% endfor %}
+  </div>
+  <p class="note">{{ passkey_note }}</p>
+</details>
+<details class="sect">
+  <summary><b>Recovery keys</b> <span class="muted">{{ control.recoveries|length }}</span></summary>
+  <div class="rows">
+  {% for k in control.recoveries %}
+    <div class="r">
+      <div class="grow"><b>{{ k.fingerprint }}</b><span>{{ k.words }}</span></div>
+      <form method="post" class="act" data-method="saves.unkeep"><input type="hidden" name="fingerprint" value="{{ k.fingerprint }}"><button class="btn sm" type="submit">Remove</button></form>
+    </div>
+  {% else %}<p class="muted">No recovery key is kept.</p>{% endfor %}
+  </div>
+  <p class="note">{{ recovery_note }}</p>
+</details>
+<details class="sect">
+  <summary><b>Sign-ins and changes</b> <span class="muted">{{ control.failed }} refused in the last day</span></summary>
+  {% for line in control.summary %}<p class="warnline">{{ line }}</p>{% endfor %}
+  <div class="rows">
+  {% for e in control.trail %}
+    <div class="r"><span class="age{% if e.failed %} old{% endif %}">{{ e.when }}</span><div class="grow"><b>{{ e.title }}</b><span>{{ e.words }}</span></div></div>
+  {% else %}<p class="muted">Nothing yet.</p>{% endfor %}
+  </div>
+</details>
+<details class="sect">
+  <summary><b>Running now</b> <span class="muted">{{ control.jobs|length }}</span></summary>
+  <div class="rows">
+  {% for j in control.jobs %}
+    <div class="r"><div class="grow"><b>{{ j.kind }}</b><span>{{ j.words }}</span></div><span class="pill">{{ j.state }}</span></div>
+  {% else %}<p class="muted">Nothing runs.</p>{% endfor %}
+  </div>
+</details>
+{% endblock %}

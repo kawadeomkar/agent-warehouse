@@ -1,0 +1,8 @@
+# The keys a release of agent-warehouse is checked against: its tag is signed with git tag -s under
+# gpg.format=ssh, and checked with git verify-tag (lib/claude_vm/cli/release.py, docs/architecture/engine/3-cli.md).
+# One line a key, in ssh-keygen's allowed-signers format (ssh-keygen(1), "ALLOWED SIGNERS"):
+#   <principal> namespaces="git" <key type> <base64 key>
+# A line must allow the namespace git, among any others: git signs and checks a tag under it, and refuses a key
+# whose line names only another. A key is retired by taking its line out, in a release its old key signs.
+# The owner's key (card O4), entered with card H14:
+releases@agent-warehouse namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG6LAbYjjqMwEW+fYr8Rk2ocms5Kk/hWYIRSOQKbwwuO

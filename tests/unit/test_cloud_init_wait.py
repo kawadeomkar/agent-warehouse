@@ -1,4 +1,4 @@
-"""configure.yml's wait for cloud-init, run for real against a stand-in cloud-init.
+"""The system play's wait for cloud-init (playbooks/system.yml), run for real against a stand-in cloud-init.
 
 A VM's first boot can fail - a package upgrade cut short by a mirror, or by a
 download corrupted on its way to the disk - and `cloud-init status --wait`
@@ -18,7 +18,7 @@ import pytest
 import yaml
 from harness import REPO, _failures, _local_hosts, _results, _run
 
-PLAYBOOK = REPO / "playbooks" / "configure.yml"
+PLAYBOOK = REPO / "playbooks" / "system.yml"
 WAIT = ("Wait for cloud-init to finish", "Read what cloud-init reported", "Fail with what cloud-init reported")
 
 # What `cloud-init status --long` printed on a VM whose first-boot upgrade
@@ -50,8 +50,10 @@ exit 99
 
 
 def _wait_tasks(root: Path) -> Path:
-    """The cloud-init tasks of configure.yml's pre_tasks, as configure.yml has them, in a play of their own."""
-    play = next(p for p in yaml.safe_load(PLAYBOOK.read_text()) if p.get("name") == "Configure Claude development VMs")
+    """The cloud-init tasks of the system play's pre_tasks, as it has them, in a play of their own."""
+    play = next(
+        p for p in yaml.safe_load(PLAYBOOK.read_text()) if p.get("name") == "Converge the machine's system layer"
+    )
     tasks = [t for t in play["pre_tasks"] if t.get("name") in WAIT]
     assert [t["name"] for t in tasks] == list(WAIT)
     playbook = root / "wait.yml"
@@ -78,9 +80,7 @@ def test_a_failed_first_boot_names_what_failed_and_how_to_get_past_it(waited):
     assert _failures(waited)["failed"] == (
         "Fail with what cloud-init reported: failed: cloud-init's first boot ended in an error (in"
         " package_update_upgrade_install), so the VM may be half set up. /var/log/cloud-init-output.log on it says"
-        " why. Building it again is the sure way past a failure that will not repeat - a mirror, a corrupted"
-        " download: just destroy failed, then just deploy failed. Or repair it by hand, then"
-        " ANSIBLE_ARGS='-e configure_wait_for_cloud_init=false' just deploy failed --only configure."
+        " why."
     )
 
 

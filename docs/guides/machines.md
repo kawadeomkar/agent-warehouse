@@ -1,0 +1,206 @@
+# Machines of your own
+
+A computer you already run - a server, a Raspberry Pi, a box under a desk - can be a machine of the fleet beside its
+VMs, or the whole fleet, with no Proxmox host at all. You list it by hand, and the fleet adopts it on your yes. It is
+adopted, never owned: nothing here creates, starts, stops, resizes or deletes it, its configure changes as little as
+its profile says, and `aw release` lets it go and uninstalls nothing.
+
+```bash
+aw deploy pi                    # at a terminal: shows what adopting it changes and its host key's fingerprint, and asks
+aw deploy pi --check            # the same question said, nothing asked, filed or written
+aw deploy pi --adopt            # adopts it unasked, once its host key is filed here
+aw code pi                      # open it in your editor over its alias
+aw release pi                   # end the logins this project made there, remove its alias and the fleet's marker
+```
+
+## What a machine needs
+
+- **Ubuntu or Debian**, on x86_64 or aarch64, with a 64-bit userland. Raspberry Pi OS 64-bit is Debian. A deploy reads
+  this before it asks anything, and refuses a machine its configure could never run on, saying why and changing
+  nothing.
+- **`python3` 3.10 or later.** Each run sends its helper program on the machine's standard input and installs none.
+- **An account this computer's SSH key logs in to**, which you set up yourself (`ssh-copy-id`, say), **with sudo**:
+  passwordless, or by a password. The vault holds one password for the fleet, `vm_password` (`aw vault vm_password`),
+  which is also the VMs' console password: a run gives it to every machine whose sudo asks one, so each such machine
+  takes that same password. Nothing here sets or changes a machine's password.
+
+**A wrong sudo password costs one failure a run.** Where the vault's `vm_password` is not the machine's, sudo says
+`Sorry, try again.` at the run's first send, the run ends sudo there, before it reads a second attempt, and sends the
+password to that machine no more in the run: what needs root there fails, saying sudo did not take it, and layer 1 is
+not started. A machine whose sudoers sets `insults` or its own `badpass_message` says another line there, and a wrong
+password costs it two failures a run. Where the machine counts failed logins with pam_faillock, each such run counts
+one, on every machine it reached: `aw init --check` reads the sudo of every machine listed. `aw status` never sends the
+password to a machine listed here, whose sudo it asks with `-n` alone, and sends it to a Proxmox VM the same way: one
+failure a status (two where its sudoers sets `insults` or `badpass_message`, or where the kill does not land), status
+ending its own refused sudo by its process's number, as the VM user. Ubuntu 24.04 keeps that count across logins, so
+under `deny=3` a third wrong run before `unlock_time` passes locks the account, and then sudo refuses even the right
+password until the lock times out or root resets the count, at the machine's console or from another account with sudo:
+
+```bash
+faillock --reset --user me
+```
+
+with the machine's account in place of `me`. Put the right password in the vault (`aw vault vm_password`) before the
+next run.
+
+## Listing a machine
+
+The machines are listed in `.aw/fleet/machines.yml` (for an installed program,
+`~/.config/agent-warehouse/fleet/machines.yml`), which you write and the product never does:
+
+```yaml
+pi:
+  address: 192.0.2.40
+  user: me
+build-box:
+  address: build.example.net
+  user: dev
+  port: 2222
+  repos: [my-app, my-lib]
+```
+
+Each name is the machine's SSH alias: letters, digits and hyphens, with no dot and no underscore, and never a VM's
+name, a host's or `localhost`. `address` is one IPv4 address or one host name, `user` the account alone, `port` 22 where
+it is left out, and `repos` the repositories cloned there in place of `github_projects` (a machine takes no `--repos`).
+A key file is this computer's own and never goes in this file. A run refuses a file it cannot hold to this shape, by
+its line and why.
+
+**A fleet with no Proxmox host** is set up by `aw init --machines`, or by answering init's first question at a terminal
+with "machines you list". It writes the fleet's ID, the vault's key, the vault and the fleet's settings, sends
+nothing to any Proxmox host, and prints the form above. In a fleet that has a Proxmox host, list the machines in the
+same file.
+
+In a fleet with no Proxmox host, `aw init --check` reads each machine listed, changing nothing: whether its host key
+is filed here, whether it answers, how its sudo answers (asking nothing, or taking the vault's password), and what its
+marker says. In a fleet that has one, it checks the host and no machine: there `aw deploy pi --check` says what a
+deploy would refuse and change on it, changing nothing.
+
+## Adopting it
+
+A machine with no marker of this fleet is adopted by its first deploy that names it, at a terminal:
+
+```bash
+aw deploy pi
+```
+
+Before anything changes, the run connects to it once, reads its marker and checks its system, and asks. The question
+lists what its configure changes, under its profile, by the settings in force: the packages the roles install with
+their apt sources, two sshd drop-ins that are not hardening (the PATH of SSH sessions, and forwarding with
+keepalives), a sysctl, files in `/etc/profile.d` and a block in `/etc/tmux.conf`, the sign-in page's script in
+`/usr/local/bin`, Claude Code and its settings, a global git identity where none is set, the keys
+`vm_ssh_public_keys` lists added to the account's `~/.ssh/authorized_keys`, the projects folder, and what each switch
+that is on adds: Docker, Node.js, gh, uv, Remote Control's units, gh's login. Nothing else of it is changed, and
+nothing is removed. Under it is the machine's SSH host key, its type and SHA256 fingerprint as it answered this run,
+with what your own `~/.ssh/known_hosts` holds for its address. Compare it with what the machine itself says, on its
+console, for the key of that type:
+
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+`y` files that key under the machine's identity, `agent-warehouse-machine-pi`, in `~/.ssh/agent-warehouse.known_hosts`
+and keeps it in the vault, writes the marker and configures it whole, then signs it in as a VM is; its Tailscale
+sign-in is the web login, since the vault's auth key is never handed to a machine. Enter, or anything but `y`, files
+nothing and writes nothing on it. Every later connection is checked against that key, and none is ever
+taken again unasked: a machine installed again answers with another key, and only a `y` at a terminal that shows the
+key kept and the new one puts the new one in its place.
+
+**With nobody there to answer**, `--adopt` adopts each machine named that this fleet has not adopted:
+
+```bash
+aw deploy pi --adopt
+```
+
+A key nobody saw is never filed, so a machine whose host key is not filed here is refused with no terminal, and
+nothing is sent to it: run `aw deploy pi` at a terminal once, or `--adopt` at one, which asks for the key alone. An
+agent's tool never adopts.
+
+**What the profile leaves alone.** A machine keeps what its owner set: no account is made (the run logs in as
+`machines.yml`'s `user`), and its hostname, time zone, sudo rules, sshd hardening, wholesale upgrades, apt's download
+policy, masked units, guest agent and cloud-init are left as they are. Docker or Node.js already there without the
+role's repository is left too, and the account is not added to the docker group. A fleet-wide setting meant for the
+VMs never overrides this; a value given for the run (`--set`) does, and so does a role's option set for that one
+machine, in the fleet's `.aw/fleet/settings.yml` under its name:
+
+```yaml
+machines:
+  machines/pi:
+    common_harden_ssh: true
+```
+
+## The marker
+
+Adoption writes one file on the machine, as root, `/var/lib/agent-warehouse/adopted`:
+
+```text
+adopted as pi on 2026-12-16
+fleet=<the fleet's ID>
+controller=none
+configured=2026-12-16
+```
+
+The last line is written once its first whole configure in this fleet has succeeded. Until then `--tags`, which
+configures only part of it, is refused, and `aw deploy pi` configures it whole. The marker names the fleet, not a
+computer, so every computer of the fleet runs the machine with no adoption question.
+
+A machine is in one fleet at a time. One whose marker names another fleet is not adopted by a `y`: the question asks
+you to type its name to take it, which takes it from that fleet; `--adopt` takes it too. A marker that cannot be read,
+or names a control VM, is taken only by its name typed. Remove the file by hand and the machine is not adopted any
+more: the next deploy asks again.
+
+Once adopted, a machine is run as a VM is, by name: `aw deploy pi`, `aw deploy pi --tags claude_code`,
+`aw login pi`, each asking nothing of the marker.
+
+## Its alias, and `aw code`
+
+A machine's configure ends by writing its SSH alias in the managed SSH config, as a VM's is: its address and port,
+the product's known-hosts file under its identity, and its own SSH options, never the VMs' route or jump. `ssh pi` then reaches it, held to the
+filed key, and
+
+```bash
+aw code pi
+aw deploy pi --only ssh-config
+```
+
+opens it in your editor, or writes the alias again. A fleet-wide `aw deploy --only ssh-config` writes every machine's
+alias beside the VMs', and removes the alias of a machine `machines.yml` no longer lists. SSH options for one machine
+are `vm_ssh_options` under `machines/pi` in `.aw/client.yml`'s map `machines`; the ones for every VM never reach a
+machine.
+
+## Releasing it
+
+```bash
+aw release pi
+aw release pi --confirm pi      # with no terminal to ask at
+```
+
+At a terminal it asks you to type the machine's name. Then it reads the marker, takes off Remote Control's units, ends
+each login this project made there (Claude's, gh's and Tailscale's, each only where the product's marker of it
+records the login it made), takes the vault's API key out of `~/.claude/settings.json` where the product wrote it, and
+removes the alias and the marker. Over the tailnet the product joined it to, Tailscale's sign-out comes last, after
+the marker, so that the connection it cuts ends nothing undone. A login of your own is left, and said. What it installed stays, and the run lists
+it: the packages, Docker and containerd running among them, the apt sources with their keys, the sshd drop-ins, the
+sysctl, the files under `/etc` and `/usr/local/bin`, Claude Code, `~/.gitconfig`, the checkouts, and
+`/var/lib/agent-warehouse/`. Remove any of them by hand.
+
+A machine that does not answer is said, and only its alias is removed. Another fleet's marker, or one that cannot be
+read, is released only by its name typed at a terminal. After a release `aw deploy pi` asks the first adoption's `y`
+again; take the machine out of `machines.yml` to leave it out of the fleet.
+
+## A mixed fleet
+
+A fleet with a Proxmox host and machines takes each by name:
+
+- `aw deploy` and `aw deploy --only configure` with no names reach the VMs alone, and `aw login` with none reports
+  the VMs': name each machine (`aw deploy pi build-box --only configure`), or a VM and a machine in one run.
+- `aw status` reads every machine `machines.yml` lists beside the VMs, as its own account, and says on each machine
+  what its marker says wherever a run would refuse it, with the deploy that takes it: not adopted, a thing to do
+  (`aw deploy pi` at a terminal, or `aw deploy pi --adopt`); another fleet's, one that names a control VM, one that
+  cannot be read, with why, or something standing in its way, each a problem, so the report ends 1; and an adoption
+  whose first whole configure has not succeeded yet.
+- A machine takes no `--host`, `--cores`, `--memory`, `--disk`, `--start` or `--repos`, and `aw destroy` refuses it.
+- A machine is reached at its own address, never through the Proxmox host, and runs with no Proxmox call.
+
+A second computer of the fleet takes each machine's host key from the vault, asking nothing
+([A second computer](second-computer.md#adopted-machines)). A computer that is lost is taken out of the machines by
+[A lost computer](lost-computer.md#adopted-machines).

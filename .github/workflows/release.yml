@@ -4,7 +4,11 @@ name: Release
 # A release is a tag: an annotated vMAJOR.MINOR.PATCH tag (Semantic Versioning; v1.0.0-rc.1 and the like for a
 # prerelease) on a commit of main, which CI gated on its way there. Pushing one publishes a GitHub release: the tag's
 # message first, then the pull requests merged since the previous release, grouped as .github/release.yml says.
-# CONTRIBUTING.md says how to cut one.
+# The tag, a prerelease too, is signed by a key release_signers names at its commit, as a first install checks it, and
+# at the published release before it on main and the final one before it, as an upgrade from either checks it (aw
+# install --version takes a prerelease from a final release); its last armoured block is that SSH signature, and its own
+# object names it, as aw install checks before it installs a release: any other tag is refused before anything is
+# published. CONTRIBUTING.md says how to cut one, and how to change the key, in two final releases.
 "on":
   push:
     tags: ["v*"]
@@ -38,12 +42,116 @@ jobs:
           # The tag as it was pushed: checkout fetched it by its commit, which leaves an annotated tag lightweight.
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           if [ "$(git cat-file -t "refs/tags/$TAG")" != tag ]; then
-            echo "::error::$TAG is a lightweight tag: a release is an annotated one (git tag -a), its message the release's summary"
+            echo "::error::$TAG is a lightweight tag: delete the tag and tag again with an annotated one (git tag -s), its message the release's summary"
             exit 1
           fi
           if ! git merge-base --is-ancestor "$(git rev-parse "refs/tags/$TAG^{commit}")" origin/main; then
-            echo "::error::$TAG is on a commit main does not have: tag a commit of main, which CI gated"
+            echo "::error::$TAG is on a commit main does not have: delete the tag and tag a commit of main, which CI gated"
             exit 1
+          fi
+          # The last line of the tag's object that opens an armoured block, as aw install reads it (release.py's _block).
+          if [ "$(git cat-file tag "refs/tags/$TAG" | grep -a -- '^-----BEGIN ' | tail -n 1)" != '-----BEGIN SSH SIGNATURE-----' ]; then
+            echo "::error::$TAG carries no SSH signature as its last armoured block: delete the tag and sign it again (git tag -s)"
+            exit 1
+          fi
+          # release_signers at the commit of release $1, which $2 says it is to the tag, and the tag signed by a key that
+          # file names, checked as aw install checks it: SSH's verifier pinned to ssh-keygen, every other format's to one
+          # that refuses (lib/claude_vm/cli/release.py).
+          signers="$RUNNER_TEMP/release_signers"
+          vouched() {
+            if ! git show "refs/tags/$1^{commit}:release_signers" > "$signers"; then
+              if [ "$1" = "$TAG" ]; then
+                echo "::error::$TAG is on a commit with no release_signers: delete the tag and tag a commit of main that has one"
+              else
+                echo "::error::$1, $2, has no release_signers at its commit, so no program of it can check $TAG: delete the tag"
+              fi
+              exit 1
+            fi
+            if ! git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c "gpg.ssh.allowedSignersFile=$signers" \
+              -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
+              verify-tag "refs/tags/$TAG"; then
+              if [ "$1" = "$TAG" ]; then
+                echo "::error::$TAG is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
+              else
+                echo "::error::$TAG is not signed by a key release_signers names at $1, $2, which an upgrade from $1" \
+                  "checks it against: delete the tag and sign it again with a key named both there and at its own commit," \
+                  "or, where no key is named at both, first commit to main a release_signers naming a key of $1's beside" \
+                  "the new one (a change of key takes two final releases: CONTRIBUTING.md, Releasing)"
+              fi
+              exit 1
+            fi
+          }
+          vouched "$TAG"
+          # The name the tag's own object gives it, its header's tag line, as aw install reads it (release.py's _named).
+          named=
+          while IFS= read -r line && [ -n "$line" ]; do
+            case $line in "tag "*) named=${line#tag }; break ;; esac
+          done <<< "$(git cat-file tag "refs/tags/$TAG")"
+          if [ "$named" != "$TAG" ]; then
+            echo "::error::$TAG is a signed tag named ${named:-nothing}: delete the tag and sign the release again under its own name"
+            exit 1
+          fi
+          # The releases an installed program upgrades from (§16.3): of the v* tags on main, every one of which
+          # checkout's full fetch brought, those with a published GitHub release, drafts left out, read once. The
+          # release before is the newest older one by Semantic Versioning's precedence (semver.org, item 11), worked out
+          # here in bash: sort -V puts a prerelease above its release. Every tag, a prerelease too, is also checked
+          # against the newest older final release, which plain aw install, taking no prerelease, upgrades from, and aw
+          # install --version takes a prerelease from. order prints <, = or > between two dot-separated lists of
+          # identifiers: digits alone compare as numbers of any length and below any other identifier, which compares in
+          # ASCII; of two lists equal as far as both go, the shorter is the lower. below says whether version $1 is
+          # lower than version $2.
+          order() {
+            local LC_ALL=C left=$1. right=$2. x y
+            while [ -n "$left" ] && [ -n "$right" ]; do
+              x=${left%%.*} y=${right%%.*} left=${left#*.} right=${right#*.}
+              if [[ $x$y != *[!0-9]* ]]; then
+                x=${x#"${x%%[!0]*}"} y=${y#"${y%%[!0]*}"}
+                [ ${#x} -lt ${#y} ] && { echo '<'; return; }
+                [ ${#x} -gt ${#y} ] && { echo '>'; return; }
+              elif [[ $x != *[!0-9]* ]]; then
+                echo '<'; return
+              elif [[ $y != *[!0-9]* ]]; then
+                echo '>'; return
+              fi
+              [[ $x < $y ]] && { echo '<'; return; }
+              [[ $x > $y ]] && { echo '>'; return; }
+            done
+            if [ -n "$right" ]; then echo '<'; elif [ -n "$left" ]; then echo '>'; else echo '='; fi
+          }
+          below() {
+            local a=${1#v} b=${2#v} said
+            said=$(order "${a%%-*}" "${b%%-*}")
+            if [ "$said" = = ]; then
+              case $a/$b in
+                *-*/*-*) said=$(order "${a#*-}" "${b#*-}") ;;
+                *-*/*) said='<' ;;
+                */*-*) said='>' ;;
+              esac
+            fi
+            [ "$said" = '<' ]
+          }
+          tags=$(git tag --merged origin/main --list 'v*')
+          released=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
+          before=
+          final=
+          for each in $tags; do
+            case $'\n'$released$'\n' in *$'\n'$each$'\n'*) ;; *) continue ;; esac
+            if ! [[ $each =~ $semver ]] || ! below "$each" "$TAG"; then
+              continue
+            fi
+            if [ -z "$before" ] || below "$before" "$each"; then
+              before=$each
+            fi
+            case $each in
+              *-*) ;;
+              *) if [ -z "$final" ] || below "$final" "$each"; then final=$each; fi ;;
+            esac
+          done
+          if [ -n "$before" ]; then
+            vouched "$before" "the release before it"
+          fi
+          if [ -n "$final" ] && [ "$final" != "$before" ]; then
+            vouched "$final" "the final release before it"
           fi
           # The tag's message, without its signature if it is signed, then the generated notes after it.
           git tag --list --format='%(contents:subject)%0a%0a%(contents:body)' "$TAG" > "$RUNNER_TEMP/notes.md"

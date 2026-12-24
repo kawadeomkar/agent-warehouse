@@ -1,7 +1,7 @@
 ---
-- name: user | Create user {{ common_user }}
+- name: user | Create user {{ common_account }}
   ansible.builtin.user:
-    name: "{{ common_user }}"
+    name: "{{ common_account }}"
     shell: "{{ common_user_shell }}"
     groups: "{{ common_user_groups }}"
     append: true

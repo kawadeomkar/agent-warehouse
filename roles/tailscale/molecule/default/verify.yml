@@ -1,9 +1,7 @@
 ---
-- name: Verify the VM the role installed and joined
+- name: Verify the VM the role installed Tailscale on
   hosts: agent-warehouse-tailscale
   become: true
-  vars:
-    tailscale_verify_key: tskey-auth-kGood0CNTRL-TestOnly000000000000000000000
   tasks:
     - name: Read the repository, the log switch and tailscaled's own files
       ansible.builtin.slurp:
@@ -12,8 +10,6 @@
         - /etc/apt/sources.list.d/tailscale.sources
         - /etc/systemd/system/tailscaled.service.d/10-agent-warehouse.conf
         - /etc/default/tailscaled
-        - /var/lib/agent-warehouse/tailscale-joined
-        - /root/.tailscale-fake/nodekey
       register: tailscale_verify_files
 
     - name: Look for the source list Tailscale's instructions write
@@ -53,39 +49,11 @@
           - tailscale_verify_text[2] is search('(?m)^FLAGS="--tun=userspace-networking"$')
           - tailscale_verify_daemon.stdout_lines[2] is search('--port=41641')
           - tailscale_verify_daemon.stdout_lines[2] is search('--tun=userspace-networking')
-          # The login the role made: its node key in the joined marker.
-          - tailscale_verify_text[3] | trim == 'nodekey:' ~ (tailscale_verify_text[4] | trim)
         fail_msg: "{{ tailscale_verify_text }} {{ tailscale_verify_daemon.stdout_lines }}"
         quiet: true
 
-    # The needle goes in on standard input, under no_log, as the role sends the
-    # key: in environment:, sudo would log it with the command line, in auth.log
-    # and the journal. Where a key could land - logs, homes, tmp, /var, /run -
-    # with devices and FIFOs skipped (one would block grep), and Ansible's own
-    # temporary directories left out: this task's module file holds the needle
-    # while it runs.
-    - name: Look for the key anywhere on the VM
-      ansible.builtin.command:
-        argv:
-          - sh
-          - -c
-          - >-
-            read -r needle; grep -rlF -D skip --exclude-dir='ansible-tmp-*' -- "$needle"
-            /etc /root /home /tmp /var /run 2>/dev/null | head -5
-        stdin: "{{ tailscale_verify_key }}"
-      register: tailscale_verify_key_files
-      changed_when: false
-      failed_when: false
-      no_log: true
-
-    - name: Assert the key reached no file - it went in on standard input, not on argv or through a file
-      ansible.builtin.assert:
-        that: tailscale_verify_key_files.stdout | length == 0
-        fail_msg: "Files holding the key: {{ tailscale_verify_key_files.stdout_lines | join(', ') }}"
-        quiet: true
-
-    # With logs off and the stand-in in front, the real tailscaled has nothing
-    # to talk to: no control server was ever named to it.
+    # With logs off and no join, the real tailscaled has nothing to talk to: no
+    # control server was ever named to it.
     - name: List tailscaled's TCP connections
       ansible.builtin.command:
         argv: [sh, -c, "ss -tnp state established 2>/dev/null | grep tailscaled || true"]
@@ -111,16 +79,16 @@
             dpkg-query --show --showformat='${db:Status-Status}\n' tailscale;
             ls /var/lib/agent-warehouse/ /etc/apt/sources.list.d/tailscale.sources 2>/dev/null | wc -l;
             cat /root/.tailscale-fake/prefs-ssh; echo;
-            cat /root/.tailscale-fake/calls.log
+            cat /root/.tailscale-fake/calls.log 2>/dev/null || true
       register: tailscale_verify_byhand
       changed_when: false
 
-    - name: Assert the package stayed, the role made nothing, and nothing but reads reached the login
+    - name: Assert the package stayed, the role made nothing, and nothing reached the login
       ansible.builtin.assert:
         that:
           - tailscale_verify_byhand.stdout_lines[0] == 'installed'
           - tailscale_verify_byhand.stdout_lines[1] == '0'
           - tailscale_verify_byhand.stdout_lines[2] == 'true'
-          - tailscale_verify_byhand.stdout_lines[3:] | reject('match', '^(status --json|debug prefs)$') | list == []
+          - tailscale_verify_byhand.stdout_lines[3:] == []
         fail_msg: "{{ tailscale_verify_byhand.stdout_lines }}"
         quiet: true

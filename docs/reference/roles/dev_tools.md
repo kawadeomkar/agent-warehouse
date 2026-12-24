@@ -1,6 +1,6 @@
 # `dev_tools`
 
-Developer tooling from each vendor's own source: Node.js from NodeSource, Docker Engine, the GitHub CLI, and uv from a release pinned by version and SHA256. The apt signing keys are vendored in `roles/dev_tools/files`. `--tags dev_tools` runs it alone.
+Developer tooling from each vendor's own source: Node.js from NodeSource, Docker Engine, the GitHub CLI, and uv from a release pinned by version and SHA256. The apt signing keys are vendored in `roles/dev_tools/files`. Layer 1: the system play runs it whole, after `vscode_server`; `--tags dev_tools` runs it alone.
 
 How it works: [§5.4](../../architecture/roles.md#54-dev_tools--developer-tooling).
 
@@ -13,9 +13,11 @@ How it works: [§5.4](../../architecture/roles.md#54-dev_tools--developer-toolin
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `dev_tools_user` | str | `dev` | User added to the docker group. Set through `vm_user` in local.yml. |
+| `dev_tools_user` | str | `dev` | User added to the docker group. Set through the setting `vm_user`. |
 | `dev_tools_install_node` | bool | `true` | Install Node.js from NodeSource, and the packages in dev_tools_npm_global_packages. false skips it and removes nothing. |
-| `dev_tools_install_docker` | bool | `true` | Install Docker Engine from Docker's repository and add dev_tools_user to the docker group. false installs nothing and removes no package, but takes dev_tools_user out of the docker group an earlier run put it in, since that group is root. |
+| `dev_tools_install_docker` | bool | `true` | Install Docker Engine from Docker's repository and add dev_tools_user to the docker group. false installs nothing and removes no package, but takes dev_tools_user out of the docker group an earlier run put it in, since that group is root; never where dev_tools_docker_group is false. |
+| `dev_tools_keep_existing` | bool | `false` | Leave a Docker or Node.js already there that this role did not install - its program there, and no repository file of this role's - as it is, and say so. On in the machines profile. |
+| `dev_tools_docker_group` | bool | `true` | Add dev_tools_user to the docker group, which is root, and take them out where Docker is off. Off in the machines profile, where the role leaves the group as the owner has it. |
 | `dev_tools_install_gh` | bool | `true` | Install the GitHub CLI from its repository; github_projects signs in and clones private repositories through it. false skips it and removes nothing. |
 | `dev_tools_install_uv` | bool | `true` | Install uv and uvx, a pinned release checked against dev_tools_uv_sha256, into dev_tools_uv_install_dir. false skips it and removes nothing. |
 | `dev_tools_install_rust` | bool | `false` | Install rustup from Ubuntu's archive and, for dev_tools_user, the dev_tools_rust_toolchain toolchain with dev_tools_rust_components. Off by default; false skips it and removes nothing. |
@@ -26,9 +28,9 @@ How it works: [§5.4](../../architecture/roles.md#54-dev_tools--developer-toolin
 | `dev_tools_container_virt_types` | list of `str` | `[docker, container, containerd, podman, lxc]` | Virtualisation types under which Docker is installed but its service neither enabled nor started, since the daemon cannot run there. |
 | `dev_tools_docker_manage_service` | bool | computed | Defaults to true unless running inside a container. |
 | `dev_tools_deb_arch` | str | computed | Derived from the architecture fact by default. One of `amd64`, `arm64`. |
-| `dev_tools_uv_version` | str | `0.13.5` | uv release to install. Changing it needs the new release's digests in dev_tools_uv_sha256. The default is never older than the uv pyproject.toml pins for the controller. |
+| `dev_tools_uv_version` | str | `0.13.13` | uv release to install. Changing it needs the new release's digests in dev_tools_uv_sha256. The default is never older than the uv pyproject.toml pins for the controller. |
 | `dev_tools_uv_arch_map` | dict | `{aarch64: aarch64-unknown-linux-gnu, x86_64: x86_64-unknown-linux-gnu}` | uv's release target for each value of the architecture fact, which names the archive downloaded. |
-| `dev_tools_uv_sha256` | dict | `{aarch64: 4bb69cf95ed13f23713bb7bc09f241896ea0c75b7c557e615a20604b82f9c403, x86_64: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f}` | SHA256 of the uv release archive per architecture key of dev_tools_uv_arch_map. |
+| `dev_tools_uv_sha256` | dict | `{aarch64: 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e, x86_64: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9}` | SHA256 of the uv release archive per architecture key of dev_tools_uv_arch_map. |
 | `dev_tools_uv_install_dir` | path | `/usr/local/bin` | Directory uv and uvx are installed into. |
 | `dev_tools_rust_toolchain` | str | `stable` | Toolchain rustup installs for dev_tools_user when it is missing - a channel (stable, beta, nightly) or a version such as 1.90.0 - and makes the default when no default is set. The role never updates it. |
 | `dev_tools_rust_components` | list of `str` | `[clippy, rustfmt]` | Components added to dev_tools_rust_toolchain on top of rustup's minimal profile (rustc, cargo, rust-std), such as rust-src or rust-analyzer. One taken off the list stays installed. |
@@ -37,13 +39,28 @@ How it works: [§5.4](../../architecture/roles.md#54-dev_tools--developer-toolin
 
 **What a golden template carries of the toolchain - all of it, under the same switches**
 
-Also takes, as described under `main`: `dev_tools_user`, `dev_tools_install_node`, `dev_tools_install_docker`, `dev_tools_install_gh`, `dev_tools_install_uv`, `dev_tools_install_rust`, `dev_tools_apt_packages`, `dev_tools_node_major`, `dev_tools_npm_global_packages`, `dev_tools_docker_packages`, `dev_tools_container_virt_types`, `dev_tools_docker_manage_service`, `dev_tools_deb_arch`, `dev_tools_uv_version`, `dev_tools_uv_arch_map`, `dev_tools_uv_sha256`, `dev_tools_uv_install_dir`, `dev_tools_rust_toolchain`, `dev_tools_rust_components`.
+Also takes, as described under `main`: `dev_tools_user`, `dev_tools_install_node`, `dev_tools_install_docker`, `dev_tools_keep_existing`, `dev_tools_docker_group`, `dev_tools_install_gh`, `dev_tools_install_uv`, `dev_tools_install_rust`, `dev_tools_apt_packages`, `dev_tools_node_major`, `dev_tools_npm_global_packages`, `dev_tools_docker_packages`, `dev_tools_container_virt_types`, `dev_tools_docker_manage_service`, `dev_tools_deb_arch`, `dev_tools_uv_version`, `dev_tools_uv_arch_map`, `dev_tools_uv_sha256`, `dev_tools_uv_install_dir`, `dev_tools_rust_toolchain`, `dev_tools_rust_components`.
 
 ## Entry point `image_options`
 
 **Record the options the image entry point is built with, for a golden template's key**
 
-Also takes, as described under `main`: `dev_tools_user`, `dev_tools_install_node`, `dev_tools_install_docker`, `dev_tools_install_gh`, `dev_tools_install_uv`, `dev_tools_install_rust`, `dev_tools_apt_packages`, `dev_tools_node_major`, `dev_tools_npm_global_packages`, `dev_tools_docker_packages`, `dev_tools_container_virt_types`, `dev_tools_uv_version`, `dev_tools_uv_arch_map`, `dev_tools_uv_sha256`, `dev_tools_uv_install_dir`, `dev_tools_rust_toolchain`, `dev_tools_rust_components`.
+Also takes, as described under `main`: `dev_tools_user`, `dev_tools_install_node`, `dev_tools_install_docker`, `dev_tools_keep_existing`, `dev_tools_docker_group`, `dev_tools_install_gh`, `dev_tools_install_uv`, `dev_tools_install_rust`, `dev_tools_apt_packages`, `dev_tools_node_major`, `dev_tools_npm_global_packages`, `dev_tools_docker_packages`, `dev_tools_container_virt_types`, `dev_tools_uv_version`, `dev_tools_uv_arch_map`, `dev_tools_uv_sha256`, `dev_tools_uv_install_dir`, `dev_tools_rust_toolchain`, `dev_tools_rust_components`.
+
+## Internal values
+
+Set in `roles/dev_tools/vars/main.yml`. These are not settings: no setting and no option reaches them. 4 of the 8 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+
+| Name | Purpose | Value |
+|---|---|---|
+| `dev_tools_docker_programs` | Docker's programs, which dev_tools_keep_existing looks for. | `["/usr/bin/docker", "/snap/bin/docker"]` |
+| `dev_tools_docker_repository` | The repository file this role writes for Docker, which tells its own install from the machine's. | `/etc/apt/sources.list.d/docker.sources` |
+| `dev_tools_node_programs` | Node.js's programs, which dev_tools_keep_existing looks for. | `["/usr/bin/node", "/usr/local/bin/node"]` |
+| `dev_tools_node_repository` | The repository file this role writes for Node.js, which tells its own install from the machine's. | `/etc/apt/sources.list.d/nodesource.sources` |
+| `dev_tools_existing_paths` | Every path dev_tools_keep_existing reads. | `{{ dev_tools_docker_programs + [dev_tools_docker_repository] + dev_tools_node_programs + [dev_tools_node_repository] }}` |
+| `dev_tools_existing_found` | The paths of those that are there, where dev_tools_keep_existing read them. | <code>{{ dev_tools_existing.results &#124; default([]) &#124; selectattr('stat', 'defined') &#124; selectattr('stat.exists') &#124; map(attribute='item') &#124; list }}</code> |
+| `dev_tools_docker_foreign` | A Docker the machine has of its own, which dev_tools_keep_existing leaves: its program there, and no repository file this role wrote. | <code>{{ dev_tools_keep_existing &#124; bool and dev_tools_existing_found &#124; intersect(dev_tools_docker_programs) &#124; length > 0 and dev_tools_docker_repository not in dev_tools_existing_found }}</code> |
+| `dev_tools_node_foreign` | A Node.js the machine has of its own, which dev_tools_keep_existing leaves, by the same reading. | <code>{{ dev_tools_keep_existing &#124; bool and dev_tools_existing_found &#124; intersect(dev_tools_node_programs) &#124; length > 0 and dev_tools_node_repository not in dev_tools_existing_found }}</code> |
 
 ## Tasks
 
@@ -55,10 +72,12 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Task | Module | When |
 |---|---|---|
 | Install development packages | `ansible.builtin.apt` |  |
-| Install Node.js | `ansible.builtin.include_tasks` | <code>dev_tools_install_node</code> |
-| Install Docker Engine | `ansible.builtin.include_tasks` | <code>dev_tools_install_docker</code> |
-| Read the docker group | `ansible.builtin.getent` | <code>not dev_tools_install_docker</code> |
-| Take the user out of the docker group | `ansible.builtin.command` | <code>not dev_tools_install_docker and dev_tools_user in ((ansible_facts['getent_group'] &#124; default({}))['docker'] &#124; default(['', '', ''], true))[2].split(',')</code> |
+| Read the Docker and Node.js already there | `ansible.builtin.stat` | <code>dev_tools_keep_existing &#124; bool</code> |
+| Say which of Docker and Node.js the machine's own is, left as it is | `ansible.builtin.debug` | <code>dev_tools_docker_foreign &#124; bool or dev_tools_node_foreign &#124; bool</code> |
+| Install Node.js | `ansible.builtin.include_tasks` | <code>dev_tools_install_node and not (dev_tools_node_foreign &#124; bool)</code> |
+| Install Docker Engine | `ansible.builtin.include_tasks` | <code>dev_tools_install_docker and not (dev_tools_docker_foreign &#124; bool)</code> |
+| Read the docker group | `ansible.builtin.getent` | <code>not dev_tools_install_docker and dev_tools_docker_group &#124; bool</code> |
+| Take the user out of the docker group | `ansible.builtin.command` | <code>not dev_tools_install_docker and dev_tools_docker_group &#124; bool and dev_tools_user in ((ansible_facts['getent_group'] &#124; default({}))['docker'] &#124; default(['', '', ''], true))[2].split(',')</code> |
 | Install GitHub CLI | `ansible.builtin.include_tasks` | <code>dev_tools_install_gh</code> |
 | Install uv | `ansible.builtin.include_tasks` | <code>dev_tools_install_uv</code> |
 | Install Rust | `ansible.builtin.include_tasks` | <code>dev_tools_install_rust</code> |
@@ -76,14 +95,16 @@ classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
   Start-->|Task| Install_development_packages0[install development packages]:::task
-  Install_development_packages0-->|Include task| Install_Node_js_node_yml_1[install node js<br>When: **dev tools install node**<br>include_task: node yml]:::includeTasks
-  Install_Node_js_node_yml_1-->|Include task| Install_Docker_Engine_docker_yml_2[install docker engine<br>When: **dev tools install docker**<br>include_task: docker yml]:::includeTasks
-  Install_Docker_Engine_docker_yml_2-->|Task| Read_the_docker_group3[read the docker group<br>When: **not dev tools install docker**]:::task
-  Read_the_docker_group3-->|Task| Take_the_user_out_of_the_docker_group4[take the user out of the docker group<br>When: **not dev tools install docker and dev tools user in<br>  ansible facts  getent group     default      <br>docker     default               true   2  split  <br>**]:::task
-  Take_the_user_out_of_the_docker_group4-->|Include task| Install_GitHub_CLI_gh_yml_5[install github cli<br>When: **dev tools install gh**<br>include_task: gh yml]:::includeTasks
-  Install_GitHub_CLI_gh_yml_5-->|Include task| Install_uv_uv_yml_6[install uv<br>When: **dev tools install uv**<br>include_task: uv yml]:::includeTasks
-  Install_uv_uv_yml_6-->|Include task| Install_Rust_rust_yml_7[install rust<br>When: **dev tools install rust**<br>include_task: rust yml]:::includeTasks
-  Install_Rust_rust_yml_7-->End
+  Install_development_packages0-->|Task| Read_the_Docker_and_Node_js_already_there1[read the docker and node js already there<br>When: **dev tools keep existing   bool**]:::task
+  Read_the_Docker_and_Node_js_already_there1-->|Task| Say_which_of_Docker_and_Node_js_the_machine_s_own_is__left_as_it_is2[say which of docker and node js the machine s own<br>is  left as it is<br>When: **dev tools docker foreign   bool or dev tools node<br>foreign   bool**]:::task
+  Say_which_of_Docker_and_Node_js_the_machine_s_own_is__left_as_it_is2-->|Include task| Install_Node_js_node_yml_3[install node js<br>When: **dev tools install node and not  dev tools node<br>foreign   bool**<br>include_task: node yml]:::includeTasks
+  Install_Node_js_node_yml_3-->|Include task| Install_Docker_Engine_docker_yml_4[install docker engine<br>When: **dev tools install docker and not  dev tools docker<br>foreign   bool**<br>include_task: docker yml]:::includeTasks
+  Install_Docker_Engine_docker_yml_4-->|Task| Read_the_docker_group5[read the docker group<br>When: **not dev tools install docker and dev tools docker<br>group   bool**]:::task
+  Read_the_docker_group5-->|Task| Take_the_user_out_of_the_docker_group6[take the user out of the docker group<br>When: **not dev tools install docker and dev tools docker<br>group   bool and dev tools user in   ansible facts<br> getent group     default       docker     default<br>              true   2  split**]:::task
+  Take_the_user_out_of_the_docker_group6-->|Include task| Install_GitHub_CLI_gh_yml_7[install github cli<br>When: **dev tools install gh**<br>include_task: gh yml]:::includeTasks
+  Install_GitHub_CLI_gh_yml_7-->|Include task| Install_uv_uv_yml_8[install uv<br>When: **dev tools install uv**<br>include_task: uv yml]:::includeTasks
+  Install_uv_uv_yml_8-->|Include task| Install_Rust_rust_yml_9[install rust<br>When: **dev tools install rust**<br>include_task: rust yml]:::includeTasks
+  Install_Rust_rust_yml_9-->End
 ```
 
 ### `docker.yml`
@@ -93,7 +114,7 @@ classDef rescue stroke:#665352,stroke-width:2px;
 | Add Docker repository | `ansible.builtin.deb822_repository` |  |
 | Install Docker Engine | `ansible.builtin.apt` |  |
 | Enable and start Docker | `ansible.builtin.service` | <code>dev_tools_docker_manage_service</code> |
-| Add to docker group user {{ dev_tools_user }} | `ansible.builtin.user` |  |
+| Add to docker group user {{ dev_tools_user }} | `ansible.builtin.user` | <code>dev_tools_docker_group &#124; bool</code> |
 
 ```mermaid
 flowchart TD
@@ -110,7 +131,7 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Start-->|Task| docker___Add_Docker_repository0[docker   add docker repository]:::task
   docker___Add_Docker_repository0-->|Task| docker___Install_Docker_Engine1[docker   install docker engine]:::task
   docker___Install_Docker_Engine1-->|Task| docker___Enable_and_start_Docker2[docker   enable and start docker<br>When: **dev tools docker manage service**]:::task
-  docker___Enable_and_start_Docker2-->|Task| docker___Add_to_docker_group_user_dev_tools_user3[docker   add to docker group user dev tools user]:::task
+  docker___Enable_and_start_Docker2-->|Task| docker___Add_to_docker_group_user_dev_tools_user3[docker   add to docker group user dev tools user<br>When: **dev tools docker group   bool**]:::task
   docker___Add_to_docker_group_user_dev_tools_user3-->End
 ```
 
@@ -189,7 +210,8 @@ classDef rescue stroke:#665352,stroke-width:2px;
 | Add NodeSource repository | `ansible.builtin.deb822_repository` |  |
 | Pin Node.js to NodeSource over the distro package | `ansible.builtin.copy` |  |
 | Install Node.js | `ansible.builtin.apt` |  |
-| Install global npm packages | `community.general.npm` |  |
+| Read the global npm packages | `ansible.builtin.command` | <code>dev_tools_npm_global_packages &#124; length > 0</code> |
+| Install global npm packages | `ansible.builtin.command` |  |
 
 ```mermaid
 flowchart TD
@@ -206,8 +228,9 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Start-->|Task| node___Add_NodeSource_repository0[node   add nodesource repository]:::task
   node___Add_NodeSource_repository0-->|Task| node___Pin_Node_js_to_NodeSource_over_the_distro_package1[node   pin node js to nodesource over the distro<br>package]:::task
   node___Pin_Node_js_to_NodeSource_over_the_distro_package1-->|Task| node___Install_Node_js2[node   install node js]:::task
-  node___Install_Node_js2-->|Task| node___Install_global_npm_packages3[node   install global npm packages]:::task
-  node___Install_global_npm_packages3-->End
+  node___Install_Node_js2-->|Task| node___Read_the_global_npm_packages3[node   read the global npm packages<br>When: **dev tools npm global packages   length   0**]:::task
+  node___Read_the_global_npm_packages3-->|Task| node___Install_global_npm_packages4[node   install global npm packages]:::task
+  node___Install_global_npm_packages4-->End
 ```
 
 ### `rust.yml`
