@@ -1009,3 +1009,39 @@ def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
     )
     done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
+
+
+def test_a_verb_naming_no_vm_is_asked_of_the_controller_in_values_its_operation_takes() -> None:
+    """Card L43's third round (the sitting's block 3, L21): habits.names gives a verb of plural VM names typed with none
+    its own default_vm, which no operation takes, so remote.sent leaves it out and the controller's job reads no names
+    as a computer's handler does (a deploy the default VM, a configure every VM; a destroy refused unnamed); the values
+    pass the service's one decode for each job verb's operation, named or not (in this process)."""
+    from claude_vm.cli import habits
+    from claude_vm.control.job import verbs
+    from claude_vm.control.service import jobs
+
+    class Made:
+        def operation(self, method: str, verb: str, plan: object, own: Mapping[str, api.Own]) -> api.Operation:
+            async def echo(given: Mapping[str, object], caller: api.Caller) -> object:
+                return dict(given)
+
+            return api.Operation(method, verb, echo, own={**own, jobs.REQUEST_ID: api.Own("value")})
+
+    async def hosts() -> list[str]:
+        return ["lab"]
+
+    asked = {
+        "deploy": ({}, {"only": "configure"}, {"only": "provision"}, {"check": True}, {"only": "ssh-config"}),
+        "destroy": ({},),
+    }
+    assert set(asked) == remote.JOBS
+    for name, forms in asked.items():
+        verb = VERBS[name]
+        assert verb.words is not None and verb.words.plural and verb.words.pattern == habits.VM_NAMES
+        operation = verbs.operation(Made(), hosts, name)  # type: ignore[arg-type]
+        for form in (*forms, {"names": ["alpha"]}):
+            values, _ = habits.names(verb, dict(form))
+            sent = remote.sent(verb, RUN, values, offered=name == "deploy")
+            decoded = api._decode(operation, {**sent, remote.REQUEST_ID: "0" * 32})
+            assert decoded.get("names") == form.get("names"), (name, form, decoded)
+            assert "default_vm" not in sent and ("names" in sent) is ("names" in form), (name, form, sent)

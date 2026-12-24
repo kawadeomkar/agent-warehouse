@@ -307,6 +307,17 @@ def _named(values: Mapping[str, object]) -> list[str]:
     return [name for name, value in values.items() if value not in (None, False, "")]
 
 
+def sent(verb: Verb, run: RunWords, values: Mapping[str, object], *, offered: bool = False) -> dict[str, object]:
+    """The values a verb is asked of a controller with: each set, but the habits' own (printer.HABITS_OWN: default_vm,
+    which no operation takes, its no names left for the controller's job to read as the computer's handler does), with
+    OFFERED where offered, and the run's own options the verb takes."""
+    plain = {name: value for name, value in values.items() if value is not None and name not in printer.HABITS_OWN}
+    plain |= {OFFERED: OFFER_CAN} if offered else {}
+    fields = {option.field for option in check.options_of(verb)}
+    plain.update({name: value for name, value in _own(run).items() if value and name in fields})
+    return plain
+
+
 def asked(
     controller: state.Controller,
     control_dir: Path,
@@ -329,10 +340,7 @@ def asked(
     and is asked again with its answer, or ends with its exit status."""
     out, err = out or sys.stdout, err or sys.stderr
     command = Line(verb.name, host_flag="")
-    plain = {name: value for name, value in values.items() if value is not None}
-    plain |= {} if repair is None else {OFFERED: OFFER_CAN}
-    fields = {option.field for option in check.options_of(verb)}
-    plain.update({name: value for name, value in _own(run).items() if value and name in fields})
+    plain = sent(verb, run, values, offered=repair is not None)
     if verb.name == "status":
         from claude_vm.control.client import status
 
