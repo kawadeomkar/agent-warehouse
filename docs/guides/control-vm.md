@@ -468,7 +468,7 @@ A fleet of machines alone, whose controller runs on a machine of yours (`aw cont
 way with no host to sign in to: its plan names each machine whose key goes, and says that no pool's mark or host's
 token changes and nothing of the controller's machine is deleted. The machines take steps 3 and 4 as the VMs do, the
 marker of each set to none; at step 6 the controller's device is deleted from your tailnet, and the retire names what
-`aw control --on` left on its machine: the controller's accounts, units, folders and sshd settings, and the key
+`aw control --on <machine>` left there: the controller's accounts, units, folders and sshd settings, and the key
 holder's store, which holds the fleet's secrets sealed. No `aw` run removes them: reinstall that machine's system to be
 rid of them. Since nothing deletes the controller there, a retire whose telling it fails stops before step 5, and run
 again tells it first.
