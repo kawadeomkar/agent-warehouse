@@ -947,7 +947,8 @@ VM's own Tailscale node (a mount namespace of the stand-in's own gives it that n
 unit) and never the control VM's, its device left to delete by hand as the fleet holds no API credential, and the
 person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step, its updater waiting
 first for the status read the destroy's end and the service's restart make due (card L88a; the driver waits for no
-job), is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as
+job, its checks of an update's and an install's words taking off the sentence such a wait says first, `_unwaited`),
+is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as
 they were; stopped by `usermod` refusing the expiry, the controller marked handed over and the key file removed; run again,
 its ssh is refused by the key, `KEY_GONE`'s road, and the updater's next start expires the account. Review 605's M1, the
 PAM order: the key a new cloud-init instance writes back to the expired account is taken by `sshd` and the session ended

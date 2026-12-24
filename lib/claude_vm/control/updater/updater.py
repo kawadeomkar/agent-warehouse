@@ -160,6 +160,8 @@ SETTLE = 1.0
 LOOKS = 10
 READ_WAIT = 645.0
 NAMING = 20.0
+ASK_AGAIN = "ask again with wait, or once it has ended."
+UNINSTALLED = "nothing is installed; run control again once it has ended."
 JOB_UNIT_FILE = "unit.json"
 JOB_INPUTS = "inputs.json"
 
@@ -454,14 +456,14 @@ def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
     with _held(place):
         _listening(place)
         wait = request.get("wait", False)
-        _idle(place, wait)
+        head = f"{waited} " if (waited := _idle(place, wait)) else ""
         if request["request"] == "update":
-            return {"ok": True, "said": update(place, request["version"], wait)}
+            return {"ok": True, "said": head + update(place, request["version"], wait)}
         if request["request"] == "reboot":
             _act(place, "reboot")
-            return {"ok": True, "said": "The controller reboots."}
+            return {"ok": True, "said": f"{head}The controller reboots."}
         _act(place, "restart", names.SERVICE_UNIT)
-        return {"ok": True, "said": f"{names.SERVICE_UNIT} is restarted."}
+        return {"ok": True, "said": f"{head}{names.SERVICE_UNIT} is restarted."}
 
 
 def report(place: Place) -> dict[str, Any]:
@@ -1003,41 +1005,27 @@ def _jobs(place: Place) -> list[str]:
     return found
 
 
-def _read_out(place: Place) -> str:
-    """An empty sentence where no job runs; where each job that runs is a status read the service started (_methods), or
-    a unit no job's folder names yet for NAMING at most, the sentence that says how long the updater waited, READ_WAIT
-    at most; Refused, naming the jobs, at once where another runs, or where a read still runs at READ_WAIT."""
-    started, seen, waited = time.monotonic(), dict[str, float](), False
-    while busy := _jobs(place):
-        named, now, methods = _plain(", ".join(busy)), time.monotonic(), _methods(place, busy)
-        unnamed = [seen.setdefault(unit, now) for unit, found in methods.items() if not found]
-        if any(found - {names.READ_STATUS} for found in methods.values()) or any(now - at >= NAMING for at in unnamed):
-            raise Refused(f"A job runs ({named}): nothing is installed; run control again once it has ended.")
-        if time.monotonic() - started >= READ_WAIT:
-            raise Refused(
-                f"A job runs ({named}, the controller's status read, still after {READ_WAIT:g} s):"
-                " nothing is installed; run control again once it has ended."
-            )
-        waited = True
-        time.sleep(POLL)
-    return f"Waited {time.monotonic() - started:.0f} s for the controller's status read to end." if waited else ""
-
-
-def _methods(place: Place, running: list[str]) -> dict[str, set[str | None]]:
+def _methods(place: Place, running: list[str]) -> tuple[dict[str, set[str | None]], bool]:
     """Each unit of running and the methods of the jobs whose folder under place.jobs names it in its unit file, as
-    their inputs say them (None: unsaid), every file the service's account's; {None} for each where the folder is not
-    read, none where no folder names it yet (the service writes the unit file once the unit has answered)."""
+    their inputs say them (None: unsaid), none where no folder names it yet ({None} each where the folders are not
+    read); and whether a folder names no unit yet but a status read (the starter writes the unit file once the unit
+    has answered). Every file the service's account's."""
     methods: dict[str, set[str | None]] = {unit: set() for unit in running}
     try:
         entries = list(os.scandir(place.jobs))
     except OSError:
-        return dict.fromkeys(running, {None})
+        return dict.fromkeys(running, {None}), False
+    starting = False
     for folder in (Path(each.path) for each in entries if each.is_dir(follow_symlinks=False)):
         unit = _owned(place, folder / JOB_UNIT_FILE).get("unit")
-        if isinstance(unit, str) and unit in methods:
-            method = _owned(place, folder / JOB_INPUTS).get("method")
-            methods[unit].add(method if isinstance(method, str) else None)
-    return methods
+        if unit is None or (isinstance(unit, str) and unit in methods):
+            said = _owned(place, folder / JOB_INPUTS).get("method")
+            method = said if isinstance(said, str) else None
+            if unit is None:
+                starting = starting or method == names.READ_STATUS
+            else:
+                methods[unit].add(method)
+    return methods, starting
 
 
 def _owned(place: Place, path: Path) -> dict[str, Any]:
@@ -1063,41 +1051,61 @@ def _template(unit: str) -> str:
     return f"{head}@.{rest.rpartition('.')[2]}" if at else unit
 
 
-def _idle(place: Place, wait: bool, deadline: float | None = None) -> None:
-    """Nothing, once no job runs; Refused where one does and wait is false, or still does at deadline, WAIT seconds
-    from now where none is given."""
-    deadline = time.monotonic() + WAIT if deadline is None else deadline
+def _idle(place: Place, wait: bool, deadline: float | None = None, tail: str = ASK_AGAIN) -> str:
+    """Once no job runs, an empty sentence where wait is true, else the one that says how long the updater waited for
+    the service's own status read (_waits); Refused, naming the jobs with tail, where one runs that _waits refuses, or
+    still runs at deadline: WAIT seconds from now where wait is true and none is given, READ_WAIT where it is false."""
+    started, seen, waited = time.monotonic(), dict[str, float](), False
+    deadline = started + (WAIT if wait else READ_WAIT) if deadline is None else deadline
     while running := _jobs(place):
-        _waits(running, wait, deadline)
+        _waits(place, running, (wait, deadline), seen, tail)
+        waited = True
         time.sleep(POLL)
+    if wait or not waited:
+        return ""
+    return f"Waited {time.monotonic() - started:.0f} s for the controller's status read to end."
 
 
-def _waits(running: list[str], wait: bool, deadline: float) -> None:
-    """Nothing where the updater may wait for running; Refused where wait is false, or deadline has passed."""
-    if not wait:
-        raise Refused(f"A job runs ({_plain(', '.join(running))}): ask again with wait, or once it has ended.")
-    if time.monotonic() >= deadline:
-        raise Refused(f"A job still runs after {WAIT:g} s of waiting: nothing was done.")
+def _waits(
+    place: Place, running: list[str], waiting: tuple[bool, float], seen: dict[str, float], tail: str = ASK_AGAIN
+) -> None:
+    """Nothing where the updater may wait for running within waiting's deadline: any job where its wait is true; else
+    only status reads the service started (_methods), and a unit no folder names yet while a read is being started,
+    NAMING seconds from when it was first seen. Refused, naming running with tail, otherwise."""
+    wait, deadline = waiting
+    if wait:
+        if time.monotonic() >= deadline:
+            raise Refused(f"A job still runs after {WAIT:g} s of waiting: nothing was done.")
+        return
+    named, now, (methods, starting) = _plain(", ".join(running)), time.monotonic(), _methods(place, running)
+    unnamed = [seen.setdefault(unit, now) for unit, found in methods.items() if not found]
+    late = any(now - at >= NAMING for at in unnamed)
+    if any(found - {names.READ_STATUS} for found in methods.values()) or (unnamed and not starting) or late:
+        raise Refused(f"A job runs ({named}): {tail}")
+    if now >= deadline:
+        raise Refused(f"A job runs ({named}, the controller's status read, still after {READ_WAIT:g} s): {tail}")
 
 
-def _drained(place: Place, wait: bool) -> None:
-    """Nothing, once a listing made with the job socket stopped finds no job, the socket left stopped; while one runs,
-    the socket started again and the jobs waited for with it open, then stopped and listed again, all within WAIT.
-    Refused where one runs and wait is false, or still does at WAIT, the socket started again first."""
-    deadline, stopped = time.monotonic() + WAIT, True
+def _drained(place: Place, wait: bool) -> str:
+    """Once a listing made with the job socket stopped finds no job, the socket left stopped, what _idle said; while one
+    runs that _waits allows, the socket started again and the jobs waited for with it open, then stopped and listed
+    again, all within WAIT (READ_WAIT where wait is false). Refused otherwise, the socket started again first."""
+    deadline, stopped, seen = time.monotonic() + (WAIT if wait else READ_WAIT), True, dict[str, float]()
+    said = ""
     try:
         _act(place, "stop", names.JOB_SOCKET_UNIT)
         while running := _jobs(place):
-            _waits(running, wait, deadline)
+            _waits(place, running, (wait, deadline), seen)
             stopped = False
             _act(place, "start", names.JOB_SOCKET_UNIT)
-            _idle(place, wait, deadline)
+            said = _idle(place, wait, deadline) or said
             stopped = True
             _act(place, "stop", names.JOB_SOCKET_UNIT)
     except Exception as error:
         if stopped and (told := _reopened(place, error)) is not None:
             raise told from error
         raise
+    return said
 
 
 def _listening(place: Place) -> str | None:
@@ -1160,7 +1168,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
         raise
     _marked(place, before, version)
     try:
-        _drained(place, wait)
+        waited = _drained(place, wait)
     except Exception:
         if pending is None:
             (place.releases / PENDING).unlink(missing_ok=True)
@@ -1184,6 +1192,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
             if each.name not in running:
                 _removed(each)
         said = f"{version} runs; {before} is kept to go back to."
+    said = f"{waited} {said}" if waited else said
     return said if unopened is None else f"{said} {unopened}"
 
 
@@ -1321,7 +1330,7 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
                 "An update was cut short here, which only the controller's own update finishes once the hand-over"
                 " opens it: nothing is installed."
             )
-        waited = _read_out(place) if running is not None else ""
+        waited = _idle(place, False, tail=UNINSTALLED) if running is not None else ""
         version, here = request["version"], Path(scratch)
         if running is not None and running["version"] != version and not _newer(version, running["version"]):
             version = running["version"]

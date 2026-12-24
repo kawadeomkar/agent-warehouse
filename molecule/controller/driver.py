@@ -1544,6 +1544,7 @@ MADE_START = (
     f"exec /usr/sbin/sshd -f {MADE_CONF}\n"
 )
 LISTED_SECONDS = 600
+WAITED_END = " s for the controller's status read to end. "
 ASKING = (
     "import json, secrets, subprocess, sys, time\n"
     "key, account, seconds, mode, given = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]\n"
@@ -1698,6 +1699,18 @@ def _asked(container: str, mode: str, given: str) -> dict[str, Any]:
     seconds = str(LISTED_SECONDS) if mode == "status" else "900"
     session = ("python3", "-I", "-c", ASKING, DEPLOYER_KEY, names.BRIDGE, seconds, mode, given)
     return _json(docker(container, *session, check=False, seconds=1000))
+
+
+def _unwaited(said: object) -> object:
+    """said, an updater's answer, without what its wait for the service's own status read adds (card L88a): the
+    member waited and the sentence its words begin with."""
+    if not isinstance(said, dict):
+        return said
+    kept = {key: value for key, value in said.items() if key != "waited"}
+    words = kept.get("said")
+    if isinstance(words, str) and words.startswith("Waited ") and WAITED_END in words:
+        kept["said"] = words.partition(WAITED_END)[2]
+    return kept
 
 
 def _gone(base: str, seen: dict[str, Any]) -> None:
@@ -2412,7 +2425,7 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
             mark = json.dumps({"from": before, "to": tag}).encode()
             docker(container, "sh", "-c", f"cat > {names.RELEASES}/{updater.PENDING}", given=mark)
         said[tag] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": tag}, names.SERVICE)
-        if said[tag] != {"ok": True, "said": f"{tag} runs; {before} is kept to go back to."}:
+        if _unwaited(said[tag]) != {"ok": True, "said": f"{tag} runs; {before} is kept to go back to."}:
             failed.append(f"the update to {tag}: {said[tag]}")
         if watching is not None:
             sh(container, f"touch {WATCHED}")
@@ -2493,7 +2506,7 @@ def installs(container: str, failed: list[str]) -> dict[str, object]:
         failed.append(f"step 4 left no {updater.GIT} installed, which the updater installs where the image has none")
     _runs_from(container, REFUSED, failed)
     nothing = {"ok": True, "said": f"{REFUSED} runs, installed as its role has it: nothing changed."}
-    if said["again"] != {**nothing, "release": REFUSED, "changed": 0}:
+    if _unwaited(said["again"]) != {**nothing, "release": REFUSED, "changed": 0}:
         failed.append(f"step 4 run again: {said['again']} {said['again error']}")
     return said
 

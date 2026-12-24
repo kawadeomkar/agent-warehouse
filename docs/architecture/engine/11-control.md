@@ -1175,7 +1175,7 @@ computer's tag where `current` names none, the same or an older one, and otherwi
 538: a newer release, which an update refuses, is installed here, its whole plan applied); refuses while an update a
 crash cut short stands, which only the controller's own update finishes, and while a job runs, naming its unit, but
 the service's own status read (card L88a), which it waits for, `READ_WAIT` at most (a read's longest deadline and its
-unit's stop), its answer then saying it waited (`updater._read_out`): a running unit is a read where each job folder
+unit's stop), its answer then saying it waited (`updater._idle`): a running unit is a read where each job folder
 under `names.JOBS_STATE` whose `unit.json` names it holds `inputs.json` naming `names.READ_STATUS`, both the service's
 account's, a method the scheduler alone asks, as no seat of `admission.table` holds it; a unit no `unit.json` names
 yet (the starter writes it once the unit has answered) is looked at again, `NAMING` at most, its unit's start bound. A
@@ -3424,7 +3424,10 @@ waits, or is refused, while an instance of `names.JOB_UNIT` is in any state but 
 the switch with the job socket (`names.JOB_SOCKET_UNIT`) stopped for that last listing alone: where a job still runs
 then, the socket is started again and the jobs waited for with it open, a start meanwhile admitted, then stopped and
 listed again, all within `WAIT`, which an update that never drains ends at, refused with the socket started and nothing
-marked. Found idle, it stays stopped until the plan's units are reloaded and restarted, and is started again however the
+marked. A request without `wait` (the service's carry it; the scenario's and `patch`'s second look do not) waits so for
+the service's own status read alone, `READ_WAIT` at most, at both looks, and says so first in its answer, as `first`
+does (card L88a, `updater._waits`); any other job refuses it at once. Found idle, it stays stopped until the plan's
+units are reloaded and restarted, and is started again however the
 update ends, a failure too: a job started between that last listing and the reload would run the older release's code
 and then, after its stop, the newer one's `ExecStopPost` (X21). A job that runs is untouched by the socket's stop; a
 start meanwhile is refused as a busy controller (above), never for longer than the switch. A start that fails is said
