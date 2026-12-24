@@ -71,10 +71,10 @@ mcp = [
 # imports one of them, and every other subpackage imports without fido2 and segno (tests/unit/test_aw_guards.py).
 # fido2 2.2.1 holds the lock's cryptography below 52. Dependabot groups the four.
 control = [
-    "fido2==2.2.1",
+    "fido2==2.3.0",
     "segno==1.6.6",
     "starlette==1.10.0",
-    "uvicorn==0.55.0",
+    "uvicorn==0.58.0",
 ]
 # The browser job (tests/browser/, CI's job browser): Playwright for Python, greenlet with it, drives the
 # Chromium its own `playwright install` downloads through the page at a phone's widths and its passkey ceremonies, with
