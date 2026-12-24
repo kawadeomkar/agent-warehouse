@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .. import proxmox, sessions
-from ..fleet import hosts, overrides, paths, registry, sealed
+from ..fleet import hosts, overrides, paths, sealed
 from ..guest import bundle, remote
 from ..hosts import model
 from ..pve.client import FILE, TASK_ENDED, Locked, ProxmoxError, Stopped
@@ -66,10 +66,10 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import banner, one_line
 from ..vendors.transport import TransportError, Unknown
-from . import aliases, claims, confirm, fleet, release, report, routes
+from . import adoption, aliases, claims, confirm, fleet, release, report, routes
 
 if TYPE_CHECKING:
-    from ..guest.export import Saved
+    from ..guest.export import Saved, Sealed
     from ..runs.attached import Context
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
@@ -111,7 +111,6 @@ MATTER = "destroy"
 SUDO = remote.SUDO
 PYTHON = bundle.PYTHON
 UNITS = "/etc/systemd/system"
-METHOD = "claude_code_install_method"
 SSHD = 180.0
 ASKED = 20.0
 PAUSE = 2.0
@@ -193,6 +192,11 @@ PAUSE_CUT = "its pause outlasted the run's stop by {seconds:g} s, so what it sto
 ENDED = "the run was ended before it"
 STOP_UNKNOWN = "its stop's end could not be read, so whether it still runs is not known"
 START_UNKNOWN = "its start may have been sent and its answer was not read, so it may run once that start ends"
+UNAPPROVED = "{vm} is not among the VMs whose deletion was approved: nothing was deleted"
+MOVED = (
+    "{vm} is not the VM whose deletion was approved, {name} of VMID {vmid} and identity {identity}: it was renamed or"
+    " made again since it was asked, so nothing was deleted. Ask for its deletion again"
+)
 
 
 class Failed(Exception):
@@ -253,10 +257,10 @@ class Started:
 @dataclasses.dataclass(frozen=True)
 class How:
     """What a run's deletion was asked: --confirm's names, what the question takes, destroy_allow_unrecorded, the host
-    the question names ("" where the fleet has one), the save: whether (destroy_save_sessions), into which folder
-    (sessions) and how much at most (destroy_sessions_max_size in bytes); whether each VM is released (release); and
-    machine_claims' rule, --take-over, the line that takes over and the settings --set gave, which it leaves out
-    (claims.stand_back, claims.given), and all of them (named), which a VM's own line run again leaves out."""
+    the question names ("" with one), the save: whether, into which folder or sealing (a controller's) and how much at
+    most; whether each VM is released; machine_claims' rule, --take-over, its line and --set's settings, which it leaves
+    out (claims.stand_back, claims.given), and all of them (named), which a VM's own line run again leaves out; and at a
+    controller's job the identity and VMID approved under each VM's name (held; None at a computer)."""
 
     confirmed: str = ""
     takes: str = "yes"
@@ -271,6 +275,8 @@ class How:
     over: Line | None = None
     given: tuple[str, ...] = ()
     named: tuple[str, ...] = ()
+    held: Mapping[str, tuple[str, int]] | None = None
+    sealed: Any = None
 
 
 def declared(how: How) -> Declared:
@@ -324,9 +330,12 @@ def sessions_root(program_root: str | os.PathLike[str], environ: Mapping[str, st
         raise ValueError(f"destroy_sessions_dir is empty, and {refused}") from None
 
 
-def _saving(settings: Mapping[str, overrides.Value], environ: Mapping[str, str]) -> tuple[Path, int]:
+def _saving(
+    settings: Mapping[str, overrides.Value], environ: Mapping[str, str], sealed: bool = False
+) -> tuple[Path | None, int]:
     """The save's folder and its most in bytes, from destroy_sessions_dir (absolute, its ~ made the home, by the
-    settings' type) and destroy_sessions_max_size: ValueError, with the sentence that refuses the run, for no size."""
+    settings' type) and destroy_sessions_max_size, no folder where the save is sealed: ValueError, with the sentence
+    that refuses the run, for no size, or a sealed save's past export.MOST_BYTES, the most a computer collects."""
     size = settings["destroy_sessions_max_size"].value
     most = sessions.claude_sessions_cap(size)
     if most < 1:
@@ -334,73 +343,140 @@ def _saving(settings: Mapping[str, overrides.Value], environ: Mapping[str, str])
             f"destroy_sessions_max_size is the most one VM's saved sessions may hold, a size such as 4G or 500M, not"
             f" {one_line(str(size), 60)!r}: nothing was deleted"
         )
+    from ..guest import export
+
+    if sealed and most > export.MOST_BYTES:
+        raise ValueError(
+            f"destroy_sessions_max_size at a controller is {export.MOST_BYTES >> 30}G at most, the most a computer"
+            f" collects of a sealed save, not {one_line(str(size), 60)!r}: nothing was deleted"
+        )
+    return (None if sealed else sessions_dir(settings, environ, ": nothing was deleted")), most
+
+
+def sessions_dir(settings: Mapping[str, overrides.Value], environ: Mapping[str, str], then: str = "") -> Path:
+    """destroy_sessions_dir's folder on this computer: absolute (its ~ made the home, by the settings' type), else its
+    default (sessions_root); ValueError, its sentence ending in then, for a relative one."""
     folder = str(settings["destroy_sessions_dir"].value or "")
     if folder and not os.path.isabs(folder):
         raise ValueError(
             f"destroy_sessions_dir is a folder on this computer and must be an absolute path (or start with ~), not"
-            f" {one_line(folder, 200)!r}: nothing was deleted"
+            f" {one_line(folder, 200)!r}{then}"
         )
-    return (Path(folder) if folder else sessions_root(PROGRAM_ROOT, environ)), most
+    return Path(folder) if folder else sessions_root(PROGRAM_ROOT, environ)
+
+
+def chosen_of(values: Mapping[str, object], settings: Mapping[str, overrides.Value]) -> tuple[str, ...]:
+    """The VMs a destroy of values deletes: the names given, else vm_default_name's."""
+    return _named(values) or (str(settings["vm_default_name"].value),)
+
+
+def _named(values: Mapping[str, object]) -> tuple[str, ...]:
+    asked_names = values.get("names") or ()
+    assert isinstance(asked_names, (list, tuple))
+    return tuple(str(name) for name in asked_names)
+
+
+def confirm_refusal(values: Mapping[str, object]) -> str | None:
+    """The sentence that refuses a destroy whose --confirm names other VMs than those given; None where it names the
+    same, or is not given."""
+    confirmed, names = str(values.get("confirm") or ""), _named(values)
+    if not confirmed:
+        return None
+    differs = confirm.names(confirmed, names) if names else "no VM is given beside it"
+    if not differs:
+        return None
+    given = ",".join(names)
+    return f"error: --confirm names {confirmed}, but the VMs given are {given} ({differs}): nothing was deleted"
+
+
+def listed_of(values: Mapping[str, object], home: paths.Home) -> str | None:
+    """The sentence that refuses a destroy naming a machine machines.yml lists (fleet.listed_refusal), at a computer
+    and at a controller's job alike; None for none. Refused as fleet.listed is."""
+    return fleet.listed_refusal("destroy", values, fleet.listed(home, _named(values)))
+
+
+def how_of(
+    values: Mapping[str, object],
+    settings: Mapping[str, overrides.Value],
+    words: Sequence[str],
+    host_name: str,
+    many: bool,
+    environ: Mapping[str, str],
+    sealing: Any = None,
+) -> How:
+    """What a destroy of values asks with the run's --set words, the host's settings resolved, at a computer and at a
+    controller's job alike, a save sealed where sealing is given; ValueError, the sentence that refuses the run, for the
+    save's folder or size."""
+    save = settings["destroy_save_sessions"].value is not False
+    folder, most = _saving(settings, environ, sealing is not None) if save else (None, 0)
+    given = claims.given({"set": list(words)})
+    return How(
+        confirmed=str(values.get("confirm") or ""),
+        takes=str(settings["destroy_confirm"].value),
+        unrecorded=settings["destroy_allow_unrecorded"].value is True,
+        host=host_name if many else "",
+        save=save,
+        sessions=folder,
+        most=most,
+        sealed=sealing if save else None,
+        release=settings["destroy_release"].value is not False,
+        rule=str(settings["machine_claims"].value),
+        take_over=values.get("take_over") is True,
+        over=claims.again("destroy", values, host_name if many else "", names=list(chosen_of(values, settings))),
+        given=given,
+        named=claims.given({"set": list(words)}, over=False),
+    )
+
+
+def title_of(values: Mapping[str, object], host_name: str, many: bool) -> str:
+    """The run's title, its line as a person would type it: the host named where several are and --host is not."""
+    return line("destroy", values, refused=True, host_flag=None if values.get("host") else host_name if many else "")
 
 
 def destroy(run: Any, **values: object) -> int:
     """destroy's handler (words.py's row): refused before the run as the module says, then the deletion as its run,
     under each VM's lock. The exit status."""
     environ = dict(os.environ)
-    asked_names = values.get("names") or ()
-    assert isinstance(asked_names, (list, tuple))
-    names = tuple(str(name) for name in asked_names)
+    names = _named(values)
     words = tuple(str(word) for word in getattr(run, "set", ()) or ())
     confirmed = str(values.get("confirm") or "")
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
+        machines = listed_of(values, home)
+        if machines is not None:
+            return _refused(machines)
         reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
         many = layout.many()
         for note in reached.notes:
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
         given = overrides.run_values(words, secrets=(), environ=environ)
         settings = overrides.resolve(home, reached.host.name, given, environ=environ)
-    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+    except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(_error(error))
 
     host_name = reached.host.name
-    chosen = names or (str(settings["vm_default_name"].value),)
-    host_flag = None if values.get("host") else host_name if many else ""
-    if confirmed:
-        differs = confirm.names(confirmed, names) if names else "no VM is given beside it"
-        if differs:
-            return _refused(
-                f"error: --confirm names {confirmed}, but the VMs given are {','.join(names)} ({differs}): nothing"
-                " was deleted"
-            )
-    save = settings["destroy_save_sessions"].value is not False
+    chosen = chosen_of(values, settings)
     try:
-        folder, most = _saving(settings, environ) if save else (None, 0)
+        machine = fleet.chosen_refusal("destroy", values, home, chosen)
+    except fleet.Refused as error:
+        return _refused(_error(error))
+    if machine is not None:
+        return _refused(machine)
+    host_flag = None if values.get("host") else host_name if many else ""
+    differs = confirm_refusal(values)
+    if differs is not None:
+        return _refused(differs)
+    try:
+        how = how_of(values, settings, words, host_name, many, environ)
     except ValueError as error:
         return _refused(f"error: {error}")
-    takes = str(settings["destroy_confirm"].value)
-    how = How(
-        confirmed=confirmed,
-        takes=takes,
-        unrecorded=settings["destroy_allow_unrecorded"].value is True,
-        host=host_name if many else "",
-        save=save,
-        sessions=folder,
-        most=most,
-        release=settings["destroy_release"].value is not False,
-        rule=str(settings["machine_claims"].value),
-        take_over=values.get("take_over") is True,
-        over=claims.again("destroy", values, host_name if many else "", names=list(chosen)),
-        given=claims.given({"set": list(words)}),
-        named=claims.given({"set": list(words)}, over=False),
-    )
 
     from .. import runs
     from ..runs import ask, detached, locks, textlog
 
     if not confirmed and ask.terminal() is None:
-        asked = question(chosen, how.host, takes).splitlines()[-1].rstrip(":")
+        asked = question(chosen, how.host, how.takes).splitlines()[-1].rstrip(":")
         print(ask.NOT_ASKED.format(question=asked, answer="no"), file=sys.stderr)
         way = Line("destroy", {"names": list(chosen), "confirm": ",".join(chosen)}, host_flag=host_flag)
         print(said(UNASKED, {"line": way}), file=sys.stderr)
@@ -409,8 +485,7 @@ def destroy(run: Any, **values: object) -> int:
     away = getattr(run, "detached_run", False) is True
     starter = {"kind": "detach" if away else "terminal"}
     verbosity = getattr(run, "verbosity", 0)
-    # The host the run reaches, named on its line where the fleet has more than one and --host did not name it.
-    title = line("destroy", values, refused=True, host_flag=host_flag)
+    title = title_of(values, host_name, many)
 
     async def body(ctx: Context) -> int:
         import asyncio
@@ -476,7 +551,9 @@ def _read(host: fleet.Host, names: Sequence[str], how: How, addresses: bool | No
     """The VMs as a deletion reads them: a changing read of the whole pool, the guest agents asked only for a save or a
     release (addresses, where not given)."""
     asked = (how.save or how.release) if addresses is None else addresses
-    return fleet.requested(host, tuple(names), change=True, unrecorded=how.unrecorded, whole=True, addresses=asked)
+    found = fleet.requested(host, tuple(names), change=True, unrecorded=how.unrecorded, whole=True, addresses=asked)
+    targets = adoption.kept(None, found.targets)
+    return dataclasses.replace(found, targets=targets)
 
 
 async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How) -> int:
@@ -486,6 +563,9 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
 
     ctx.emit("stage", None, CHECK)
     found = await _call(_read, host, names, how)
+    moved = None if how.held is None else held_refusal(found.targets, how.held)
+    if moved is not None:
+        raise fleet.Refused(moved)
     for said_line in found.said:
         report.say(ctx, None, MATTER, said_line, "")
     targets = found.targets
@@ -534,6 +614,24 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
     if ctx.cancelled.is_set():
         return EXITS["cancelled"]
     return EXITS["done"] if all(end == "deleted" for end in ends) else EXITS["failed"]
+
+
+def held_refusal(targets: Sequence[fleet.Target], held: Mapping[str, tuple[str, int]]) -> str | None:
+    """The sentence that refuses a deletion where a VM read is not the one held under its name (its identity and VMID,
+    names taken as a run takes them, - and _ and case alike); None where each is."""
+    kept = {_taken(name): each for name, each in held.items()}
+    for target in targets:
+        approved = kept.get(_taken(target.name))
+        if approved is None:
+            return UNAPPROVED.format(vm=target.said)
+        if approved != (target.identity, target.vmid):
+            identity, vmid = approved
+            return MOVED.format(vm=target.said, name=target.name, vmid=vmid, identity=identity)
+    return None
+
+
+def _taken(name: str) -> str:
+    return name.lower().replace("_", "-")
 
 
 def _stood_back(
@@ -752,7 +850,7 @@ async def _one(
     ctx.emit("stage", key, aliases.STAGE)
     ctx.emit("stage", key, aliases.STAGE, outcome=forgotten)
     if not how.release:
-        left_line = OFF_RELEASED.format(left=release.left(_api(host), _hostname(host, name)))
+        left_line = OFF_RELEASED.format(left=release.left(release.api_of(host), release.hostname_of(host, name)))
         report.say(ctx, key, MATTER, left_line, "")
     report.say(ctx, key, MATTER, DELETED, left_line)
     ctx.emit("end", key, "deleted", outcome="succeeded")
@@ -1035,24 +1133,28 @@ async def _save(
     import time
 
     values = {each: found.value for each, found in host.values.items()}
+    manifest = export.manifest(str(values.get("vm_projects_dir") or ""), str(values.get("editor_files_dir") or ""))
+    if how.sealed is not None:
+        sealing = export.seal(
+            ctx.job, reached, how.sealed, vm=target.name, host=host.name, manifest=manifest, most=how.most, env=env,
+            python=PYTHON,
+        )  # fmt: skip
+        made = await _raced(ctx, sealing, BEFORE_SAVED)
+        if isinstance(made, export.NotSaved):
+            raise Kept(made.why)
+        step(SAVE_STEP, "done", stage=SAVE)
+        return sealed_line(made) if isinstance(made, export.Sealed) else saved_line(made)
     assert how.sessions is not None
     folder = how.sessions / f"{target.name}-{time.strftime('%Y%m%d-%H%M%S')}"
     saving = export.save(
-        ctx.job,
-        reached,
-        folder,
-        vm=target.name,
-        host=host.name,
-        manifest=export.manifest(str(values.get("vm_projects_dir") or ""), str(values.get("editor_files_dir") or "")),
-        most=how.most,
-        env=env,
+        ctx.job, reached, folder, vm=target.name, host=host.name, manifest=manifest, most=how.most, env=env,
         python=PYTHON,
-    )
+    )  # fmt: skip
     saved = await _raced(ctx, saving, BEFORE_SAVED)
     if isinstance(saved, export.NotSaved):
         raise Kept(saved.why)
     step(SAVE_STEP, "done", stage=SAVE)
-    return _saved_line(saved)
+    return saved_line(saved)
 
 
 async def _release(
@@ -1070,8 +1172,8 @@ async def _release(
     """target released from Claude Code, gh and Tailscale (engine/release.py), each step caught and its work made
     when it runs, Remote Control paused first where pause; said with what is left, or unreleased where unreached or
     sudo failed: its NEXT STEPS line ("" where nothing is left). Raises Failed alone, where the run was stopped."""
-    key, name, api = target.identity, target.name, _api(host)
-    hostname = _hostname(host, name)
+    key, name, api = target.identity, target.name, release.api_of(host)
+    hostname = release.hostname_of(host, name)
     if isinstance(reached, str) or sudo:
         for each in (*((PAUSE_STEP,) if pause else ()), CLAUDE_STEP, GITHUB_STEP, TAILSCALE_STEP):
             step(each, "skipped", stage=RELEASE)
@@ -1085,10 +1187,11 @@ async def _release(
         await _paused(ctx, host, reached, env, paused, password, BEFORE_RELEASED)
         step(PAUSE_STEP, "done", stage=RELEASE)
     machine = release.Machine(ctx.job, reached, env, name, hostname, password, SUDO)
+    service = release.service_of(host)
     vault = host.secrets.get("github_token")
     listed = [each for each in (*others, *_elsewhere(host)) if each and each != name]
     steps = (
-        (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, _service(host), _method(host))),
+        (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, service, release.method_of(host))),
         (GITHUB_STEP, release.GITHUB, lambda: release.github(machine, vault)),
         (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, list(dict.fromkeys(listed)))),
     )
@@ -1100,37 +1203,6 @@ async def _release(
     sentence, kept = release.said(done)
     report.say(ctx, key, MATTER, sentence, "")
     return sentence if kept else ""
-
-
-def _method(host: fleet.Host) -> str:
-    from ..guest.layer2 import remote_control
-
-    found = host.values.get(METHOD)
-    return str((found.value if found is not None else "") or remote_control.OPTIONS[METHOD])
-
-
-def _api(host: fleet.Host) -> release.Api:
-    values = {name: found.value for name, found in host.values.items()}
-    secrets = host.secrets
-    return release.Api(
-        url=release.API,
-        tls_ca_file=str(values.get("tls_ca_file") or "") or None,
-        network_proxy=str(values.get("network_proxy") or "environment"),
-        environ=dict(host.environ),
-        method=str(values.get("tailscale_api_auth_method") or "auto"),
-        token=secrets.get("tailscale_api_token"),
-        client_id=secrets.get("tailscale_oauth_client_id"),
-        client_secret=secrets.get("tailscale_oauth_client_secret"),
-        server=str(values.get("tailscale_login_server") or ""),
-    )
-
-
-def _hostname(host: fleet.Host, name: str) -> str:
-    """name's Tailscale machine name: its tailscale_hostname, or the default computed from its name."""
-    found = host.values.get("tailscale_hostname")
-    if found is None or (found.layer == overrides.DEFAULT and found.value is None):
-        return registry.tailnet_label(machine=name)
-    return str(found.value or "") or registry.tailnet_label(machine=name)
 
 
 def _elsewhere(host: fleet.Host) -> list[str]:
@@ -1151,13 +1223,6 @@ def _as_root(
     return remote.run_as_root(ctx.job, reached, words, None, QUICK, env, password=password, become_exe=SUDO)
 
 
-def _service(host: fleet.Host) -> str:
-    from ..guest.layer2 import remote_control
-
-    found = host.values.get(remote_control.SERVICE)
-    return remote_control.unit({} if found is None else {remote_control.SERVICE: found.value})
-
-
 async def _paused(
     ctx: Context,
     host: fleet.Host,
@@ -1172,7 +1237,7 @@ async def _paused(
     stopping, the pause is waited for RESUMED seconds more; where what it stopped is not known, paused says why."""
     import asyncio
 
-    service = _service(host)
+    service = release.service_of(host)
     pause = ["/bin/sh", "-c", PAUSE_UNITS, "pause", UNITS, service]
     work = asyncio.ensure_future(_as_root(ctx, reached, pause, env, password))
     try:
@@ -1205,7 +1270,17 @@ def _stopped_units(ran: runner.Result | remote.NotRun, service: str) -> list[str
     return [unit for unit in ran.lines if unit in (f"{service}.path", f"{service}.service")]
 
 
-def _saved_line(saved: Saved) -> str:
+def sealed_line(made: Sealed) -> str:
+    """The sessions line of a save sealed at a controller, in its words."""
+    memory = f", with the auto memory of {made.memory} project(s)," if made.memory else ""
+    return (
+        f"Claude Code sessions: {made.sessions} saved ({made.started} started there, {made.continued} continued"
+        f" there){memory} and sealed on the controller as save {made.name}, for the computer that holds its key to"
+        " collect."
+    )
+
+
+def saved_line(saved: Saved) -> str:
     """The sessions line of a save that held, in its words."""
     projects = f"the auto memory of {len(saved.memory)} project(s)"
     if not saved.sessions:

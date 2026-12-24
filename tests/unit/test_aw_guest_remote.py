@@ -9,16 +9,23 @@ of the test's where a machine's root has put another program in its place.
   parse ended within the call's time; a verb out of its time ended with its tree on the machine and the lines it sent
   before kept; nothing said within its time, and an address no machine has, not reached; a value with a control
   character, a key too, made one plain line; NaN, Infinity, a number past a float and a nesting past the bound refused;
-  a machine whose python3 does not run the bootstrap refused; what a shell prints at login before the bootstrap's line
-  dropped, and the answer read whole.
+  a machine whose python3 does not run the bootstrap refused; one older than the helper's floor said as not run,
+  naming the floor and its version, by the probe's reader and a module's verb alike, the version said only as whole
+  numbers in bounds (a table of what a machine may send, in-process); what a shell prints at login before the
+  bootstrap's line dropped, and the answer read whole.
 - The invariant with a test of its own: no word of the verb's, nothing it is asked, nothing of its standard input and
   no password is ever on the argument list of the ssh child, and none of them is in any file of the machine's.
 - sudo, by N-23 section 13, point 5: -n first; a sudo that asks nothing never receives the password and its source is
   never asked; one that asks, in sudo's words or sudo-rs's, is sent it once, with -S, its line alone and the script
   only once the program runs; a wrong one costs one attempt and is sent to the machine no more in the run, which says so
   once, however its session ended (by itself, by the call's time, with none to say anything in) and however many calls
-  were under way side by side; a refusal for another reason sends none; a sudo password is a Secret, given as the
-  run's Password, and a Secret never follows the helper as the verb's input; and a password a machine says back - on
+  were under way side by side; where sudo asks again (sudo's "Sorry, try again.", sudo-rs's words: a table of lines,
+  in-process), its process, named by its shell's line and never by a line a login printed, is ended there by SIGKILL,
+  one failure counted where PAM counts them and the call ended at once (card J22), and where it says other words the
+  session ends by the call's time, two counted (a real Ubuntu 24.04 sudo under pam_faillock's deny=3, in a container
+  where docker has its image: two wrong runs leave it unlocked, a third locks it); a refusal for another reason sends
+  none; a sudo password is a Secret, given as the run's Password, and a Secret never follows the helper as the verb's
+  input; and a password a machine says back - on
   its standard error as it read it, in JSON's escapes, as a C string and a shell's printf %q, cut by the bound five
   bytes in; as a string, escaped, a key or a number - is in no field of the outcome, of the states' record, or of the
   job's folder, a password with a quote, a control character or a space at its end too.
@@ -36,26 +43,30 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from aw_kit import environment, searched_for
-from aw_machine import Machine, filed, left, machine, ssh_stand_in, target, unbounded
+from aw_machine import Machine, filed, known_hosts, left, machine, ssh_stand_in, target, unbounded
 from harness import REPO, _executable, _text
 from test_status_vms import CASES, EDITORS
 
 from claude_vm import text
+from claude_vm.cli import status_inputs
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, remote, states
 from claude_vm.runs import job as jobs
 from claude_vm.secret import MARK, Secret, struck_end
 from claude_vm.ssh import runner
-from claude_vm.status import found, reach
+from claude_vm.status import found, model, reach
 
 # The bootstrap's first line, as a machine prints it.
 STARTED = bundle.STARTED
@@ -130,6 +141,33 @@ with open(os.path.join(sys.argv[1], "sent.log"), "a") as out:
     out.write("sent\n")
 time.sleep(60)
 """
+# A sudo whose sudoers sets another badpass_message: under -S, a wrong line read is followed by that message and the
+# next line, each failure kept in failed.log as the machine's stand-in sudo keeps them (an input that ended counted
+# too), then sudo's own count of them.
+OWN_WORDS_SUDO = r"""
+import os, sys
+if "-n" in sys.argv[2:]:
+    sys.stderr.write("sudo: a password is required\n")
+    sys.exit(1)
+def line():
+    got, byte = b"", b""
+    while (byte := os.read(0, 1)) not in (b"", b"\n"):
+        got += byte
+    return got if byte else None
+def failed(why):
+    with open(os.path.join(sys.argv[1], "failed.log"), "a") as out:
+        out.write(why + "\n")
+line()
+failed("wrong")
+sys.stderr.write("That is not it.\n")
+sys.stderr.flush()
+if line() is None:
+    failed("ended")
+sys.stderr.write("sudo: 1 incorrect password attempt\n")
+sys.exit(1)
+"""
+# A process no machine runs, which a line a login prints may name in place of sudo's.
+NO_PROCESS = 2147483646
 # A sudo that, under -S, reads the password's line, waits, and says whether anything was already there after it; then
 # the bootstrap's line, and it keeps what follows, which a program would read. Every other call the machine's own.
 PEEKING_SUDO = f"""
@@ -449,12 +487,79 @@ def test_a_python3_that_does_not_run_the_bootstrap_is_refused(tmp_path, engine_g
     assert isinstance(answer, remote.NotRun) and not answer.sudo and "no-such-python" in answer.said, answer
 
 
+FLOOR_SAID = "its Python is 3.9.6, older than the helper's floor, Python 3.10"
+FLOOR_ALONE = "its Python is older than the helper's floor, Python 3.10"
+OLDER = """import builtins, sys
+sys.version_info = (3, 9, 6, "final", 0)
+parse = builtins.compile
+
+
+def compile(source, name, *rest, **named):
+    if name != "<helper>":
+        raise SyntaxError(name + ": a source of Python 3.10's, parsed by a 3.9")
+    return parse(source, name, *rest, **named)
+
+
+builtins.compile = compile
+exec(sys.argv[1])
+"""
+
+
+@pytest.mark.parametrize(
+    ("status", "sent", "said"),
+    [
+        (3, [{"python": [3, 9, 6]}], FLOOR_SAID),
+        (3, [{"python": [3, 0, 0]}], "its Python is 3.0.0, older than the helper's floor, Python 3.10"),
+        (3, [{"python": [3, 9, 999]}], "its Python is 3.9.999, older than the helper's floor, Python 3.10"),
+        (3, [{"python": [3, 9, 1000]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, -1]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, True]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, 6.0]}], FLOOR_ALONE),
+        (3, [{"python": ["3", 9, 6]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, 6, 0]}], FLOOR_ALONE),
+        (3, [{"python": "3.9.6"}], FLOOR_ALONE),
+        (3, [{"python": [3, 10, 0]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, "6\nmore"]}], FLOOR_ALONE),
+        (2, [{"python": [3, 9, 6]}], None),
+        (0, [{"python": [3, 9, 6]}], None),
+        (3, [{"python": [3, 9, 6], "more": 1}], None),
+        (3, [{"python": [3, 9, 6]}, {"python": [3, 9, 6]}], None),
+        (3, [[3, 9, 6]], None),
+        (3, [], None),
+    ],
+)
+def test_the_floor_s_refusal_is_not_run_naming_the_floor_and_a_version_of_whole_numbers_alone(status, sent, said):
+    result = runner.Done(status, (STARTED, *(json.dumps(line) for line in sent)), "")
+    outcome = remote._outcome(result, runner.LIMITS, True, time.monotonic() + 60)
+    assert outcome == (remote.Answer(status, tuple(sent), "") if said is None else remote.NotRun(said, sudo=False))
+
+
+def test_a_python3_below_the_floor_is_said_by_helper_before_any_source_is_compiled(tmp_path, engine_guard, job):
+    alpha = _reached(tmp_path, engine_guard)
+    (alpha.bin / "python3").unlink()
+    # A 3.9 as the helper meets one: its version, and its parser refusing a source of 3.10's, which compile stands for
+    # here, so that a refusal after the sources are compiled is never reached (review 337, Later 3).
+    older = alpha.directory / "older.py"
+    older.write_text(OLDER)
+    _executable(alpha.bin / "python3", f'#!/bin/sh\nexec "{sys.executable}" -I -B "{older}" "$4"\n')
+    # The probe, as deploy and status read the states, the root's part left out.
+    ask = {key: value for key, value in _asked(alpha).items() if key not in states.AS_ROOT}
+    common = {"env": dict(os.environ), "python": "python3", "become_exe": "sudo"}
+    assert asyncio.run(states.document(job, target(alpha), ask, **common)) == {"failed": True, "msg": FLOOR_SAID}
+    # A verb of today's modules, as the handoff runs it, its input past a pipe's buffer left unread.
+    answer = _helper(job, alpha, "claude_sessions_info", asked={"path": "/nonexistent"}, stdin=b"x" * 262144)
+    assert answer == remote.NotRun(FLOOR_SAID, sudo=False), answer
+
+
 def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_guard, job) -> None:
     alpha = _reached(tmp_path, engine_guard)
     answer = _helper(job, alpha, "nosuch", stdin=b"\nnever said = (\n")
     verbs = (
-        "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
-        " git_checkouts_info, git_sync_apply, git_sync_info, present, probe"
+        "base-read, claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, "
+        "export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
+        "keylines-files, keylines-list, keylines-remove, marker-read, marker-remove, marker-write, present, probe, "
+        "signin-complete, signin-end, signin-start, signin-watch"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "nosuch": the verbs are {verbs}'), answer
 
@@ -531,8 +636,10 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
         password=remote.Password(lambda: Secret(RIGHT)),
     )
     verbs = (
-        "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
-        " git_checkouts_info, git_sync_apply, git_sync_info, present, probe"
+        "base-read, claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, "
+        "export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
+        "keylines-files, keylines-list, keylines-remove, marker-read, marker-remove, marker-write, present, probe, "
+        "signin-complete, signin-end, signin-start, signin-watch"
     )
     assert answer == remote.Answer(2, (), f'helper: no verb "canary-verb": the verbs are {verbs}'), answer
     # Two connections: sudo -n, refused for want of the password, then -S with it.
@@ -598,32 +705,162 @@ def test_a_sudo_that_asks_is_sent_the_password_once_after_its_refusal(tmp_path, 
     ]
 
 
-def test_a_wrong_password_costs_one_attempt_and_is_sent_to_no_machine_again_in_the_run(tmp_path, engine_guard, job):
+def test_a_wrong_password_costs_one_failure_ends_the_call_at_once_and_is_sent_to_no_machine_again(
+    tmp_path, engine_guard, job
+):
+    # Card J22, X77's point 5: sudo says "Sorry, try again." and reads its input again, a second failure where PAM
+    # counts them however that read ends (its end, SIGTERM, SIGHUP, SIGINT), and the call held it for the time to say
+    # anything, 20 s. A login's line naming another process is never the one ended.
     root = tmp_path / "machines"
     alpha, beta = (machine(root, name, **CASES["ready"], sudo_password=RIGHT) for name in ("alpha", "beta"))
     for made in (alpha, beta):
         filed(made)
     engine_guard.first_on_path(ssh_stand_in(root, [alpha, beta]))
+    (alpha.home / ".bashrc").write_text(f'echo "{remote.PROCESS} {NO_PROCESS}"\n')
     asked: list[int] = []
     password = remote.Password(lambda: asked.append(1) or Secret(WRONG))
-    # sudo is given the time to say anything to run the program with it: 3 s here.
-    limits = runner.Limits(silent=3)
-    answer = _helper(job, alpha, asked={}, as_root=True, password=password, limits=limits)
-    assert isinstance(answer, remote.NotRun) and answer.sudo, answer
-    assert answer.said.endswith(f"sudo: 1 incorrect password attempt - {remote.NOT_TAKEN}"), answer
-    # One -S, one attempt: the password's line alone, and nothing more until the program runs, which it never did.
+    began = time.monotonic()
+    answer = _helper(job, alpha, asked={}, as_root=True, password=password)
+    took = time.monotonic() - began
+    assert answer == remote.NotRun(f"Sorry, try again. - {remote.NOT_TAKEN}", sudo=True), answer
     assert asked == [1] and password.refused
-    assert alpha.sudo_calls() == [
-        {"n": True, "S": False, "read": 0, "outcome": "refused: a password is required"},
-        {"n": False, "S": True, "read": 1, "outcome": "refused: no password"},
-    ]
+    # One failure, and the call ended at sudo's asking again, its process ended by SIGKILL before it logged an end of
+    # its own, from a connection of the account's own.
+    assert alpha.failures() == ["wrong"] and took < runner.LIMITS.silent / 2, (alpha.failures(), took)
+    assert alpha.sudo_calls() == [{"n": True, "S": False, "read": 0, "outcome": "refused: a password is required"}]
+    lines = [unbounded(call["argv"][-1]) for call in alpha.calls()]
+    assert len(lines) == 3 and " -S " in lines[1] and lines[2].startswith("/bin/sh -c 'kill -s KILL "), lines
+    assert not lines[2].endswith(str(NO_PROCESS)), lines
     # Said once: the run's next calls, on the machine and on another, take sudo -n's refusal and send nothing.
     for made in (alpha, beta):
-        again = _helper(job, made, asked={}, as_root=True, password=password, limits=limits)
+        again = _helper(job, made, asked={}, as_root=True, password=password)
         assert again == remote.NotRun("sudo: a password is required", sudo=True, asked=True), again
-    assert asked == [1] and [entry["S"] for entry in alpha.sudo_calls()] == [False, True, False]
+    assert asked == [1] and [entry["S"] for entry in alpha.sudo_calls()] == [False, False]
     assert beta.sudo_calls() == [{"n": True, "S": False, "read": 0, "outcome": "refused: a password is required"}]
-    assert [len(made.calls()) for made in (alpha, beta)] == [3, 1]
+    assert [len(made.calls()) for made in (alpha, beta)] == [4, 1] and alpha.failures() == ["wrong"]
+
+
+@pytest.mark.parametrize(
+    ("line", "again"),
+    [
+        ("Sorry, try again.", True),
+        ("sudo: Authentication failed, try again.", True),
+        ("sudo-rs: Authentication failed, try again.", True),
+        ("sudo: 1 incorrect password attempt", False),
+        ("sudo: no password was provided", False),
+        ("sudo: PAM error: Permission denied", False),
+        ("We trust you have received the usual lecture from the local System", False),
+        ("Sorry, try again. Or not.", False),
+    ],
+)
+def test_sudo_s_asking_again_is_its_own_line_alone(line, again) -> None:
+    # The lines sudo 1.9.15 and sudo-rs 0.2.13 said on Ubuntu 24.04 and 26.04 (card J22's probe): only a line that asks
+    # again ends sudo, never its lecture before the first read or a refusal that ends it by itself. Each as the session
+    # reads sudo's standard error (review 559's L2), with its newline.
+
+    async def said():
+        yield f"{line}\n"
+
+    assert asyncio.run(remote._asked_again(said())) is again
+
+
+def test_a_sudo_the_kill_did_not_end_is_said_to_have_counted_a_second_failure(
+    tmp_path, engine_guard, job, monkeypatch
+) -> None:
+    # Review 559's L1: where the kill does not say it ended sudo (its connection failed or was slow, or sudo kept the
+    # account from signalling it), sudo reads its input's end, a second failure, which the outcome says, sudo's words
+    # after its asking again kept; through the helper and through run_as_root alike.
+    alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
+    monkeypatch.setattr(remote, "KILL", "exit 1")
+    password = remote.Password(lambda: Secret(WRONG))
+    answer = _helper(job, alpha, asked={}, as_root=True, password=password)
+    assert isinstance(answer, remote.NotRun) and answer.sudo and password.refused, answer
+    ended = "sudo: no password was provided sudo: 1 incorrect password attempt"
+    told = f"{ended} - {remote.NOT_ENDED} - {remote.NOT_TAKEN}"
+    assert answer.said == f"Sorry, try again. {told}" and alpha.failures() == ["wrong", "ended"], answer
+    password = remote.Password(lambda: Secret(WRONG))
+    limits = runner.Limits(seconds=60)
+    environ = dict(os.environ)
+    given = {"password": password, "become_exe": "sudo"}
+    ran = asyncio.run(remote.run_as_root(job, target(alpha), ("true",), None, limits, environ, **given))
+    assert ran == remote.NotRun(f"Sorry, try again. {told}", sudo=True), ran
+    assert alpha.failures() == ["wrong", "ended", "wrong", "ended"]
+
+
+def _status_how(tmp_path: Path, made: Machine) -> dict:
+    """How aw status reaches made, as cli/status_inputs.py's reach has it for a VM: its Python and sudo by their paths,
+    which the stand-in ssh runs as made's own, made's key checked strictly under its identity."""
+    held = f"-o UserKnownHostsFile={known_hosts(made)} -o HostKeyAlias={made.identity}"
+    return {
+        "user": made.account,
+        "port": "",
+        "key": "",
+        "host": made.address,
+        "python": status_inputs.PYTHON,
+        "become": True,
+        "become_exe": status_inputs.BECOME_EXE,
+        "ssh_executable": "ssh",
+        "ssh_args": f"{status_inputs.OWN_SSH} {held}",
+        "control_dir": str(tmp_path / "cp"),
+    }
+
+
+def test_status_sends_the_password_alone_and_a_wrong_one_costs_one_failure_said_on_the_row(
+    tmp_path, engine_guard, monkeypatch
+) -> None:
+    # Card J22a: aw status sent the password and the probe's script on one input, so sudo read the script's first lines
+    # as attempts 2 and 3, three failures a status. Now the password's line alone, the script once Python says it runs,
+    # and sudo ended at its asking again: one failure, the user's reads made, root's said refused on the row, its words
+    # whole after the row's cut (review 578's 2). A login's line naming another process is never the one ended, and
+    # one that holds sudo's words is not its asking again (review 578's 3).
+    alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
+    (alpha.home / ".bashrc").write_text(f'echo "{remote.PROCESS} {NO_PROCESS}"\necho "Sorry, try again. Or not." >&2\n')
+    how, asked = _status_how(tmp_path, alpha), _asked(alpha)
+
+    def row(read: dict) -> dict:
+        return model.status_clean(found.ssh_found(read, _settings(alpha), "alpha", "", ["sign-ins"], False))
+
+    read = reach.read(how, asked, lambda _: None, lambda: WRONG)
+    said = f"sudo refused the password ({reach.NOT_TAKEN}): Sorry, try again."
+    assert read["root"] == {"failed": True, "msg": said} and row(read)["unread"]["tailscale"] == said, read
+    assert row(read)["claude"]["login_stored"] is True and alpha.failures() == ["wrong"], read
+    lines = [unbounded(call["argv"][-1]) for call in alpha.calls()]
+    assert len(lines) == 4 and " -S " in lines[1] and lines[2].startswith("/bin/sh -c 'kill -s KILL "), lines
+    assert not lines[2].endswith(f" {NO_PROCESS}") and re.search(r" [1-9][0-9]*$", lines[2]), lines
+    # A kill that did not end it: sudo read its input's end, a second failure, said so before sudo's words.
+    monkeypatch.setattr(remote, "KILL", "exit 1")
+    read = reach.read(how, asked, lambda _: None, lambda: WRONG)
+    shown = row(read)["unread"]["tailscale"]
+    assert shown.startswith(f"sudo refused the password ({reach.NOT_TAKEN}; {reach.NOT_ENDED}): Sorry"), shown
+    assert alpha.failures() == ["wrong", "wrong", "ended"]
+    # The right one: root's reads made, sudo -S given one line.
+    read = reach.read(how, asked, lambda _: None, lambda: RIGHT)
+    assert not read["root"].get("failed") and row(read)["tailscale"] is not None, read
+    assert alpha.sudo_calls()[-1] == {"n": False, "S": True, "read": 1, "outcome": "ran"} and len(alpha.failures()) == 3
+
+
+@pytest.mark.parametrize("canary", CANARIES, ids=["digits", "past ascii", "quote", "control", "trailing"])
+def test_the_password_a_machine_says_back_is_on_no_row_of_status_s(tmp_path, engine_guard, canary) -> None:
+    # Review 578's 1: the row says what sudo said under -S, each form of the password struck, and an end that begins
+    # one where its words came to status's bound (ERRORS_KEPT), five bytes into the line it read.
+    alpha = _reached(tmp_path, engine_guard)
+    how, asked = _status_how(tmp_path, alpha), _asked(alpha)
+    reads = []
+    for mode in ("refuses", "cut"):
+        _sudo(alpha, ECHOING_SUDO, MODE=mode, CUT=str(reach.ERRORS_KEPT))
+        reads.append(reach.read(how, asked, lambda _: None, lambda: canary))
+    forms = _forms_of(canary)
+    assert [said for said in _strings(reads) if any(form in said for form in forms)] == []
+    refuses, cut = (read["root"]["msg"] for read in reads)
+    assert refuses == f"sudo refused the password ({reach.NOT_TAKEN}): {_said_back(canary)}", refuses
+    assert cut == f"sudo refused the password ({reach.NOT_TAKEN}): {'x' * (reach.ERRORS_KEPT - 5)}{MARK}", cut[:80]
+
+
+def test_the_shell_s_line_names_sudo_s_process_by_its_number_alone() -> None:
+    process = remote.PROCESS_LINE.fullmatch(f"{remote.PROCESS} 4242")
+    assert process is not None and process[1] == "4242"
+    for line in (f"{remote.PROCESS} 0", f"{remote.PROCESS} 42 and more", f"{remote.PROCESS} -1", remote.PROCESS):
+        assert remote.PROCESS_LINE.fullmatch(line) is None, line
 
 
 def test_the_password_s_line_goes_alone_and_the_script_only_once_the_program_runs(tmp_path, engine_guard, job) -> None:
@@ -717,7 +954,7 @@ def test_an_end_a_cut_left_partway_through_the_password_is_struck_and_no_other_e
     with pytest.raises(TypeError):
         struck_end("x", ["canary-pw"])
     # The helper strikes such an end only where what was said came near its bound, which a cut leaves it at.
-    forms = remote._forms(Secret("canary-pw"))
+    forms = remote.forms_of(Secret("canary-pw"))
     near, far = (runner.Done(1, (), "x" * size + "cana") for size in (4096 - remote.CUT_NEAR, 100))
     assert remote._struck(near, forms, 4096).said == "x" * (4096 - remote.CUT_NEAR) + MARK
     assert remote._struck(far, forms, 4096).said == "x" * 100 + "cana"
@@ -729,13 +966,16 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
     alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
     limits = runner.Limits(seconds=6, silent=None)
     password = remote.Password(lambda: Secret(WRONG))
+    # A sudo that says other words than "Sorry, try again.": its standard input closed REFUSAL_GRACE before the call's
+    # end, it read its end and said its own refusal in time, two failures counted.
+    _sudo(alpha, OWN_WORDS_SUDO)
     began = time.monotonic()
     answer = _helper(job, alpha, asked={}, as_root=True, password=password, limits=limits)
     took = time.monotonic() - began
-    # Its standard input closed REFUSAL_GRACE before the call's end: sudo read its end and said its own refusal in time.
-    assert isinstance(answer, remote.NotRun) and answer.sudo, answer
-    assert answer.said.endswith(f"sudo: 1 incorrect password attempt - {remote.NOT_TAKEN}"), answer
-    assert password.refused and took < 6, took
+    assert answer == remote.NotRun(
+        f"That is not it. sudo: 1 incorrect password attempt - {remote.NOT_TAKEN}", sudo=True
+    ), answer
+    assert password.refused and took < 6 and alpha.failures() == ["wrong", "ended"], (took, alpha.failures())
     # A sudo that never ends once it has the line: the session ends by the call's time, and is marked all the same.
     _sudo(alpha, HANGING_SUDO)
     hanging = remote.Password(lambda: Secret(WRONG))
@@ -748,7 +988,8 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
     for given in (password, password, hanging, hanging):
         again = _helper(job, alpha, asked={}, as_root=True, password=given, limits=limits)
         assert again == remote.NotRun("sudo: a password is required", sudo=True, asked=True), again
-    assert [entry["S"] for entry in alpha.sudo_calls()] == [False, True]
+    sent = [call for call in alpha.calls() if " -S " in unbounded(call["argv"][-1])]
+    assert len(sent) == 2, alpha.calls()
     assert _text(alpha.directory / "sent.log") == "sent\n"
 
 
@@ -789,10 +1030,11 @@ def test_calls_side_by_side_send_a_wrong_password_once_in_all(tmp_path, engine_g
     password = remote.Password(lambda: asked.append(1) or Secret(WRONG))
     outcomes = _side_by_side(job, [alpha, alpha, alpha, alpha, beta, beta], password, runner.Limits(silent=3))
     assert asked == [1] and password.refused
+    # One -S in all, ended at sudo's asking again: one failure, on one machine.
     sent = [entry for made in (alpha, beta) for entry in made.sudo_calls() if entry["S"]]
-    assert sent == [{"n": False, "S": True, "read": 1, "outcome": "refused: no password"}], sent
+    assert sent == [] and alpha.failures() + beta.failures() == ["wrong"], (sent, alpha.failures(), beta.failures())
     said = [outcome for outcome in outcomes if remote.NOT_TAKEN in repr(outcome)]
-    assert len(said) == 1 and said[0].said.endswith(f"1 incorrect password attempt - {remote.NOT_TAKEN}"), outcomes
+    assert said == [remote.NotRun(f"Sorry, try again. - {remote.NOT_TAKEN}", sudo=True)], outcomes
     assert [outcome for outcome in outcomes if outcome not in said] == [
         remote.NotRun("sudo: a password is required", sudo=True, asked=True)
     ] * 5
@@ -1048,6 +1290,188 @@ def test_the_parts_are_the_probe_s(tmp_path, engine_guard, job) -> None:
     assert alpha.calls() == []
 
 
+# ---------------------------------------------------------------- the installed helper (card F9) ----
+
+
+def _installed(made: Machine, content: str | None = None) -> remote.Installed:
+    """made's helper installed as configure installs it, content or this release's, in a folder of made's own; the
+    test's account standing for root, whose alone the file and every folder above it are, as on a machine."""
+    folder = made.directory / "installed"
+    folder.mkdir()
+    folder.chmod(0o755)
+    for above in (up for up in folder.parents if up.stat().st_uid == os.getuid() and up.stat().st_mode & 0o022):
+        above.chmod(above.stat().st_mode & ~0o022)
+    helper = folder / "helper"
+    if content is not None:
+        helper.write_text(content)
+        helper.chmod(0o755)
+    return remote.Installed(str(helper), owner=os.getuid())
+
+
+def _ran_installed(made: Machine) -> list[bool | None]:
+    """Whether each call on made ran its installed helper, None for the installed helper's read."""
+    path = str(made.directory / "installed" / "helper")
+    found: list[bool | None] = []
+    for call in made.calls():
+        line = unbounded(call["argv"][-1])
+        found.append(None if remote.READ_INSTALLED[:20] in line else path in line)
+    return found
+
+
+def test_a_read_of_the_states_on_a_configured_machine_runs_its_installed_helper_asked_for_once_a_run(
+    tmp_path, engine_guard, job
+) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    installed = _installed(alpha, bundle.installed())
+    parts = frozenset({"system", "claude", "github", "work"})
+
+    def read(**given: object) -> dict:
+        given = {"python": "python3", **given}
+        at, env = target(alpha), dict(os.environ)
+        return asyncio.run(states.read(job, at, parts, settings=_settings(alpha), name="alpha", env=env, **given))
+
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    records = [read(installed=installed), read(installed=installed)]
+    # The installed form's read is the sent form's, through sudo too.
+    root = _helper(job, alpha, as_root=True, asked=_asked(alpha), installed=installed)
+    assert records == [read()] * 2
+    assert isinstance(root, remote.Answer) and root.status == 0 and set(root.lines[-1]) == {"user", "root"}, root
+    assert _ran_installed(alpha) == [None, True, True, True, False]
+    assert [entry["n"] for entry in alpha.sudo_calls()] == [True] and heard == []
+
+
+@pytest.mark.parametrize("found", ["older", "missing", "open"])
+def test_a_helper_not_this_release_s_or_not_root_s_alone_is_not_run_and_an_event_says_why(
+    tmp_path, engine_guard, job, found
+) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    content = {"older": bundle.installed() + "# older\n", "missing": None, "open": bundle.installed()}[found]
+    installed = _installed(alpha, content)
+    if found == "open":
+        Path(installed.path).parent.chmod(0o775)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    answer = _helper(job, alpha, asked=_asked(alpha), installed=installed)
+    assert isinstance(answer, remote.Answer) and answer.status == 0 and set(answer.lines[-1]) == {"user", "root"}
+    assert _ran_installed(alpha) == [None, False]
+    why = {
+        "older": "is not this release's",
+        "missing": "is not there",
+        "open": "is not a file root alone may change, in a folder root alone may change",
+    }[found]
+    said = f"the helper installed at {installed.path} {why}: it is sent on standard input"
+    assert [(event.kind, event.machine, event.text, event.data) for event in heard] == [
+        ("step", alpha.identity, said, {"helper": "sent"})
+    ]
+
+
+def test_calls_side_by_side_read_it_once_and_each_runs_it_in_its_time_and_through_sudo_s_password(
+    tmp_path, engine_guard, job, monkeypatch
+) -> None:
+    alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
+    path = _installed(alpha, bundle.installed()).path
+    later = [0.0]
+    clock = time.monotonic
+    monkeypatch.setattr(remote, "time", types.SimpleNamespace(monotonic=lambda: clock() + later[0]))
+
+    class Slow(remote.Installed):
+        async def _read(self, *args) -> bool:
+            found = await super()._read(*args)
+            later[0] += 5
+            return found
+
+    given: list[tuple[bool | None, float]] = []
+    run = runner.run
+
+    async def timed(*args, **kwargs) -> runner.Result:
+        given.append((None if remote.READ_INSTALLED in args[2] else path in args[2], args[4].seconds))
+        return await run(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "run", timed)
+    installed = Slow(path, owner=os.getuid())
+    common = {"as_root": False, "python": "python3", "become_exe": "sudo", "env": dict(os.environ)}
+    common["installed"] = installed
+
+    async def side_by_side() -> list[remote.Outcome]:
+        calls = (remote.helper(job, target(alpha), "probe", asked=_asked(alpha), **common) for _ in range(3))
+        return list(await asyncio.gather(*calls))
+
+    answers = asyncio.run(side_by_side())
+    password = remote.Password(lambda: Secret(RIGHT))
+    root = _helper(job, alpha, as_root=True, asked=_asked(alpha), password=password, installed=installed)
+    for answer in (*answers, root):
+        assert isinstance(answer, remote.Answer) and answer.status == 0, answer
+    assert _ran_installed(alpha) == [None, True, True, True, True, True]
+    assert [(entry["n"], entry["S"]) for entry in alpha.sudo_calls()] == [(True, False), (False, True)]
+    # Read once, taking 5 s of the clock: each call side by side then given its time less the read's.
+    seconds = runner.Limits().seconds
+    assert [ran for ran, _ in given] == [None, True, True, True, True]
+    assert given[0][1] == seconds and all(left <= seconds - 5 for _, left in given[1:4]), given
+
+
+def test_the_installed_helper_s_read_says_its_digest_only_of_a_file_and_folder_root_alone_may_change(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    folder = tmp_path / "installed"
+    folder.mkdir()
+    folder.chmod(0o755)
+    helper = folder / "helper"
+    helper.write_bytes(b"held\n")
+    me = os.getuid()
+
+    def read(path: Path, owner: int = me) -> str:
+        monkeypatch.setattr(sys, "argv", ["-c", str(path), str(owner)])
+        exec(remote.READ_INSTALLED, {})
+        return capsys.readouterr().out
+
+    for mode in (0o755, 0o700, 0o555):
+        helper.chmod(mode)
+        assert read(helper) == hashlib.sha256(b"held\n").hexdigest() + "\n", oct(mode)
+    assert read(helper, me + 1) == "not held\n"
+    helper.chmod(0o775)
+    assert read(helper) == "not held\n"
+    helper.chmod(0o757)
+    assert read(helper) == "not held\n"
+    helper.chmod(0o755)
+    folder.chmod(0o775)
+    assert read(helper) == "not held\n"
+    folder.chmod(0o755)
+    (folder / "link").symlink_to(helper)
+    assert read(folder / "link") == "not held\n"
+    (folder / "inner").mkdir(mode=0o755)
+    assert read(folder / "inner") == "not held\n"
+    assert read(folder / "gone") == "missing\n"
+    # Every folder above, up to /, root's alone too, each by lstat: open to all but under the sticky bit, it is not.
+    above = tmp_path / "above"
+    (above / "installed").mkdir(parents=True)
+    (above / "installed").chmod(0o755)
+    (above / "installed" / "helper").write_bytes(b"held\n")
+    (above / "installed" / "helper").chmod(0o755)
+    above.chmod(0o777)
+    assert read(above / "installed" / "helper") == "not held\n"
+    above.chmod(0o1777)
+    assert read(above / "installed" / "helper") == hashlib.sha256(b"held\n").hexdigest() + "\n"
+    above.chmod(0o755)
+    (tmp_path / "linked").symlink_to(folder)
+    (tmp_path / "via").symlink_to(tmp_path)
+    assert read(tmp_path / "linked" / "helper") == "not held\n"
+    assert read(tmp_path / "via" / "installed" / "helper") == "not held\n"
+    digest = hashlib.sha256(b"held\n").hexdigest()
+    rows = [
+        (runner.Done(0, (digest,), ""), ""),
+        (runner.Done(0, (f"{digest}\n",), ""), ""),
+        (runner.Done(0, ("0" * 64,), ""), "is not this release's"),
+        (runner.Done(0, ("missing",), ""), "is not there"),
+        (runner.Done(0, ("not held",), ""), "is not a file root alone may change, in a folder root alone may change"),
+        (runner.Done(0, (digest.upper(),), ""), "could not be read"),
+        (runner.Done(0, (digest, digest), ""), "could not be read"),
+        (runner.Done(1, (digest,), "Traceback"), "could not be read"),
+        (runner.Unreachable("gone", ()), "could not be read"),
+    ]
+    assert [remote.unusable(result, digest) for result, _ in rows] == [why for _, why in rows]
+
+
 # A layer-2 step, in a Python of its own: is Claude signed in on the machine? What it found, and what of Ansible it
 # loaded.
 LAYER_2 = """
@@ -1107,3 +1531,125 @@ def test_a_layer_2_step_asks_whether_claude_is_signed_in_with_no_ansible_loaded(
     assert (ran.returncode, ran.stderr) == (0, ""), ran.stderr[-3000:]
     assert json.loads(ran.stdout) == {"signed_in": CASES[name]["login"], "ansible": []}
     assert [call["outcome"] for call in alpha.calls()] == ["ran"] and alpha.sudo_calls() == []
+
+
+# ---------------------------------------------------------------- a real sudo's failures, counted ----
+
+# Ubuntu 24.04 with sudo 1.9 and pam_faillock, pinned; pulled on a lane, the test skipped where it is not.
+FAILLOCK_IMAGE = (
+    "geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14"
+)
+FAILLOCK_ACCOUNT = "owner"
+# The account, its password and its sudo, and X77's PAM stack: deny=3, the tally kept for unlock_time.
+FAILLOCK_SETUP = rf"""
+set -e
+useradd -m -s /bin/bash {FAILLOCK_ACCOUNT}
+echo '{FAILLOCK_ACCOUNT}:{RIGHT}' | chpasswd
+echo '{FAILLOCK_ACCOUNT} ALL=(ALL) ALL' > /etc/sudoers.d/{FAILLOCK_ACCOUNT}
+chmod 440 /etc/sudoers.d/{FAILLOCK_ACCOUNT}
+cat > /etc/pam.d/common-auth <<'PAM'
+auth required pam_faillock.so preauth deny=3 unlock_time=600
+auth [success=1 default=ignore] pam_unix.so nullok
+auth [default=die] pam_faillock.so authfail deny=3 unlock_time=600
+auth sufficient pam_faillock.so authsucc deny=3 unlock_time=600
+auth requisite pam_deny.so
+auth required pam_permit.so
+PAM
+sed -i '1i account required pam_faillock.so' /etc/pam.d/common-account
+"""
+# The container's own end, where a worker killed before the fixture's own (review 559's L5) never removes it.
+FAILLOCK_SECONDS = 600
+
+
+@pytest.fixture
+def faillocked(tmp_path, engine_guard) -> Iterator[tuple[runner.Target, Path, str]]:
+    """A container of FAILLOCK_IMAGE, set up by FAILLOCK_SETUP, with no network, removed after the test, and by itself
+    after FAILLOCK_SECONDS where nothing removed it; and a Target whose ssh, first on this test's PATH, runs the command
+    it is given in it as FAILLOCK_ACCOUNT; docker; its name."""
+    docker = shutil.which("docker")
+    inspected = [docker or "docker", "image", "inspect", FAILLOCK_IMAGE]
+    if not docker or subprocess.run(inspected, capture_output=True, timeout=60).returncode != 0:
+        pytest.skip(f"no docker with {FAILLOCK_IMAGE} pulled here (a Linux lane has it)")
+    name = f"aw-j22-faillock-{os.getpid()}-{time.monotonic_ns()}"
+    started = [docker, "run", "-d", "--rm", "--network", "none", "--name", name, "--entrypoint", "sleep"]
+    subprocess.run([*started, FAILLOCK_IMAGE, str(FAILLOCK_SECONDS)], check=True, capture_output=True, timeout=120)
+    try:
+        subprocess.run([docker, "exec", "-i", name, "sh"], input=FAILLOCK_SETUP.encode(), check=True, timeout=120)
+        folder = tmp_path / "ssh"
+        folder.mkdir()
+        # ssh's last word is the command it hands the account's shell.
+        given = f'exec {docker} exec -i -u {FAILLOCK_ACCOUNT} {name} sh -c "$command"'
+        _executable(folder / "ssh", f"#!/bin/sh\nfor word; do command=$word; done\n{given}\n")
+        engine_guard.first_on_path(folder)
+        at = runner.machine(runner.listed_identity("box"), "192.0.2.77", FAILLOCK_ACCOUNT, tmp_path / "cp")
+        yield _direct(at), Path(docker), name
+    finally:
+        subprocess.run([docker, "rm", "-f", name], capture_output=True, timeout=120)
+
+
+def test_a_real_sudo_under_deny_3_is_not_locked_by_two_wrong_runs_and_is_by_three(faillocked, job, tmp_path) -> None:
+    # Card J22: each run whose password sudo refuses costs pam_faillock one failure, not the two that sudo's asking
+    # again would cost, so deny=3 locks the account at a third wrong run, as it says, and never at a second. And J22a:
+    # each aw status whose password sudo refuses costs one, not the three its script's lines read as attempts cost.
+    at, docker, name = faillocked
+    how = {
+        "user": FAILLOCK_ACCOUNT,
+        "port": "",
+        "key": "",
+        "host": at.address,
+        "python": status_inputs.PYTHON,
+        "become": True,
+        "become_exe": status_inputs.BECOME_EXE,
+        "ssh_executable": "ssh",
+        "ssh_args": "",
+        "control_dir": str(tmp_path / "status-cp"),
+    }
+
+    def status(given: str) -> dict:
+        began = time.monotonic()
+        read = reach.read(how, {"user": FAILLOCK_ACCOUNT}, lambda _: None, lambda: given)
+        assert time.monotonic() - began < 30, read
+        return read
+
+    def tally() -> int:
+        said = subprocess.run(
+            [str(docker), "exec", name, "faillock", "--user", FAILLOCK_ACCOUNT], capture_output=True, text=True
+        )
+        return sum(1 for line in said.stdout.splitlines() if line.strip()[:4].isdigit())
+
+    def run(given: str) -> runner.Result | remote.NotRun:
+        password = remote.Password(lambda: Secret(given))
+        began = time.monotonic()
+        limits = runner.Limits(seconds=60)
+        ran = asyncio.run(remote.run_as_root(job, at, ("true",), None, limits, dict(os.environ), password=password))
+        assert time.monotonic() - began < 30, ran
+        return ran
+
+    def refused() -> None:
+        # sudo's own words first, where it has any (a host name it cannot resolve, with no network).
+        ran = run(WRONG)
+        assert isinstance(ran, remote.NotRun) and ran.sudo, ran
+        assert ran.said.endswith(f"Sorry, try again. - {remote.NOT_TAKEN}"), ran
+        counted.append(tally())
+
+    counted: list[int] = []
+    for _ in range(2):
+        refused()
+    right = run(RIGHT)
+    assert counted == [1, 2] and isinstance(right, runner.Done) and right.status == 0, (counted, right)
+    # Two wrong aw status runs after it: one each, the user's reads made, and the right one then reads as root.
+    for _ in range(2):
+        read = status(WRONG)
+        said = read["root"]["msg"]
+        assert read["root"]["failed"] and said.startswith(f"sudo refused the password ({reach.NOT_TAKEN}): "), read
+        assert said.endswith("Sorry, try again."), read
+        assert not read["user"].get("failed"), read
+        counted.append(tally())
+    read = status(RIGHT)
+    assert counted == [1, 2, 1, 2] and read["root"] == {} and not read["user"].get("failed"), (counted, read)
+    counted.clear()
+    # The right password's success cleared the tally; three wrong runs, and the right one is refused at the lock.
+    for _ in range(3):
+        refused()
+    locked = run(RIGHT)
+    assert counted == [1, 2, 3] and isinstance(locked, remote.NotRun) and locked.sudo, (counted, locked)

@@ -12,7 +12,7 @@ link's), target and digest, a glob matching nothing; a package dpkg does not hol
 runs the machine, none where it does not; npm's packages missing or at another version; the account; apt's lists past
 their age, its upgrades, a download left; cloud-init not done; every program it starts one of its ALLOWED reads, through
 the probe's run alone; and each file it carries is Python 3.10, run there. The decision: each reason the child runs, and
-none.
+none; and a machine machines.yml lists, converged once under its profile, found current (card J3).
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from claude_vm.secret import Secret
 NAME = "alpha"
 THIS_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7DesiredTestKeyDoNotUse0000000000000000000 person@computer"
 WANTED = "a" * 64
+CLOUD_WAIT = "configure_wait_for_cloud_init"
 READ = desired.Found({"common": {"paths": {}}}, ())
 
 
@@ -160,8 +161,17 @@ def test_the_version_is_every_file_layer_1_runs_and_nothing_beside(tmp_path, mon
     monkeypatch.setattr(desired, "_ansible", lambda: "ansible_core-0.0.dist-info")
     assert version(tmp_path) != desired.version()
     monkeypatch.undo()
-    for changed in ("roles/common/templates/sudoers.j2", "playbooks/system.yml", "lib/claude_vm/guest/ansible"):
-        copy = tmp_path / f"copy-{len(changed)}"
+    # The helper the play installs (card F9): its sources and the module that makes it.
+    assert set(bundle.installed_from()) <= set(desired.CODE)
+    for changed in (
+        "roles/common/templates/sudoers.j2",
+        "playbooks/system.yml",
+        "lib/claude_vm/guest/ansible",
+        "lib/claude_vm/guest/helper/main.py",
+        "lib/claude_vm/guest/helper/status_probe.py",
+        "lib/claude_vm/guest/bundle.py",
+    ):
+        copy = tmp_path / f"copy-{changed.replace('/', '-')}"
         _copy(copy)
         path = copy / changed
         if path.is_dir():
@@ -216,6 +226,8 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     assert "/var/lib/snapd/snaps/*.snap" in common["paths"]
     # Card F22's drop-in, and the folder whose being there has the play write it.
     assert {"/etc/cloud/cloud.cfg.d", "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg"} <= set(common["paths"])
+    # Card F9's helper and its folder, by the path the play installs it at.
+    assert {"/usr/local/lib/agent-warehouse", bundle.INSTALLED} <= set(common["paths"])
     assert "/usr/local/bin/uv" in tools["needs"] and "nodejs" in tools["packages"] and "gh" in tools["packages"]
     assert asked.due == {"cloud_init": False, "lists": 3600, "upgrades": True, "downloads": True}
     assert desired.ask(_document(where), wait=True).due["cloud_init"] is True
@@ -229,11 +241,61 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     assert sudo == desired.Ask(child="common_user_passwordless_sudo is false")
 
 
+def test_a_machine_converged_once_under_its_profile_is_found_current(where) -> None:
+    # Card J3 (review 318): the probe lays the machine's profile as its converge did (configure's _profile), so its
+    # digest is the converge's and apt's upgrades and downloads, which the profile leaves, are not asked of it.
+    from claude_vm.engine import configure, fleet
+
+    settings = _settings(where)
+    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="pi")
+    made = configure.Configuring._profile(SimpleNamespace(target=pi, host=SimpleNamespace(home=where, environ={})))
+    assert made == wiring.profile(wiring.KIND_MACHINE, "pi")
+    converged = desired.digest(settings, desired.Choices("pi", ""), "v1", made)
+    asked = desired.ask(wiring.role_variables(settings, "pi", system.PARTS, made), wait=False)
+    assert (asked.child, asked.due["upgrades"], asked.due["downloads"]) == ("", False, False)
+    assert desired.decide(converged, desired.seen(READ.found), converged, asked, READ) == ""
+    # As a VM's, its digest is another, and apt is asked of again: the child would run at every configure.
+    assert _digest(settings, "pi") != converged and desired.ask(_document(where), wait=False).due["upgrades"] is True
+
+
+def test_configure_lays_a_listed_machine_s_profile_over_its_own_settings_never_the_host_s(where) -> None:
+    # Review 326's medium 3: an option set for one listed machine, under machines/<its name>, is the person's on that
+    # machine, though the fleet sets another for every VM; the run's own value outranks both.
+    from claude_vm.engine import configure, fleet
+
+    paths.fleet_dir(where).mkdir(parents=True, exist_ok=True)
+    (paths.fleet_dir(where) / "settings.yml").write_text(
+        f"common_harden_ssh: true\nmachines:\n  {fleet.LISTED}/pi:\n    common_harden_ssh: false\n"
+    )
+    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="pi")
+    made = object.__new__(configure.Configuring)
+    object.__setattr__(made, "target", pi)
+    for values in (_settings(where), _settings(where, "common_timezone=Asia/Tokyo")):
+        host = SimpleNamespace(home=where, environ=os.environ, values=values, name="pve", tokens={}, password=None)
+        object.__setattr__(made, "host", host)
+        laid = made._variables(system.PARTS)
+        assert laid["common_harden_ssh"] is False and made._variables(system.PARTS, wait=False)[CLOUD_WAIT] is False
+    assert laid["common_timezone"] == "Asia/Tokyo"
+    # Review 328's low 4: the digest is made of the machine's own settings too, never the host's.
+    chosen = desired.choices("pi", host.values, password=None, key=None)
+    assert made._wanted() != desired.digest(host.values, chosen, desired.version(), made._profile())
+
+
 def _read_against(path: str, row: desired.Read) -> str:
     digest = hashlib.sha256()
     for each in (path, *row.held):
         digest.update((REPO / each).read_bytes())
     return digest.hexdigest()
+
+
+def test_a_second_account_is_asked_by_its_entry_and_keys_and_one_account_asks_as_before(where) -> None:
+    """Card F23: an automation account (vm_automation_user) is read beside the machine's, its entry and its ~name/.ssh;
+    with none, the ask is the one account's alone, as before, so a VM's present reads as it did."""
+    one = desired.ask(_document(where), wait=False).parts["common"]
+    two = desired.ask(_document(where, "vm_automation_user=aw"), wait=False).parts["common"]
+    assert "accounts" not in one and two["accounts"] == ["aw"]
+    assert {path for path in one["paths"] if path.startswith("~")} == {"~/.ssh", "~/.ssh/authorized_keys"}
+    assert set(two["paths"]) - set(one["paths"]) == {"~aw/.ssh", "~aw/.ssh/authorized_keys"}
 
 
 def test_each_row_was_read_against_its_task_file_as_it_is() -> None:
@@ -367,6 +429,18 @@ def test_each_reason_layer_1_is_due_whatever_it_reads_and_its_absence(ran, monke
     ):
         ran.answers["cloud-init"] = answer
         assert present.due({"cloud_init": True}) == said, answer
+
+
+def test_another_account_s_home_and_entry_are_read_by_its_name(ran) -> None:
+    """Card F23: ~name/ is that account's home, and an account named under accounts its entry; one that is not
+    there, no path and None."""
+    me = pwd.getpwuid(os.getuid())
+    found = present.paths([f"~{me.pw_name}", "~no-such-account-here/.ssh"], "")
+    assert list(found[f"~{me.pw_name}"]) == [me.pw_dir] and found["~no-such-account-here/.ssh"] == {}
+    asked = {"user": "no-such-account-here", "parts": {"common": {"accounts": [me.pw_name, "no-such-account-here"]}}}
+    accounts = present.read({**asked, "due": None})["found"]["common"]["accounts"]
+    assert accounts == {me.pw_name: present.account(me.pw_name), "no-such-account-here": None}
+    assert accounts[me.pw_name]["home"] == me.pw_dir
 
 
 def test_a_read_says_what_a_part_needs_and_main_prints_one_document_or_why_not(ran, capsys, tmp_path) -> None:

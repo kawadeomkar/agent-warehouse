@@ -63,17 +63,23 @@ ROWS: tuple[Row, ...] = (
     Row(
         id="vm_known_hosts",
         path="`~/.ssh/agent-warehouse.known_hosts`",
-        what="each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), never its address",
-        writer=(
-            "the engine, once a VM's first connection took its key into a scratch file of the run's own: one line"
-            " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`), or the key the fleet's"
-            " vault holds for a VM another computer made (engine/fleet_keys.py)"
+        what=(
+            "each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), and each listed"
+            " machine's, under `agent-warehouse-machine-<name>`, never an address"
         ),
-        when="every run that makes or first reaches a VM",
+        writer=(
+            "the engine, once a machine's first connection took its key into a scratch file of the run's own (a listed"
+            " machine's after your `y` to its fingerprint, at a terminal): one line appended under a short lock"
+            " (ssh/hostkeys.py's `file`), or the key the fleet's vault holds for a machine another computer filed"
+            " (engine/fleet_keys.py); a line is replaced only for a listed machine that answers with another key, on"
+            " your `y` at a terminal to the question that shows both (ssh/hostkeys.py's `replace`)"
+        ),
+        when="every run that makes or first reaches a VM, and a deploy that first reaches a listed machine",
         removed_by=(
             "nothing: a deleted VM's key stays under its identity, which no VM made later has, so that any VM given it"
-            " again is refused, never taken on first use. `ssh-keygen -R <identity> -f"
-            " ~/.ssh/agent-warehouse.known_hosts` takes one out, and the next run files it again from the fleet's vault"
+            " again is refused, never taken on first use, and a line taken out is filed again from the fleet's vault."
+            " A listed machine installed again keeps its name: `aw deploy <name>` at a terminal shows its old key and"
+            " its new, and your `y` puts the new one in place of the old here and in the fleet's vault"
         ),
         sources=(f"{SSH}hostkeys.py", f"{ENGINE}aliases.py"),
     ),
@@ -145,7 +151,7 @@ ROWS: tuple[Row, ...] = (
         writer="`aw destroy`",
         when="only where you point it outside the checkout",
         removed_by="you",
-        sources=(f"{GUEST}export.py",),
+        sources=(f"{GUEST}export.py", "lib/claude_vm/control/client/saves.py"),
         setting="destroy_sessions_dir",
     ),
     Row(
@@ -155,12 +161,12 @@ ROWS: tuple[Row, ...] = (
         " vault and the fleet's mark",
         what="the fleet as `init` makes it and the settings, hosts and vault commands change it",
         writer=(
-            "`aw init`, `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the"
-            " vault"
+            "`aw init`, `aw init --import` (fleet/importing.py, its fleet folder staged beside its place, then renamed"
+            " in), `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the vault"
         ),
         when="each of those runs",
         removed_by="you: the folder is yours, and the fleet folder the one you copy to a second computer",
-        sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}overrides.py"),
+        sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}importing.py", f"{FLEET}overrides.py"),
         where=paths.fleet_dir,
     ),
     Row(
@@ -213,7 +219,7 @@ ROWS: tuple[Row, ...] = (
         what="one empty file a lock - the fleet's, each machine's, the short sections', each short write's - held by"
         " the kernel",
         writer="every run that takes a lock, and every short write of a file of the fleet's, a job's record, the SSH"
-        " config or the known-hosts file (runs/locks.py)",
+        " config or the known-hosts file, and a controller's client's open of its master (runs/locks.py)",
         when="every run but the ones that take none, and every short write",
         removed_by="nothing: empty, and released when the run ends",
         sources=(f"{RUNS}locks.py",),
@@ -223,7 +229,8 @@ ROWS: tuple[Row, ...] = (
         id="run_dir",
         path="a run's own short-lived directory, `aw-run-<job>-<random>`, in the per-user temporary directory",
         what=(
-            "what one run hands its children: layer 1's configuration and variables, a first connection's scratch"
+            "what one run hands its children: layer 1's configuration and variables, the helper the system play"
+            " installs (card F9), a first connection's scratch"
             " known-hosts file, and the aliases' text while ssh validates it; and layer 1's password socket, in a"
             " folder of its own in /tmp, `aw-secrets-<job>-<random>`, where its path in the run's directory would be"
             " too long for a socket"
@@ -235,6 +242,7 @@ ROWS: tuple[Row, ...] = (
             f"{RUNS}rundir.py",
             f"{GUEST}layer1.py",
             f"{GUEST}variables.py",
+            f"{GUEST}system.py",
             f"{SSH}hostkeys.py",
             f"{ENGINE}aliases.py",
         ),
@@ -280,12 +288,16 @@ ROWS: tuple[Row, ...] = (
         path="Ansible's own `~/.ansible/cp`",
         what=(
             "the SSH connection sockets a run shares, the one through the Proxmox host among them where the VMs are"
-            " reached through it: Ansible's own folder, which layer 1's runs write too"
+            " reached through it, and a controller's client's, `c-<hash>`: Ansible's own folder, which layer 1's runs"
+            " write too"
         ),
-        writer="every run that reaches a machine (ssh/connections.py)",
-        when="every run that reaches a machine",
+        writer=(
+            "every run that reaches a machine (ssh/connections.py), and every verb at a client of a controller, whose"
+            " connection to it is shared there too (control/client/transport.py)"
+        ),
+        when="every run that reaches a machine, and every verb asked of a controller",
         removed_by="each socket goes with its connection",
-        sources=(f"{SSH}connections.py",),
+        sources=(f"{SSH}connections.py", "lib/claude_vm/control/client/transport.py"),
         where=paths.control_dir,
     ),
     Row(
@@ -310,6 +322,106 @@ ROWS: tuple[Row, ...] = (
         when="the first install, and any after it that finds none",
         removed_by="you",
         sources=(f"{CLI}install.py",),
+    ),
+    Row(
+        id="controller_bootstrap",
+        path=(
+            "the state folder's `controller/` (control/client/state.py's `folder`): `bootstrap.json`, `bootstrap_key`"
+            " with its `.pub`, `known_hosts`, `controller.json`, `key` and `saves_key`"
+        ),
+        what=(
+            "what `aw control` makes the control VM with: the VMID it took, with the plan it took it for (the host,"
+            " node, name, address, gateway, name server and TPM), the mark its clone's notes carry, the place the"
+            " fleet's export was written (card L19a), the fleet key's public line the store step answered, a"
+            " public key alone, and the SMBIOS UUIDs of the VMs handed over (card L19); the key its bootstrap account"
+            " takes,"
+            " and the control VM's host key, pinned by its address and by the controller's ID; then this computer's"
+            " client folder: the controller's ID, its tailnet name and this computer's device in `controller.json`,"
+            " the device's own key, and its key to the controller's saves (age's identity file, card L18h); at 0600"
+            " in a folder of the account's alone"
+        ),
+        writer=(
+            "`aw control` at a computer whose fleet names no controller (control/bootstrap.py; `saves_key`,"
+            " control/client/saves.py)"
+        ),
+        when=(
+            "each `aw control` before its hand-over ends, each file where it is not there; `controller.json` again at"
+            " each, with the tailnet's name"
+        ),
+        removed_by=(
+            "`aw control` removes `bootstrap_key` and its `.pub` once the fleet's record names the controller (card"
+            " L18j), or its next word at the client where a run was cut short between the two: the last step expires"
+            " the bootstrap account and takes the key off the control VM, but a new cloud-init instance writes the"
+            " VM's kept cloud-init SSH keys back into that account, so no copy is kept here; `aw control`"
+            " gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the client's files once"
+            " the device is revoked"
+        ),
+        sources=("lib/claude_vm/control/bootstrap.py", "lib/claude_vm/control/client/saves.py"),
+    ),
+    Row(
+        id="export",
+        path=(
+            "the file `aw init --export <file>` names, never in the fleet's folder, and the one each hand-over by `aw"
+            " control` writes, where its `--export` names or in your home folder (`aw-fleet-<ID>-<time>.age`, card"
+            " L19a)"
+        ),
+        what=(
+            "the fleet's export: the fleet's files that travel and its vault, in one age file sealed with a passphrase"
+            " or to `--recipient`'s key, at 0600; every secret of the fleet, which that passphrase or key opens"
+        ),
+        writer="`aw init --export` and `aw control` (fleet/export.py's `_written`), never over a file that is there",
+        when=(
+            "each `aw init --export`; each hand-over by `aw control`, before anything of the fleet or Proxmox changes"
+        ),
+        removed_by="you: the file is yours, a second computer's way in and the fleet's backup",
+        sources=(f"{FLEET}export.py", "lib/claude_vm/control/bootstrap.py"),
+    ),
+    Row(
+        id="controller_devices",
+        path="a controller's client's state folder, `controller/` in the fleet's state folder: an agent device's own"
+        " folder, `agents/<device>/`, the editor device's key, `editor_key`, and `.held`",
+        what=(
+            "a device the client enrolled at the controller by its single-use link: an agent's key, its"
+            " `controller.json` and the controller's pinned host key, each 0600 in a folder 0700; or the editor"
+            " device's key, 0600; and `.held`, the empty lock file `aw mcp` holds while it asks and enrols, one at a"
+            " time (runs/locks.py's `folder_held`), 0600"
+        ),
+        writer=(
+            "the control verb's `--add-device agent` or `--add-device editor` at a client (control/client/control.py),"
+            " and `aw mcp` at a client (control/client/agents.py), which enrols an agent device by that road"
+        ),
+        when="each such enrolment; nothing is kept where the controller refuses it; `.held` at the first `aw mcp`",
+        removed_by="you, once the device is revoked at the controller; `.held` never, as no lock file is",
+        sources=("lib/claude_vm/control/client/control.py",),
+    ),
+    Row(
+        id="controller_join",
+        path=(
+            "a controller's client's state folder, `controller/` in the fleet's state folder, on a new computer:"
+            " `controller.json`, `key` and `known_hosts`"
+        ),
+        what=(
+            "this computer's own client of the controller, joined by a computer's one-time link: the controller's ID,"
+            " its address (the link's host) and this computer's device in `controller.json`, the device's private key,"
+            " and the controller's host key pinned under its ID; each 0600 in a folder 0700"
+        ),
+        writer=(
+            "the control verb's `--join` at a new computer whose fleet names a controller (control/client/control.py)"
+        ),
+        when="each `--join` the controller admits, where no such folder is there; nothing is kept where it refuses",
+        removed_by="you, once the device is revoked at the controller",
+        sources=("lib/claude_vm/control/client/control.py",),
+    ),
+    Row(
+        id="controller_exports",
+        path="`control_export_dir`",
+        what="a control VM's scheduled export, one file a day, sealed to this computer's key to the saves and the"
+        " recovery key",
+        writer="`aw control sync`",
+        when="only where you name the folder, outside the fleet's folder and any git work tree",
+        removed_by="you",
+        sources=("lib/claude_vm/control/client/saves.py",),
+        setting="control_export_dir",
     ),
 )
 

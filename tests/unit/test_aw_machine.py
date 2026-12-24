@@ -27,8 +27,8 @@ socket's file, opens its master in its login's mode and forwards in its forward'
 is reached only where the proxy reaches its sshd. A machine's home and system files are made as today's stand-in VMs
 make theirs (tests/unit/test_status_vms.py's `_vms`, case by case); planted makes the Proxmox fake's VM report the
 machine's address and identity; and a play of one task over the local connection touches only its machine's directory.
-The rules with a test of their own: no test_aw_*.py file writes an ssh stand-in of its own, or hands the runner an ssh
-of its own, but the SSH layer's own tests and the guard's, each named with why.
+The rules with a test of their own: no test_aw_*.py or test_control_*.py file writes an ssh stand-in of its own, or
+hands the runner an ssh of its own, but the SSH layer's own tests and the guard's, each named with why.
 """
 
 from __future__ import annotations
@@ -73,6 +73,7 @@ from aw_machine import (
     target,
     unrouted,
 )
+from conftest import ENGINE_FILES
 from harness import REPO, _pve, ansible_config, fake_fleet, repo_files
 from test_status_vms import CASES, _vms
 
@@ -364,6 +365,15 @@ def test_a_machine_reached_through_a_proxy_is_reached_only_where_the_proxy_reach
     assert "Connection closed by UNKNOWN port 65535" in refused.stderr
     assert [call["outcome"] for call in alpha.calls()] == ["ran", "refused: its proxy reached no SSH server"]
     forwards = [f"forward {alpha.address}:22 unshared", f"forward {alpha.address}:22"]
+    assert [call["outcome"] for call in pve.calls()] == forwards
+    # A SHELL that names no program, as OpenSSH says it: the proxy never started.
+    absent = root / "absent"
+    engine_guard.patch.setenv("SHELL", str(absent))
+    unrun = _stand_in(folder, through)
+    assert unrun.returncode == 255, unrun
+    closed = "Connection closed by UNKNOWN port 65535"
+    assert unrun.stderr.splitlines()[-2:] == [f"{absent}: No such file or directory", closed], unrun
+    assert alpha.calls()[-1]["outcome"] == "refused: its proxy's shell could not be run"
     assert [call["outcome"] for call in pve.calls()] == forwards
 
 
@@ -713,11 +723,11 @@ def test_a_machine_s_command_has_its_own_environment_and_meets_the_stand_ins_fir
     assert isinstance(got, runner.Done) and got.status == 0, got
     at = got.lines.index("-- found")
     variables = dict(line.split("=", 1) for line in got.lines[:at] if "=" in line)
-    # What a shell, or macOS for each process, sets for itself aside: the machine's HOME, its PATH and today's
-    # stand-ins' STAND_IN alone.
+    # What a shell, or macOS for each process, sets for itself aside: the machine's HOME, its PATH, today's stand-ins'
+    # STAND_IN and GIT_CONFIG_NOSYSTEM alone, so that its git never runs this computer's credential helper.
     itself = {"PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"}
-    assert set(variables) - itself == {"HOME", "PATH", "STAND_IN"}, sorted(variables)
-    assert variables["HOME"] == variables["STAND_IN"] == str(alpha.home)
+    assert set(variables) - itself == {"HOME", "PATH", "STAND_IN", "GIT_CONFIG_NOSYSTEM"}, sorted(variables)
+    assert variables["HOME"] == variables["STAND_IN"] == str(alpha.home) and variables["GIT_CONFIG_NOSYSTEM"] == "1"
     assert variables["PATH"].split(os.pathsep)[0] == str(alpha.bin)
     found = dict(zip([*DESKTOP, *REFUSED, *OWN], got.lines[at + 1 :], strict=True))
     standing = engine_guard.stand_ins
@@ -1218,6 +1228,7 @@ def test_under_sudo_a_command_has_sudo_s_home_and_secure_path_whatever_the_calle
         "LOGNAME": "root",
         "SUDO_USER": alpha.account,
         "STAND_IN": str(alpha.home),
+        "GIT_CONFIG_NOSYSTEM": "1",
     }
     # As the machine's own account, its home; -E keeps the caller's variables but PATH; --preserve-env those named.
     own = _run(made, at, ["sh", "-c", f"sudo -n -u {alpha.account} env"])
@@ -1423,6 +1434,8 @@ OWN_SSH: dict[str, str] = {
     "test_aw_children.py": "a stand-in that says the marker it was handed, for route.ssh_shown's: what a child"
     " carries, not a machine",
     "test_aw_guards.py": "the guard's own tests of first_on_path: a program of the test's own ahead of the stand-ins",
+    "test_control_bootstrap.py": "control's step 4 reaches the control VM's bootstrap account, never a machine, by an"
+    " ssh of its own: a stand-in that records its words and what it reads, and answers as the updater does (card L18b)",
     "test_aw_person_key.py": "the real ssh, run with -F and a configuration of the test's own that sends the"
     " runner's address of RFC 5737's to an sshd of the test's own on loopback: what it tests is the person's agent and"
     " keys against a real sshd, which no stand-in plays (card B38)",
@@ -1432,6 +1445,11 @@ OWN_SSH: dict[str, str] = {
     "test_aw_repo_sync.py": "a recording ssh that keeps every word git send-pack hands it from GIT_SSH_COMMAND, a line"
     " git runs through a shell: that each word of the run's own line, one with a space and a $, reaches ssh whole, not"
     " a machine (card G54)",
+    "test_aw_guest_remote.py": "an ssh that runs the command it is given by docker exec in a container of Ubuntu"
+    " 24.04, whose real sudo and pam_faillock count a wrong password's failures and lock the account at deny=3, which"
+    " no stand-in plays (card J22)",
+    "test_control_job.py": "a recording ssh that keeps the words a job's end hands it to close its own masters with"
+    " -O exit, and when: what the job sends, not a machine (card L13)",
 }
 # What writes a file: a method of the path written, or a call given the path.
 WRITTEN_BY = {"write_text", "write_bytes", "symlink_to", "hardlink_to", "touch"}
@@ -1566,7 +1584,7 @@ def _hands_ssh(source: str) -> list[int]:
 
 
 def test_no_engine_test_writes_an_ssh_stand_in_of_its_own_or_hands_the_runner_one() -> None:
-    files = [path for path in repo_files("tests/unit", untracked=True) if path.name.startswith("test_aw_")]
+    files = [path for path in repo_files("tests/unit", untracked=True) if path.name.startswith(ENGINE_FILES)]
     assert UNIT / "test_aw_machine.py" in files and UNIT / "test_aw_ssh_runner.py" in files, len(files)
     sources = {path.name: path.read_text() for path in files if path.suffix == ".py"}
     found = {name: lines for name, source in sources.items() if (lines := _writes_ssh(source))}

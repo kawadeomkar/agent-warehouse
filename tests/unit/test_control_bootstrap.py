@@ -1,0 +1,2655 @@
+"""control's bootstrap at a computer (lib/claude_vm/control/bootstrap.py, cards L18 and L18b; §16.11): the values
+to their forms, the configuration the control VM lacks, the record, the plan it keeps and the bootstrap key kept across
+runs, the host key pinned once, the privileges checked; against the fake Proxmox (tests/molecule/fake_pve_api.py) as an
+administrator, the control VM cloned into no pool, configured, grown, started and, once its first boot is done, its host
+key read through its agent; a run again changing nothing, a stop at each step and a clone under way finished by running
+again, a VMID that holds another's guest given up and one named as the plan but not it refused, the waits' bounds and
+the run's stop, and no credential of the administrator's reaching the control VM; and its handler, in this process: the
+login, its refusal, the yes, the template and the record before the clone, and a run again after a lost answer. Step 4,
+against a stand-in ssh: a checkout refused first, the one ssh call's options, what it sends and the answer said, a
+refusal said as what was made stays and a busy updater and a lost answer as what a run again goes on from, and the
+stub the control VM runs as root, its folder gone however it ends. And review 560's: step 4 after the login is closed,
+by the route's words (routes.way), and a release of a repository the control VM cannot clone refused first. And review
+563's: the route settled before the yes, its words on step 4's line, which takes ssh_executable and names its port.
+And card L19's: the fleet's VMs said in the plan, listed in the record before the first changes, each taken off once
+handed, a VM refused or the last ssh lost keeping the list and the mark unnamed, and a run again finishing it."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import dataclasses
+import hashlib
+import inspect
+import json
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import types
+import urllib.parse
+from pathlib import Path
+
+import pyrage
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa as rsa_keys
+from fleet_fixture import with_port
+from harness import (
+    ENGINE_POOL,
+    ENGINE_TOKEN,
+    ENGINE_USER,
+    REPO,
+    _pve,
+    _pve_requests,
+    engine_grant,
+    engine_token,
+    fake_fleet,
+)
+from pki import proxmox_pki
+
+from claude_vm.control import bootstrap as control
+from claude_vm.control import handover, machines, names
+from claude_vm.control.client import control as later
+from claude_vm.control.client import saves as client_saves
+from claude_vm.control.client import state as client_state
+from claude_vm.engine import fleet, init_api, report, routes, template
+from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
+from claude_vm.hosts import model
+from claude_vm.pve import access, client, outside, pin, privileges
+from claude_vm.pve.answers import Malformed, ProxmoxError
+from claude_vm.pve.client import Token
+from claude_vm.pve.storage import Files
+from claude_vm.runs import ask
+from claude_vm.runs import job as jobs
+from claude_vm.schema import check
+from claude_vm.schema.words import VERBS
+from claude_vm.secret import Secret
+from claude_vm.ssh import runner
+from claude_vm.vendors.transport import TimedOut, Unreachable
+
+EACH_WORKER = {"pki", "host"}
+ADMIN = "admin@pve"
+# Low in entropy, so that gitleaks takes it for no key.
+PASSWORD = "unit-test-administrator-password"
+ORIGIN = "https://releases.invalid/agent-warehouse.git"
+SIGNERS = 'releases@agent-warehouse namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISignersOfTheUnitTestsOnly\n'
+INSTALLED = {
+    "ok": True,
+    "said": "v1.0.0 is installed: 3 of its role's tasks changed something; it runs now.",
+    "release": "v1.0.0",
+    "changed": 3,
+}
+# A stand-in ssh: each call's words and what it read added to calls.jsonl, the stub's also put in argv.json and stdin;
+# then the first left of its step's answers (the stub's, or a hand-over step's), the last kept.
+STAND_IN = (
+    "import json, sys\n"
+    "from pathlib import Path\n"
+    "here = Path(__file__).parent\n"
+    "if sys.argv[1:2] == ['-G']:\n"
+    "    sys.exit(0)\n"
+    "given = sys.stdin.buffer.read()\n"
+    "words = ('store', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand')\n"
+    "step = next((w for w in words if w in sys.argv[-1].split()), 'stub')\n"
+    "with open(here / 'calls.jsonl', 'a') as calls:\n"
+    "    calls.write(json.dumps({'step': step, 'argv': sys.argv[1:], 'stdin': given.decode()}) + '\\n')\n"
+    "if step == 'stub':\n"
+    "    (here / 'argv.json').write_text(json.dumps(sys.argv[1:]))\n"
+    "    (here / 'stdin').write_bytes(given)\n"
+    "answers = json.loads((here / 'answers.json').read_text())\n"
+    "answer = answers[step][0]\n"
+    "if len(answers[step]) > 1:\n"
+    "    answers[step].pop(0)\n"
+    "    (here / 'answers.json').write_text(json.dumps(answers))\n"
+    "if answer['out'] is not None:\n"
+    "    print('a line before', json.dumps(answer['out']), sep='\\n')\n"
+    "sys.stderr.write(answer['err'])\n"
+    "sys.exit(answer['status'])\n"
+)
+# The fleet key's public line the store step answers: a key no one holds the private half of.
+FLEET_KEY = "ssh-ed25519 " + base64.b64encode(
+    struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(range(64, 96))
+).decode("ascii")
+STORED = {
+    "ok": True,
+    "said": "The key holder's store is made with its passphrase, with no machine slot.",
+    "made": True,
+    "public": {"probe_key": None, "fleet_ssh_key": FLEET_KEY},
+}
+TAILNET_IP = "100.64.0.9"
+JOINED = {
+    "ok": True,
+    "joined": True,
+    "served": True,
+    "said": "The control VM is on the tailnet, the page served.",
+    "name": "aw-control.tail0000.ts.net",
+    "node": "nCONTROL",
+    "addresses": ["fd7a:115c:a1e0::9", TAILNET_IP],
+    "tags": ["tag:aw-control"],
+}
+COMPUTED = {
+    "ok": True,
+    "said": "This computer is the controller's device laptop, from its tailnet node nLAPTOP.",
+    "device": "laptop",
+    "node": "nLAPTOP",
+    "fingerprint": "SHA256:laptop",
+}
+RENAMED = {"ok": True, "said": "The controller answers as aw-control.tail0000.ts.net: v1.0.0 is installed."}
+HANDED_OVER = {"ok": True, "handed": True, "said": "The controller aw-control.tail0000.ts.net is handed over."}
+SIGNED = {"ok": True, "signed": True, "said": "The passkey of laptop is enrolled: it approves."}
+LINKED = {
+    "ok": True,
+    "signed": False,
+    "said": "A one-time link for the first passkey of laptop is made.",
+    "link": "https://aw-control.tail0000.ts.net/enrol#" + "T" * 22,
+    "code": "ACD EFG",
+    "expires_at": 1_800_000_600,
+}
+APPROVED = {"ok": True, "done": True, "signers": 2, "said": "2 devices approve."}
+ONE = {"ok": True, "done": True, "signers": 1, "said": "1 device approves."}
+UNAPPROVED = {"ok": True, "done": False, "signers": 1, "said": "1 device approves."}
+KEPT = {
+    "ok": True,
+    "kept": True,
+    "changed": False,
+    "said": "The saves are sealed to this computer's key and the recovery key.",
+}
+UNKEPT = {"ok": True, "kept": False, "said": "This computer's key to the saves is not kept yet."}
+UNJOINED = {"ok": True, "joined": False, "said": "The control VM is not on the tailnet yet."}
+STORE_PASSPHRASE = "made up store passphrase l18c"
+HOST_UUID = "01234567-89ab-cdef-0123-456789abcdef"
+TAILNET_KEY = "tskey-auth-unitTestsOnlyNotAKey-000000000000"
+SEALED_WITH = "made up export passphrase l19a"
+# A run's export sealed to this key unless _control's sealing: scrypt takes 256 MiB a seal (review 607's round).
+KEPT_BY, SCRYPT = pyrage.x25519.Identity.generate(), export._sealed
+HANDING = {
+    "sealed with:": Secret(SEALED_WITH),
+    "export's passphrase again:": Secret(SEALED_WITH),
+    "opens it:": Secret(STORE_PASSPHRASE),
+    "passphrase again:": Secret(STORE_PASSPHRASE),
+    "shown):": Secret(TAILNET_KEY),
+}
+NODE, TEMPLATE, POOL, STORAGE = "pve", 9000, "aw-fleet", "local-lvm"
+PUBLIC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBootstrapKeyOfTheUnitTestsOnly000000000000 aw-bootstrap"
+WAITS = control._Waits(sleep=lambda _: None)
+# The host's host.yml and the settings the route to its VMs is settled from: direct, as every harness pins it.
+FIELDS = hosts.HostFile(address="127.0.0.1", token_user="aw@pve", token_id="aw")
+ROUTED = {"vm_ssh_route": "direct", "vm_ssh_options": {}, "ssh_executable": None, "ssh_identity_file": None}
+VALUES = {name: overrides.Value(name, value, overrides.CLIENT) for name, value in ROUTED.items()}
+SETTINGS = {
+    "proxmox_node": NODE,
+    "proxmox_template_vmid": TEMPLATE,
+    "proxmox_pool": POOL,
+    "proxmox_storage": STORAGE,
+    "proxmox_vm_disk": "scsi0",
+}
+
+
+YES = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+
+
+def _plan(name: str, tpm: bool = True, address: str = "192.0.2.20/24") -> control.Plan:
+    return control.Plan("pve", NODE, TEMPLATE, POOL, STORAGE, "scsi0", name, address, "192.0.2.1", "192.0.2.1", tpm)
+
+
+def _filed(folder: Path, plan: control.Plan, admin: access.Administrator) -> int:
+    """A free VMID filed for plan, as a run files it after its yes."""
+    assert control.prepared(folder, plan) is None
+    vmid = admin.next_id()
+    control._record(folder, plan, vmid)
+    return vmid
+
+
+def _made(admin: access.Administrator, plan: control.Plan, folder: Path, vmid: int, **kwargs) -> control.Made:
+    """made as control's handler calls it, with the mark folder's record keeps."""
+    kwargs.setdefault("waits", WAITS)
+    return control.made(admin, plan, folder, vmid, public=PUBLIC, mark=control.recorded(folder)["mark"], **kwargs)
+
+
+def _lagging(monkeypatch, admin, reads: int) -> None:
+    """admin's listing names no guest for its next reads reads, as a listing behind a clone's lock names none."""
+    listed, lagging = admin.resources, [()] * reads
+    monkeypatch.setattr(admin, "resources", lambda kind: lagging.pop() if lagging else listed(kind))
+
+
+@pytest.fixture(scope="module")
+def pki(tmp_path_factory):
+    return proxmox_pki(tmp_path_factory.mktemp("pki"), key_usage=True)
+
+
+@pytest.fixture(scope="module")
+def host(tmp_path_factory, pki):
+    directory = tmp_path_factory.mktemp("pve")
+    for base in fake_fleet(directory, certificate=(pki["cert"], pki["key"])):
+        _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
+        _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+        _pve(base, "POST", "access/users", userid=FIELDS.token_user)
+        yield base, directory
+
+
+def _admin(host, pki) -> access.Administrator:
+    return access.login(host[0], pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD), None)
+
+
+def _config(base: str, vmid: int) -> dict:
+    return _pve(base, "GET", f"nodes/{NODE}/qemu/{vmid}/config")["data"]
+
+
+@pytest.mark.parametrize(
+    ("values", "said"),
+    [
+        ({}, "give --address and --gateway"),
+        ({"address": "192.0.2.20/24"}, "give --gateway"),
+        ({"address": "192.0.2.20", "gateway": "192.0.2.1"}, "no IPv4 address with its prefix's length"),
+        ({"address": "192.0.2.20/32", "gateway": "192.0.2.1"}, "no IPv4 address with its prefix's length"),
+        ({"address": "2001:db8::20/64", "gateway": "2001:db8::1"}, "no IPv4 address with its prefix's length"),
+        ({"address": "192.0.2.20/24", "gateway": "198.51.100.1"}, "is outside 192.0.2.0/24"),
+        ({"address": "192.0.2.20/24", "gateway": "gw.lan"}, "--gateway gw.lan is no IPv4 address"),
+        ({"address": "192.0.2.20/24", "gateway": "192.0.2.1", "nameserver": "dns"}, "--nameserver dns is no IPv4"),
+        ({"address": "192.0.2.20/24", "gateway": "192.0.2.1", "name": "aw_control"}, "no name Proxmox gives a VM"),
+        ({"address": "192.0.2.20/24", "gateway": "192.0.2.1", "name": "aw-control-"}, "no name Proxmox gives a VM"),
+    ],
+)
+def test_the_values_are_held_to_their_forms_before_anything_is_asked(values, said) -> None:
+    with pytest.raises(control.Refused, match=said.replace("(", r"\(")):
+        control.given(values)
+
+
+def test_the_values_given_and_their_defaults() -> None:
+    assert control.given({"address": "192.0.2.20/24", "gateway": "192.0.2.1"}) == (
+        "192.0.2.20/24",
+        "192.0.2.1",
+        "192.0.2.1",
+        control.NAME,
+        True,
+    )
+    given = {
+        "address": "192.0.2.20/24",
+        "gateway": "192.0.2.1",
+        "nameserver": "192.0.2.53",
+        "name": "c",
+        "no_tpm": True,
+    }
+    assert control.given(given) == ("192.0.2.20/24", "192.0.2.1", "192.0.2.53", "c", False)
+
+
+def test_what_the_configuration_lacks_is_written_and_nothing_it_holds() -> None:
+    plan = _plan("c")
+    bare = {
+        "cores": 1,
+        "memory": 2048,
+        "scsi0": "local-lvm:vm-200-disk-0,size=8G,backup=1",
+        "virtio1": "local-lvm:vm-200-disk-2,size=1G",
+        "ide2": "local-lvm:vm-200-cloudinit,media=cdrom",
+    }
+    changes = control.wanted(plan, bare, PUBLIC)
+    assert changes == {
+        "ipconfig0": "ip=192.0.2.20/24,gw=192.0.2.1",
+        "nameserver": "192.0.2.1",
+        "ciuser": names.BOOTSTRAP,
+        "onboot": "1",
+        "protection": "1",
+        "agent": "1",
+        "sshkeys": urllib.parse.quote(PUBLIC + "\n", safe=""),
+        "cores": "2",
+        "memory": "4096",
+        "scsi0": "local-lvm:vm-200-disk-0,size=8G,backup=0",
+        "virtio1": "local-lvm:vm-200-disk-2,size=1G,backup=0",
+        "tpmstate0": "local-lvm:1,version=v2.0",
+    }
+    held = {**bare, **changes, "cores": 4, "memory": 8192, "tpmstate0": "local-lvm:vm-200-disk-1,size=4M,version=v2.0"}
+    assert control.wanted(plan, held, PUBLIC) == {}
+    assert "tpmstate0" not in control.wanted(_plan("c", tpm=False), bare, PUBLIC)
+    with pytest.raises(control.Refused, match="has no disk scsi0, which proxmox_vm_disk names"):
+        control.wanted(plan, {"virtio0": "local-lvm:vm-200-disk-0,size=8G"}, PUBLIC)
+
+
+def test_the_record_keeps_the_plan_and_the_bootstrap_key_is_kept_across_runs(tmp_path: Path) -> None:
+    folder = tmp_path / "controller"
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
+    plan = _plan("c", tpm=False)
+    assert control.prepared(folder, plan) is None and not (folder / control.RECORD).exists()
+    assert folder.stat().st_mode & 0o777 == 0o700
+    folder.chmod(0o755)
+    kept = control._record(folder, plan, 201)
+    assert control.prepared(folder, plan) == kept and kept["vmid"] == 201 and kept["mark"].isalnum()
+    assert (folder.stat().st_mode & 0o777, (folder / control.RECORD).stat().st_mode & 0o777) == (0o700, 0o600)
+    assert control._record(tmp_path, plan, 201)["mark"] != kept["mark"]
+    before = (folder / control.RECORD).read_text()
+    others = (
+        _plan("other", tpm=False),
+        _plan("c"),
+        _plan("c", tpm=False, address="192.0.2.21/24"),
+        dataclasses.replace(plan, node="pve2"),
+        dataclasses.replace(plan, host="another-host"),
+    )
+    for other in others:
+        with pytest.raises(control.Refused, match="keeps control's plan for VMID 201") as refused:
+            control.prepared(folder, other)
+        said = str(refused.value)
+        assert "c on pve of the host pve at 192.0.2.20/24" in said and "with no virtual TPM" in said
+        assert said.endswith("aw control --address 192.0.2.20/24 --gateway 192.0.2.1 --name c --no-tpm")
+    assert (folder / control.RECORD).read_text() == before
+    public = control.bootstrap_key(folder)
+    assert public == control.bootstrap_key(folder) and public.startswith("ssh-ed25519 ")
+    assert public.endswith(f" {names.BOOTSTRAP}") and (folder / control.KEY).stat().st_mode & 0o777 == 0o600
+    kept = serialization.load_ssh_private_key((folder / control.KEY).read_bytes(), None).public_key()
+    assert kept.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode() in public
+    (folder / f"{control.KEY}.pub").unlink()
+    assert control.bootstrap_key(folder) != public
+
+
+def test_the_privileges_the_calls_ask_are_checked_on_the_root() -> None:
+    every = {privilege for call in privileges.CONTROL_CALLS for privilege in call.privileges}
+    assert "Datastore.AllocateSpace" in every and "VM.Config.Disk" in every
+    assert {"User.Modify", "Permissions.Modify"} <= every
+
+    def admin(held: set[str]):
+        found = types.SimpleNamespace(privileges=dict.fromkeys(held, 1))
+        return types.SimpleNamespace(permissions=lambda path: found if path == "/" else None)
+
+    assert control.lacking(admin(every)) == []
+    assert control.lacking(admin(every - {"VM.PowerMgmt", "Datastore.AllocateSpace"})) == [
+        "Datastore.AllocateSpace",
+        "VM.PowerMgmt",
+    ]
+    assert control.lacking(admin(every - {"VM.Config.Network"})) == []
+    assert control.lacking(admin(every - {"VM.GuestAgent.FileRead"})) == []
+    unread = every - {"VM.GuestAgent.FileRead", "VM.GuestAgent.Unrestricted", "SDN.Use"}
+    assert control.lacking(admin(unread)) == ["SDN.Use", "VM.GuestAgent.FileRead"]
+
+
+def test_the_host_key_is_pinned_once_another_refused_and_the_controller_s_line_beside_it_never_read(
+    tmp_path: Path,
+) -> None:
+    import base64
+
+    blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(32))
+    key = f"ssh-ed25519 {base64.b64encode(blob).decode()} root@control\n"
+    other = f"ssh-ed25519 {base64.b64encode(blob[:-1] + b'x').decode()}\n"
+    fingerprint = control.pinned(tmp_path, "192.0.2.20", key)
+    line = " ".join(key.split()[:2])
+    assert (tmp_path / "known_hosts").read_text() == f"192.0.2.20 {line}\n"
+    # Review 552's L6: the controller's own line beside the VM's, which alone is read.
+    control.named(tmp_path, "192.0.2.20", HOST_UUID)
+    control.named(tmp_path, "192.0.2.20", HOST_UUID)
+    assert (tmp_path / "known_hosts").read_text() == f"192.0.2.20 {line}\n{HOST_UUID} {line}\n"
+    assert control.pinned(tmp_path, "192.0.2.20", key) == fingerprint
+    with pytest.raises(control.Refused, match="is not the one"):
+        control.pinned(tmp_path, "192.0.2.20", other)
+    with pytest.raises(control.Refused, match="pins no one host key for 192.0.2.21"):
+        control.named(tmp_path, "192.0.2.21", HOST_UUID)
+    for said in ("", "ssh-rsa AAAAB3NzaC1yc2E= x", f"{key}{key}"):
+        with pytest.raises(control.Refused, match="no ed25519 host key"):
+            control.pinned(tmp_path / "none", "192.0.2.20", said)
+
+
+def test_the_control_vm_is_made_outside_the_pool_and_a_run_again_changes_nothing(host, pki, tmp_path: Path) -> None:
+    """Cloned from the base template into no pool with notes of its own and the record's mark, its configuration
+    written, its disk grown, both with the digest read, started, each task followed with the run's stop, its host key
+    read through its agent once its first boot is done, and pinned; each step said; a second run does nothing."""
+    base, directory = host
+    plan, folder, said, stop = _plan("control-whole"), tmp_path / "controller", [], threading.Event()
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        followed, follow = [], admin.follow
+
+        def heeded(task, deadline=None, stop=None):
+            followed.append(stop)
+            return follow(task, deadline, stop)
+
+        admin.follow = heeded
+        first = _made(
+            admin, plan, folder, vmid, fresh=True, say=said.append, waits=dataclasses.replace(WAITS, stop=stop)
+        )
+        again = _made(admin, plan, folder, vmid)
+        [entry] = [entry for entry in admin.resources("vm") if entry.vmid == vmid]
+    assert first.did == ("cloned", "configured", "resized", "started") and again.did == ()
+    assert followed == [stop, stop, stop]
+    assert [line.split()[0] for line in said] == ["Cloning", "Writing", "Growing", "Starting", "Waiting", "Its"]
+    assert first.fingerprint == again.fingerprint and entry.pool == "" and entry.status == "running"
+    config = _config(base, vmid)
+    assert config["ipconfig0"] == "ip=192.0.2.20/24,gw=192.0.2.1" and config["ciuser"] == names.BOOTSTRAP
+    assert str(config["protection"]) == str(config["onboot"]) == "1" and "backup=0" in config["scsi0"].split(",")
+    assert (int(config["cores"]), int(config["memory"]), "size=16G" in config["scsi0"].split(",")) == (2, 4096, True)
+    assert config["tpmstate0"].startswith(f"{STORAGE}:") and "version=v2.0" in config["tpmstate0"]
+    assert config["description"] == outside.notes(control.recorded(folder)["mark"])
+    sent = [call for call in _pve_requests(directory) if call.get("path", "").endswith(f"/qemu/{vmid}/resize")]
+    assert len(sent) == 1 and len(sent[0]["params"].get("digest") or "") >= 40
+    assert (folder / "known_hosts").read_text().startswith("192.0.2.20 ssh-ed25519 ")
+
+
+@pytest.mark.parametrize("step", ["clone", "configure", "resize", "start", "read_file"])
+def test_a_stop_at_each_step_is_finished_by_running_again(host, pki, tmp_path: Path, monkeypatch, step) -> None:
+    """The step fails once, after the ones before it were sent; the next run does what is left alone."""
+    plan, folder = _plan(f"control-stop-{step.replace('_', '-')}"), tmp_path / "controller"
+    kept = getattr(outside, step)
+
+    def stops(*args, **kwargs):
+        monkeypatch.setattr(outside, step, kept)
+        raise ProxmoxError(f"the run stopped at {step}")
+
+    monkeypatch.setattr(outside, step, stops)
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        with pytest.raises(ProxmoxError, match=f"stopped at {step}"):
+            _made(admin, plan, folder, vmid, fresh=True)
+        done = _made(admin, plan, folder, vmid)
+    steps = ("cloned", "configured", "resized", "started")
+    before = {"clone": 0, "configure": 1, "resize": 2, "start": 3}.get(step, 4)
+    assert done.did == steps[before:] and (folder / "known_hosts").is_file()
+
+
+@pytest.mark.parametrize("road", ["its-task-still-runs", "the-listing-lags"])
+def test_a_clone_under_way_is_waited_out_and_never_cloned_again(host, pki, tmp_path: Path, monkeypatch, road) -> None:
+    """The first run's clone was sent and its run stopped while its task ran: a run again finds the clone's lock at the
+    VMID it filed, waits it out, and goes on from it; or, its listing not yet naming the VM, is told Exists by its clone
+    and waits for the listing. Nothing tells the person to remove the record."""
+    base, _ = host
+    plan, folder, said = _plan(f"control-{road}"), tmp_path / "controller", []
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        if road == "its-task-still-runs":
+            tasks = []
+
+            def stopped(task, **_kwargs):
+                tasks.append(task)
+                raise ProxmoxError("the run stopped while its clone ran")
+
+            _pve(base, "PUT", "fake/task-polls", polls=2)
+            with monkeypatch.context() as patched:
+                patched.setattr(admin, "follow", stopped)
+                with pytest.raises(ProxmoxError, match="stopped while its clone ran"):
+                    _made(admin, plan, folder, vmid, fresh=True)
+            _pve(base, "PUT", "fake/task-polls", polls=0)
+            assert _config(base, vmid).get("lock") == "clone"
+
+            def polled(_seconds):
+                _pve(base, "GET", f"nodes/{NODE}/tasks/{tasks[0].upid}/status")
+
+            waits = dataclasses.replace(WAITS, sleep=polled)
+        else:
+            admin.follow(outside.clone(admin, NODE, TEMPLATE, vmid, plan.name, control.recorded(folder)["mark"]))
+            _lagging(monkeypatch, admin, 2)
+            waits = WAITS
+        done = _made(admin, plan, folder, vmid, say=said.append, waits=waits)
+    assert done.did == ("configured", "resized", "started") and (folder / control.RECORD).is_file()
+    assert ("under way" in said[0]) is (road == "its-task-still-runs") and not [
+        line for line in said if "remove" in line
+    ]
+
+
+def test_a_vmid_taken_after_the_yes_is_given_up_and_the_record_with_it(host, pki, tmp_path: Path, monkeypatch) -> None:
+    base, _ = host
+    plan, folder = _plan("control-taken"), tmp_path / "controller"
+    before = _config(base, 9010)
+    with _admin(host, pki) as admin:
+        folder.mkdir(mode=0o700)
+        control._record(folder, plan, 9010)
+        listed, lagging = admin.resources, [()]
+        monkeypatch.setattr(admin, "resources", lambda kind: lagging.pop() if lagging else listed(kind))
+        with pytest.raises(control.Refused, match="VMID 9010 was taken by another VM after the plan was said"):
+            _made(admin, plan, folder, 9010, fresh=True)
+        assert not (folder / control.RECORD).exists() and _config(base, 9010) == before
+        control._record(folder, plan, 9010)
+        with pytest.raises(control.Refused, match="VMID 9010 was taken by another VM after the plan was said"):
+            _made(admin, plan, folder, 9010, fresh=True)
+    assert not (folder / control.RECORD).exists() and _config(base, 9010) == before
+
+
+def test_its_host_key_is_read_only_once_its_first_boot_is_done(host, pki, tmp_path: Path) -> None:
+    """Cloud-init's boot-finished is waited for through the agent, an agent that never answers and a file not there
+    yet alike; the host key is read only after it."""
+    base, _ = host
+    plan, folder = _plan("control-booting"), tmp_path / "controller"
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        for knob, undo in (
+            (("fake/agent-ready-after", {"polls": 100}), ("fake/agent-ready-after", {"polls": 0})),
+            (
+                ("fake/agent-file", {"vmid": vmid, "file": control.BOOT_FINISHED, "gone": 1}),
+                ("fake/agent-file", {"vmid": vmid, "file": control.BOOT_FINISHED, "content": "1.0\n"}),
+            ),
+        ):
+            waits = dataclasses.replace(WAITS, clock=iter(range(100)).__next__, most=3)
+            _pve(base, "PUT", knob[0], **knob[1])
+            try:
+                with pytest.raises(control.Refused, match="did not finish its first boot within 3 s"):
+                    _made(admin, plan, folder, vmid, waits=waits)
+            finally:
+                _pve(base, "PUT", undo[0], **undo[1])
+            assert not (folder / "known_hosts").exists()
+        _made(admin, plan, folder, vmid)
+    assert (folder / "known_hosts").is_file()
+
+
+def test_a_guest_at_the_vmid_that_is_another_s_gives_the_record_up_and_one_named_as_the_plan_is_refused(
+    host, pki, tmp_path: Path
+) -> None:
+    """Judged by the record's mark in the VM's notes, its name, node and pool: a guest with neither the mark nor the
+    plan's name, a container among them, gives the record up; one named as the plan but on another node, in a pool, a
+    template or unmarked is refused with the record kept. Nothing of either is changed, and no sentence says remove."""
+    base, _ = host
+    _pve(base, "POST", "pools", poolid="control-pool", comment="a pool the control VM is never in")
+    _pve(base, "POST", f"nodes/{NODE}/qemu/{TEMPLATE}/clone", newid=9051, name="control-pooled", pool="control-pool")
+    _pve(base, "POST", f"nodes/{NODE}/qemu/{TEMPLATE}/clone", newid=9053, name="control-unmarked")
+    template, down = _config(base, TEMPLATE)["name"], "on-a-node-that-is-down"
+    cases = [
+        ("control-other", 9010, "VMID 9010 holds alpha on pve, not the control VM this computer planned", True, False),
+        (
+            "control-other",
+            TEMPLATE,
+            f"VMID {TEMPLATE} holds the template {template} on pve, not the control",
+            True,
+            False,
+        ),
+        ("control-other", 9003, "VMID 9003 holds the container ours-container, not the control VM", True, False),
+        ("control-other", 8000, f"VMID 8000 holds {down} on pve2, not the control VM", True, True),
+        (template, TEMPLATE, f"holds the template {template}, never the control VM", False, False),
+        (
+            "control-pooled",
+            9051,
+            "holds control-pooled in the pool control-pool, and the control VM is in none",
+            False,
+            False,
+        ),
+        (down, 8000, f"holds {down} on pve2, not on pve", False, True),
+        (
+            "control-other",
+            8000,
+            "holds a guest with no name on pve2, whose configuration that node does not give",
+            False,
+            False,
+        ),
+        (
+            "control-unmarked",
+            9053,
+            "holds control-unmarked, whose notes carry none of that record's mark",
+            False,
+            False,
+        ),
+    ]
+    with _admin(host, pki) as admin:
+        for index, (name, vmid, said, given_up, online) in enumerate(cases):
+            folder, plan = tmp_path / str(index), _plan(name)
+            folder.mkdir(mode=0o700)
+            control._record(folder, plan, vmid)
+            _pve(base, "PUT", "fake/nodes/pve2", status="online" if online else "offline")
+            try:
+                before = _pve(base, "GET", "cluster/resources", type="vm")["data"]
+                with pytest.raises(control.Refused, match=said) as refusal:
+                    _made(admin, plan, folder, vmid)
+                assert _pve(base, "GET", "cluster/resources", type="vm")["data"] == before
+            finally:
+                _pve(base, "PUT", "fake/nodes/pve2", status="offline")
+            assert "remove" not in str(refusal.value).lower() and (folder / control.RECORD).exists() is not given_up
+            assert str(refusal.value).endswith("control run again plans the next free VMID") is given_up
+        with pytest.raises(control.Refused, match="is no template"):
+            _made(admin, dataclasses.replace(_plan("control-other"), template=9011), folder, 9010)
+
+
+def test_the_control_vm_is_found_by_its_mark_whatever_its_name(host, pki, tmp_path: Path) -> None:
+    base, _ = host
+    plan, folder = _plan("control-renamed"), tmp_path / "controller"
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        _made(admin, plan, folder, vmid, fresh=True)
+        _pve(base, "PUT", f"nodes/{NODE}/qemu/{vmid}/config", name="renamed-by-hand")
+        assert _made(admin, plan, folder, vmid).did == ()
+    assert control.recorded(folder)["vmid"] == vmid
+
+
+def test_a_clone_s_lock_is_waited_for_at_most_clone_most_and_the_run_s_stop_ends_the_wait(host, pki, tmp_path) -> None:
+    """A clone under way is waited for CLONE_MOST at most, and no longer once the run stops (its stop set after the
+    first wait's sleeps); a wait that passes both is ended by its sleeps, so no fault leaves the test waiting."""
+    base, _ = host
+    plan, folder = _plan("control-locked"), tmp_path / "controller"
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        _pve(base, "PUT", "fake/task-polls", polls=3)
+        try:
+            task = outside.clone(admin, NODE, TEMPLATE, vmid, plan.name, control.recorded(folder)["mark"])
+        finally:
+            _pve(base, "PUT", "fake/task-polls", polls=0)
+        stop, slept = threading.Event(), []
+
+        def sleep(_seconds: float) -> None:
+            slept.append(_seconds)
+            assert len(slept) < 50, "the clone's lock waited past every bound"
+            if len(slept) > 20:
+                stop.set()
+
+        bounds = (
+            (dataclasses.replace(WAITS, clock=iter(range(0, 1500, 60)).__next__, sleep=sleep), "still under way"),
+            (dataclasses.replace(WAITS, stop=stop, sleep=sleep), "the run stopped: what was made stays"),
+        )
+        for waits, said in bounds:
+            with pytest.raises(control.Refused, match=said):
+                _made(admin, plan, folder, vmid, waits=waits)
+            assert _config(base, vmid).get("lock") == "clone" and control.recorded(folder)["vmid"] == vmid
+        while _pve(base, "GET", f"nodes/{NODE}/tasks/{task.upid}/status")["data"]["status"] == "running":
+            pass
+
+
+def test_a_disk_larger_than_the_size_is_left_as_it_is(host, pki, tmp_path: Path, monkeypatch) -> None:
+    plan, folder = _plan("control-large"), tmp_path / "controller"
+    kept = outside.configure
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+
+        def stops(*args, **kwargs):
+            monkeypatch.setattr(outside, "configure", kept)
+            raise ProxmoxError("the run stopped at configure")
+
+        monkeypatch.setattr(outside, "configure", stops)
+        with pytest.raises(ProxmoxError, match="stopped at configure"):
+            _made(admin, plan, folder, vmid, fresh=True)
+        admin.follow(outside.resize(admin, NODE, vmid, "scsi0", "32G", admin.config(NODE, vmid).digest))
+        assert _made(admin, plan, folder, vmid).did == ("configured", "started")
+    assert "size=32G" in _config(host[0], vmid)["scsi0"].split(",")
+
+
+def test_the_first_boot_is_waited_out_as_the_agent_s_reads_are_and_a_vm_not_running_is_not(monkeypatch) -> None:
+    """Proxmox's refusal (500), a read out of time and a connection refused or reset are "not yet", each read bound by
+    the client's agent_call_most; another refusal and a VM not running end the wait at once."""
+    admin, plan, asked = types.SimpleNamespace(agent_call_most=7.0), _plan("c"), []
+
+    def reads(*met):
+        def read(_admin, node, vmid, path, deadline=None):
+            asked.append(deadline)
+            if met[len(asked) - 1] is not None:
+                raise met[len(asked) - 1]
+            return "1.0\n"
+
+        monkeypatch.setattr(outside, "read_file", read)
+
+    reads(client.Refused(500, "QEMU guest agent is not running", "a"), TimedOut("cut"), Unreachable("reset"), None)
+    control._booted(admin, plan, 9001, WAITS)
+    assert asked == [7.0] * 4
+    for met in (client.Refused(403, "Permission check failed", "a"), client.NotRunning(9001)):
+        asked.clear()
+        reads(met, None)
+        with pytest.raises(type(met)):
+            control._booted(admin, plan, 9001, WAITS)
+        assert len(asked) == 1
+
+
+def test_no_credential_reaches_the_vm(host, pki, tmp_path: Path) -> None:
+    """What the control VM is given - its configuration, which cloud-init hands it, and the files kept here for it -
+    holds no password, ticket or CSRF value of the administrator's; the session went to Proxmox's API alone."""
+    base, directory = host
+    plan, folder = _plan("control-secret"), tmp_path / "controller"
+    with _admin(host, pki) as admin:
+        session = admin._token
+        vmid = _filed(folder, plan, admin)
+        _made(admin, plan, folder, vmid, fresh=True)
+    secrets = [PASSWORD, session.ticket.reveal(), session.csrf.reveal()]
+    given = [repr(_config(base, vmid)), *(path.read_text() for path in folder.iterdir())]
+    sent = [repr(call) for call in _pve_requests(directory) if f"/qemu/{vmid}/" in call.get("path", "")]
+    assert sent and not [secret for secret in secrets for text in (*given, *sent) if secret in text]
+
+
+def test_the_row_and_its_calls() -> None:
+    row = VERBS["control"]
+    assert (row.handler, row.locks, row.changes, row.detach, row.card) == (
+        "control.bootstrap:control",
+        "fleet",
+        True,
+        False,
+        "L22",
+    )
+    making = {"address", "gateway", "nameserver", "name", "no_tpm", "export"}
+    assert {option.field for option in check.options_of(row) if option.until is None} == {
+        *making,
+        "add_device",
+        "approve",
+        "join",
+        "update",
+        "reboot",
+        "approval",
+    }
+    assert set(later.MAKING) == making
+    functions = {
+        name
+        for name, value in vars(outside).items()
+        if isinstance(value, types.FunctionType) and value.__module__ == outside.__name__
+    }
+    assert {call.name for call in privileges.CONTROL_CALLS} == functions - {"notes", "marked"}
+
+
+def test_a_file_is_read_on_the_agent_s_transport_and_only_whole() -> None:
+    asked = []
+
+    def admin(answer):
+        def get(path, query, *, deadline=None, agent=False):
+            asked.append((path, query, deadline, agent))
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return types.SimpleNamespace(_get=get)
+
+    assert outside.read_file(admin({"content": "boot\n"}), NODE, 9001, control.BOOT_FINISHED, 5.0) == "boot\n"
+    assert asked == [(f"nodes/{NODE}/qemu/9001/agent/file-read", {"file": control.BOOT_FINISHED}, 5.0, True)]
+    for said, met in (
+        ("VM 9001 is not running", client.NotRunning),
+        ("No QEMU guest agent configured", client.NoAgent),
+    ):
+        with pytest.raises(met):
+            outside.read_file(admin(client.Refused(500, said, "a")), NODE, 9001, control.BOOT_FINISHED)
+    for answer in ({"content": "cut", "truncated": True}, {"content": "x" * (outside.FILE_MOST + 1)}, {}):
+        with pytest.raises(Malformed, match="no whole file"):
+            outside.read_file(admin(answer), NODE, 9001, control.HOST_KEY)
+
+
+def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_at_a_client_are_refused(capsys) -> None:
+    """One row, two roads: at a computer whose fleet names no controller, unlock, sync, --add-device, --approve (card
+    L30c), --update and --reboot are refused as L22 refuses them, nothing asked; at a controller's client, the
+    bootstrap's options and --retire are refused before anything is asked of the controller."""
+    approval = {"approval": "0123456789abcdef0123456789abcdef"}
+    words = ({"word": "unlock"}, {"word": "sync"}, {"add_device": "agent"}, {"approve": "every_change"})
+    for values in (*words, {"update": "v3.0.0"}, {"reboot": True}, approval):
+        status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1", **values)
+        assert (status, capsys.readouterr().err.strip()) == (1, later.AT_A_COMPUTER)
+    controller, asked = types.SimpleNamespace(controller="c"), []
+
+    def connect(*_args):
+        asked.append(_args)
+        raise AssertionError("the controller was asked")
+
+    for values, said in (
+        ({"address": "192.0.2.20/24", "gateway": "192.0.2.1"}, later.MADE.format(controller="c")),
+        ({"no_tpm": True, "word": "unlock"}, later.MADE.format(controller="c")),
+        ({"retire": True}, later.RETIRING),
+    ):
+        status = later.asked(controller, Path("/nonexistent"), values, connect=connect, opened=connect, read=connect)
+        assert (status, capsys.readouterr().err.strip(), asked) == (1, said, [])
+
+
+def test_any_verb_at_a_client_first_removes_a_bootstrap_key_a_hand_over_left_and_says_one_it_cannot(
+    tmp_path: Path, capsys
+) -> None:
+    """Card L18j: a hand-over cut short between the fleet's record naming the controller and the key's removal leaves
+    both halves in the client's folder; any verb at the client removes them first and says so, then goes on (here to
+    the unenrolled refusal), every other file of the folder kept; a key that cannot be removed is said, and the verb
+    goes on alike."""
+    from claude_vm.control.client import remote
+
+    home = types.SimpleNamespace(state=tmp_path / "state")
+    folder, named = client_state.folder(home), types.SimpleNamespace(controller=record.new_id())
+    folder.mkdir(parents=True)
+    others = [client_state.KEY, client_saves.KEY, "known_hosts"]
+    for half in (*HALVES, *others):
+        (folder / half).write_text("left by a hand-over cut short\n")
+    status = remote.client(home, named, VERBS["status"], None, {}, environ={})  # type: ignore[arg-type]
+    err = capsys.readouterr().err.strip().splitlines()
+    assert status == control.EXITS["refused"] and _halves(folder / control.RECORD) == []
+    assert all((folder / each).is_file() for each in others)
+    assert err[0] == later.UNBOOTSTRAPPED.format(folder=folder, controller=named.controller)
+    assert "does not say how this computer reaches it" in err[1]
+    (folder / control.KEY).mkdir()
+    status = remote.client(home, named, VERBS["status"], None, {}, environ={})  # type: ignore[arg-type]
+    err = capsys.readouterr().err.strip().splitlines()
+    assert status == control.EXITS["refused"] and (folder / control.KEY).is_dir()
+    assert err[0].startswith(f"error: the bootstrap key a hand-over left in {folder} could not be removed (")
+
+
+def test_with_no_terminal_control_asks_nothing_and_retire_is_not_built(capsys) -> None:
+    status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1")
+    assert (status, capsys.readouterr().err.strip()) == (1, control.NO_TERMINAL)
+    status = control.control(None, retire=True)
+    assert (status, capsys.readouterr().err.strip()) == (1, control.UNBUILT)
+
+
+def _released(root: Path) -> Path:
+    """root made a release of this program as aw install leaves one: its record, its signers file, and the two files of
+    its tree step 4 sends."""
+    for name in control.SENT:
+        (root / "lib" / "claude_vm" / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / "lib" / "claude_vm" / name, root / "lib" / "claude_vm" / name)
+    (root / control.RELEASE_FILE).write_text(json.dumps({"version": "v1.0.0", "repository": ORIGIN}))
+    (root / control.SIGNERS).write_text(SIGNERS)
+    return root
+
+
+HANDED = {"name": [RENAMED], "passkey": [SIGNED], "approvers": [APPROVED], "saves": [KEPT], "hand": [HANDED_OVER]}
+
+
+def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "", **steps: list[object]) -> Path:
+    """A stand-in ssh first on PATH: the words it is given and what it reads put in folder, then, for the stub, answer
+    said as one line on its output, said on its error, and status its exit; for each hand-over step, its answers in
+    turn (STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT and HANDED_OVER unless given), each a line on its
+    output, or, where it is one, an answer's own {"raw": {"out", "err", "status"}}."""
+    (folder / "bin").mkdir(parents=True, exist_ok=True)
+    (folder / "ssh.py").write_text(STAND_IN)
+    answers = {"stub": [answer], "store": [STORED], "tailnet": [JOINED], "computer": [COMPUTED], **HANDED, **steps}
+    told = {
+        step: [
+            each["raw"]
+            if isinstance(each, dict) and "raw" in each
+            else {"out": each, "err": said if step == "stub" else "", "status": status if step == "stub" else 0}
+            for each in listed
+        ]
+        for step, listed in answers.items()
+    }
+    (folder / "answers.json").write_text(json.dumps(told))
+    (folder / "bin" / "ssh").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {folder / "ssh.py"} "$@"\n')
+    (folder / "bin" / "ssh").chmod(0o755)
+    guard.first_on_path(folder / "bin")
+    return folder
+
+
+def _calls(folder: Path, step: str) -> list[dict]:
+    """The stand-in ssh's calls for step, in turn."""
+    if not (folder / "calls.jsonl").exists():
+        return []
+    return [each for each in map(json.loads, (folder / "calls.jsonl").read_text().splitlines()) if each["step"] == step]
+
+
+def _comment(base: str) -> str:
+    """The pool POOL's comment on the fake; empty where there is no such pool."""
+    listed = {each["poolid"]: each.get("comment", "") for each in _pve(base, "GET", "pools")["data"]}
+    return listed.get(POOL, "")
+
+
+def _pooled(base: str, fleet: str) -> None:
+    """The pool POOL made where missing, its comment fleet's mark of none where it holds no mark of fleet's."""
+    listed = {each["poolid"] for each in _pve(base, "GET", "pools")["data"]}
+    if f"fleet={fleet}" not in _comment(base):
+        _pve(base, "PUT" if POOL in listed else "POST", "pools", poolid=POOL, comment=mark.Mark(fleet, mark.NONE).line)
+
+
+def _kept_by(plain: bytes, _passphrase: Secret | None, _recipient: str | None) -> bytes:
+    """export's _sealed stood in: plain sealed to KEPT_BY, whatever the passphrase."""
+    return pyrage.encrypt(plain, [KEPT_BY.to_public()])
+
+
+def _control(
+    host,
+    pki,
+    tmp_path: Path,
+    monkeypatch,
+    answers: dict,
+    guard,
+    release=True,
+    steps=None,
+    fields=FIELDS,
+    stage: bool = False,
+    piped: bool = False,
+    fleet: bool = True,
+    reached=None,
+    sealing: bool = False,
+    vms: tuple[str, ...] = (),
+    **values,
+) -> tuple[int, list[str]]:
+    """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
+    its own at tmp_path (a run's locks are its process's for as long as it lives): the current host's place given, its
+    vault's token HOST_UUID, each question answered by the first of answers, then the login and HANDING, else
+    its default; this program a release (or not), its host's fields those given, the control VM a stand-in ssh that
+    answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given), and, unless stage,
+    the template stage's judgement stood in as the base template SETTINGS name found usable; a terminal unless piped,
+    the fleet's record made where missing and the pool marked (_pooled) unless fleet is false, an answer that is an
+    exception raised, the place's reached host (its others) reached, the export sealed to KEPT_BY unless sealing, and
+    vms the names of the fleet's VMs its pool lists (machines.owned), each of identity id-<name>."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    root = _released(tmp_path / "release") if release else tmp_path
+    monkeypatch.setattr(control, "PROGRAM_ROOT", root)
+    _ssh(tmp_path / "ssh", guard, INSTALLED, **(steps or {}))
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    if fleet and record.read(home) is None:
+        record.write(home, record.first(record.new_id()))
+    held, key = record.read(home), None
+    if fleet and held is not None:
+        _pooled(host[0], held.fleet)
+        key = _vault(home)
+    (tmp_path / "person").mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(tmp_path / "person"))
+    monkeypatch.setattr(control, "vault_key", lambda _place, _environ: key)
+    monkeypatch.setattr(export, "_sealed", SCRYPT if sealing else _kept_by)
+    place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, fields, VALUES, reached)
+    monkeypatch.setattr(control, "_place", lambda _environ: place)
+    monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
+    monkeypatch.setattr(ask, "terminal", lambda: 0)
+    monkeypatch.setattr(ask, "shows", lambda: not piped)
+    found = tuple(types.SimpleNamespace(name=name, identity=f"id-{name}") for name in vms)
+    monkeypatch.setattr(machines, "owned", lambda _host, _tail=machines.STAYS, _handed=(): found)
+    if not stage:
+
+        async def usable(_ctx, _host, _settings, **_kwargs):
+            return types.SimpleNamespace(template_id=SETTINGS["proxmox_template_vmid"]), None
+
+        opened = types.SimpleNamespace(name="pve", values={})
+        monkeypatch.setattr(control, "engine_host", lambda _place, _environ: contextlib.nullcontext(opened))
+        monkeypatch.setattr(template, "foreseen", usable)
+    asked: list[str] = []
+    handing = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), **HANDING}
+    labels = {**answers, **{label: answer for label, answer in handing.items() if label not in answers}}
+
+    async def answered(_running, text, default, choices=(), hidden=False, shown=None, **_kwargs):
+        asked.append(text if shown is None else f"{shown.reveal()}\n{text}")
+        found = next((answer for label, answer in labels.items() if text.endswith(label)), default)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    monkeypatch.setattr(ask, "ask", answered)
+    return control.control(None, **values), asked
+
+
+def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clone(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """The route settled before the yes; a no makes and files nothing; a yes files the VMID and the plan before the
+    clone's call, makes the control VM, installs over the route's words once the login is closed, and ends with the
+    fleet's record naming the controller controller.json names, which its last line says (card L18j)."""
+    base, _ = host
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
+    given = {"address": "192.0.2.30/24", "gateway": "192.0.2.1", "nameserver": "192.0.2.53", "name": "control-asked"}
+    order: list[object] = []
+    closing, own = access.Administrator.close, routes.Way(("-o", "ProxyJump=jump.invalid"), own=True)
+
+    def close(admin) -> None:
+        order.append("closed")
+        closing(admin)
+
+    async def way(run, name, fields, values, environ, home, machine) -> routes.Way:
+        order.append((name, fields, values, machine))
+        return own
+
+    monkeypatch.setattr(access.Administrator, "close", close)
+    monkeypatch.setattr(routes, "way", way)
+    status, asked = _control(
+        host, pki, tmp_path / "no", monkeypatch, {**login, "(yes/no)": "no"}, engine_guard, **given, no_tpm=True
+    )
+    assert (status, capsys.readouterr().err.strip()) == (1, control.LEFT)
+    # The route is settled before the yes, as a run settles it before anything else (review 563's L3).
+    machine = ("the control VM control-asked", "192.0.2.30", names.BOOTSTRAP, control.SSH, control.PORT)
+    assert order == [("pve", FIELDS, VALUES, machine), "closed"]
+    folder = tmp_path / "no" / "state" / "controller"
+    assert asked[-1].startswith("control makes the control VM control-asked, VMID ") and len(asked) == 3
+    assert not (folder / control.RECORD).exists() and not (folder / control.KEY).exists()
+    seen, folder = [], tmp_path / "yes" / "state" / "controller"
+    cloned = outside.clone
+
+    def clone(admin, node, source, newid, name, mark):
+        seen.append(control.recorded(folder))
+        return cloned(admin, node, source, newid, name, mark)
+
+    monkeypatch.setattr(outside, "clone", clone)
+    order.clear()
+    status, asked = _control(
+        host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
+    )
+    # The login closed before step 4, and the last step's own login closed once the pool's mark names the controller.
+    assert order == [("pve", FIELDS, VALUES, machine), "closed", "closed"]
+    out = capsys.readouterr().out.strip().splitlines()[-1]
+    assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
+    vmid = seen[0]["vmid"]
+    assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
+    handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, HANDED_OVER]
+    assert f"{' '.join(each['said'] for each in handed)} {control.FORGOTTEN} The fleet's record (" in out
+    # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
+    # configuration (review 563's M1).
+    sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
+    stub = shlex.join([*control.SUDO, control.STUB])
+    assert sent[-6:] == [*own.words, "-p", "22", f"{names.BOOTSTRAP}@192.0.2.30", stub] and "-F" not in sent
+    assert PASSWORD not in (tmp_path / "yes" / "ssh" / "stdin").read_text()
+    named = json.loads((folder / client_state.FILE).read_text())["controller"]
+    found = record.read(_home(tmp_path / "yes"))
+    assert found is not None and (found.format, found.controller, found.handing_over) == (2, named, None)
+    assert mark.parse(_comment(host[0])) == mark.Mark(found.fleet, named)
+    last = f"names the controller {named}: from this computer every verb is asked of it, and aw control sync collects"
+    assert out.endswith(f"{last} the sessions a destroy saves there.")
+    assert "tpmstate0" not in _config(base, vmid) and _config(base, vmid)["nameserver"] == "192.0.2.53"
+
+
+def test_a_refused_login_another_plan_a_privilege_lacking_and_an_unusable_route_are_said_and_nothing_is_asked_after(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    given = {"address": "192.0.2.40/24", "gateway": "192.0.2.1", "name": "control-said"}
+    wrong = {"Administrator:": ADMIN, "Password:": Secret("not-the-password")}
+    status, asked = _control(host, pki, tmp_path / "wrong", monkeypatch, wrong, engine_guard, **given)
+    err = capsys.readouterr().err
+    assert status == 1 and err.startswith("error: Proxmox refused the administrator's login") and "Traceback" not in err
+    assert len(asked) == 2 and not (tmp_path / "wrong" / "state" / "controller").exists()
+    folder = tmp_path / "planned" / "state" / "controller"
+    folder.mkdir(parents=True, mode=0o700)
+    control._record(folder, _plan("control-said", address="192.0.2.41/24"), 9052)
+    right = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
+    status, asked = _control(host, pki, tmp_path / "planned", monkeypatch, right, engine_guard, **given)
+    err = capsys.readouterr().err
+    assert status == 1 and "keeps control's plan for VMID 9052" in err and "--address 192.0.2.41/24" in err
+    assert len(asked) == 2
+    monkeypatch.setattr(control, "lacking", lambda _admin: ["VM.PowerMgmt"])
+    status, asked = _control(host, pki, tmp_path / "unheld", monkeypatch, right, engine_guard, **given)
+    err = capsys.readouterr().err
+    assert (
+        status == 1 and err.startswith(f"error: the administrator {ADMIN} lacks VM.PowerMgmt on /") and len(asked) == 2
+    )
+    # A route that cannot be used, a host that refuses to forward, is the route's sentence before the yes (review 563's
+    # M2 and L3), never step 4's lost answer.
+    monkeypatch.setattr(control, "lacking", lambda _admin: [])
+    refused = "error: pve (root@127.0.0.1) refused to forward to the control VM control-said at 192.0.2.40."
+
+    async def unusable(*_args) -> routes.Way:
+        raise routes.Unusable(refused)
+
+    monkeypatch.setattr(routes, "way", unusable)
+    status, asked = _control(host, pki, tmp_path / "unrouted", monkeypatch, right, engine_guard, **given)
+    err = capsys.readouterr().err.strip()
+    why = "pve (root@127.0.0.1) refused to forward to the control VM control-said at 192.0.2.40"
+    assert (status, err, len(asked)) == (1, control.UNSETTLED.format(why=why), 2)
+    assert not (tmp_path / "unrouted" / "state" / "controller" / control.RECORD).exists()
+
+
+def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """The first run's clone was sent and its answer lost; the second run, its listing lagging past its own clone's
+    Exists, waits for the listing and goes on from the VM its record's mark names: the record kept, one control VM."""
+    base, directory = host
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.50/24", "gateway": "192.0.2.1", "name": "control-lost"}
+    cloned = outside.clone
+
+    def lost(*args):
+        cloned(*args)
+        raise ProxmoxError("the clone's answer was lost")
+
+    monkeypatch.setattr(outside, "clone", lost)
+    monkeypatch.setattr(control, "EVERY", 0.0)
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
+    assert status == control.EXITS["failed"] and "the clone's answer was lost" in capsys.readouterr().err
+    monkeypatch.setattr(outside, "clone", cloned)
+    folder = tmp_path / "again" / "state" / "controller"
+    shutil.copytree(tmp_path / "first" / "state" / "controller", folder)
+    kept = control.recorded(folder)
+    listed, lagging = access.Administrator.resources, [(), ()]
+    monkeypatch.setattr(
+        access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
+    )
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
+    assert (status, control.recorded(folder), lagging) == (0, {**kept, "fleet_key": FLEET_KEY}, [])
+    named = [
+        entry
+        for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
+        if entry.get("name") == "control-lost"
+    ]
+    assert [entry["vmid"] for entry in named] == [kept["vmid"]]
+    assert outside.marked(_config(base, kept["vmid"])["description"], kept["mark"])
+    capsys.readouterr()
+
+
+def _store_requests(folder: Path) -> list[dict]:
+    return [json.loads(each["stdin"]) for each in _calls(folder, "store")]
+
+
+def _home(at: Path) -> paths.Home:
+    return paths.Home(at, at / "state", at / "key", "variable")
+
+
+def _fleet(at: Path) -> tuple[str, str | None]:
+    """The controller the fleet's record at at names, and the one its hand-over goes to."""
+    found = record.read(_home(at))
+    assert found is not None
+    return found.controller, found.handing_over.controller if found.handing_over else None
+
+
+def _vault(home: paths.Home) -> Secret:
+    """home's vault key, the vault made holding the host's token where there is no key, with the host's folder an
+    export needs (card L19a's export, card L24's HOSTLESS)."""
+    if home.key_file.exists():
+        return Secret(home.key_file.read_text(encoding="ascii").strip())
+    (paths.fleet_dir(home) / overrides.HOSTS / "pve").mkdir(parents=True, exist_ok=True)
+    key = vaultkey.make_key(home.key_file)
+    sealed.create(home, key)
+    sealed.put(home, key, "token", Secret(HOST_UUID), host="pve")
+    return key
+
+
+def _keyed(keyed: list[bool], at: Path):
+    """bootstrap_key, saying into keyed whether the person's home folder at/person held a file as it was called."""
+    making = control.bootstrap_key
+
+    def key(folder: Path) -> str:
+        keyed.append(bool(_person(at)))
+        return making(folder)
+
+    return key
+
+
+def _copied(first: Path, into: Path) -> Path:
+    """first's state folder, fleet and vault key copied into into: its bootstrap record."""
+    shutil.copytree(first / "state", into / "state")
+    shutil.copytree(first / "fleet", into / "fleet")
+    shutil.copy2(first / "key", into / "key")
+    [kept] = (into / "state").rglob(control.RECORD)
+    return kept
+
+
+def _before_the_last_step(first: Path, into: Path, handing: bool = True) -> Path:
+    """first's state folder and fleet copied into into, its fleet's record handing the fleet over to the controller
+    controller.json names (or, handing false, naming none and handing nothing over, as before step 4) and a bootstrap
+    key made where the last step removed it: its bootstrap record."""
+    kept = _copied(first, into)
+    named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+    found = record.read(_home(into))
+    assert found is not None
+    over = record.HandingOver(named, ()) if handing else None
+    record.write(_home(into), dataclasses.replace(found, controller=record.NONE, handing_over=over))
+    control.bootstrap_key(kept.parent)
+    return kept
+
+
+def _unhanded(first: Path, into: Path) -> Path:
+    return _before_the_last_step(first, into, handing=False)
+
+
+def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str]) -> list[tuple]:
+    """Each VM's hand-over (machines._one) stood in, its route too: each one met, with the list of the record at at
+    and the controller it and the pool's mark name then, and what it was given; refused["name"]'s refused, and the run
+    stopped (ctx.stopping) once refused["after"]'s is handed over."""
+    met: list[tuple] = []
+
+    async def settle(_ctx, _host) -> object:
+        return types.SimpleNamespace()
+
+    async def one(_ctx, _host, _route, _admin, name, key, ids) -> tuple[str, str]:
+        found = record.read(_home(at))
+        assert found is not None and found.handing_over is not None
+        named = mark.parse(_comment(base)).controller
+        met.append((name, found.handing_over.machines, found.controller, named, f"{key.type} {key.data}", ids))
+        if name == refused.get("name"):
+            raise machines.Refused(machines.UNKEYED.format(name=name, why="refused here"))
+        if name == refused.get("after"):
+            _ctx.stopping.set()
+        return f"{name} is handed over.", f"id-{name}"
+
+    monkeypatch.setattr(routes, "settle", settle)
+    monkeypatch.setattr(machines, "_one", one)
+    return met
+
+
+LOST = {"raw": {"out": None, "err": "Connection to 192.0.2.60 closed by remote host.\n", "status": 255}}
+
+
+# A refusal at alpha, a stop after alpha, a stop after beta (the last VM), and the last ssh lost after the VMs.
+STOPS = {
+    "refused": ({"name": "alpha"}, ("alpha", "beta"), ()),
+    "alpha": ({"after": "alpha"}, ("beta",), ("alpha",)),
+    "beta": ({"after": "beta"}, (), ("alpha", "beta")),
+    "hand": ({}, (), ("alpha", "beta")),
+}
+
+
+@pytest.mark.parametrize("stop", STOPS)
+def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_controller_and_a_run_again_finishes(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, stop
+) -> None:
+    """The plan names the fleet's VMs and their next start; the record lists them, the controller's key kept, before
+    the first is met; each is taken off once handed over, its identity kept. A VM refused, a stop after a VM, or the
+    last ssh lost ends the run with the VMs left listed, the mark and the record naming no controller; a run again,
+    gamma made between the runs, hands over the VMs left and gamma alone, then names it in both (card L19, H1)."""
+    base, _ = host
+    refused, left, handed = STOPS[stop]
+    first, again = tmp_path / "first", tmp_path / "again"
+    met = _handing(monkeypatch, base, first, dict(refused))
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
+    steps = {"hand": [LOST]} if stop == "hand" else {}
+    vms = ("alpha", "beta")
+    status, asked = _control(host, pki, first, monkeypatch, login, engine_guard, steps=steps, vms=vms, **given)
+    err = capsys.readouterr().err.strip()
+    assert control.HANDING_VMS.format(names="alpha, beta") in _yes(asked)
+    folder = first / "state" / "controller"
+    named = json.loads((folder / client_state.FILE).read_text())["controller"]
+    fleet_id = record.read(_home(first)).fleet
+    lists = [("alpha", ("alpha", "beta")), ("beta", ("beta",))][: 1 if stop in ("refused", "alpha") else 2]
+    assert [(name, listed) for name, listed, *_ in met] == lists
+    assert {(each[2], each[3], each[4], each[5]) for each in met} == {
+        (record.NONE, mark.NONE, FLEET_KEY, (fleet_id, named))
+    }
+    assert status == control.EXITS["failed"] and err.startswith("error: "), err
+    assert (stop == "hand") is (len(_calls(first / "ssh", "hand")) == 1)
+    assert (stop in ("alpha", "beta")) is (machines.STOPPED in err), err
+    found = record.read(_home(first))
+    assert found is not None and found.handing_over == record.HandingOver(named, left)
+    assert (found.controller, found.controllers) == (record.NONE, (record.Controller(named, FLEET_KEY),))
+    assert mark.parse(_comment(base)).controller == mark.NONE
+    kept = control.recorded(folder)
+    assert (kept["fleet_key"], kept.get("handed", [])) == (FLEET_KEY, [f"id-{name}" for name in handed])
+    _copied(first, again)
+    met = _handing(monkeypatch, base, again, {})
+    status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, vms=("alpha", "beta", "gamma"), **given)
+    out = capsys.readouterr().out.strip()
+    assert status == 0 and [name for name, *_ in met] == [*left, "gamma"], out
+    assert all(f"{name} is handed over." in out for name in (*left, "gamma")), out
+    found = record.read(_home(again))
+    assert found is not None and (found.controller, found.handing_over) == (named, None)
+    assert found.controllers == (record.Controller(named, FLEET_KEY),)
+    assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
+
+
+BUSY = {"ok": False, "busy": True, "said": "A request is under way: nothing is installed."}
+# The last step's own login, which a run again asks alone.
+SIGNED_IN = ("Administrator:", "Password:")
+
+
+def _signed(asked: list[str]) -> bool:
+    """Whether asked is the last step's login alone."""
+    pairs = zip(asked, SIGNED_IN, strict=False)
+    return len(asked) == len(SIGNED_IN) and all(text.endswith(label) for text, label in pairs)
+
+
+DENIED = {"raw": {"out": None, "err": "aw-bootstrap@x: Permission denied (publickey).\n", "status": 255}}
+HALVES = [control.KEY, f"{control.KEY}.pub"]
+
+
+def _halves(kept: Path) -> list[str]:
+    return sorted(each.name for each in kept.parent.glob(f"{control.KEY}*"))
+
+
+def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the_key_refused_as_removed(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """The name step's request, then the last step (cards L18i, L18j) over the tailnet with the controller's name and
+    the control VM's address, the fleet's record handing the fleet over before it is sent and naming the controller
+    once it answers, this computer's bootstrap key then removed; a run again once it was sent asks nothing and sends it
+    alone, at the name controller.json keeps, a refusal of the bootstrap key there taken as the key removed by an
+    earlier run, the controller named and the key removed (review 602's P8)."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-last"}
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
+    first = capsys.readouterr().out
+    [sent] = _calls(tmp_path / "first" / "ssh", "hand")
+    [name] = _calls(tmp_path / "first" / "ssh", "name")
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+    record_sent = _before_the_last_step(tmp_path / "first", tmp_path / "sent")
+    handing = _fleet(tmp_path / "sent")
+    steps = {"hand": [DENIED]}
+    sent_again = _control(host, pki, tmp_path / "sent", monkeypatch, {}, engine_guard, steps=steps, **given)
+    out_sent, err_sent = capsys.readouterr()
+    assert status == 0 and HANDED_OVER["said"] in first and _fleet(tmp_path / "first") == (named, None)
+    assert f"{HANDED_OVER['said']} {control.FORGOTTEN}" in first and _halves(kept) == []
+    assert json.loads(name["stdin"]) == {"name": JOINED["name"], "agents": control.BRIDGE, "address": "192.0.2.65"}
+    assert json.loads(sent["stdin"]) == {"name": JOINED["name"], "address": "192.0.2.65"}
+    assert f"{names.BOOTSTRAP}@{TAILNET_IP}" in sent["argv"]
+    assert sent_again[0] == 0 and _signed(sent_again[1]), err_sent
+    [again] = [json.loads(each) for each in (tmp_path / "sent" / "ssh" / "calls.jsonl").read_text().splitlines()]
+    assert again["step"] == "hand" and f"{names.BOOTSTRAP}@{JOINED['name']}" in again["argv"]
+    assert control.KEY_GONE in out_sent and out_sent.startswith("The control VM control-last (VMID ")
+    assert "by an earlier run of control" in out_sent and _halves(record_sent) == []
+    assert handing == (record.NONE, named) and _fleet(tmp_path / "sent") == (named, None)
+
+
+def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refused_alike_is_no_key_gone(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """The last step refused (review 601's H1, P5; review 602's P9): a first run's ssh refusing the bootstrap key
+    failed, no KEY_GONE (review 605's M2), the fleet's record handing the fleet over from before it and naming no
+    controller, the pool's mark none, both halves of the key kept; a run again refused alike the same; a run again it
+    answers hands over by this run's own words, names the controller in the mark and the record, removes the key."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.66/24", "gateway": "192.0.2.1", "name": "control-busy"}
+    steps = {"hand": [DENIED]}
+    refused = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, steps=steps, **given)
+    out_first, err_first = capsys.readouterr()
+    unnamed = mark.parse(_comment(host[0]))
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+    first = (_fleet(tmp_path / "first"), _halves(kept))
+    record_busy = _copied(tmp_path / "first", tmp_path / "busy")
+    busy = _control(host, pki, tmp_path / "busy", monkeypatch, {}, engine_guard, steps={"hand": [BUSY]}, **given)
+    out_busy, err_busy = capsys.readouterr()
+    record_done = _copied(tmp_path / "first", tmp_path / "done")
+    done = _control(host, pki, tmp_path / "done", monkeypatch, {}, engine_guard, **given)
+    out_done = capsys.readouterr().out
+    failed = control.HANDOVER_REFUSED.format(said=BUSY["said"])
+    assert refused[0] == control.EXITS["failed"] and control.DENIED in err_first and control.KEY_GONE not in out_first
+    assert first == ((record.NONE, named), HALVES) and unnamed is not None and unnamed.controller == mark.NONE
+    assert busy[0] == control.EXITS["failed"] and _signed(busy[1]) and err_busy.strip() == failed
+    assert control.KEY_GONE not in out_busy
+    assert (_fleet(tmp_path / "busy"), _halves(record_busy)) == first
+    assert [each["step"] for each in map(json.loads, (tmp_path / "busy" / "ssh" / "calls.jsonl").open())] == ["hand"]
+    assert done[0] == 0 and _signed(done[1]) and out_done.startswith("The control VM control-busy (VMID ")
+    assert mark.parse(_comment(host[0])) == mark.Mark(unnamed.fleet, named)
+    assert "by this run of control" in out_done and f"{HANDED_OVER['said']} {control.FORGOTTEN}" in out_done
+    assert _fleet(tmp_path / "done") == (named, None) and _halves(record_done) == []
+
+
+def _person(at: Path) -> list[str]:
+    return sorted(each.name for each in (at / "person").iterdir())
+
+
+def _cloning(monkeypatch, at: Path) -> list[list[str]]:
+    """What the person's home folder at/person holds at each clone of the control VM, as the clone is sent."""
+    seen: list[list[str]] = []
+    cloned = outside.clone
+
+    def clone(admin, node, source, newid, name, mark):
+        seen.append(_person(at))
+        return cloned(admin, node, source, newid, name, mark)
+
+    monkeypatch.setattr(outside, "clone", clone)
+    return seen
+
+
+def test_every_hand_over_is_exported_before_anything_changes_and_a_run_again_never_writes_it_twice(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L19a: the yes names the export, its passphrase is asked twice after it, and the export is in the home folder
+    before the bootstrap key and the clone, read back by the base's reader as the fleet was; a run again before the
+    last step names it and writes none, and one with the hand-over under way asks nothing of it and names it."""
+    given = {"address": "192.0.2.67/24", "gateway": "192.0.2.1", "name": "control-export"}
+    first = tmp_path / "first"
+    seen = _cloning(monkeypatch, first)
+    keyed: list[bool] = []
+    monkeypatch.setattr(control, "bootstrap_key", _keyed(keyed, first))
+    refused = _control(
+        host, pki, first, monkeypatch, YES, engine_guard, steps={"hand": [DENIED]}, sealing=True, **given
+    )
+    capsys.readouterr()
+    [name] = _person(first)
+    written = first / "person" / name
+    kept = _unhanded(first, tmp_path / "unhanded")
+    _copied(first, tmp_path / "again")
+    again = _control(host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, **given)
+    out_again = capsys.readouterr().out
+    unhanded = _control(host, pki, tmp_path / "unhanded", monkeypatch, YES, engine_guard, **given)
+    out_unhanded = capsys.readouterr().out
+    assert refused[0] == control.EXITS["failed"] and seen[0] == [name] and keyed[0]
+    assert re.fullmatch(rf"{names.EXPORT}-\w{{8}}-\w+\.age", name)
+    [question] = [each for each in refused[1] if each.endswith("Make it? (yes/no)")]
+    assert control.EXPORTING.format(target=written) in question
+    at = refused[1].index(question)
+    assert refused[1][at + 1 : at + 3] == [control.EXPORT_ASK, control.EXPORT_AGAIN]
+    members = export.read(written.read_bytes(), [], lambda: Secret(SEALED_WITH))
+    carried, found = json.loads(members[record.FILE]), record.read(_home(first))
+    assert found is not None and carried["fleet"] == found.fleet
+    assert (carried["controller"], carried.get("handing_over")) == (record.NONE, None)
+    assert json.loads(kept.read_text())["export"] == str(written)
+    own = pyrage.x25519.Identity.from_str(members[export.KEY].decode("ascii").strip())
+    assert json.loads(pyrage.decrypt(members[sealed.FILE], [own]))["secrets"] == {"token@pve": HOST_UUID}
+    # With the hand-over under way (L19's machines listed from here), a run again writes none, asks nothing of it and
+    # says where it is (review 607's L6).
+    kept_said = control.EXPORT_KEPT.format(target=written)
+    assert again[0] == 0 and _signed(again[1]) and _person(first) == [name] and kept_said in out_again
+    assert unhanded[0] == 0 and _person(first) == [name] and kept_said in out_unhanded
+    assert not any(each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN)) for each in unhanded[1])
+
+
+def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_home_folder_is_a_work_tree(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L19a, review 607's L2 and the builder's finding 1: with the home folder a git work tree, --export writes
+    the export where it says, and bootstrap.json keeps that place; once moved away, a run again before the last step
+    asks its passphrase again and writes a new one where its --export says."""
+    given = {"address": "192.0.2.69/24", "gateway": "192.0.2.1", "name": "control-moved"}
+    first, place = tmp_path / "first", tmp_path / "kept" / "fleet.age"
+    (first / "person").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(first / "person")], check=True)
+    place.parent.mkdir()
+    steps = {"hand": [DENIED]}
+    made = _control(host, pki, first, monkeypatch, YES, engine_guard, steps=steps, export=str(place), **given)
+    capsys.readouterr()
+    kept = _unhanded(first, tmp_path / "unhanded")
+    assert made[0] == control.EXITS["failed"] and place.exists()
+    assert json.loads(kept.read_text())["export"] == str(place)
+    place.rename(tmp_path / "kept" / "moved.age")
+    again = tmp_path / "kept" / "again.age"
+    rerun = _control(
+        host, pki, tmp_path / "unhanded", monkeypatch, YES, engine_guard, export=str(again), sealing=True, **given
+    )
+    out = capsys.readouterr().out
+    assert rerun[0] == 0 and control.EXPORTED.format(target=again) in out
+    assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
+        control.EXPORT_ASK,
+        control.EXPORT_AGAIN,
+    ]
+    assert sorted(each.name for each in place.parent.iterdir()) == ["again.age", "moved.age"]
+    assert export.read(again.read_bytes(), [], lambda: Secret(SEALED_WITH))[export.MANIFEST]
+
+
+@pytest.mark.parametrize("road", ["differ", "work tree", "unwritten"])
+def test_an_export_refused_stops_before_anything_changes_and_writes_nothing(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, road: str
+) -> None:
+    """Card L19a: two passphrases that differ, a home folder in a git work tree (before the yes, naming --export) and a
+    write the export refuses (a stray folder among the hosts', which only the write reads: review 607's M2), each
+    refused with nothing in the home folder, no bootstrap key, no record and no clone."""
+    login = dict(YES)
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1", "name": "control-unexported"}
+    if road == "differ":
+        login["export's passphrase again:"] = Secret("another passphrase")
+    (tmp_path / "person").mkdir(parents=True)
+    if road == "work tree":
+        subprocess.run(["git", "init", "-q", str(tmp_path / "person")], check=True)
+    if road == "unwritten":
+        (tmp_path / "fleet" / "hosts" / "Not-A-Host").mkdir(parents=True)
+    seen = _cloning(monkeypatch, tmp_path)
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, **given)
+    err = capsys.readouterr().err.strip()
+    folder = tmp_path / "state" / "controller"
+    left = [".git"] if road == "work tree" else []
+    assert status == control.EXITS["refused"] and seen == [] and _person(tmp_path) == left
+    assert not (folder / control.KEY).exists() and not (folder / control.RECORD).exists()
+    if road == "differ":
+        assert err == control.EXPORT_UNMATCHED and asked[-1].endswith(control.EXPORT_AGAIN)
+    elif road == "work tree":
+        assert "git work tree" in err and err.endswith(control.UNEXPORTED.format(why="").removeprefix("error: "))
+        assert not any(each.endswith("(yes/no)") for each in asked)
+    else:
+        why = err.removeprefix("error: ").removesuffix(control.EXPORT_REFUSED.format(why="").removeprefix("error: "))
+        assert err == control.EXPORT_REFUSED.format(why=why) and "Not-A-Host" in why
+
+
+def test_a_run_again_whose_bootstrap_key_is_gone_or_another_or_whose_hand_over_is_another_s_is_refused_before_its_ssh(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 601's M1 (P2): with the hand-over under way, a `bootstrap_key` missing, or not the key its `.pub` names,
+    refused UNHELD before any ssh, the hand-over kept and no controller named, though the step would answer with ssh's
+    refusal of a key; a hand-over to another controller than controller.json's refused ELSEWHERE alike."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.67/24", "gateway": "192.0.2.1", "name": "control-unheld"}
+    _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, steps={"hand": [BUSY]}, **given)
+    other, another = tmp_path / "other", record.new_id()
+    other.mkdir()
+    control.bootstrap_key(other)
+    found = []
+    for case in ("missing", "another", "elsewhere"):
+        kept = _copied(tmp_path / "first", tmp_path / case)
+        named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+        refusal = control.UNHELD.format(key=kept.parent / control.KEY)
+        if case == "missing":
+            (kept.parent / control.KEY).unlink()
+        elif case == "another":
+            shutil.copyfile(other / f"{control.KEY}.pub", kept.parent / f"{control.KEY}.pub")
+        else:
+            held = record.read(_home(tmp_path / case))
+            assert held is not None and held.handing_over is not None
+            over = record.HandingOver(another, ())
+            record.write(_home(tmp_path / case), dataclasses.replace(held, handing_over=over))
+            file, folder = record.path(_home(tmp_path / case)), kept.parent / client_state.FILE
+            refusal = control.ELSEWHERE.format(file=file, handing=another, folder=folder, kept=named)
+        capsys.readouterr()
+        status = _control(host, pki, tmp_path / case, monkeypatch, {}, engine_guard, steps={"hand": [DENIED]}, **given)
+        said = capsys.readouterr().err.strip() == refusal
+        found.append((status, said, _fleet(tmp_path / case)[0], _calls(tmp_path / case / "ssh", "hand")))
+    unsent = ((control.EXITS["failed"], []), True, record.NONE, [])
+    assert found == [unsent, unsent, unsent]
+
+
+def test_the_record_unwritten_keeps_the_key_and_an_answered_refusal_in_ssh_s_words_is_no_key_gone(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 602's H1 (P6) and L3 (P10): the fleet's record failing to be written as naming the controller fails the
+    run with the hand-over under way and both halves of the key kept; a run again whose last step the controller
+    answers refused, its words holding ssh's refusal of a key, or whose ssh is lost with other words, keeps the
+    hand-over and the key: only ssh's own refusal of the key, where no answer came, is KEY_GONE."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.69/24", "gateway": "192.0.2.1", "name": "control-unmarked"}
+    marked = control._marked
+
+    def unwritten(where: paths.Home, controller: str, handed: bool, *rest) -> None:
+        if handed:
+            raise OSError(28, "No space left on device", str(record.path(where)))
+        marked(where, controller, handed, *rest)
+
+    monkeypatch.setattr(control, "_marked", unwritten)
+    status = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)[0]
+    monkeypatch.setattr(control, "_marked", marked)
+    capsys.readouterr()
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    first = (_fleet(tmp_path / "first"), _halves(kept))
+    record_answered = _copied(tmp_path / "first", tmp_path / "answered")
+    words = {"ok": False, "said": "aw-bootstrap@x: Permission denied (publickey)."}
+    again = _control(host, pki, tmp_path / "answered", monkeypatch, {}, engine_guard, steps={"hand": [words]}, **given)
+    out, err = capsys.readouterr()
+    record_lost = _copied(tmp_path / "first", tmp_path / "lost")
+    lost = {"raw": {"out": None, "err": "ssh: connect to host x port 22: Connection timed out\n", "status": 255}}
+    unreached = _control(host, pki, tmp_path / "lost", monkeypatch, {}, engine_guard, steps={"hand": [lost]}, **given)
+    out_lost = capsys.readouterr().out
+    named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+    assert status == control.EXITS["failed"] and first == ((record.NONE, named), HALVES)
+    assert again[0] == control.EXITS["failed"] and _signed(again[1]) and control.KEY_GONE not in out + err
+    assert err.strip() == control.HANDOVER_REFUSED.format(said=words["said"])
+    assert (_fleet(tmp_path / "answered"), _halves(record_answered)) == first
+    assert unreached[0] == control.EXITS["failed"] and _signed(unreached[1]) and control.KEY_GONE not in out_lost
+    assert (_fleet(tmp_path / "lost"), _halves(record_lost)) == first
+
+
+def test_a_run_stopped_between_the_pool_s_mark_and_the_record_is_finished_and_another_controller_s_mark_refused(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 605's H1: the last step names the controller in the pool's mark before the record, so a run stopped
+    between leaves the mark named and the record handing over, and a run again finishes it (KEY_GONE), the mark kept;
+    a mark naming another controller is refused (MARK_REFUSED) before the last step is sent, the hand-over kept."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.71/24", "gateway": "192.0.2.1", "name": "control-marked"}
+    marked = control._marked
+
+    def stopped(where: paths.Home, controller: str, handed: bool, *rest) -> None:
+        if handed:
+            raise control.Refused("error: the run stopped")
+        marked(where, controller, handed, *rest)
+
+    monkeypatch.setattr(control, "_marked", stopped)
+    status = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)[0]
+    monkeypatch.setattr(control, "_marked", marked)
+    capsys.readouterr()
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+    found, another = record.read(_home(tmp_path / "first")), record.new_id()
+    assert found is not None
+    stopped_at = (_fleet(tmp_path / "first"), mark.parse(_comment(host[0])))
+    finishing = mark.may_change(stopped_at[1], found) == mark.FINISHING.format(controller=named)
+    _copied(tmp_path / "first", tmp_path / "another")
+    _pve(host[0], "PUT", "pools", poolid=POOL, comment=mark.Mark(found.fleet, another).line)
+    steps = {"hand": [DENIED]}
+    refused = _control(host, pki, tmp_path / "another", monkeypatch, {}, engine_guard, steps=steps, **given)
+    err = capsys.readouterr().err.strip()
+    _pve(host[0], "PUT", "pools", poolid=POOL, comment=mark.Mark(found.fleet, named).line)
+    record_again = _copied(tmp_path / "first", tmp_path / "again")
+    again = _control(host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, steps=steps, **given)
+    out = capsys.readouterr().out
+    assert status == control.EXITS["failed"] and stopped_at == ((record.NONE, named), mark.Mark(found.fleet, named))
+    assert finishing, "review 606's M1: the computer is told that control run again finishes the hand-over"
+    why = f"this fleet has a control VM ({another}): change it there, or retire it"
+    assert refused[0] == control.EXITS["failed"] and err == control.MARK_REFUSED.format(
+        pool=POOL, controller=named, why=why
+    )
+    assert _calls(tmp_path / "another" / "ssh", "hand") == [] and _fleet(tmp_path / "another") == (record.NONE, named)
+    assert again[0] == 0 and control.KEY_GONE in out and _fleet(tmp_path / "again") == (named, None)
+    assert _halves(record_again) == [] and mark.parse(_comment(host[0])) == mark.Mark(found.fleet, named)
+
+
+def _logins(monkeypatch) -> tuple[list[access.Administrator], list[access.Administrator]]:
+    """Each administrator's login signed_in gives, in turn, and each one closed."""
+    logins: list[access.Administrator] = []
+    closed: list[access.Administrator] = []
+    signed, close = init_api.signed_in, access.Administrator.close
+
+    async def signing(*args, **kwargs):
+        login = await signed(*args, **kwargs)
+        if login is not None:
+            logins.append(login.admin)
+        return login
+
+    def closing(admin: access.Administrator) -> None:
+        closed.append(admin)
+        close(admin)
+
+    monkeypatch.setattr(init_api, "signed_in", signing)
+    monkeypatch.setattr(access.Administrator, "close", closing)
+    return logins, closed
+
+
+def _all_closed(logins: list[access.Administrator], closed: list[access.Administrator]) -> bool:
+    return bool(logins) and all(any(each is admin for each in closed) for admin in logins)
+
+
+def test_a_refused_mark_write_after_the_step_is_finished_by_a_run_again_and_each_login_closed(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 606's P4 (M2): the step answered and the pool's mark write refused, MARK_LOST, the record handing over,
+    the mark none, both halves kept; a run again (KEY_GONE meeting a mark of none) names the mark and the record and
+    removes the key; each administrator's login closed on both roads."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.83/24", "gateway": "192.0.2.1", "name": "control-lost"}
+    real = outside.pool_marked
+
+    def failing(admin, pool, named, write=True):
+        if write:
+            raise ProxmoxError("the pool's comment was not written")
+        return real(admin, pool, named, write)
+
+    monkeypatch.setattr(outside, "pool_marked", failing)
+    logins, closed = _logins(monkeypatch)
+    status = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)[0]
+    first_closed = (len(logins), _all_closed(logins, closed))
+    monkeypatch.setattr(outside, "pool_marked", real)
+    err = capsys.readouterr().err.strip()
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+    found = record.read(_home(tmp_path / "first"))
+    assert found is not None
+    lost = (status, _fleet(tmp_path / "first"), mark.parse(_comment(host[0])), _halves(kept))
+    record_again = _copied(tmp_path / "first", tmp_path / "again")
+    logins.clear()
+    again = _control(host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, steps={"hand": [DENIED]}, **given)
+    out = capsys.readouterr().out
+    finished = (again[0], _fleet(tmp_path / "again"), mark.parse(_comment(host[0])), _halves(record_again))
+    assert lost == (control.EXITS["failed"], (record.NONE, named), mark.Mark(found.fleet, mark.NONE), HALVES)
+    assert err == control.MARK_LOST.format(why="the pool's comment was not written") and first_closed == (2, True)
+    assert finished == (0, (named, None), mark.Mark(found.fleet, named), []) and control.KEY_GONE in out
+    assert len(logins) == 1 and _all_closed(logins, closed)
+
+
+@pytest.mark.parametrize("case", ["refused", "left", "lacking"])
+def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_says_a_run_again_finishes(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
+) -> None:
+    """Review 606's M2 and L1: the last step's own login refused by Proxmox (LOGIN_LOST, the control VM named), left
+    (UNMARKED) or lacking a privilege of CONTROL_CALLS (LACKING_MARK): nothing sent, the record and the mark naming
+    none, both halves kept, and every login closed."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.86/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
+    tried, checked = [], []
+    logged, lacking = init_api._logged_in, control.lacking
+
+    async def logged_in(*args):
+        tried.append(1)
+        if len(tried) == 2 and case == "refused":
+            raise ProxmoxError("authentication failure (test)")
+        return await logged(*args)
+
+    def lacks(admin: access.Administrator) -> list[str]:
+        checked.append(1)
+        return ["Pool.Allocate"] if len(checked) == 2 and case == "lacking" else lacking(admin)
+
+    monkeypatch.setattr(init_api, "_logged_in", logged_in)
+    monkeypatch.setattr(control, "lacking", lacks)
+    logins, closed = _logins(monkeypatch)
+    if case == "left":
+        signing, count = init_api.signed_in, []
+
+        async def leaving(*args, **kwargs):
+            count.append(1)
+            return None if len(count) == 2 else await signing(*args, **kwargs)
+
+        monkeypatch.setattr(init_api, "signed_in", leaving)
+    status = _control(host, pki, tmp_path / case, monkeypatch, login, engine_guard, **given)[0]
+    err = capsys.readouterr().err.strip()
+    [kept] = (tmp_path / case / "state").rglob(control.RECORD)
+    fleet_id = record.read(_home(tmp_path / case))
+    assert fleet_id is not None
+    said = {
+        "refused": control.LOGIN_LOST.format(why="authentication failure (test)", name=given["name"]),
+        "left": control.UNMARKED,
+        "lacking": control.LACKING_MARK.format(who=ADMIN, privileges="Pool.Allocate"),
+    }[case]
+    assert (status, err) == (control.EXITS["failed"], said)
+    assert _fleet(tmp_path / case) == (record.NONE, None) and _halves(kept) == HALVES
+    assert mark.parse(_comment(host[0])) == mark.Mark(fleet_id.fleet, mark.NONE)
+    assert _calls(tmp_path / case / "ssh", "hand") == [] and _all_closed(logins, closed)
+    assert len(checked) == (1 if case in ("refused", "left") else 2)
+
+
+def test_a_fleet_of_more_than_one_host_is_refused_before_anything_is_asked_made_or_sent(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 606's M3: control at a fleet of several hosts refused SEVERAL, first run or run again, before anything
+    is asked, made or sent, every host named; the record as it was."""
+    several = types.SimpleNamespace(others=(model.OtherHost(name="pve-two", address="192.0.2.250"),))
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.87/24", "gateway": "192.0.2.1", "name": "control-several"}
+    first = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, reached=several, **given)
+    err_first = capsys.readouterr().err.strip()
+    home = _home(tmp_path / "again")
+    (tmp_path / "again").mkdir()
+    over = record.HandingOver(record.new_id(), ())
+    held = dataclasses.replace(record.first(record.new_id()), format=record.CONTROLLED, handing_over=over)
+    record.write(home, held)
+    sent = {"steps": {"hand": [DENIED]}, "reached": several}
+    again = _control(host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, **sent, **given)
+    err_again = capsys.readouterr().err.strip()
+    hosts_named = "pve, pve-two"
+    assert first == (control.EXITS["refused"], []) and not (tmp_path / "first" / "state" / "controller").exists()
+    assert err_first == control.SEVERAL.format(hosts=hosts_named, tail="nothing was made")
+    assert again == (control.EXITS["refused"], []) and record.read(home) == held
+    assert err_again == control.SEVERAL.format(hosts=hosts_named, tail="what was made stays, and nothing was sent")
+    assert not (tmp_path / "first" / "ssh" / "calls.jsonl").exists()
+    assert not (tmp_path / "again" / "ssh" / "calls.jsonl").exists()
+
+
+def test_the_name_the_last_step_dials_again_is_a_full_tailnet_name_alone(tmp_path: Path) -> None:
+    """client_name (card L18i, review 601's L1): controller.json's address where it is a full tailnet name, else
+    UNHANDED; held_key holds a key bootstrap_key made and refuses an RSA pair that matches itself and a private half
+    that is no key (review 602's L1)."""
+    kept = tmp_path / control.state.FILE
+    said = []
+    for address in ("aw-control.tail0000.ts.net", "aw-control", None):
+        kept.write_text(json.dumps({"address": address}))
+        try:
+            said.append(control.client_name(tmp_path))
+        except control.Refused as refusal:
+            said.append(str(refusal))
+    control.bootstrap_key(tmp_path)
+    control.held_key(tmp_path)
+    rsa = rsa_keys.generate_private_key(65537, 1024)
+    other = rsa.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+    )
+    line = rsa.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    refused = []
+    for private, public in ((other, line + b" aw-bootstrap\n"), (b"no key\n", None)):
+        (tmp_path / control.KEY).write_bytes(private)
+        if public is not None:
+            (tmp_path / f"{control.KEY}.pub").write_bytes(public)
+        with pytest.raises(control.Refused) as unkeyed:
+            control.held_key(tmp_path)
+        refused.append(str(unkeyed.value))
+    unhanded = control.UNHANDED.format(folder=kept)
+    assert said == ["aw-control.tail0000.ts.net", unhanded, unhanded]
+    assert refused == [control.UNHELD.format(key=tmp_path / control.KEY)] * 2 and "no ed25519 key" in refused[0]
+
+
+def test_a_tailnet_answer_with_no_full_name_is_refused_before_the_name_step_and_what_was_made_stays(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 6 answering a bare name (MagicDNS off): UNNAMED said after step 7, and nothing more sent (card L18i)."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1", "name": "control-unnamed"}
+    steps = {"tailnet": [{**JOINED, "name": "aw-control"}]}
+    status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps=steps, **given)
+    sent = [json.loads(each)["step"] for each in (tmp_path / "ssh" / "calls.jsonl").read_text().splitlines()]
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNNAMED)
+    assert sent == ["stub", "store", "tailnet", "computer"]
+
+
+def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again_goes_on(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Steps 5 and 6 (card L18c) after step 4, each the hand-over as root over the bootstrap account's SSH: the
+    passphrase asked hidden twice, the host's token and the status reads' token, made as the administrator, read-only,
+    on standard input with it; the HTTPS yes, then the tailnet's key asked only where it is not joined. A run again
+    finds the token there and gives it a new secret, and asks no key once joined."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.64/24", "gateway": "192.0.2.1", "name": "control-handed"}
+    status, asked = _control(
+        host, pki, tmp_path / "first", monkeypatch, login, engine_guard, steps={"tailnet": [UNJOINED, JOINED]}, **given
+    )
+    out = capsys.readouterr().out
+    assert status == 0 and f"{STORED['said']} {JOINED['said']}" in out
+    after = asked[asked.index(next(text for text in asked if text.startswith("control makes"))) + 1 :]
+    assert after[:6] == [
+        control.EXPORT_ASK,
+        control.EXPORT_AGAIN,
+        control.PASSPHRASE,
+        control.AGAIN,
+        control.HTTPS_ASKED.format(name="control-handed"),
+        control.TAILNET_KEY,
+    ]
+    assert _signed(after[6:])
+    ssh = tmp_path / "first" / "ssh"
+    [request] = _store_requests(ssh)
+    audit = request["secrets"].pop("audit_token@pve")
+    assert request == {"passphrase": STORE_PASSPHRASE, "machine": True, "secrets": {"token@pve": HOST_UUID}}
+    assert len(audit) == 36 and audit != HOST_UUID
+    tailnet = _calls(ssh, "tailnet")
+    assert [json.loads(each["stdin"])["key"] for each in tailnet] == [None, TAILNET_KEY]
+    assert [each["argv"][-1] for each in tailnet] == [shlex.join([*control.HANDOVER, "tailnet"])] * 2
+    every = json.loads(json.dumps([each["argv"] for each in _calls(ssh, "store") + tailnet]))
+    assert not [secret for secret in (STORE_PASSPHRASE, TAILNET_KEY, HOST_UUID, audit) if secret in repr(every)]
+    with _admin(host, pki) as admin:
+        [user] = [each for each in admin.users() if each.userid == FIELDS.token_user]
+        token = f"{FIELDS.token_user}!{outside.AUDIT}"
+        assert [(each.id, each.privsep) for each in user.tokens] == [(token, True)]
+        assert [(each.path, each.role) for each in admin.acl() if each.subject == token] == [("/", outside.AUDITOR)]
+    _unhanded(tmp_path / "first", tmp_path / "again")
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
+    [again] = _store_requests(tmp_path / "again" / "ssh")
+    assert status == 0 and control.TAILNET_KEY not in asked and again["secrets"]["audit_token@pve"] != audit
+    capsys.readouterr()
+
+
+def test_this_computer_is_enrolled_over_the_tailnet_from_its_own_node_and_its_client_folder_is_whole(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 7 (card L18f; review 553's M1, 582's item 5): after the tailnet, the hand-over's computer step over the
+    bootstrap account's SSH to the control VM's tailnet address, its host key checked as pinned, given the address the
+    connection came from and, on standard input, this computer's device and its key's public half; the client's folder
+    whole before it: controller.json naming a new controller's ID at its tailnet name, the key, and the host key under
+    that ID; dialled directly under a route through the host (review 588's M2). A run again keeps the ID, the device
+    and the key, and a tailnet that does not answer is said as this computer's (588's L4)."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1", "name": "control-enrolled"}
+    hop = routes.Way(("-o", "ProxyCommand=ssh -W %h:%p pve.invalid"))
+
+    async def way(*_args) -> routes.Way:
+        return hop
+
+    monkeypatch.setattr(routes, "way", way)
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
+    assert status == 0 and COMPUTED["said"] in capsys.readouterr().out
+    folder = tmp_path / "first" / "state" / "controller"
+    said = json.loads((folder / "controller.json").read_text())
+    controller = said["controller"]
+    assert said == {"format": 1, "controller": controller, "address": JOINED["name"], "device": "laptop"}
+    held = client_state.read(folder, controller)
+    filed = (folder / "known_hosts").read_text().splitlines()
+    assert [each.split(" ", 1)[0] for each in filed] == ["192.0.2.68", controller]
+    assert filed[0].split(" ", 1)[1] == filed[1].split(" ", 1)[1]
+    private = serialization.load_ssh_private_key(held.key.read_bytes(), None)
+    public = private.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    [call] = _calls(tmp_path / "first" / "ssh", "computer")
+    assert json.loads(call["stdin"]) == {"device": "laptop", "key": public.decode()}
+    options = dict(each.split("=", 1) for each in call["argv"][4:-4:2])
+    assert (options["HostKeyAlias"], call["argv"][-2]) == ("192.0.2.68", f"{names.BOOTSTRAP}@{TAILNET_IP}")
+    assert call["argv"][:2] == ["-F", "none"] and options["UserKnownHostsFile"] == f'"{folder / "known_hosts"}"'
+    assert call["argv"][-1] == f"{shlex.join([*control.HANDOVER, 'computer'])} {handover.PEER}"
+    [stored] = _calls(tmp_path / "first" / "ssh", "store")
+    assert hop.words[1] in stored["argv"] and hop.words[1] not in call["argv"]
+    _unhanded(tmp_path / "first", tmp_path / "again")
+    monkeypatch.setattr(control, "device_name", lambda: "another")
+    steps = {"computer": [None]}
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, steps=steps, **given)
+    [again] = _calls(tmp_path / "again" / "ssh", "computer")
+    kept = json.loads((tmp_path / "again" / "state" / "controller" / "controller.json").read_text())
+    assert (
+        status == control.EXITS["failed"] and json.loads(again["stdin"]) == json.loads(call["stdin"]) and kept == said
+    )
+    head, tail = control.UNTAILED.replace("{at}", TAILNET_IP).split("{why}")
+    err = capsys.readouterr().err.strip()
+    assert err.startswith(head) and err.endswith(tail)
+
+
+def _sent(folder: Path, step: str) -> list[dict]:
+    return [json.loads(each["stdin"]) for each in _calls(folder, step)]
+
+
+def _reports(monkeypatch) -> list[str]:
+    """The texts the runs from here on report, as the view shows them at the terminal."""
+    said: list[str] = []
+    saying = report.say
+
+    def say(run, machine, matter, text, line, **more) -> None:
+        said.append(text)
+        saying(run, machine, matter, text, line, **more)
+
+    monkeypatch.setattr(report, "say", say)
+    return said
+
+
+def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_is_gone_on_from(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Steps 8 and 9 (card L18h) after step 7, each over the tailnet as step 7: the first passkey's link and code shown
+    with a question alone, never reported or filed, and waited for; then the second approver's way said and waited
+    for, each wait a hand-over call of WAIT_STEP at most; a run that waited in vain says what stays, and a run again
+    makes a new link where no passkey signs yet, and asks the second approver only where one is still missing. A no
+    at the link's question waits for nothing, and says so (review 597's L3)."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.76/24", "gateway": "192.0.2.1", "name": "control-passkeyed"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    monkeypatch.setattr(control, "SECOND_WAITS", 1)
+    linked = control.LINKED.format(code=LINKED["code"], link=LINKED["link"])
+    reported = _reports(monkeypatch)
+    unpasskeyed = control.UNPASSKEYED.format(device="laptop")
+    runs = (
+        ("first", {"passkey": [LINKED]}, control.UNLINKED),
+        ("waited", {"passkey": [LINKED], "approvers": [UNAPPROVED]}, unpasskeyed),
+        ("again", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED]}, control.UNAPPROVED),
+        ("last", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED, APPROVED]}, ""),
+    )
+    seen = []
+    for run, steps, _ in runs:
+        if run != "first":
+            shutil.copytree(tmp_path / "first" / "state", tmp_path / run / "state")
+        answers = {"enrolled there? (yes/no)": "no", **login} if run == "first" else login
+        status, asked = _control(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
+        out, err = capsys.readouterr()
+        ssh = tmp_path / run / "ssh"
+        waits = [(each["approvers"], each["seconds"]) for each in _sent(ssh, "approvers")]
+        said, reported[:] = reported[:], []
+        shown = f"{linked}\n{control.LINK_ASKED}" in asked
+        seen.append((status, err.strip(), shown, control.SECOND in said, waits, len(_sent(ssh, "saves"))))
+        handed = f"{COMPUTED['said']} {RENAMED['said']} {ONE['said']} {APPROVED['said']} {KEPT['said']}" in out
+        files = [path for path in (tmp_path / run).rglob("*") if path.is_file() and ssh not in path.parents]
+        token = LINKED["link"].split("#")[1]
+        every = b"".join(path.read_bytes() for path in files)
+        assert token.encode() not in every and not [each for each in [*said, out, err] if token in each]
+        assert _sent(ssh, "passkey") == [{"device": "laptop", "node": COMPUTED["node"]}]
+        assert [each["argv"][-1] for each in _calls(ssh, "passkey")] == [shlex.join([*control.HANDOVER, "passkey"])]
+    failed, most = control.EXITS["failed"], control.WAIT_STEP
+    assert seen == [
+        (failed, control.UNLINKED, True, False, [], 0),
+        (failed, unpasskeyed, True, False, [(1, most)] * control.PASSKEY_WAITS, 0),
+        (failed, runs[2][2], True, True, [(1, most), (2, 0), (2, most)], 0),
+        (0, "", True, True, [(1, most), (2, 0), (2, most)], 1),
+    ]
+    assert handed and LINKED["said"] not in out
+
+
+def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 10 (card L18h): this computer's key to the saves made at 0600 in the client's folder and its recipient
+    sent; where the controller keeps none yet, a recovery key minted, shown once with the question alone, and its
+    recipient sent beside the computer's only on a yes. A no keeps nothing and says so, as does a keep the controller
+    refuses (review 596's L3); a run again keeps the computer's key and shows a new recovery key; no secret reaches a
+    file, a call or the output."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.77/24", "gateway": "192.0.2.1", "name": "control-recovered"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    written = "written down? (yes/no)"
+    steps = {"saves": [UNKEPT, {**KEPT, "changed": True}]}
+    status, asked = _control(
+        host, pki, tmp_path / "first", monkeypatch, {written: "no", **login}, engine_guard, steps=steps, **given
+    )
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNRECOVERED)
+    key = tmp_path / "first" / "state" / "controller" / client_saves.KEY
+    computer = str(client_saves.key_of(key.read_bytes()).to_public())  # type: ignore[attr-defined]
+    assert key.stat().st_mode & 0o777 == 0o600
+    assert _sent(tmp_path / "first" / "ssh", "saves") == [{"computer": computer, "recovery": None}]
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "refused" / "state")
+    refused = {"saves": [UNKEPT, UNKEPT]}
+    status, kept = _control(host, pki, tmp_path / "refused", monkeypatch, login, engine_guard, steps=refused, **given)
+    unkept = control.UNKEPT.format(said=UNKEPT["said"])
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], unkept)
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    status, again = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, steps=steps, **given)
+    out, err = capsys.readouterr()
+    sent = _sent(tmp_path / "again" / "ssh", "saves")
+    shown = [re.findall(r"AGE-SECRET-KEY-1\S+", each) for each in (*asked, *kept, *again)]
+    [first], [second], [last] = [each for each in shown if each]
+    recovery = str(client_saves.key_of(last.encode()).to_public())  # type: ignore[attr-defined]
+    assert status == 0 and KEPT["said"] in out and len({first, second, last}) == 3 and recovery != computer
+    assert sent == [{"computer": computer, "recovery": None}, {"computer": computer, "recovery": recovery}]
+    assert [_fleet(tmp_path / each) for each in ("first", "again")][0] == (record.NONE, None)
+    assert _fleet(tmp_path / "again")[0] == json.loads((key.parent / client_state.FILE).read_text())["controller"]
+    files = [path for path in tmp_path.rglob("*") if path.is_file() and path.name != client_saves.KEY]
+    every = b"".join(path.read_bytes() for path in files) + (out + err).encode()
+    held = [line for line in key.read_text().splitlines() if line.startswith(client_saves.KEY_LINE)]
+    assert len(held) == 1 and not [secret for secret in (first, second, last, *held) if secret.encode() in every]
+
+
+def test_what_the_hand_over_cannot_show_or_keep_is_refused_before_a_key_is_made_or_a_wait_begun(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 597's M1 and L2: a kept set too full for a new pair refused at step 10's first call, no recovery key
+    made; ask's Unshown at the link's question or the recovery key's refused UNSHOWN, nothing waited for or kept."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.78/24", "gateway": "192.0.2.1", "name": "control-unshown"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    unshown = ask.Unshown(ask.UNSHOWN)
+    full = {"ok": False, "said": "The controller's service refused saves.keep: no room (saves.keep.full)."}
+    runs = (
+        ("full", {"saves": [full]}, login, "(saves.keep.full)"),
+        ("link", {"passkey": [LINKED]}, {"enrolled there? (yes/no)": unshown, **login}, "the passkey's link"),
+        ("key", {"saves": [UNKEPT]}, {"written down? (yes/no)": unshown, **login}, "the recovery key"),
+    )
+    seen = []
+    for run, steps, answers, what in runs:
+        if run != "full":
+            shutil.copytree(tmp_path / "full" / "state", tmp_path / run / "state")
+        status, asked = _control(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
+        err, ssh = capsys.readouterr().err.strip(), tmp_path / run / "ssh"
+        refused = err if run == "full" else control.UNSHOWN.format(what=what, why=ask.UNSHOWN)
+        minted = [each for each in asked if "AGE-SECRET-KEY-1" in each]
+        sent = [len(_sent(ssh, step)) for step in ("approvers", "saves")]
+        seen.append((status, what in err and err == refused, len(minted), *sent))
+    failed = control.EXITS["failed"]
+    assert seen == [(failed, True, 0, 1, 1), (failed, True, 0, 0, 0), (failed, True, 1, 1, 1)]
+
+
+def test_a_fleet_with_no_record_is_refused_before_anything_is_asked_or_made(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L18j: the hand-over hands over the fleet init made, so where fleet.json is not there control is refused
+    UNRECORDED, nothing asked, filed or sent."""
+    given = {"address": "192.0.2.80/24", "gateway": "192.0.2.1", "name": "control-bare"}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, {}, engine_guard, fleet=False, **given)
+    said = control.UNRECORDED.format(file=record.path(_home(tmp_path)), init="aw init")
+    assert (status, asked, capsys.readouterr().err.strip()) == (control.EXITS["refused"], [], said)
+    assert not (tmp_path / "state" / "controller").exists() and not (tmp_path / "ssh" / "calls.jsonl").exists()
+
+
+def test_a_first_run_whose_output_is_no_terminal_is_refused_before_anything_is_made(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 597's L4: where standard output is no terminal, control is refused NO_SCREEN with nothing made, until a
+    run at the terminal has sent the last step and the fleet's record hands the fleet over (card L18j); a run again then
+    goes on as at the terminal."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.79/24", "gateway": "192.0.2.1", "name": "control-piped"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    status, asked = _control(host, pki, tmp_path / "piped", monkeypatch, login, engine_guard, piped=True, **given)
+    assert (status, capsys.readouterr().err.strip(), asked) == (control.EXITS["refused"], control.NO_SCREEN, [])
+    controller = tmp_path / "piped" / "state" / "controller"
+    assert not controller.exists() and not (tmp_path / "piped" / "ssh" / "calls.jsonl").exists()
+    steps = {"hand": [BUSY]}
+    status, _ = _control(host, pki, tmp_path / "made", monkeypatch, login, engine_guard, steps=steps, **given)
+    _copied(tmp_path / "made", tmp_path / "again")
+    again, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, piped=True, **given)
+    assert (status, again) == (control.EXITS["failed"], 0) and HANDED_OVER["said"] in capsys.readouterr().out
+
+
+def test_each_wait_ends_inside_the_hand_over_s_bound_and_the_ssh_s() -> None:
+    """Review 596's L4: a wait the step refuses past WAIT_MOST, or that ssh kills past HANDOVER_MOST with one last
+    enrol.signers call of API_MOST begun, never ends a hand-over."""
+    assert control.WAIT_STEP <= handover.WAIT_MOST
+    assert control.WAIT_STEP + handover.API_MOST < control.HANDOVER_MOST
+
+
+@pytest.mark.parametrize(
+    ("answers", "steps", "said", "sent"),
+    [
+        ({"The passphrase again:": Secret("another passphrase")}, {}, control.UNMATCHED, ([], [])),
+        ({"Serve the page? (yes/no)": "no"}, {}, control.UNSERVED, ([STORE_PASSPHRASE], [])),
+        (
+            {"shown):": Secret("tskey-api-notAKeyOfAnyKind")},
+            {"tailnet": [UNJOINED]},
+            control.UNKEYED,
+            (
+                [STORE_PASSPHRASE],
+                [None],
+            ),
+        ),
+    ],
+    ids=["passphrases-differ", "https-refused", "no-auth-key"],
+)
+def test_an_answer_the_hand_over_cannot_take_is_said_and_nothing_after_it_is_sent(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, answers, steps, said, sent
+) -> None:
+    """Passphrases that differ are said before the audit token's secret is made again: the key holder's stays good."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-unhanded"}
+    before = len(_minted(host))
+    status, _ = _control(host, pki, tmp_path, monkeypatch, {**answers, **login}, engine_guard, steps=steps, **given)
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], said)
+    stored = [each["passphrase"] for each in _store_requests(tmp_path / "ssh")]
+    assert (stored, [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]) == sent
+    assert bool(len(_minted(host)) - before) is bool(stored)
+
+
+def _minted(host) -> list[dict]:
+    """The fake's requests that make, change or delete the audit token."""
+    token = f"access/users/{FIELDS.token_user}/token/{outside.AUDIT}"
+    requests = _pve_requests(host[1])
+    return [each for each in requests if each["method"] != "GET" and urllib.parse.unquote(each["path"]).endswith(token)]
+
+
+def test_a_held_audit_token_is_deleted_and_made_again_with_separation_and_its_one_grant(host, pki) -> None:
+    """M2 of review 574: a token named so, made without separation and granted more, is never taken as it is; each
+    method the call sends is a row of CONTROL_CALLS, whose privileges lacking checks."""
+    token = f"{FIELDS.token_user}!{outside.AUDIT}"
+    with _admin(host, pki) as admin:
+        if token in {each.id for user in admin.users() for each in user.tokens}:
+            admin.token_delete(FIELDS.token_user, outside.AUDIT)
+        held = admin.token_make(FIELDS.token_user, outside.AUDIT, "made by hand", False)
+        admin.acl_set("/", "Administrator", token)
+        before = len(_pve_requests(host[1]))
+        secret = outside.audit_token(admin, FIELDS.token_user, FIELDS.token_id)
+        sent = {each["method"] for each in _pve_requests(host[1])[before:]}
+        assert sent == {call.method for call in privileges.CONTROL_CALLS if call.name == "audit_token"}
+        [user] = [each for each in admin.users() if each.userid == FIELDS.token_user]
+        assert [(each.id, each.privsep) for each in user.tokens] == [(token, True)]
+        assert [(each.path, each.role) for each in admin.acl() if each.subject == token] == [("/", outside.AUDITOR)]
+        assert secret.reveal() != held.secret.reveal()
+
+
+@pytest.mark.parametrize(
+    ("step", "said", "sent", "address"),
+    [
+        ("store", "The passphrase given does not open the store this control VM keeps.", [], "192.0.2.66/24"),
+        ("tailnet", "The control VM's Tailscale is Stopped, so no key was asked.", [None], "192.0.2.67/24"),
+        ("computer", handover.UNNODED.format(peer="192.0.2.9"), [None], "192.0.2.69/24"),
+    ],
+)
+def test_a_step_the_control_vm_refuses_is_said_as_what_was_made_stays(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, step, said, sent, address
+) -> None:
+    """A tailnet the control VM holds with a login (handover.py's HELD) is said, and no key is asked for it."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": address, "gateway": "192.0.2.1", "name": f"control-un{step}"}
+    steps = {step: [{"ok": False, "said": said}]}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps=steps, **given)
+    tailnet = [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]
+    assert (status, capsys.readouterr().err.strip(), tailnet) == (
+        control.EXITS["failed"],
+        control.HANDOVER_REFUSED.format(said=said),
+        sent,
+    )
+    assert control.TAILNET_KEY not in asked
+
+
+def test_the_host_s_token_is_read_from_the_vault_and_its_absence_said_before_anything_is_made(tmp_path: Path) -> None:
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    unset = {"vault_key_file": "", "vault_key_command": []}
+    values = {**VALUES, **{name: overrides.Value(name, value, overrides.CLIENT) for name, value in unset.items()}}
+    place = control._Place(home, "pve", "pve", "https://pve.invalid:8006", None, None, SETTINGS, FIELDS, values)
+    record.write(home, record.first(record.new_id()))
+    key = vaultkey.make_key(home.key_file)
+    sealed.create(home, key)
+    sealed.write(home, key, {"vm_password": Secret(PASSWORD)}, expect={})
+    # The key opened once, as a run opens it, for the token and the export alike (card L19a, review 607's L4).
+    assert control.vault_key(place, {}).reveal() == key.reveal()
+    with pytest.raises(control.Refused) as refused:
+        control.fleet_token(place, key)
+    assert str(refused.value).startswith("error: control hands the host pve's token") and "aw vault" in str(
+        refused.value
+    )
+    sealed.write(
+        home,
+        key,
+        {"vm_password": Secret(PASSWORD), "token@pve": Secret(HOST_UUID)},
+        expect=sealed.read(home, key) or {},
+    )
+    assert control.fleet_token(place, key).reveal() == HOST_UUID
+
+
+def test_a_hop_gone_after_the_wait_is_said_before_step_4_s_ssh_and_what_was_made_stays(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    # The hop made sure of again before step 4, as a run does after a wait (review 563's L3).
+    class Gone(routes.Way):
+        async def ready(self) -> str:
+            return "ssh could not log in to the hop"
+
+    async def way(*_args) -> routes.Way:
+        return Gone(("-o", "ProxyCommand=ssh -W %h:%p hop.invalid"))
+
+    monkeypatch.setattr(routes, "way", way)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    status, _ = _control(
+        host, pki, tmp_path, monkeypatch, login, engine_guard, address="192.0.2.63/24", gateway="192.0.2.1"
+    )
+    why = "ssh could not log in to the hop, so the control VM was not reached"
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNREACHED.format(why=why))
+    assert (tmp_path / "state" / "controller" / control.RECORD).exists()
+    assert not (tmp_path / "ssh" / "argv.json").exists()
+
+
+def test_a_state_folder_that_cannot_be_written_is_said_and_no_traceback(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    folder = tmp_path / "state" / "controller"
+    (folder / control.KEY).mkdir(parents=True)
+    status, _ = _control(
+        host, pki, tmp_path, monkeypatch, login, engine_guard, address="192.0.2.60/24", gateway="192.0.2.1"
+    )
+    err = capsys.readouterr().err
+    assert (
+        status == control.EXITS["failed"]
+        and err.startswith(f"error: {folder / control.KEY}")
+        and "Traceback" not in err
+    )
+    assert not (folder / control.RECORD).exists()
+
+
+def test_a_fleet_token_named_as_the_audit_token_is_refused_before_anything_is_asked(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 580's H1: control would delete the token the fleet runs on, so its ID being AUDIT is refused first, and
+    audit_token itself refuses it before any call."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    fields = dataclasses.replace(FIELDS, token_id=outside.AUDIT)
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1"}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, fields=fields, **given)
+    token = f"{FIELDS.token_user}!{outside.AUDIT}"
+    assert status == control.EXITS["refused"] and asked == []
+    assert capsys.readouterr().err == control.AUDIT_TAKEN.format(host="pve", token=token) + "\n"
+    with _admin(host, pki) as admin:
+        before = len(_pve_requests(host[1]))
+        with pytest.raises(outside.Taken, match=re.escape(token)):
+            outside.audit_token(admin, FIELDS.token_user, outside.AUDIT)
+        assert _pve_requests(host[1])[before:] == []
+
+
+FREE = 9400
+IMAGE_URL = "https://images.example/noble-server-cloudimg-amd64.img"
+IMAGE_BYTES = b"the stock cloud image, as its vendor serves it\n" * 64
+
+
+def _engine_settings(**changes: object) -> dict[str, object]:
+    """Every row's value for a run against pve, as overrides resolves them in this test's home, with changes over them
+    and the defaults worked out from them again (test_aw_engine_template.py's _settings)."""
+    resolved = overrides.resolve(paths.home(REPO), "pve")
+    settings = {**{name: found.value for name, found in resolved.items()}, **changes}
+    for row in registry.rows():
+        given = inspect.signature(row.default).parameters if callable(row.default) else {}
+        if row.name not in changes and given and set(given) & set(changes) and set(given) <= set(settings):
+            settings[row.name] = row.default(**{name: settings[name] for name in given})
+    return settings
+
+
+@pytest.fixture
+def unbuilt(tmp_path: Path, pki, home):
+    """A fake of its own with no guest at FREE, the engine's token granted the seed route's privileges (card E17),
+    the image served, a VM booted from its seed sealed on its second read: the fake as host gives it, and the host
+    the template stage runs against, its client a Files, its settings the seed route's with FREE as the template's."""
+    with_port(9, "pve")
+    for base in fake_fleet(tmp_path / "fake", engine=True, certificate=(pki["cert"], pki["key"])):
+        _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
+        _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+        _pve(base, "PUT", "fake/seal", after=1)
+        engine_grant(base, "/vms", "VM.Audit")
+        engine_grant(base, f"/storage/{STORAGE}", ",".join(sorted(privileges.needed("storage"))))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
+        seed = {"storage": "/storage/local", "node": f"/nodes/{NODE}", "pool": f"/pool/{ENGINE_POOL}"}
+        for kind, held in privileges.SEED_ROUTE:
+            engine_grant(base, seed[kind], ",".join(held))
+        (tmp_path / "image.img").write_bytes(IMAGE_BYTES)
+        _pve(base, "PUT", "fake/served", url=IMAGE_URL, path=str(tmp_path / "image.img"))
+        token_id, secret = engine_token(tmp_path / "fake")
+        settings = _engine_settings(
+            proxmox_template_vmid=FREE,
+            proxmox_template_image_url=IMAGE_URL,
+            proxmox_template_image_checksum=f"sha256:{hashlib.sha256(IMAGE_BYTES).hexdigest()}",
+            proxmox_template_image_signature="",
+            proxmox_template_route="api",
+            proxmox_template_file_storage="local",
+        )
+        with Files(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as files:
+            engine = types.SimpleNamespace(
+                name="pve",
+                client=files,
+                pool=ENGINE_POOL,
+                nic="net0",
+                user="dev",
+                host_flag="",
+                layout=hosts.Layout(paths.home(REPO)),
+                environ={},
+                values={name: overrides.Value(name, value, overrides.CLIENT) for name, value in settings.items()},
+            )
+            yield (base, tmp_path / "fake"), engine
+
+
+def _unbuilt_run(
+    unbuilt,
+    pki,
+    tmp_path: Path,
+    monkeypatch,
+    guard,
+    address: str,
+    answer: str = "yes",
+    unopened: Exception | None = None,
+    **changes,
+) -> tuple[int, list[str]]:
+    """control run against unbuilt's fake, the template stage's host its engine, with changes over its settings; with
+    unopened, the host refused as it is opened, by that error."""
+    fake, engine = unbuilt
+    values = {name: value.value for name, value in engine.values.items()} | {"proxmox_template_vmid": FREE, **changes}
+    monkeypatch.setitem(SETTINGS, "proxmox_template_vmid", values["proxmox_template_vmid"])
+    opened = types.SimpleNamespace(
+        **{
+            **vars(engine),
+            "values": {name: overrides.Value(name, value, overrides.CLIENT) for name, value in values.items()},
+        }
+    )
+
+    def engine_host(_place, _environ):
+        if unopened is not None:
+            raise unopened
+        return contextlib.nullcontext(opened)
+
+    monkeypatch.setattr(control, "engine_host", engine_host)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": answer}
+    fields = dataclasses.replace(FIELDS, token_user=ENGINE_USER, token_id=ENGINE_TOKEN)
+    given = {"address": address, "gateway": "192.0.2.1"}
+    return _control(fake, pki, tmp_path, monkeypatch, login, guard, fields=fields, stage=True, **given)
+
+
+def _yes(asked: list[str]) -> str:
+    return next(text for text in asked if text.endswith("Make it? (yes/no)"))
+
+
+def _guests(base: str) -> set[int]:
+    return {entry["vmid"] for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]}
+
+
+def _cloned_from(directory: Path) -> list[int]:
+    return [
+        int(each["path"].split("/qemu/")[1].split("/")[0])
+        for each in _pve_requests(directory)
+        if each.get("method") == "POST" and each.get("path", "").endswith("/clone")
+    ]
+
+
+def test_with_no_guest_at_the_template_s_vmid_the_template_stage_builds_it_and_the_clone_goes_on(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L18d: the build and its route said in the yes's question, its start said with where its log is, made after
+    the yes by the template stage's own road (the seed route here), the control VM's VMID asked only then, though the
+    template's is the one Proxmox gives as free before it (review 577's L1), and cloned from it; a run again with that
+    VMID filed has the stage judge the template again (review 581's L4, L5)."""
+    (base, directory), _ = unbuilt
+    free = int(_pve(base, "GET", "cluster/nextid")["data"])
+    for name, seconds in (("POLL", 0.05), ("ASK", 0.05)):
+        monkeypatch.setattr(template, name, seconds)
+    status, asked = _unbuilt_run(
+        unbuilt, pki, tmp_path / "first", monkeypatch, engine_guard, "192.0.2.71/24", proxmox_template_vmid=free
+    )
+    out = capsys.readouterr()
+    assert status == 0, out.err
+    question = _yes(asked).splitlines()
+    how = control.BUILT_BY_API.format(storage="local")
+    assert question[0].endswith(f"The template stage builds it first on pve, as a deploy's builds it: {how}.")
+    assert question[0].startswith(
+        f'The base template "ubuntu-24.04-cloudinit" is not on the host: no guest has its ID, {free}.'
+    )
+    assert "at the VMID Proxmox gives as free once the template is built" in question[1]
+    assert f"Building the base template {free} on pve now, which takes minutes" in out.err
+    vmid = control.recorded(tmp_path / "first" / "state" / "controller")["vmid"]
+    assert _config(base, free)["template"] == 1 and _cloned_from(directory).count(free) == 1 and vmid != free
+    judged, foreseen = [], template.foreseen
+
+    async def counted(*args, **kwargs):
+        judged.append(args[1].values["proxmox_template_vmid"].value)
+        return await foreseen(*args, **kwargs)
+
+    monkeypatch.setattr(template, "foreseen", counted)
+    _unhanded(tmp_path / "first", tmp_path / "again")
+    status, asked = _unbuilt_run(
+        unbuilt, pki, tmp_path / "again", monkeypatch, engine_guard, "192.0.2.71/24", proxmox_template_vmid=free
+    )
+    assert (status, judged) == (0, [free]), capsys.readouterr().err
+    assert _yes(asked).startswith(f"control makes the control VM {control.NAME}, VMID {vmid}, on pve")
+
+
+@pytest.mark.parametrize(
+    ("outcome", "at", "said"),
+    [
+        (
+            "missing",
+            "ByApi",
+            "Found. The template stage builds it first on pve, as a deploy's builds it: through the API with the"
+            " fleet's token, the image and its seed put on local, the build VM made in the fleet's pool from them and"
+            " made the template.",
+        ),
+        (
+            "different",
+            "Target",
+            "Found. The template stage first removes it and builds it again at its ID, 9400, on pve, as a deploy's"
+            " rebuilds it: over root's SSH to pve, the image fetched into its image folder, the image tool installed by"
+            " apt where proxmox_template_manage_libguestfs is on and it is not there, then qm create in the fleet's"
+            " pool, the disk imported and qm template.",
+        ),
+    ],
+    ids=["seed-route", "ssh-differs"],
+)
+def test_the_question_says_how_each_route_builds_and_that_a_template_that_differs_is_removed_first(
+    tmp_path: Path, outcome: str, at: str, said: str
+) -> None:
+    """Review 581's L1 and L4 (R1): building's line, on the seed route (its ByApi) and over root's SSH (a Target)."""
+    found = types.SimpleNamespace(outcome=outcome, template_id=FREE, said=lambda: "Found.")
+    way = (
+        template.ByApi("local")
+        if at == "ByApi"
+        else runner.Target(identity=None, address="192.0.2.2", account="root", control_dir=tmp_path)
+    )
+    assert control.building(types.SimpleNamespace(name="pve"), found, way) == said
+
+
+def test_on_the_seed_route_a_build_stopped_short_is_finished_by_running_again(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """A build whose VM never seals is stopped at its deadline, its build VM removed as the stage removes it, and
+    nothing is cloned or filed; the run again builds the template and goes on (the SSH route's cut VM: card L18g)."""
+    (base, directory), _ = unbuilt
+    _pve(base, "PUT", "fake/seal", after=-1)
+    for name, seconds in (("DEADLINE", 0.4), ("POLL", 0.05), ("ASK", 0.05)):
+        monkeypatch.setattr(template, name, seconds)
+    status, _ = _unbuilt_run(unbuilt, pki, tmp_path / "first", monkeypatch, engine_guard, "192.0.2.72/24")
+    err = capsys.readouterr().err
+    assert (status, FREE in _guests(base), _cloned_from(directory).count(FREE)) == (
+        control.EXITS["failed"],
+        False,
+        0,
+    ), err
+    assert control.recorded(tmp_path / "first" / "state" / "controller") is None
+    _pve(base, "PUT", "fake/seal", after=1)
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    status, _ = _unbuilt_run(unbuilt, pki, tmp_path / "again", monkeypatch, engine_guard, "192.0.2.72/24")
+    assert status == 0, capsys.readouterr().err
+    assert _config(base, FREE)["template"] == 1 and _cloned_from(directory).count(FREE) == 1
+
+
+@pytest.mark.parametrize(
+    ("vmid", "sentence"),
+    [
+        (9010, 'ID 9010 holds a VM, not the finished template "ubuntu-24.04-cloudinit": remove it (qm destroy 9010)'),
+        (8000, "ID 8000 holds a guest, which is no member of the pool aw-fleet, so it is not this fleet's"),
+        (9003, 'ID 9003 holds a container, not the base template "ubuntu-24.04-cloudinit": it is left as it is'),
+    ],
+)
+def test_a_guest_at_the_template_s_vmid_that_is_no_template_is_refused_with_the_stage_s_sentence_before_the_yes(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, vmid: int, sentence: str
+) -> None:
+    """Review 577's H1 and M2: a VM in the fleet's pool that no build marked as its own (card L18g), another node's
+    guest and a container are each judged by the template stage, said as deploy says them, nothing filed or built."""
+    (base, directory), _ = unbuilt
+    if vmid == 9010:
+        _pve(base, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
+    clones = len(_cloned_from(directory))
+    status, asked = _unbuilt_run(
+        unbuilt, pki, tmp_path, monkeypatch, engine_guard, "192.0.2.73/24", proxmox_template_vmid=vmid
+    )
+    err = capsys.readouterr().err.strip()
+    assert (status, len(asked), err.startswith(f"error: {sentence}")) == (control.EXITS["refused"], 2, True), err
+    assert "500" not in err and "what was made stays" not in err
+    assert err.endswith(" Then run aw control --address 192.0.2.73/24 --gateway 192.0.2.1 again.")
+    assert not (tmp_path / "state" / "controller" / control.RECORD).exists() and len(_cloned_from(directory)) == clones
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_only_a_template_the_stage_finds_usable_is_cloned_and_a_custom_one_is_never_built(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, custom: bool
+) -> None:
+    """Review 577's M1 and M3: the fake's template at 9000, outside the fleet's pool, is refused, not cloned; named by
+    proxmox_template_custom, with nothing at the VMID, no build is said and it is cloned as deploy clones it."""
+    (base, directory), _ = unbuilt
+    changes = {"proxmox_template_custom": "ubuntu-24.04-cloudinit"} if custom else {"proxmox_template_vmid": 9000}
+    before = _cloned_from(directory).count(9000)
+    status, asked = _unbuilt_run(unbuilt, pki, tmp_path, monkeypatch, engine_guard, "192.0.2.74/24", **changes)
+    err = capsys.readouterr().err.strip()
+    if custom:
+        assert status == 0 and _yes(asked).startswith("control makes the control VM "), err
+        assert "a full clone of the base template 9000" in _yes(asked) and FREE not in _guests(base)
+    else:
+        assert status == control.EXITS["refused"] and "so it is not this fleet's" in err and len(asked) == 2
+    assert _cloned_from(directory).count(9000) == before + custom
+
+
+@pytest.mark.parametrize("road", ["no", "ungranted", "unopened"])
+def test_a_no_a_stage_s_refusal_and_a_host_not_opened_leave_the_template_unbuilt(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, road: str
+) -> None:
+    """Review 577's M4 and 581's L2-L4: a no to a pending build; the stage's foreseen, at a terminal, refusing (no seed
+    route's grant on the storage named), its way on control's own line; the fleet's record or vault refused as the
+    host is opened, before the administrator is asked: each said, exit refused, nothing filed and nothing built."""
+    (base, _), _ = unbuilt
+    changes = {"proxmox_template_file_storage": "local-lvm"} if road == "ungranted" else {}
+    ours = "aw control --address 192.0.2.75/24 --gateway 192.0.2.1"
+    unopened = [
+        fleet.Refused("error: the fleet has no record of its own (fleet.json) yet: aw init writes it"),
+        vaultkey.NoKey("error: nothing here opens the vault: copy the key file of the computer that made the fleet"),
+    ]
+    for refused in unopened if road == "unopened" else [None]:
+        at = tmp_path / type(refused).__name__
+        status, asked = _unbuilt_run(
+            unbuilt,
+            pki,
+            at,
+            monkeypatch,
+            engine_guard,
+            "192.0.2.75/24",
+            "no" if road == "no" else "yes",
+            refused,
+            **changes,
+        )
+        err = capsys.readouterr().err.strip()
+        assert status == control.EXITS["refused"] and FREE not in _guests(base), err
+        assert not (at / "state" / "controller" / control.RECORD).exists()
+        if road == "no":
+            assert err == control.LEFT
+        elif road == "unopened":
+            assert (err, asked) == (str(refused), [])
+        else:
+            assert len(asked) == 2 and err == (
+                f'error: The base template "ubuntu-24.04-cloudinit" is not on the host: no guest has its ID, {FREE}. It'
+                " is not built: the engine's token lacks the seed route's grant (Datastore.AllocateTemplate on"
+                f" /storage/local-lvm). aw init offers it as a line of its plan; then run {ours} again."
+            )
+
+
+def test_control_refuses_before_anything_is_asked_where_this_program_is_no_installed_release(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 4 installs the release this program runs, so a checkout's run, which has none, is refused first."""
+    with pytest.raises(control.Refused, match="install one first with aw install; nothing was made"):
+        control.released(tmp_path)
+    (tmp_path / control.RELEASE_FILE).write_text(json.dumps({"version": "v1.0.0", "repository": ORIGIN}))
+    with pytest.raises(control.Refused, match="is no installed release"):
+        control.released(tmp_path)
+    # A release of a repository the control VM cannot clone, an SSH origin's, is refused as early (review 560's L5).
+    (tmp_path / control.SIGNERS).write_text(SIGNERS)
+    assert control.released(tmp_path) == ("v1.0.0", ORIGIN, SIGNERS)
+    ssh_origin = {"version": "v1.0.0", "repository": "git@forge.invalid:a.git"}
+    (tmp_path / control.RELEASE_FILE).write_text(json.dumps(ssh_origin))
+    with pytest.raises(control.Refused, match="cannot clone with no key of its own: .* from the repository's https://"):
+        control.released(tmp_path)
+    status, asked = _control(
+        host,
+        pki,
+        tmp_path / "run",
+        monkeypatch,
+        {},
+        engine_guard,
+        release=False,
+        address="192.0.2.62/24",
+        gateway="192.0.2.1",
+    )
+    assert (status, asked) == (control.EXITS["refused"], []) and "is no installed release" in capsys.readouterr().err
+    assert not (tmp_path / "run" / "state" / "controller").exists()
+
+
+def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host_key_and_says_the_answer(
+    tmp_path: Path, engine_guard
+) -> None:
+    """Step 4's one call: ssh with no configuration read, the bootstrap key alone, the host key pinned by address, no
+    master and nothing forwarded, as the bootstrap account, running STUB as root; on its standard input this tree's
+    updater and names.py and FIRST's request: the address, the bridge's placeholder, and the name's until
+    controller.json keeps the tailnet's (card L18j). The answer said; a refusal and a lost answer said as what control
+    run again goes on from, the busy updater's alone as what it goes on from."""
+    root, folder = _released(tmp_path / "release"), tmp_path / "state"
+    plan = _plan("control-four", address="192.0.2.70/24")
+    home = paths.Home(tmp_path, tmp_path / "home-state", tmp_path / "key", "variable")
+    job = jobs.create(paths.jobs_dir(home), "control", "control", "pve", [], {"kind": "terminal"}, True)
+
+    def installed(answer: object, status: int = 0, said: str = "") -> str:
+        _ssh(tmp_path / "ssh", engine_guard, answer, status, said)
+        return asyncio.run(control.installed(job, folder, plan, root=root, most=60.0))
+
+    try:
+        folder.mkdir()
+        assert installed(INSTALLED) == INSTALLED["said"]
+        placeholder = json.loads((tmp_path / "ssh" / "stdin").read_text())["request"]["name"]
+        control.client_written(folder, record.new_id(), "control.tail0123.ts.net", "laptop")
+        assert installed(INSTALLED) == INSTALLED["said"]
+        # Once step 7 kept the tailnet's name, a run again's step 4 sends it, not the placeholder (card L18j).
+        assert placeholder == "control-four.invalid"
+        words = json.loads((tmp_path / "ssh" / "argv.json").read_text())
+        options = dict(each.split("=", 1) for each in words[4:-4:2])
+        assert words[:4] == ["-F", "none", "-T", "-o"] and set(words[3:-4:2]) == {"-o"}
+        assert {key: options[key] for key in ("BatchMode", "IdentitiesOnly", "IdentityAgent", "ControlPath")} == {
+            "BatchMode": "yes",
+            "IdentitiesOnly": "yes",
+            "IdentityAgent": "none",
+            "ControlPath": "none",
+        }
+        assert options["IdentityFile"] == f'"{folder / control.KEY}"' and options["HostKeyAlias"] == "192.0.2.70"
+        assert options["UserKnownHostsFile"] == f'"{folder / "known_hosts"}"'
+        assert options["StrictHostKeyChecking"] == "yes"
+        assert (options["GlobalKnownHostsFile"], options["ForwardAgent"], options["ClearAllForwardings"]) == (
+            "none",
+            "no",
+            "yes",
+        )
+        assert words[-4:] == ["-p", "22", f"{names.BOOTSTRAP}@192.0.2.70", shlex.join([*control.SUDO, control.STUB])]
+        sent = json.loads((tmp_path / "ssh" / "stdin").read_text())
+        assert sent["files"] == {name: (REPO / "lib" / "claude_vm" / name).read_text() for name in control.SENT}
+        assert sent["request"] == {
+            "version": "v1.0.0",
+            "repository": ORIGIN,
+            "signers": SIGNERS,
+            "name": "control.tail0123.ts.net",
+            "agents": control.BRIDGE,
+            "address": "192.0.2.70",
+        }
+        busy = {"ok": False, "said": "Another request to the updater is under way: ask again when it has ended."}
+        with pytest.raises(control.Refused) as caught:
+            installed({**busy, "busy": True})
+        assert str(caught.value) == control.INSTALL_BUSY.format(said=busy["said"])
+        # A refusal a run again meets again says what was made stays, and no more (review 560's L1).
+        refused = {"ok": False, "said": "v1.0.0's tag is signed by no key of the signers given."}
+        with pytest.raises(control.Refused) as caught:
+            installed(refused)
+        assert str(caught.value) == control.INSTALL_REFUSED.format(said=refused["said"])
+        assert str(caught.value).endswith("What was made stays")
+        with pytest.raises(control.Refused) as caught:
+            installed(None, 255, "ssh: connect to host 192.0.2.70 port 22: Connection refused\n")
+        why = "ssh: connect to host 192.0.2.70 port 22: Connection refused"
+        assert str(caught.value) == control.INSTALL_LOST.format(why=why)
+    finally:
+        jobs.drop(job)
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_step_4_s_ssh_takes_the_route_s_words_after_its_own_and_the_person_s_configuration_for_their_jump_alone(
+    tmp_path: Path, own: bool
+) -> None:
+    """Through the host, the hop's ProxyCommand to the control VM's address; with a jump of the person's own, that jump,
+    their ssh configuration read for it (routes.way): each after the bootstrap key, the pin and no forwarding, which ssh
+    takes first (review 560's H1)."""
+    words = ("-o", "ProxyJump=jump.invalid") if own else ("-o", "ProxyCommand=ssh -W %h:%p root@192.0.2.1")
+    plain = control.argv(tmp_path, "192.0.2.70")
+    routed = control.argv(tmp_path, "192.0.2.70", routes.Way(words, own), "/opt/ssh/bin/ssh")
+    assert plain[:3] == [control.SSH, "-F", "none"] and plain[-4:-2] == ["-p", "22"]
+    kept = plain[3:] if own else plain[1:]
+    # The ssh_executable a run takes, and its port named, as every other connection to a VM (review 563's L2).
+    assert routed == ["/opt/ssh/bin/ssh", *kept[:-4], *words, *kept[-4:]]
+
+
+def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_request_and_leaves_nothing(
+    tmp_path: Path,
+) -> None:
+    """STUB as root runs it on the control VM: the files written in a folder of its own, the updater run there by the
+    same Python, isolated and with no site, with FIRST and the request on its standard input, its answer said, and the
+    folder removed."""
+    updater = (
+        "import json, os, sys\n"
+        "here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+        "names = open(os.path.join(here, 'names.py')).read()\n"
+        "flags = [sys.flags.isolated, sys.flags.no_site]\n"
+        "print(json.dumps({'argv': sys.argv[1:], 'request': json.load(sys.stdin), 'names': names, 'flags': flags}))\n"
+    )
+    request = {"version": "v1.0.0", "address": "192.0.2.70"}
+    given = {"files": {"control/names.py": "BOOTSTRAP = 'aw-bootstrap'\n", "control/updater/updater.py": updater}}
+    (tmp_path / "tmp").mkdir()
+    done = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", control.STUB],
+        input=json.dumps({**given, "request": request}).encode(),
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp"), "GIT_CONFIG_NOSYSTEM": "1"},
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {
+        "argv": ["first"],
+        "request": request,
+        "names": "BOOTSTRAP = 'aw-bootstrap'\n",
+        "flags": [1, 1],
+    }
+    assert list((tmp_path / "tmp").iterdir()) == []
+    # A request it cannot run on fails, and its folder goes all the same (review 560's P7).
+    failed = subprocess.run(
+        [sys.executable, "-I", "-S", "-c", control.STUB],
+        input=json.dumps(given).encode(),
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path / "tmp"), "GIT_CONFIG_NOSYSTEM": "1"},
+        timeout=60,
+        check=False,
+    )
+    assert failed.returncode != 0 and b"KeyError" in failed.stderr
+    assert list((tmp_path / "tmp").iterdir()) == []

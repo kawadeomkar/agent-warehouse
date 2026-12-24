@@ -66,15 +66,17 @@ from test_aw_whole import _descriptors_of
 from test_processes import _until
 
 from claude_vm import runs
-from claude_vm.engine import aliases, create
+from claude_vm.engine import aliases, create, fleet
 from claude_vm.fleet import hosts as fleet_hosts
 from claude_vm.fleet import overrides, paths, record, sealed
 from claude_vm.hosts import model as hosts
 from claude_vm.pve import record as block
+from claude_vm.pve.client import Denied
 from claude_vm.runs import children, computer, lock_sets, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns, printer
 from claude_vm.ssh import hostkeys
+from claude_vm.vendors.transport import Unknown
 
 LIB = REPO / "lib"
 LOCKS_PY = LIB / "claude_vm" / "runs" / "locks.py"
@@ -1148,8 +1150,12 @@ def test_a_run_whose_directory_cannot_be_made_says_what_its_drop_left(start, sta
 # ---------------------------------------------------------------- take, as a run's own process asks it ----
 
 
-def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
+def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state, tmp_path) -> None:
     locks.take(own_job, "machines", [("pve", "alpha")], "machine")
+    # init --import's staging folder, held by its lock file (locks.folder_held).
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    folder = locks.folder_held(staged)
 
     async def handed_each() -> set[str]:
         ctx = SimpleNamespace(job=own_job, emit=own_job.emit, cancelled=asyncio.Event())
@@ -1172,10 +1178,15 @@ def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
                 refused.add(name)
         return refused
 
-    assert asyncio.run(handed_each()) == {
+    try:
+        handed = asyncio.run(handed_each())
+    finally:
+        locks.folder_let_go(folder)
+    assert handed == {
         "the lock of the fleet",
         "the lock of alpha on pve",
         "the lock of the section template-pve",
+        f"the lock of the folder {staged}",
     }
     assert locks.locks_held.__module__ in {holder.__module__ for holder in children.HOLDERS}
 
@@ -1385,6 +1396,16 @@ def test_the_scan_sees_a_flock_and_the_locks_folder(source, found) -> None:
     assert _flocks_and_lock_folders("lib/claude_vm/x.py", source) == found
 
 
+# The updater, root's program apart on a control VM, which imports nothing of the engine: one request at a time, by a
+# flock on a file of the releases' folder only root may open, and one write of the key files, by one in theirs
+# (tests/unit/test_control_updater.py).
+UPDATER = "lib/claude_vm/control/updater/updater.py"
+KEY_LINES = "lib/claude_vm/guest/helper/keylines.py"
+# The helper's signin-start, root's on a machine: one start of a keeper's unit at a time, by a flock on
+# /run/aw-signin.lock, never removed (card F26; tests/unit/test_aw_signin_unit.py).
+SIGNIN = "lib/claude_vm/guest/helper/signin.py"
+
+
 def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_folder() -> None:
     flocks, folders, posix = set(), set(), set()
     for path in _new_modules():
@@ -1396,7 +1417,7 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
             folders.add(rel)
         if "a POSIX lock" in found:
             posix.add(rel)
-    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py"}
+    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py", UPDATER, KEY_LINES, SIGNIN}
     assert folders == {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/runs/locks.py"}
     assert posix == set(), "every lock is a flock: a POSIX lock is the process's, and a close of any descriptor ends it"
 
@@ -2254,7 +2275,59 @@ def test_a_stop_the_route_kept_while_a_clone_was_recorded_sends_nothing(own_job,
     making = create.Making(ctx, host, route, create.Plan(), source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
     with pytest.raises(create.Failed, match="alpha: the host refused to forward"):
         asyncio.run(making._clone())
-    assert client.sent == {} and own_job.read()["cloning"] == {}
+    assert client.sent == {} and (own_job.read()["cloning"], own_job.read()["sent"]) == ({}, [])
+    assert locks._ENTERED == {}
+
+
+@pytest.mark.parametrize("again", [100, 101])
+def test_a_clone_whose_answer_was_lost_keeps_its_name_as_sent_whatever_vmid_the_next_clone_gets(
+    own_job, monkeypatch, again
+) -> None:
+    # Review 600's H1: the answer of the clone onto 100 lost and nothing found there, the next clone is refused (403)
+    # onto the VMID nextid gives again, the same or another: the first was sent, so its name is kept in `sent`.
+    folder = locks._folder(locks._state_of(own_job))
+
+    class Lost(_Cloning):
+        def __init__(self, nextid: Path, template: Path) -> None:
+            super().__init__(nextid, template)
+            self.ids, self.calls = [100, again], list[int]()
+
+        def next_id(self) -> int:
+            return self.ids.pop(0)
+
+        def clone(self, node: str, source: int, newid: int, *_: object, **__: object) -> SimpleNamespace:
+            self.calls.append(newid)
+            if len(self.calls) == 1:
+                raise Unknown("the clone's answer was lost")
+            raise Denied(403, "the clone")
+
+        def permissions(self, path: str) -> SimpleNamespace:
+            return SimpleNamespace(privileges={fleet.AUDIT: True})
+
+        def resources(self, kind: str) -> list[object]:
+            return []
+
+    client = Lost(folder / NEXTID, folder / TEMPLATE)
+
+    @contextlib.asynccontextmanager
+    async def shield(*_: object) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(create, "judged_again", lambda host, source: None)
+    monkeypatch.setattr(create, "LISTING_LAG", -1.0)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values, host_flag="")
+    source = SimpleNamespace(template_id=9000, node="pve")
+    ctx = SimpleNamespace(
+        job=own_job, emit=lambda *_, **__: None, cancelled=asyncio.Event(), stopping=threading.Event(), shield=shield
+    )
+    route = SimpleNamespace(stopped="")
+    mine = block.Claim(own_job.id)
+    making = create.Making(ctx, host, route, create.Plan(), source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
+    with pytest.raises(Denied):
+        asyncio.run(making._clone())
+    assert client.calls == [100, again]
+    assert (own_job.read()["cloning"], own_job.read()["sent"]) == ({}, ["alpha"])
     assert locks._ENTERED == {}
 
 

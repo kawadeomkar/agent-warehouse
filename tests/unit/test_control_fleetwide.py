@@ -1,0 +1,551 @@
+"""The fleet-wide screens and All operations, lib/claude_vm/control/service/page/fleetwide.py and operations.py
+(docs/architecture/engine/11-control.md §16.11).
+
+/settings reads and changes the settings the controller keeps through the real settings operations, as the session's
+caller, a listed one waiting for its approval; /hosts draws each host's machines, CPU and memory from the status
+operation's documents, with their age; /credentials says each secret of the vault's list set, not set or not known,
+never its value, and hands a new one to the key holder's put alone, once a passkey approved its entry; /operations
+generates a form from each verb's schema, its line drawn as it is filled in, and lists every verb the page may not ask
+as its command line. Every field of every verb is written by hand, generated, or left
+out with a reason, and every line the page offers to copy parses back to the call it stands for. The status, logs and
+deploy operations are stand-ins in their shapes, driven in the test's own process.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import json
+import re
+import shlex
+import urllib.parse
+from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+
+from claude_vm.cli import mcp_backend, parse
+from claude_vm.control.keys.service import PUT
+from claude_vm.control.service import admission, api, approvals, audit, credentials, store
+from claude_vm.control.service import settings as kept
+from claude_vm.control.service.audit import ADMITTED
+from claude_vm.control.service.holder import Names
+from claude_vm.control.service.page import app as page_app
+from claude_vm.control.service.page import fleetwide, operations, screens, session
+from claude_vm.fleet import registry
+from claude_vm.schema.words import VERBS
+
+NOW = 1_000_000
+NAME = "control.stand-in.ts.net"
+PHONE = "100.64.0.7"
+JOB = "3f9a0c1e7b2d4a58"
+GIB = 1 << 30
+TOKEN_VALUE = "ghp_" + "Q" * 36
+ORIGIN = {"origin": f"https://{NAME}", "sec-fetch-site": "same-origin"}
+FORM = {**ORIGIN, "content-type": "application/x-www-form-urlencoded"}
+SCRIPTED = {**FORM, "accept": "application/json"}
+FORWARDED = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME}
+NOT_GENERATED = {
+    ("deploy", "detach"),
+    ("deploy", "verbosity"),
+    ("destroy", "confirm"),
+    ("destroy", "detach"),
+    ("destroy", "host"),
+    ("destroy", "names"),
+    ("destroy", "set"),
+    ("destroy", "take_over"),
+    ("destroy", "verbosity"),
+    ("login", "detach"),
+    ("login", "verbosity"),
+    ("logs", "follow"),
+    ("logs", "save"),
+    ("release", "detach"),
+    ("release", "verbosity"),
+    ("settings", "all"),
+    ("settings", "changed"),
+    ("settings", "host"),
+    ("settings", "json"),
+    ("settings", "name"),
+    ("settings", "reset"),
+    ("settings", "value"),
+    ("status", "json"),
+}
+
+
+def _vm(name: str, state: str) -> dict[str, Any]:
+    return {"name": name, "vmid": 100, "kind": "vm", "state": state, "status": state, "needs_ssh": False}
+
+
+def _node(read: bool) -> dict[str, Any]:
+    figures = {"threads": 8, "cpu": 0.25, "memory": 32 * GIB, "memory_used": 8 * GIB} if read else {}
+    return {"node": "pve", "status": "online", "read": read, **figures}
+
+
+def _status() -> dict[str, Any]:
+    pve = {"vms": [_vm("alpha", "running"), _vm("beta", "stopped")], "capacity": [_node(True)], "attention": []}
+    nuc = {"vms": [_vm("web", "running")], "capacity": [_node(False)], "attention": []}
+    return {
+        "now": NOW,
+        "read_job": JOB,
+        "hosts": {
+            "pve": {"read_job": JOB, "read_at": NOW - 120, "report": pve},
+            "nuc": {"read_job": JOB, "read_at": NOW - 120, "report": nuc},
+        },
+        "failed": None,
+    }
+
+
+@dataclass
+class Keys:
+    put_: list[tuple[str, str]] = field(default_factory=list)
+    refuse: str | None = None
+
+    async def put(self, name: str, value: str) -> None:
+        if self.refuse is not None:
+            raise api.Refused(self.refuse)
+        self.put_.append((name, value))
+
+    async def input(self, job: str, name: str, value: str) -> None:
+        raise AssertionError("no input is posted here")
+
+
+@dataclass
+class Shown:
+    client: httpx2.AsyncClient
+    cookie: dict[str, str]
+    keys: Keys
+    acts: list[tuple[object, ...]]
+    asked: list[tuple[str, dict[str, object]]]
+    answers: dict[str, object]
+    opened: store.Store
+
+    page: page_app.Page
+
+    async def approve(self, approval: str) -> None:
+        query = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+        await self.opened.write(lambda connection: connection.execute(query, (approval,)))
+
+    async def dumped(self) -> str:
+        def every(connection: Any) -> list[object]:
+            tables = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+            return [connection.execute(f"SELECT * FROM {table}").fetchall() for table in tables]
+
+        return repr(await self.opened.read(every))
+
+    async def get(self, path: str) -> httpx2.Response:
+        return await self.client.get(path, headers={**FORWARDED, **self.cookie})
+
+    async def post(self, path: str, body: Mapping[str, str], headers: Mapping[str, str] = FORM) -> httpx2.Response:
+        sent = {**FORWARDED, **headers, **self.cookie}
+        return await self.client.post(path, content=urllib.parse.urlencode(body), headers=sent)
+
+
+async def _told(device: str, name: str) -> None:
+    raise AssertionError("the page's spend tells the key holder of no device's put")
+
+
+async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
+    return []
+
+
+@contextlib.asynccontextmanager
+async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIterator[Shown]:
+    asked: list[tuple[str, dict[str, object]]] = []
+    answers: dict[str, object] = {"status": _status(), "logs": {"jobs": [{"id": JOB, "kind": "deploy"}]}}
+    acts: list[tuple[object, ...]] = []
+
+    def stand_in(method: str) -> api.Handler:
+        async def answer(given: Mapping[str, object], caller: api.Caller) -> object:
+            asked.append((method, dict(given)))
+            said = answers[method]
+            if isinstance(said, api.Refused):
+                raise said
+            return said
+
+        return answer
+
+    async def whois(address: str) -> str | None:
+        return {PHONE: "nPHONE1"}.get(address)
+
+    async def rewrite(devices: object) -> None:
+        return None
+
+    async def act(*said: object) -> None:
+        acts.append(said)
+
+    async def held() -> Names | None:
+        if names is None:
+            raise OSError("the key holder did not answer")
+        return Names(frozenset(names))
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?, 0)",
+                [
+                    ("phone1", "computer", "nPHONE1", None, None),
+                    ("editor1", "editor", None, "ssh-ed25519 e", "SHA256:e"),
+                ],
+            )
+        )
+        trail = await audit.Trail.open(opened, str(tmp_path / "journal"), lambda: NOW, lambda fault: None)
+        listing = approvals.Approvals(opened, trail.job, _machines, f"https://{NAME}", lambda: NOW)
+        request = {"request_id": api.Own("value", approvals._ID.fullmatch), "validate_only": api.Own("flag")}
+        served = api.Api(
+            "3.1.0",
+            (
+                api.Operation(screens.STATUS, "status", stand_in("status")),
+                api.Operation("logs", "logs", stand_in("logs")),
+                api.Operation("deploy", "deploy", stand_in("deploy"), own=request),
+                *kept.operations(opened, listing),
+                credentials.operation(listing, _told),
+            ),
+        )
+        admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
+        keys = Keys()
+        ready = credentials.ready(listing)
+        page = page_app.Page(
+            NAME,
+            served,
+            admitted,
+            Any,  # type: ignore[arg-type]
+            keys,
+            act,
+            whois,
+            held=held,
+            ready=ready,
+        )
+        token = await session.opened(opened, "phone1", "nPHONE1", clock=lambda: NOW)
+        assert token is not None
+        transport = httpx2.ASGITransport(app=page_app.application(page))
+        try:
+            async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+                cookie = {"cookie": f"{session.COOKIE}={token}"}
+                yield Shown(client, cookie, keys, acts, asked, answers, opened, page)
+        finally:
+            await trail.aclose()
+
+
+class _Read(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.copies: list[str] = []
+        self.codes: list[str] = []
+        self.names: set[str] = set()
+        self.buttons: set[str] = set()
+        self.requests: list[str] = []
+        self.forms = 0
+        self.text: list[str] = []
+        self._code = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        said = dict(attrs)
+        if said.get("data-copy") is not None:
+            self.copies.append(str(said["data-copy"]))
+        if tag in ("input", "textarea") and said.get("name"):
+            self.names.add(str(said["name"]))
+        if said.get("name") == "request_id":
+            self.requests.append(str(said.get("value")))
+        self.forms += tag == "form"
+        if tag == "button" and said.get("name") == "do":
+            self.buttons.add(str(said.get("value")))
+        self._code = tag == "code"
+
+    def handle_endtag(self, tag: str) -> None:
+        self._code = False
+
+    def handle_data(self, data: str) -> None:
+        self.text.append(data)
+        if self._code:
+            self.codes.append(data)
+
+
+def _read(body: str) -> _Read:
+    found = _Read()
+    found.feed(body)
+    found.close()
+    return found
+
+
+def _words(body: str) -> str:
+    return " ".join(" ".join(_read(body).text).split())
+
+
+def _given(line: str) -> tuple[str, dict[str, object]]:
+    read = parse.read(shlex.split(line)[1:])
+    return read.verb, {key: value for key, value in read.values.items() if value not in (None, False, [], 0)}
+
+
+def test_every_field_of_every_verb_is_written_by_hand_generated_or_left_out_with_a_reason() -> None:
+    every = {(verb, name) for verb, row in VERBS.items() for name in mcp_backend.items(row)}
+    found = operations.outcomes()
+    assert set(found) == every
+    assert {kind for kind, _ in found.values()} == {operations.HAND, operations.GENERATED, operations.LEFT_OUT}
+    for (verb, name), (kind, said) in found.items():
+        assert (kind == operations.GENERATED) == (not said), (verb, name)
+        assert kind != operations.LEFT_OUT or operations.barred(verb) is not None or (verb, name) in NOT_GENERATED
+    persons = {key for key, (kind, _) in found.items() if operations.barred(key[0]) is None}
+    assert {key for key in persons if found[key][0] != operations.GENERATED} == NOT_GENERATED
+    assert {said for kind, said in found.values() if kind == operations.HAND} == {fleetwide.SETTINGS, "/delete"}
+    assert operations.path("destroy") == "/" and operations.schema("destroy")["properties"] == {}
+    for verb in VERBS:
+        made = operations.schema(verb)["properties"]
+        assert isinstance(made, Mapping)
+        assert set(made) == {name for (of, name), (kind, _) in found.items() if of == verb and kind == "generated"}
+
+
+@pytest.mark.anyio
+async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _shown(tmp_path) as shown:
+        settings_page = _read((await shown.get("/settings")).text)
+        assert settings_page.names == {"name", "value", "request_id"} and settings_page.buttons == {"set", "reset"}
+        for method, verb in (("logs", "logs"), ("deploy", "deploy")):
+            answer = await shown.get(f"/operations/{method}")
+            assert answer.status_code == 200
+            generated = set(operations.schema(verb)["properties"])  # type: ignore[arg-type]
+            asks = {"request_id"} if method == "deploy" else set()
+            assert _read(answer.text).names == generated | asks
+        every = (await shown.get("/operations")).text
+        for link in sorted(set(re.findall(r'<a href="(/[^"]*)"', every))):
+            assert (await shown.get(link)).status_code == 200, link
+        assert (await shown.get(operations.path("destroy"))).status_code == 200
+        listed = _words(every)
+        for verb in sorted(verb for verb in VERBS if operations.barred(verb) is not None):
+            assert operations.form_line(verb) and operations.form_line(verb) in listed
+        for method in ("settings.set", "status", "settings", "nothing", "hello"):
+            assert (await shown.get(f"/operations/{method}")).status_code == 404
+        _narrowed(shown, monkeypatch, lambda caller: dataclasses.replace(caller, methods=caller.methods - {"logs"}))
+        assert 'href="/operations/logs"' not in (await shown.get("/operations")).text
+        assert (await shown.get("/operations/logs")).status_code == 404
+        assert (await shown.post("/operations/logs", {"job": JOB})).status_code == 404
+
+
+def _narrowed(shown: Shown, monkeypatch: pytest.MonkeyPatch, narrow: Any) -> None:
+    admitted = shown.page.admission
+    page = admitted.page
+
+    async def narrowed(digest: bytes, node: str) -> api.Caller | None:
+        caller = await page(digest, node)
+        return None if caller is None else narrow(caller)
+
+    monkeypatch.setattr(admitted, "page", narrowed)
+
+
+@pytest.mark.anyio
+async def test_a_line_the_page_shows_parses_back_to_the_call_it_stands_for(tmp_path: Path) -> None:
+    async with _shown(tmp_path) as shown:
+        changed = await shown.post("/settings", {"name": "vm_cores", "value": "6", "do": "set", "request_id": "a" * 32})
+        assert changed.status_code == 303
+        page = _read((await shown.get("/settings")).text)
+        lines = {line for line in page.copies}
+        held = "aw settings vm_cores --value 6"
+        assert held in lines and "aw settings vm_cores --reset" in lines
+        assert _given(held) == ("settings", {"name": "vm_cores", "value": "6"})
+        reset = await shown.post("/settings", {"name": "vm_cores", "value": "", "do": "reset", "request_id": "b" * 32})
+        assert reset.status_code == 303
+        page = _read((await shown.get("/settings")).text)
+        for line in set(page.copies) | {code for code in page.codes if "<" not in code and code.startswith("aw ")}:
+            verb, values = _given(line)
+            assert verb == "settings" and set(values) <= {"name", "value", "reset"}
+            assert kept.row_of(values["name"]) is not None
+        assert _given("aw settings vm_cores --reset")[1] == {"name": "vm_cores", "reset": True}
+        assert held not in page.copies
+        for form in (code for code in page.codes if "<" in code):
+            with pytest.raises(parse.Refused):
+                parse.read(shlex.split(form)[1:])
+        ran = await shown.post("/operations/logs", {"job": JOB})
+        assert ran.status_code == 200 and f"aw logs {JOB}" in _read(ran.text).codes
+        assert f"aw logs {JOB}" in _read(ran.text).copies
+        assert _given(f"aw logs {JOB}") == ("logs", {"job": JOB}) and shown.asked[-1] == ("logs", {"job": JOB})
+        read = (await shown.post("/operations/logs", {"job": JOB}, SCRIPTED)).json()
+        assert read["ran"] == f"aw logs {JOB}" and read["whole"] is True and JOB in read["answer"]
+        filled = (await shown.post("/operations/deploy/line", {"names": "alpha\nbeta", "request_id": ""})).json()
+        assert filled == {"line": "aw deploy alpha beta", "whole": True}
+        assert _given(filled["line"]) == ("deploy", {"names": ["alpha", "beta"]})
+        masked = (await shown.post("/operations/deploy/line", {"set": f"github_token={TOKEN_VALUE}"})).json()
+        assert masked["whole"] is False and TOKEN_VALUE not in masked["line"]
+        typed = (await shown.post("/operations/deploy/line", {"set": "vm_ssh_public_keys=ssh-ed25519 AAAA me"})).json()
+        assert typed["whole"] is False and "ssh-ed25519" not in typed["line"]
+        listed = _read((await shown.get("/operations")).text)
+        assert listed.copies and all(operations.whole(_given(line)[0], {}, line) for line in listed.copies)
+
+
+@pytest.mark.anyio
+async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _shown(tmp_path) as shown:
+        opened = await shown.get("/settings")
+        assert opened.status_code == 200
+        drawn = _read(opened.text)
+        assert len(set(drawn.requests)) == len(drawn.requests) == drawn.forms > 1
+        text = _words(opened.text)
+        assert "vm_cores default" in text and "agents_vm_cap default · a change waits for your passkey" in text
+        answer = await shown.post("/settings", {"name": "vm_cores", "value": "6", "do": "set", "request_id": "c" * 32})
+        assert answer.status_code == 303 and answer.headers["location"] == "/settings#vm_cores"
+        assert "vm_cores set on the controller" in _words((await shown.get("/settings")).text)
+        listed = {"name": "agents_vm_cap", "value": "9", "do": "set", "request_id": "d" * 32}
+        waits = await shown.post("/settings", listed)
+        assert waits.status_code == 202 and fleetwide.WAITS in _words(waits.text) and 'value="9"' not in waits.text
+        scripted = await shown.post("/settings", listed, SCRIPTED)
+        assert scripted.status_code == 202 and approvals._ID.fullmatch(scripted.json()["approval"])
+        secret = {"name": "vm_user", "value": TOKEN_VALUE, "do": "set", "request_id": "e" * 32}
+        refused = await shown.post("/settings", secret)
+        assert refused.status_code == 422 and TOKEN_VALUE not in refused.text
+        assert "vm_user: that value has the shape of a secret" in _words(refused.text)
+        assert (await shown.post("/settings", {**secret, "name": "vault_key_file"})).status_code == 400
+        assert (await shown.post("/settings", secret, {**FORM, "origin": "https://evil.example"})).status_code == 403
+        assert (await shown.client.get("/settings", headers=FORWARDED)).status_code == 303
+        saved = {"name": "vm_cores", "value": "7", "do": "set", "request_id": "9" * 32}
+        assert (await shown.post("/settings", saved, SCRIPTED)).json() == {"go": "/settings#vm_cores"}
+        rows = await shown.opened.read(lambda connection: connection.execute("SELECT name FROM settings").fetchall())
+        assert rows == [("vm_cores",)]
+        dispatch = shown.page.api.dispatch
+
+        async def unread(request: api.Request, caller: api.Caller) -> dict[str, object]:
+            refused = {"error": shown.page.api.error("internal")}
+            return refused if request.method == kept.SHOWN else await dispatch(request, caller)
+
+        monkeypatch.setattr(shown.page.api, "dispatch", unread)
+        failed = await shown.get("/settings")
+        assert failed.status_code == 503 and "vm_cores" not in _words(failed.text) and not _read(failed.text).forms
+
+
+@pytest.mark.anyio
+async def test_hosts_say_each_host_s_machines_cpu_and_memory_with_the_age_of_their_document(tmp_path: Path) -> None:
+    async with _shown(tmp_path) as shown:
+        answer = await shown.get("/hosts")
+        assert answer.status_code == 200
+        text = _words(answer.text)
+        assert "pve Read 2 m ago" in text and "Machines 2 · 1 running CPU 8 threads · 25% busy" in text
+        assert "Memory 8.0 of 32 GiB used" in text and "nuc Read 2 m ago" in text
+        assert "CPU and memory Not read with the API token" in text
+        assert "aw init --address <address> --host <host>" in text and not _read(answer.text).copies
+        shown.answers["status"] = api.Refused("internal")
+        assert (await shown.get("/hosts")).status_code == 503
+
+
+OWN_ENTRIES = ("fleet_ssh_key", "probe_key", "github_app_key", "audit_token@pve", "vault_key", "token@pve")
+
+
+@pytest.mark.anyio
+async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goes_to_the_key_holder_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A secret is replaced only behind a passkey's approval of its entry: the value is sent once it is approved, at
+    the repeat that spends it, and kept in no table of the service's (review 576's H1); one of another kind than its
+    entry's is said not taken before the approval is spent, and one with no approved approval makes none (L21j)."""
+    async with _shown(tmp_path, ["github_token", "token@pve"]) as shown:
+        page = await shown.get("/credentials")
+        text = _words(page.text)
+        assert "github_token word Set" in text and "tailscale_auth_key auth_key Not set" in text
+        assert "token pve uuid Set" in text and "token nuc uuid Not set" in text and fleetwide.HOST_TOKEN in text
+        assert _read(page.text).names == {"name", "value", "do", "request_id"} and 'value="token@pve"' not in page.text
+        assert re.search(r'<input type="password" name="value"[^>]* required>', page.text)
+        ask = {"name": "github_token", "value": "", "do": "ask", "request_id": "2" * 32}
+        asked = await shown.post("/credentials", ask, SCRIPTED)
+        assert asked.status_code == 202 and approvals._ID.fullmatch(approval := asked.json()["approval"])
+        given = {**ask, "value": TOKEN_VALUE, "do": "set"}
+        assert (await shown.post("/credentials", {**ask, "value": TOKEN_VALUE})).status_code == 400
+        unasked = await shown.post("/credentials", {**given, "request_id": "8" * 32}, SCRIPTED)
+        made = await shown.opened.read(lambda connection: connection.execute("SELECT id FROM approvals").fetchall())
+        early = await shown.post("/credentials", given, SCRIPTED)
+        refusal = {"said": fleetwide.UNAPPROVED.format(said=fleetwide.UNASKED)}
+        assert unasked.status_code == early.status_code == 409 and unasked.json() == early.json() == refusal
+        assert made == [(approval,)] and shown.keys.put_ == [] and TOKEN_VALUE not in early.text
+        await shown.approve(approval)
+        replaced = await shown.post("/credentials", given, SCRIPTED)
+        assert replaced.json() == {"said": fleetwide.TAKEN.format(name="github_token"), "kept": "github_token"}
+        assert shown.keys.put_ == [("github_token", TOKEN_VALUE)]
+        spent = await shown.post("/credentials", given, SCRIPTED)
+        assert spent.status_code == 409 and len(shown.keys.put_) == 1
+        other = {**ask, "request_id": "4" * 32}
+        await shown.approve((await shown.post("/credentials", other, SCRIPTED)).json()["approval"])
+        other_set = {**other, "name": "tailscale_auth_key", "value": TOKEN_VALUE, "do": "set"}
+        elsewhere = await shown.post("/credentials", other_set)
+        assert elsewhere.status_code == 409 and len(shown.keys.put_) == 1
+        assert [said[1:] for said in shown.acts] == [(PUT, ADMITTED, "github_token")]
+        assert TOKEN_VALUE not in await shown.dumped() and "github_token" in await shown.dumped()
+        assert all(TOKEN_VALUE not in repr(said) for said in shown.acts)
+        shown.keys.refuse = "secret.value"
+        again = {**ask, "request_id": "3" * 32}
+        await shown.approve((await shown.post("/credentials", again, SCRIPTED)).json()["approval"])
+        refused = await shown.post("/credentials", {**again, "value": TOKEN_VALUE, "do": "set"})
+        assert refused.status_code == 422 and TOKEN_VALUE not in refused.text
+        assert shown.acts[-1][1:] == (PUT, "secret.value", None)
+        unfit = {**ask, "request_id": "6" * 32}
+        await shown.approve((await shown.post("/credentials", unfit, SCRIPTED)).json()["approval"])
+        acts = len(shown.acts)
+        mistyped = await shown.post("/credentials", {**unfit, "value": "two words", "do": "set"}, SCRIPTED)
+        assert (mistyped.status_code, len(shown.acts)) == (422, acts) and "two words" not in mistyped.text
+        kept = await shown.post("/credentials", {**unfit, "value": TOKEN_VALUE, "do": "set"}, SCRIPTED)
+        assert kept.status_code == 422 and shown.acts[-1][1:] == (PUT, "secret.value", None) and len(shown.acts) > acts
+        for entry in OWN_ENTRIES:
+            assert (await shown.post("/credentials", {**ask, "name": entry})).status_code == 400, entry
+            assert (await shown.post("/credentials", {**given, "name": entry})).status_code == 400, entry
+        direct = {**FORWARDED, **ORIGIN, "content-type": "application/json", **shown.cookie}
+        body = json.dumps({"name": "fleet_ssh_key", "request_id": "5" * 32})
+        called = await shown.client.post(f"/call/{credentials.REPLACE}", content=body, headers=direct)
+        assert called.json()["error"]["code"] == api.ARGUMENTS and "approval" not in called.text
+        assert len(shown.keys.put_) == 1
+        shown.answers["status"] = api.Refused("internal")
+        unread = await shown.get("/credentials")
+        assert unread.status_code == 503 and "The hosts were not read" in _words(unread.text)
+        assert "github_token word Set" in _words(unread.text)
+        _narrowed(shown, monkeypatch, lambda caller: dataclasses.replace(caller, device="editor1"))
+        editor = await shown.get("/credentials")
+        assert "value" not in _read(editor.text).names
+        assert (await shown.post("/credentials", given)).status_code == 403
+        assert len(shown.keys.put_) == 1
+    (tmp_path / "unsaid").mkdir()
+    async with _shown(tmp_path / "unsaid") as shown:
+        silent = _words((await shown.get("/credentials")).text)
+        assert fleetwide.STORE_UNREAD in silent and "github_token word Not known" in silent
+
+
+@pytest.mark.anyio
+async def test_a_generated_form_is_posted_through_the_api_a_job_goes_to_its_run_and_an_approval_waits(
+    tmp_path: Path,
+) -> None:
+    async with _shown(tmp_path) as shown:
+        listed = _words((await shown.get("/operations")).text)
+        assert "deploy may wait for your passkey" in listed and "logs" in listed and "settings.set" in listed
+        assert "logs may wait" not in listed
+        shown.answers["deploy"] = {"id": JOB}
+        started = await shown.post("/operations/deploy", {"names": "alpha\nbeta", "cores": "4", "request_id": "f" * 32})
+        assert started.status_code == 303 and started.headers["location"] == f"/runs/{JOB}"
+        assert shown.asked[-1] == ("deploy", {"names": ["alpha", "beta"], "cores": "4", "request_id": "f" * 32})
+        waiting = api.Refused(approvals.REQUIRED, approval="0" * 32, link="l", operation="o", digest="d")
+        shown.answers["deploy"] = waiting
+        body = {"names": "alpha", "set": f"github_token={TOKEN_VALUE}", "request_id": "1" * 32}
+        held = await shown.post("/operations/deploy", body)
+        assert held.status_code == 202 and TOKEN_VALUE not in held.text and operations.WAITS in _words(held.text)
+        assert (await shown.post("/operations/deploy", body, SCRIPTED)).json()["approval"] == "0" * 32
+        shown.answers["deploy"] = api.Refused("internal")
+        assert (await shown.post("/operations/deploy", body)).status_code == 422
+        assert (await shown.post("/operations/deploy", {**body, "nothing": "x"})).status_code == 400
+        assert (await shown.post("/operations/deploy", {"names": "alpha"})).status_code == 400
+
+
+def test_a_line_from_values_the_service_holds_says_a_public_setting_whole_and_masks_every_other() -> None:
+    public = {row.name for row in registry.rows() if row.public}
+    assert public == {"vm_ssh_public_keys", "proxmox_node"}
+    assert all(not row.secret for row in registry.rows() if row.public)
+    given = {"names": ["alpha"], "set": ["proxmox_node=pve", "vm_ssh_public_keys=ssh-ed25519 AAAA me"]}
+    whole = shlex.join(["aw", "deploy", "alpha", *(word for one in given["set"] for word in ("--set", one))])
+    assert operations.line("deploy", given, held=True) == whole
+    assert _given(whole) == ("deploy", given)
+    assert "<name>=<value>" in operations.line("deploy", given)
+    other = {**given, "set": ["vm_user=dev"]}
+    assert "vm_user" not in operations.line("deploy", other, held=True)
+    with pytest.raises(ValueError, match="never public"):
+        registry.Row("x", "str", (), "", "global", "fleet", "common", "x", secret=True, public=True)
+    assert re.fullmatch(r"aw code <name>", operations.form_line("code"))
+    assert operations.whole("logs", {"job": JOB}, f"aw logs {JOB}")
+    assert not operations.whole("logs", {"job": JOB}, "aw logs " + "e" * 16)

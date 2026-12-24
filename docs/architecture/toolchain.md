@@ -17,7 +17,8 @@ it was started in, unless the command line names another), read as one word by `
 Python downloads off, so the versions the lock pins go in and nothing else of the environment is removed; into the
 checkout's own, which the first run makes, `--managed-python --python 3.14` (`managed_python`, set in the launcher
 `aw` and named by CI's setup action too, held to one by `tests/unit/test_justfile.py`'s
-`test_the_managed_python_is_one_version`), on a Python uv downloads, exactly the lock's. Either sync has uv write the
+`test_the_managed_python_is_one_version`), on a Python uv downloads, exactly the lock's. Either sync takes the add-on's
+group `control` too, which a release's `aw install` never does. Either sync has uv write the
 bytecode of every package in the environment, the person's own packages too, and removes nothing for it
 (`UV_COMPILE_BYTECODE`), and `tools/bytecode.py`, run by the environment's Python, compiles the checkout's
 `lib/claude_vm`, which the environment's packages do not hold, failing the install on a module that does not compile,
@@ -44,16 +45,22 @@ install. It installs only when `tools/check collections` finds a collection not 
 are, ansible-galaxy says `Nothing to do` and advises a `--force` of its own, which `just install` does not take, so the
 recipe says they are current instead. Dependabot's uv ecosystem moves the pins and the lock. uv writes the path the
 environment was synced by into the first line of every command it installs, and a sync that installs nothing rewrites
-none, so before the sync `tools/stale_scripts.py` names each locked package with a command that starts a Python outside
-the environment's `bin` - by a `.venv` link into it, as `make venv` left them - and the sync reinstalls those, then
-checks that none is left. Every recipe runs the tools from that environment's `bin`, never from `PATH`, and refuses a
-Python that is not a virtualenv (`tools/env-run --bin`), whose scripts directory would be a system-wide one; the git
-hooks and the Vagrantfile find it the same way, through `tools/env-run`. The git hook `aw install` puts in place is
-`tools/git-hook`, never the one `pre-commit install` writes, which names the Python that installed it in the hooks
-folder every worktree of a clone shares: `tools/git-hook` names none, so each checkout commits through its own
-environment; where git's `core.hooksPath` is set, `aw install` puts none there and says how to. The program's own pins
-are `[project]`'s dependencies, the linters' and tests' the `dev` group, and the wiki's the `docs` group; `aw install`
-installs all three. The versions are the ones
+none, so before the sync `tools/stale_scripts.py` names each package the sync installs (the lock's, reached from the
+project and its default groups) with a command that starts a Python outside the environment's `bin` - by a `.venv` link
+into it, as `make venv` left them - and the sync reinstalls those, then checks that none is left. Every recipe runs the
+tools from that environment's `bin`, never from `PATH`, and refuses a Python that is not a virtualenv (`tools/env-run
+--bin`), whose scripts directory would be a system-wide one; the git hooks and the Vagrantfile find it the same way,
+through `tools/env-run`. The git hook `aw install` puts in place is `tools/git-hook`, never the one `pre-commit install`
+writes, which names the Python that installed it in the hooks folder every worktree of a clone shares: `tools/git-hook`
+names none, so each checkout commits through its own environment; where git's `core.hooksPath` is set, `aw install` puts
+none there and says how to. The program's own pins are `[project]`'s dependencies, the linters' and tests' the `dev`
+group, and the wiki's the `docs` group; `aw install` installs all three. The add-on's own, the group `control`, is none
+of `default-groups`: a checkout's `aw install`, and with it `just install`, CI's setup and the lanes, names it, so the
+add-on's tests that verify an approval run in every environment that lands one, and a release's `aw install`, which
+syncs no default group, never does; one lock holds it beside the rest. The
+add-on's seed ISO's writer, pycdlib, is one of `[project]`'s dependencies, never a group's, so every install that runs
+the engine has it, a release's and the updater's among them (`tests/unit/test_aw_guards.py`). The
+versions are the ones
 `pyproject.toml` pins - this page names what each tool is for, so that a bump cannot leave it stale:
 
 | Tool | For |
@@ -61,7 +68,7 @@ installs all three. The versions are the ones
 | ansible-core | the system layer, run by the engine as a child over `playbooks/system.yml` and the roles ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 | ansible-lint, yamllint | `just lint`, with ruff |
 | ruff | Python lint and format; no name but `_` is one kept unused on purpose (`dummy-variable-rgx`), so F811 says a helper defined twice in a module |
-| pyrefly | `just lint types`, the one type checker: its `strict` preset at the floor's Python, 3.13, configured in `pyproject.toml`'s `[tool.pyrefly]` alone, over every file the comment rule calls the engine's (the ten packages of `lib/claude_vm/` that [§7](custom-code.md) lists, `lib/claude_vm/secret.py`, `tools/aw` and `tools/comments`) and the reused modules that pass, now `lib/claude_vm/store.py`, `__init__.py`, `catalogue.py`, `wire.py`, `openpgp.py`, `proc.py`, `sessions.py`, `claude_config.py`, `checks.py`, `trust.py`, `init.py`, `text.py`, `desktop.py`, `golden.py`, `route.py`, `proxmox.py`, `run/next_steps.py` and the folders `status/`, `tui/`, `mcp/`, `hosts/`, `editors/` and `vpn/`, a list that only grows. A new file is held from its first commit, a file `.gitignore` names too (`use-ignore-files = false`), and one with no `.py` is an include of its own; `tests/unit/test_aw_types.py` asks Pyrefly which files it reads. Only Pyrefly's own `# pyrefly: ignore[...]`, naming its error, silences a finding (`enabled-ignores`): the same test refuses `# pyrefly: ignore-errors`, an ignore that names no error and `@no_type_check` in a held file. The files that failed when the gate came are its `project-excludes`, a list that only shrinks: a file leaves it, and `EXEMPT` in `tests/unit/test_aw_types.py`, in the change that makes it pass. Pinned exactly: a new release may find what the last did not |
+| pyrefly | `just lint types`, the one type checker: its `strict` preset at the floor's Python, 3.13, configured in `pyproject.toml`'s `[tool.pyrefly]` alone, over every file the comment rule calls the engine's (the ten packages of `lib/claude_vm/` that [§7](custom-code.md) lists, `lib/claude_vm/secret.py`, `tools/aw` and `tools/comments`) and the reused modules that pass, now `lib/claude_vm/store.py`, `__init__.py`, `catalogue.py`, `wire.py`, `openpgp.py`, `proc.py`, `sessions.py`, `claude_config.py`, `checks.py`, `trust.py`, `init.py`, `text.py`, `desktop.py`, `golden.py`, `route.py`, `proxmox.py`, `run/next_steps.py` and the folders `status/`, `tui/`, `mcp/`, `hosts/`, `editors/` and `vpn/`, a list that only grows. A new file is held from its first commit, a file `.gitignore` names too (`use-ignore-files = false`), and one with no `.py` is an include of its own; `tests/unit/test_aw_types.py` asks Pyrefly which files it reads. Only Pyrefly's own `# pyrefly: ignore[...]`, naming its error, silences a finding (`enabled-ignores`): the same test refuses `# pyrefly: ignore-errors`, an ignore that names no error and `@no_type_check` in a held file. The files that failed when the gate came are its `project-excludes`, a list that only shrinks: a file leaves it, and `EXEMPT` in `tests/unit/test_aw_types.py`, in the change that makes it pass. Pinned exactly: a new release may find what the last did not, and the kinds of finding Pyrefly 1.5 added are set in `[tool.pyrefly.errors]`: an error where every finding was fixed, so none comes back, or off with its reason beside it |
 | molecule, with molecule-plugins' Docker driver and the `docker` package | the role and playbook scenarios |
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
@@ -71,6 +78,8 @@ installs all three. The versions are the ones
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
 | markdown-it-py | the pages rendered as GitHub does, for the test that compares the two |
+| fido2, segno, Starlette, uvicorn | the add-on's group `control` ([§16.11](engine/11-control.md)): approvals and the page's login, the QR code, and the page's service. fido2 and segno come with that group alone; Starlette and uvicorn, pinned at the versions the MCP SDK brings, come with every install that has the `mcp` group too. No module outside `lib/claude_vm/control/` and the add-on's own tests imports one of the four or `control/` itself, and every other subpackage of the new engine imports without fido2 and segno (`tests/unit/test_aw_guards.py`). Dependabot moves the four in a group of their own. In the one lock the group's pins hold the base's: fido2 2.2.1 requires cryptography below 52, so the base's cryptography (ansible-core's) stays below 52 until fido2 moves; it is held lower still, at 50.0.2 by `[tool.uv]`'s `constraint-dependencies` and Dependabot's `ignore`, since 51 warns that DSA is deprecated on every start of ansible-playbook and in ansible-lint (ansible-core 2.22's `_ssh_agent` imports it), until a release of either takes the warning away (`tests/unit/test_justfile.py` holds it); and an MCP SDK that raises its floor of Starlette or uvicorn past the pins waits for the `control` group's pull request to move first |
+| pycdlib | a `[project]` dependency: the seed ISO of a base template built through the API, written to the same bytes for the same inputs (`lib/claude_vm/engine/seed.py`); a pure-Python wheel with no dependencies, licensed LGPL-2.1-only and taken for that route alone, which only `build` imports |
 | uv | installing into your environment (`aw install`, which `just install` runs) and the lock (`aw install --lock`); one of the two tools on `PATH` by design, and pinned in the `dev` group for CI |
 
 **just**, the other tool on `PATH`, runs the repository's own tasks (`justfile`): install, lint, test, docs, vagrant

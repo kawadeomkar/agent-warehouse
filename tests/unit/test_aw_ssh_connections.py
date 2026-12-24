@@ -757,6 +757,9 @@ def test_held_takes_the_hop_s_command_and_a_jump_of_the_machine_s_own(home, tmp_
     _held(conns, _target(conns, made, _machine(tmp_path, short_dir), settled, jump), settled)
     _config(home, f"Host {OTHER_ADDRESS}\n  ProxyJump jumper@jump.example.test\n")
     _held(conns, _target(conns, made, _machine(tmp_path, short_dir, OTHER_ADDRESS), settled), settled)
+    # A configuration's jump for a machine given an option too: held finds it under the key target_for kept it by.
+    alive = {"ServerAliveInterval": "15"}
+    _held(conns, _target(conns, made, _machine(tmp_path, short_dir, OTHER_ADDRESS), settled, alive), settled)
     direct = _route(conns, "direct", _host(short_dir))
     _held(conns, _target(conns, made, _machine(tmp_path, short_dir), direct), direct)
     assert not _dialled(stand_in, ADDRESS) and not _dialled(stand_in, OTHER_ADDRESS)
@@ -1173,6 +1176,8 @@ def test_no_control_command_but_check_and_never_o_exit_in_the_new_subpackages() 
     """But let_go's -O stop, which ends the master of a golden's build VM, no other run's: golden.py's bake alone asks
     for it, through the Route (card E18b)."""
     found = {str(path.relative_to(REPO)): where for path in _code() if (where := _control_commands(path.read_text()))}
+    own = [each.partition(": ")[2] for each in found.pop("lib/claude_vm/control/job/main.py", [])]
+    assert own == ["-O, not followed by check"], "a job's unit closes its own masters, no run's, with -O exit (L13)"
     tree = ast.parse(CONNECTIONS.read_text())
     [let_go] = [each for each in ast.walk(tree) if isinstance(each, ast.AsyncFunctionDef) and each.name == "let_go"]
     [stop] = [node for node in ast.walk(let_go) if isinstance(node, ast.Constant) and node.value == "-O"]
@@ -1339,11 +1344,13 @@ def test_only_ensure_opens_a_master_and_only_with_the_kind_that_carries_no_marke
         for each in _masters(path, path.read_text())
     ]
     # ensure writes ControlMaster=yes and asks its child for a master; _child, which ensure alone asks so, starts it as
-    # children.MASTER, in a session of its own. route.py opens the hop's, outside the new subpackages.
+    # children.MASTER, in a session of its own. route.py opens the hop's, outside the new subpackages. A controller's
+    # client opens its own master to the controller, no run's (control/client/transport.py, §16.11).
     assert sorted(found) == [
         "connections.py:_child: children.MASTER",
         "connections.py:ensure: ControlMaster=yes",
         "connections.py:ensure: master=True",
+        "transport.py:_opened: ControlMaster=yes",
     ]
 
 

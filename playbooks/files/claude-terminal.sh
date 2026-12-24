@@ -33,8 +33,10 @@
 # Code Server sets in every terminal it starts. A sign-in that fails says how
 # to try again, and stops. Then GitHub, when $5 says so (github_projects_auth,
 # and not the token method) and gh is there but not signed in to github.com:
-# asked of the active account alone, as the role asks, since gh otherwise
-# checks every host and account and fails over a stale second one. gh's device
+# read from gh's status as JSON alone (gh 2.81.0's text prints most of a GitHub
+# App's token), the active github.com account's check passed, never another
+# host's or a stale second account's. Under the GitHub App opt-in aw code holds
+# the device flow back, $5 the mint's line (the protocol empty). gh's device
 # flow runs with no terminal of its own so that it prints the code and the page
 # at once and asks nothing - stdin closed, its output read line by line - with
 # the page opened on this machine through that same BROWSER helper and the code
@@ -117,6 +119,12 @@ if ! claude auth status >/dev/null 2>&1; then
   [ -z "$said" ] || printf '%s\n' "$said"
   refresh=1
 fi
+# Whether gh's active github.com account is signed in, its check passed: its entry in gh's status as JSON, which gh
+# writes with its state first and whether it is active next, white space or none between.
+gh_signed_in() {
+  signed='\{[[:space:]]*"state":[[:space:]]*"success",[[:space:]]*"active":[[:space:]]*true'
+  [[ $(gh auth status --hostname github.com --json hosts 2>/dev/null) =~ $signed ]]
+}
 # gh's device flow over the git protocol, with the scopes asked for on top of gh's own, none by default.
 gh_login() {
   if [ -n "$2" ]; then
@@ -140,7 +148,7 @@ taken() {
   fi
   ln -n -- "$go" "$flow" 2>/dev/null && [ -f "$flow" ] && [ ! -L "$flow" ] && rm -f -- "$go"
 }
-if [ -z "$5" ] || ! command -v gh >/dev/null 2>&1 || gh auth status --hostname github.com --active >/dev/null 2>&1; then
+if [ -z "$5" ] || ! command -v gh >/dev/null 2>&1 || gh_signed_in; then
   :
 elif [ -z "$6" ]; then
   printf '%s\n' "$5"

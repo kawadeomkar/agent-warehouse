@@ -152,10 +152,10 @@ def recording() -> Iterator[list[Sent]]:
     original = Proxmox._deliver
 
     @functools.wraps(original)
-    def deliver(self, method, path, query, form, deadline, agent):
+    def deliver(self, method, path, query, form, deadline, agent, body=None):
         query, form = (one if one is None or isinstance(one, Mapping) else list(one) for one in (query, form))
         sent.append((method, path, [*_pairs(query), *_pairs(form)]))
-        return original(self, method, path, query, form, deadline, agent)
+        return original(self, method, path, query, form, deadline, agent, body)
 
     Proxmox._deliver = deliver
     try:

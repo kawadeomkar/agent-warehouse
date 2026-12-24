@@ -1,12 +1,15 @@
 """Claude, the sign-in queue's first provider (card G12; §16.4): its state read as Remote
 Control's step reads it (guest/layer2/remote_control.py's auth and in_the_way), a sign-in wanted where Claude Code is
-there, signed out and given no API key, attended through guest/signin/claude.py (cards F16 and F17), and Remote
-Control started after the last prompt, at once, on each machine signed in."""
+there, signed out and given no API key, attended through guest/signin/claude.py (cards F16 and F17), a login it made
+marked as this product's (`mark`, card J10), and Remote Control started after the last prompt, at once, on each machine
+signed in."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import hashlib
+from collections.abc import Mapping, Sequence
 
+from ..guest import states
 from ..guest.layer2 import claude_settings, remote_control, step
 from ..guest.signin import claude
 from ..schema import printer
@@ -30,7 +33,11 @@ KEYED = 'it uses an API key from "{source}", which outranks the claude.ai login 
 METHOD = 'it is signed in through "{method}", and Remote Control needs a claude.ai login on a paid plan.'
 NOT_STARTED = "{name}: Claude's sign-in did not start: {why} {login} signs it in later."
 LATE = "{name} is signed in to Claude, but starting Remote Control failed: {why} {deploy} starts it."
+UNMARKED = "{name} is signed in to Claude, but this product's marker of that login could not be written: {why}"
 ENDS = {"signed_in": login.SIGNED_IN, "failed": login.FAILED}
+MARKER = states.CLAUDE_MARKER.removeprefix("~/")
+MARKER_MODE = "0600"
+NO_ACCOUNT = "its Claude login names no account, so no marker records it and a release will leave it."
 
 
 def steps() -> tuple[step.AnyStep, ...]:
@@ -40,6 +47,28 @@ def steps() -> tuple[step.AnyStep, ...]:
 
 def _plain(value: object) -> str:
     return one_line(plain_text(str(value or "?")), 100)
+
+
+async def mark(ctx: step.Context) -> str:
+    """The marker of a login this product made on ctx's machine, account's digest of what `claude auth status` names
+    after it, written as the machine's account, mode 0600 (§16.10): "", or NO_ACCOUNT where it names none and no
+    marker is written. Failed where the status could not be read or the marker was not written."""
+    _, status = await remote_control.auth(ctx)
+    if not status:
+        raise step.Failed("`claude auth status` gave nothing readable after the sign-in")
+    if not (made := account(status)):
+        return NO_ACCOUNT
+    await claude_settings.write_file(ctx, MARKER, MARKER_MODE, f"{made}\n")
+    return ""
+
+
+def account(status: Mapping[str, object]) -> str:
+    """The SHA-256 of the account `claude auth status` names and its organization, as the product's marker of a login
+    records it, "" where it names no e-mail: a sign-in by hand to the same account matches it too (§16.4)."""
+    email, org = status.get("email"), status.get("orgId")
+    if not isinstance(email, str) or not email.strip():
+        return ""
+    return hashlib.sha256(f"{email.strip()}\n{org if isinstance(org, str) else ''}".encode()).hexdigest()
 
 
 def _line(line: Line) -> str:
@@ -105,6 +134,15 @@ class Claude:
                 return login.Ended(login.FAILED, sentence)
         if found.state == "cancelled":
             return login.Ended(login.STOPPED if target.ctx.cancelled.is_set() else login.SKIPPED)
+        if found.state == "signed_in":
+            try:
+                told = await mark(target.ctx)
+            except step.Failed as failed:
+                sentence = UNMARKED.format(name=target.name, why=login.full_stop(one_line(str(failed), None)))
+                report.say(target.ctx.job, target.key, NAME, sentence, "")
+                return login.Ended(login.FAILED, sentence)
+            if told:
+                report.say(target.ctx.job, target.key, NAME, f"{target.name}: {told}", "")
         return login.Ended(ENDS.get(found.state, login.FAILED), found.said if found.state == "failed" else "")
 
     async def after(self, targets: Sequence[login.Target]) -> dict[str, str]:

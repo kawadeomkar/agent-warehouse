@@ -94,7 +94,7 @@ import shutil
 import signal
 import sys
 import threading
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping, Set
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Generator, Mapping, Set
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -312,8 +312,12 @@ class Context:
         """The children the run started that still run, of that kind or of every kind (runs/children.py)."""
         return children.live(self.job, kind)
 
+    def shielding(self) -> bool:
+        """Whether a shield (shield) is up now: a stop from outside the run waits for it, up to its grace."""
+        return bool(self._ladder.shields)
+
     @contextlib.asynccontextmanager
-    async def shield(self, reason: str) -> AsyncIterator[None]:
+    async def shield(self, reason: str) -> AsyncGenerator[None]:
         """A phase that cannot be cancelled, such as a deletion already sent: a Ctrl-C that comes during it lets it
         finish first and says so, an Ansible child started inside it has the Ctrl-C's SIGINT only once it is done, and
         the grace's end waits for it; only a second Ctrl-C or a signal from outside ends it. Never begun once the run is
@@ -464,7 +468,7 @@ def hand(tty: int, group: int, settings: list[Any] | None = None, *, flush: bool
 
 
 @contextlib.contextmanager
-def lent(tty: int) -> Iterator[None]:
+def lent(tty: int) -> Generator[None]:
     """tty's to hand to a child inside (hand: fleet/vaultkey.py's key command), its foreground and settings as found
     given back to this process after, what was typed at the child and not read thrown away: by the lender, lent till
     it has, or by the run's end where it ends first (_taken_back, then _put_back's), so that an ended child's group is
@@ -693,7 +697,7 @@ class _Ladder:
             _say(OWN_ERROR.format(what=what, error=plain_text(f"{type(error).__name__}: {error}")))
 
     @contextlib.contextmanager
-    def _held(self) -> Iterator[None]:
+    def _held(self) -> Generator[None]:
         """The interrupts held off, in the run's thread, while the table is read and what it leads to signalled, or the
         run's outcome taken and its record written: blocked in this thread, and the handler, which a signal the kernel
         handed another thread still runs here, only taking note meanwhile, so that no end begins inside another half

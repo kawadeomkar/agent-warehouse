@@ -11,8 +11,15 @@ value the pattern takes and a rule refuses (--project's . and ..), a list of nam
 (--tags).
 
 A pattern of the developer's recipes (lint, test, docs, vagrant, clean) is not the command line's, and stays the
-justfile's. One pattern here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker carry,
-which every reader of either holds a value to here, so that the two never differ.
+justfile's. Four patterns here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
+carry; `date`, the day a marker says its machine was adopted on; `account`, an account as ssh logs in with one; and
+`machine_address`, a host name a machine listed in machines.yml is reached at: every reader of one in the new engine
+holds a value to it here, so that the readers never differ (route.py keeps its own copy of `account`).
+
+Beside `PATTERNS` and outside `full`: `SYSTEM_ACCOUNTS`, a list of names, not a pattern, the accounts the Debian
+family's cloud images have for themselves; and `AUTOMATION`, the inner text of the automation account's name, no
+option's, which refuses those and a name starting with `_` or `systemd-` (§16.10). The settings table's form, a VM's
+record and the play's variables each hold a name whole to it, with their own anchor.
 
 `form(name)` is how help and a refusal say what a value may be, after the option's or the words' help: its words and
 an example, `[a whole number from 1 to 999 with no leading 0, e.g. 8]`, or its words alone where they list the values,
@@ -143,6 +150,9 @@ PATTERNS: dict[str, Pattern] = {
     # A job's ID, which logs and cancel take: sixteen hex digits, as runs/job.py makes one. No recipe of the justfile
     # takes one.
     "job_id": Pattern("[0-9a-f]{16}", "a job's ID: sixteen lower-case hex digits", ("3f9a0c1e7b2d4a58",)),
+    "approval_id": Pattern(
+        "[0-9a-f]{32}", "an approval's ID: thirty-two lower-case hex digits", ("3f9a0c1e7b2d4a583f9a0c1e7b2d4a58",)
+    ),
     # code's --editor: the editors it can open.
     "editor": Pattern("(vscode|zed)?", "vscode or zed", ("zed",), shown=False),
     # help's word: a verb.
@@ -164,6 +174,12 @@ PATTERNS: dict[str, Pattern] = {
         "[A-Za-z0-9.:-]*",
         "a host's name or an IP address: letters, digits, dots, colons and hyphens",
         ("pve.example", "192.0.2.10"),
+    ),
+    # §16.11
+    "ip_prefix": Pattern(
+        "[0-9A-Fa-f.:]*(/[0-9]{1,3})?",
+        "an IP address and its prefix's length, joined by /",
+        ("192.0.2.20/24",),
     ),
     # init's --storage, --bridge and --token-id: the names Proxmox gives a storage, a bridge and a token; and aw's init
     # --pool, a pool's. The example is a storage's: --bridge, --token-id and --pool give one of their own (words.py).
@@ -215,6 +231,16 @@ PATTERNS: dict[str, Pattern] = {
         "a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them",
         ("v3.0.0", "3.0.0-rc.1"),
     ),
+    "control_word": Pattern("(unlock|sync)?", "unlock or sync", ("unlock", "sync"), shown=False),
+    "device_kind": Pattern(
+        "(passkey|phone|computer|agent|editor)?",
+        "one of passkey, phone, computer, agent, editor",
+        ("agent",),
+        shown=False,
+    ),
+    "agent_approve": Pattern(
+        "(every_change|destructive_only)?", "every_change or destructive_only", ("every_change",), shown=False
+    ),
     # install's --without: the optional part an installed program goes without.
     "dependency_group": Pattern("(mcp)?", "mcp", ("mcp",), shown=False),
     "release_tree": Pattern(
@@ -222,15 +248,51 @@ PATTERNS: dict[str, Pattern] = {
         "the clone of a release's tag: . for the folder you are in, or a path that starts with / or ~",
         (".", "~/agent-warehouse"),
     ),
-    # No option takes this one: the one ID that the pool's mark (fleet/mark.py) and an adopted machine's marker carry,
-    # a fleet's and a control VM's alike, a UUID in its lowercase canonical form (fleet/record.py's new_id).
+    "age_recipient": Pattern(
+        "(age1[02-9ac-hj-np-z]{58})?",
+        "an age public key: age1, then 58 lower-case letters and digits of bech32 (no 1, b, i or o)",
+        ("age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",),
+    ),
+    # The one ID that the pool's mark (fleet/mark.py) and an adopted machine's marker carry, a fleet's and a control
+    # VM's alike, a UUID in its lowercase canonical form (fleet/record.py's new_id); init --import's --confirm takes it.
     "fleet_id": Pattern(
         "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
         "a fleet's ID, or a control VM's: lower-case hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens",
         ("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",),
         shown=False,
     ),
+    # §16.10
+    "date": Pattern(
+        "[0-9]{4}-[0-9]{2}-[0-9]{2}",
+        "a day: its year in four digits, its month and its day in two each, joined by hyphens",
+        ("2026-12-06",),
+    ),
+    # §16.2
+    "account": Pattern(
+        "[A-Za-z0-9_][A-Za-z0-9._-]{0,63}",
+        "an account's name: letters, digits, dots, hyphens and underscores, starting with a letter, a digit or an"
+        " underscore, at most 64 characters",
+        ("pi",),
+    ),
+    # §16.2
+    "machine_address": Pattern(
+        r"(?=.{1,253}\.?\Z)[A-Za-z0-9_][A-Za-z0-9_-]{0,62}(?:\.[A-Za-z0-9_][A-Za-z0-9_-]{0,62})*\.?",
+        "a host name: letters, digits, hyphens and underscores between dots, starting with a letter, a digit or an"
+        " underscore, at most 63 between dots and 253 in all but a trailing dot",
+        ("build.example.net",),
+    ),
 }
+
+# §16.10
+SYSTEM_ACCOUNTS = frozenset(
+    {
+        *("root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp", "proxy", "www-data"),
+        *("backup", "list", "irc", "nobody", "dhcpcd", "dnsmasq", "fwupd-refresh", "landscape", "messagebus"),
+        *("pollinate", "polkitd", "sshd", "syslog", "tcpdump", "tss", "usbmux", "uuidd", "gnats", "lxd"),
+    }
+)
+# §16.10
+AUTOMATION = rf"(?!(?:{'|'.join(sorted(SYSTEM_ACCOUNTS))})\Z|systemd-)[a-z][a-z0-9_-]{{0,31}}"
 
 # Each pattern compiled, on its first use.
 _COMPILED: dict[str, re.Pattern[str]] = {}

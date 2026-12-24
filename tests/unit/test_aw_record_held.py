@@ -72,12 +72,13 @@ def older(monkeypatch) -> None:
 
 
 def _fleet(stores: dict[str, int]) -> paths.Home:
-    """The test's fleet, as a fleet keeps it: fleet.json numbering stores, the vault an older program wrote (format 1,
-    whatever fleet.json says) with its key, a setting, a job and the fleet's lock."""
+    """The test's fleet, as a fleet keeps it: fleet.json at this program's format numbering stores, the vault an older
+    program wrote (format 1, whatever fleet.json says) with its key, a setting, a job and the fleet's lock."""
     where = paths.home(REPO)
     folder = paths.fleet_dir(where)
     folder.mkdir(parents=True)
-    record.path(where).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    held = {"format": record.FORMAT, "fleet": FLEET, "stores": stores, "controller": record.NONE}
+    record.path(where).write_text(json.dumps(held))
     recipient = x25519.Identity.from_str(vaultkey.make_key(paths.key_file(where)).reveal()).to_public()
     document = json.dumps({"format": 1, "secrets": {"anthropic_api_key": API_KEY}}).encode()
     sealed.path(where).write_bytes(pyrage.encrypt(document, [recipient], armored=True))
@@ -193,7 +194,7 @@ def test_a_newer_program_s_first_run_raises_the_record_and_the_older_is_then_ref
     # A read, the newer program's first run against the fleet.
     assert _aw(capsys, "settings", "vm_cores", "--json")[0] == EXITS["done"]
     # Every store raised, and a later release's store kept.
-    assert record.read(where) == FleetRecord(1, FLEET, {**_known(2), "control": 4})
+    assert record.read(where) == FleetRecord(2, FLEET, {**_known(2), "control": 4})
     monkeypatch.setattr(record, "KNOWN", older)
     said = (
         "error: this fleet keeps its vault in format 2, where this program reads 1 at most, its settings in format 2,"
@@ -219,7 +220,7 @@ def test_a_newer_program_s_first_run_over_an_older_vault_lists_it_and_its_first_
     status = main.main([AW, "vault", "--list"])
     listed = dict(line.split(None, 1) for line in capsys.readouterr().out.splitlines())
     assert (status, listed["anthropic_api_key"], listed["github_token"]) == (EXITS["done"], "set", "not set")
-    assert record.read(where) == FleetRecord(1, FLEET, _known(2))
+    assert record.read(where) == FleetRecord(2, FLEET, _known(2))
     assert _plaintext(where)["format"] == 1
     given = tmp_path / "token"
     given.write_text(GITHUB + "\n")
@@ -380,5 +381,5 @@ def test_tools_aw_as_a_newer_program_raises_the_record_on_a_read_and_lists_the_o
     result = run_aw_knowing(_known(2), "vault", "--list", home=home)
     assert result.returncode == EXITS["done"], result.stderr
     assert dict(line.split(None, 1) for line in result.stdout.splitlines())["anthropic_api_key"] == "set"
-    assert record.read(where) == FleetRecord(1, FLEET, _known(2))
+    assert record.read(where) == FleetRecord(2, FLEET, _known(2))
     assert _plaintext(where)["format"] == 1

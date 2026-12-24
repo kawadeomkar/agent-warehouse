@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from typing import Any
 
 from .. import claude_config, sessions
 from ..ssh import runner
@@ -248,7 +248,7 @@ class Carry:
         claude = str(there.get("claude") or "")
         if claude not in candidates:
             there = {}
-        self.plugins = cast("dict[str, Any]", claude_config.claude_plugins_plan(self.found.get("plugins"), there))
+        self.plugins = claude_config.claude_plugins_plan(self.found.get("plugins"), there)
         for repository in self.plugins["marketplaces"]:
             await self.on_machine("plugin", [claude, "plugin", "marketplace", "add", repository], INSTALLING)
         for plugin in self.plugins["install"]:

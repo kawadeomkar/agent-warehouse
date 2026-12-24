@@ -198,6 +198,23 @@ the URL as a command line of its own, and a page's query string - in a page the 
 command run here. The page is then printed for the person to open. Covered by
 `tests/unit/test_desktop_filter.py`.
 
+**`controller_run(_)`, `controller_run_state(recorded)`** — the run a Claude sign-in waits for, which the keeper records
+on the machine beside its attempt's pid (`guest/signin/keeper.py`,
+[§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), and whether that run is still
+under way: a run stopped while it waits (Ctrl-C) ends nothing on the machine, so the next sign-in of it tells a run
+still waiting from one that is gone by this record alone. `controller_run` ignores its input and gives `{host, boot,
+pid, start}`: this machine's name; this start of it (Linux's `/proc/sys/kernel/random/boot_id`, or the start of PID 1
+elsewhere); the run's own pid - `multiprocessing.parent_process()` where it runs in a worker, else this process - and
+that process's start (ticks since boot from `/proc/<pid>/stat` on Linux, which a clock set since leaves alone; elsewhere
+`ps -o lstart=` with `LC_ALL=C` and `TZ=UTC0`, since lstart is local time in the locale's words, and runs under another
+zone would read one process's start as two). `controller_run_state` reads the record back as JSON text the machine may
+have written anything into, and gives `{state, host, pid}`: `running` - this machine's, and its process still the one of
+that start; `gone` - this machine's, since it last started, and no process of that start at its pid, none or another;
+`elsewhere` - another machine's name or another start of this one, which cannot be asked about; `unknown` - nothing
+recorded, a record that does not parse or lacks a start, or a start that cannot be read now. Only `gone` lets the
+sign-in end what that run left; `host` and `pid` are said only when they are a host name and a pid (`''` and `0`
+otherwise). Covered by `tests/unit/test_desktop_filter.py`, and by `tests/unit/test_aw_signin_keeper.py`.
+
 **`plain_text(text)`** — what a VM printed, safe to quote in a message on this machine: every escape
 sequence removed whole (OSC up to its terminator or the end of its line, DCS and the other string
 sequences, CSI with its parameters, two-byte ESC sequences, the 8-bit forms), then every control
@@ -273,7 +290,9 @@ session its folder and time, its first `cwd`, the newest `version`, the last `gi
 it holds a user or assistant message, whether it has `tool-results/`, `subagents/` (and its bytes) or any
 folder beside it, and the
 pid of a live `claude` that `sessions/` says has it open - one whose command line, from `/proc` or `ps`,
-is still claude's, never a pid another program took since its entry was left; and that registry
+is still claude's, never a pid another program took since its entry was left; where neither reads the
+machine's processes, each session registered to a live process is taken as open and a warning says the
+running sessions were not read; and that registry
 whole, whatever the transcripts (`registered`): the VM's, for which copies a `claude` there has open.
 Every complete line is parsed and only those values kept, so nothing that was said comes back. Past 16
 MiB of transcripts in all, they are read in 16 MiB parts, cut at line ends, by up to eight processes
@@ -568,12 +587,19 @@ leaves a loop's back edge out of the exception table:
 [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run),
 `tests/unit/test_aw_back_edges.py`). The script sent is
 the probe and the two files of `guest/helper/` it imports, held in memory under their own names. Root
-through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin.
-The first line of what is sent after a password is a mark the bootstrap looks for, so a `sudo` that asks for none,
-leaving the password unread, never hands it to Python, whose syntax error would say the line.
+through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin,
+its line alone, as the new engine's held session sends it
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): a shell that names
+sudo's process runs sudo in the C locale, Python first says it runs (`held_bootstrap`), and only then is the script
+sent. Where sudo says it asks again first, that process is ended by SIGKILL from a second connection (`_end`), so a
+wrong password costs one failure where PAM counts them, never the three its script's lines read as attempts would; the
+VM's row says sudo refused the password, not sent again in the run, which reads a VM once (`_not_taken`, its words
+before sudo's, which are struck of every form of the password, `remote.forms_of`, as the held session strikes them). The
+first line of the script is a mark the bootstrap looks for, so a `sudo` that asks for none, leaving
+the password unread, never hands it to Python, whose syntax error would say the line.
 
-**The probe** (`lib/claude_vm/guest/helper/status_probe.py`), the one program of status's on a VM, started as root, a
-child that has become the VM user making that user's reads: the OS and the running and newest kernels, the reboot flag
+**The probe** (`lib/claude_vm/guest/helper/status_probe.py`), the one program of status's on a VM but the kill of its
+own sudo that asked again, started as root, a child that has become the VM user making that user's reads: the OS and the running and newest kernels, the reboot flag
 and the packages that set it, the load, memory and uptime, the upgrades apt's simulation (`apt-get -s`, which takes no
 lock and refreshes nothing) would make and how many are security ones, the user's own claude processes (by the
 session modules' rule, §7.6) and each editor's windows, a process of the user's counted once, under the first editor
@@ -929,8 +955,8 @@ What the server takes from this subpackage, module by module:
 - **`cancels.py`**: why a call was cancelled, which the SDK does not say: the server reads its stdin through a pipe a
   thread feeds, noting each `notifications/cancelled`; a person's stop stops the run, any other cancellation leaves it
   to `job` (`cli/mcp_runs.py` follows the run).
-- **`confirm.py`**: `destroy` and `settings_set` ask in a dialog that shows what is at stake and wants a code with the
-  names, an HMAC under a key of the server's; `install`, `init`, `destroy` and `settings_set` carry
+- **`confirm.py`**: `destroy`, `release` and `settings_set` ask in a dialog that shows what is at stake and wants a code
+  with the names, an HMAC under a key of the server's; `install`, `init`, `destroy`, `release` and `settings_set` carry
   `anthropic/requiresUserInteraction`, and run only for Claude Code.
 - **`server.py`**: the three reads served as they are (`status`, `settings`, `hosts`) and the tools' shared parts - a
   read run as a child of its own, the dialog's answer, the client and session refusals - which `cli/mcp_serve.py` and
@@ -955,9 +981,13 @@ a mistake in it can leave a VM less ready, never wrong.
   the provider's to give, so the digest knows no hypervisor.
 - **The static guard** (`tests/unit/test_golden.py`) holds every expression in the files an `image` entry point
   reaches to that entry point's options, the role's internals that read only those, values the entry point makes
-  itself (registers, facts it sets, loop variables), and the OS facts. It fails on `inventory_hostname`, `hostvars`,
-  `groups`, a vault name, a `no_log` option, and any lookup but a literal `ansible.builtin.file` of the role's own
-  `files/`, which the digest hashes. No `image` option is `no_log`, and each role's `image_options` records exactly its
+  itself (registers, facts it sets, loop variables), and the OS facts. Each `image` option's own default is held the
+  same way, since the entry point reads it wherever it reads the option; a name a default reads past those is let
+  through by name alone, in the guard's `READ_BY_A_DEFAULT` with why, only for an option `image_options` records,
+  whose value as resolved the key holds (`common_extra_packages`' `vm_extra_packages`), and never a name Ansible makes
+  (`ansible_`, `inventory_`, `play_`, `role_`, a magic variable), a fact's key or a secret. It fails on
+  `inventory_hostname`, `hostvars`, `groups`, a vault name, a `no_log` option, and any lookup but a literal
+  `ansible.builtin.file` of the role's own `files/`, which the digest hashes. No `image` option is `no_log`, and each role's `image_options` records exactly its
   `image` entry point's options, but those that read the VM's facts.
 
 ## 7.14 `lib/claude_vm/hosts/` — the kinds of host, and which host a run is against
@@ -1085,6 +1115,8 @@ that takes, and runs nothing of Ansible's.
   adds the VM's own `ControlPath`. `LogLevel=INFO` is pinned, since what ssh says is read: under a user's `LogLevel
   ERROR` a refused forward and a closed port both read "stdio forwarding failed". The forward check alone runs at
   `VERBOSE`, never a VM's `ProxyCommand`, whose words are in every VM's failure. The host key policy is the caller's.
+  Given a known-hosts file (`known_hosts`, a job's hop: [§16.11](engine/11-control.md)), every line of the hop's reads
+  no ssh configuration (`-F none`, its `ssh -G` too) and checks the host's key in that file alone.
 - **What a VM is given.** `ssh_proxies` finds every proxy option among ssh arguments, split as Ansible splits them,
   in ssh's spellings: `-o Name=value`, `-oName=value`, `-o 'Name value'`, a keyword in quotes or after a `=`, and `-J`
   among flags run together. `vm_hop(route, address, given, extra)` is a VM's hop: the words its common args gain, its

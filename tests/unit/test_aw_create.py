@@ -30,7 +30,8 @@ left stopped, and started with --start; a label Proxmox refused at the create gi
 again; a new VM larger than the fake's node refused before anything is sent, and one made where the node's status could
 not be read, said; a size given at the create recorded in capital form, refused for the VM once it exists and kept on a
 repair, which never resizes and refuses a larger disk; --repos given, added to, and refused for a VM that follows the
-setting.
+setting; --push on kept in the record at the create, alone or beside --repos, and --push off alone taking it back
+on the VM once it exists.
 
 A clone a run that was lost sent (card G24, experiment 6's T-9): the clone's VMID in the job's record before its call is
 sent, its UPID once it answers; a run killed with SIGKILL before its clone's call answered, and after, its clone slowed
@@ -74,6 +75,7 @@ from claude_vm.cli.main import main
 from claude_vm.engine import create, fleet, routes, template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, opened, overrides, paths, sealed, secrets, vaultkey
+from claude_vm.guest import wiring
 from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
@@ -154,9 +156,9 @@ def test_need_configuration_reads_no_ownership() -> None:
 
 def test_no_runner_call_of_the_engine_but_step_8_s_takes_the_first_use_mode() -> None:
     """The first-use mode (a Target taken through first_use, or one whose first_use is read) is named in engine/ only
-    by create.py's step 8, the Route's method that hands it out, and golden.py's bake, whose build VM's key is taken
-    into the run's scratch file and never filed (card E18)."""
-    allowed = {("create.py", "_key"), ("routes.py", "first_use"), ("golden.py", "bake")}
+    by create.py's step 8, the Route's method that hands it out, golden.py's bake, whose build VM's key is taken into
+    the run's scratch file and never filed (card E18), and deploy.py's _first, a listed machine's key shown (J8)."""
+    allowed = {("create.py", "_key"), ("routes.py", "first_use"), ("golden.py", "bake"), ("deploy.py", "_first")}
     found = set()
     for path in sorted((REPO / "lib" / "claude_vm" / "engine").glob("*.py")):
         tree = ast.parse(path.read_text())
@@ -651,14 +653,15 @@ def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(mad
     for vmid, stand_in in ((FIRST, first), (SECOND, second)):
         config, found = made.config(vmid), made.record(vmid)
         names[found.name] = vmid
-        # Its record: the run's, its identity's UUID, provisioned, no size of its own, no list of its own, and no
-        # agent's mark, which only an agent's run writes (card I).
+        # Its record: the run's, its identity's UUID, provisioned, no size of its own, no list of its own, no push,
+        # its GitHub App token reading alone (L29d), and no agent's mark, which only an agent's run writes (card I).
         assert (found.kind, found.uuid, found.stage, found.provisioned) == ("vm", stand_in.uuid, "unfinished", True)
-        assert (found.cores, found.memory, found.disk, found.repositories, found.made_by_agent) == (
+        assert (found.cores, found.memory, found.disk, found.repositories, found.push, found.made_by_agent) == (
             None,
             "",
             "",
             None,
+            False,
             False,
         )
         # The run's line on it, cleared at its end (card G22: tests/unit/test_aw_claims.py).
@@ -762,7 +765,8 @@ class _FirstUse:
 
 def _first_use(route: _FirstUse) -> create.Making:
     ctx = SimpleNamespace(job=SimpleNamespace(id=JOB), emit=lambda *_, **__: None)
-    host = SimpleNamespace(environ={}, home=SimpleNamespace(state=Path("/nonexistent")), host_flag="", vault_key=None)
+    state = SimpleNamespace(state=Path("/nonexistent"))
+    host = SimpleNamespace(environ={}, home=state, host_flag="", vault_key=None, values={})
     making = create.Making(ctx, host, route, create.Plan(), None, "delta", "stand-in")  # type: ignore[arg-type]
     making.target = SimpleNamespace(record=None, identity="agent-warehouse-b38")  # type: ignore[assignment]
     return making
@@ -808,7 +812,9 @@ def test_a_vmid_another_guest_took_is_asked_for_again_and_that_guest_left_as_it_
     for taken in (ALPHA, CONTAINER):
         _pve(made.base, "PUT", "fake/nextid-taken", vmid=taken)
     stand_in = made.stand_in("one", FIRST)
-    _ok(made.deploy("delta"))
+    # --push on alone, with no --repos, is kept in the record of the VM the run creates (L29d).
+    _ok(made.deploy("delta", "--push", "on"))
+    assert (made.record(FIRST).push, made.record(FIRST).repositories) == (True, None)
     clones = [entry for entry in made.sent() if entry["path"].endswith(f"/qemu/{TEMPLATE}/clone")]
     assert [int(entry["params"]["newid"]) for entry in clones] == [ALPHA, CONTAINER, FIRST]
     assert made.config(ALPHA) == alpha
@@ -825,12 +831,14 @@ async def _open(*_: object, **__: object) -> AsyncIterator[None]:
 
 class _Recorder:
     """A run's job in this process, as _clone writes it: its ID, each clone recorded (runs/job.py's cloning) and each
-    taken out (uncloned); fails, the error each write raises once, its VMID's ("vmid") or its UPID's ("upid")."""
+    taken out (uncloned) and each name kept as sent; fails, the error each write raises once, its VMID's ("vmid") or
+    its UPID's ("upid")."""
 
     def __init__(self, job_id: str, **fails: Exception) -> None:
         self.id = job_id
         self.entries: list[tuple[str, int, str, str]] = []
         self.removed: list[tuple[str, int]] = []
+        self.sent: list[str] = []
         self.fails = fails
 
     def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> None:
@@ -839,8 +847,9 @@ class _Recorder:
             raise failure
         self.entries.append((name, vmid, node, upid))
 
-    def uncloned(self, name: str, vmid: int) -> None:
+    def uncloned(self, name: str, vmid: int, *, sent: bool = False) -> None:
         self.removed.append((name, vmid))
+        self.sent += [name] if sent else []
 
 
 @pytest.mark.parametrize("fixture", ["made", "pooled"])
@@ -1428,6 +1437,34 @@ def _in_process(recorded: _Recorder) -> Iterator[tuple[create.Making, list[tuple
         yield making, emitted
 
 
+def test_a_clone_whose_task_found_its_vmid_taken_keeps_its_name_as_sent(made, monkeypatch) -> None:
+    """Review 600's L1: a clone sent whose task then found its VMID taken (Exists at the follow) is taken out of the
+    job's record with its name kept as one a clone was sent for, as is the next clone's once its end is seen."""
+    monkeypatch.setattr(locks, "section", _open)
+    made.stand_in("one", FIRST)
+    made.stand_in("two", FIRST + 1)
+    followed = Proxmox.follow
+    seen: list[int] = []
+
+    def taken(
+        self: Proxmox, task: answers.Task, deadline: float | None = None, stop: threading.Event | None = None
+    ) -> object:
+        seen.append(task.vmid)
+        ended = followed(self, task, deadline, stop)
+        if len(seen) == 1:
+            # Another's guest at that VMID, as Proxmox's task would find it.
+            _pve(made.base, "PUT", f"nodes/pve/qemu/{task.vmid}/config", name="another")
+            raise Exists(task.vmid)
+        return ended
+
+    monkeypatch.setattr(Proxmox, "follow", taken)
+    recorded = _Recorder(JOB)
+    with _in_process(recorded) as (making, _):
+        asyncio.run(making._clone())
+    assert seen[0] == FIRST and len(seen) == 2 and recorded.removed == [("delta", FIRST), ("delta", seen[1])]
+    assert recorded.sent == ["delta", "delta"]
+
+
 def test_a_clone_whose_vmid_cannot_be_recorded_is_never_sent(made, monkeypatch) -> None:
     # Review 182's finding 6: the run's job record cannot be written: a sentence, never a traceback, nothing sent.
     monkeypatch.setattr(locks, "section", _open)
@@ -1459,6 +1496,7 @@ def test_a_clone_whose_upid_cannot_be_recorded_is_followed_and_recorded_on_the_v
     with _in_process(recorded) as (making, emitted):
         asyncio.run(making._clone())
     assert recorded.entries == [("delta", FIRST, "pve", "")] and recorded.removed == [("delta", FIRST)]
+    assert recorded.sent == ["delta"]
     found = made.record(FIRST)
     assert (found.stage, found.uuid) == ("unfinished", stand_in.uuid)
     reports = [args[2] for args in emitted if args[0] == "report"]
@@ -1468,12 +1506,15 @@ def test_a_clone_whose_upid_cannot_be_recorded_is_followed_and_recorded_on_the_v
 
 @pytest.mark.parametrize("ends", ["well", "failed"])
 def test_a_clone_whose_end_the_run_saw_is_taken_out_of_its_job_record(made, ends) -> None:
-    # Review 185's finding 1: only a clone whose end no run saw is left in a record, to be read past its deadline.
+    """Review 185's finding 1: only a clone whose end no run saw is left in a record, to be read past its deadline.
+    Review 598's H1 (P2): its name is kept as one a clone was sent for (`sent`), whatever its end, which a controller's
+    job record of the run counts on the agents' cap (test_control_verbs.py)."""
     stand_in = made.stand_in("one", FIRST)
     if ends == "failed":
         _pve(made.base, "PUT", "fake/task-fail", error="clone failed: the storage is full", type="qmclone")
     _ok(made.deploy("delta"), EXITS["failed"] if ends == "failed" else 0)
-    assert _last_job()["cloning"] == {}
+    record = _last_job()
+    assert (record["cloning"], record["sent"]) == ({}, ["delta"])
     if ends == "well":
         assert made.record(FIRST).uuid == stand_in.uuid
 
@@ -1541,6 +1582,8 @@ def test_a_clone_proxmox_refused_is_taken_out_of_the_job_record_but_where_its_an
         else:
             with pytest.raises(create.Failed):
                 asyncio.run(making._made())
+    # Review 600's L1: a refusal keeps no name as sent, the second clone's seen end does; a 5xx's entry stays.
+    assert recorded.sent == (["delta"] if answer == "Exists" else [])
     if answer == "Exists":
         # Taken out once refused, and again once the second clone's end was seen and its VM recorded.
         assert recorded.entries[0] == ("delta", FIRST, "pve", "") and recorded.removed == [("delta", FIRST)] * 2
@@ -1840,10 +1883,12 @@ NAMED = ("--set", "github_username=octocat")
 
 def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_repair(made) -> None:
     made.stand_in("one", FIRST)
-    _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", "--repos", "one,two", *NAMED))
+    made_with = ("--repos", "one,two", "--push", "on", *NAMED)
+    _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", *made_with))
     found, config = made.record(FIRST), made.config(FIRST)
-    # Recorded in capital form, whatever was typed.
+    # Recorded in capital form, whatever was typed; --push on kept in its record (L29d).
     assert (found.cores, found.memory, found.disk, found.repositories) == (4, "8G", "64G", ("one", "two"))
+    assert found.push is True
     assert (int(config["cores"]), int(config["memory"]), int(config["balloon"])) == (4, 8192, 8192)
     assert "size=64G" in config["scsi0"]
     # Another size for the VM that exists: refused, that VM failed, nothing written.
@@ -1854,9 +1899,11 @@ def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_
     assert made.writes(sent) == []
     # The size it has is no other.
     _ok(made.deploy("delta", "--cores", "4", "--memory", "8G"))
-    # --repos adds to its own list.
+    # --repos adds to its own list and keeps push; --push off alone takes push back, on the VM that exists.
     _ok(made.deploy("delta", "--repos", "three,one", *NAMED))
-    assert made.record(FIRST).repositories == ("one", "two", "three")
+    assert (made.record(FIRST).repositories, made.record(FIRST).push) == (("one", "two", "three"), True)
+    _ok(made.deploy("delta", "--push", "off"))
+    assert (made.record(FIRST).repositories, made.record(FIRST).push) == (("one", "two", "three"), False)
     # A repair sends no part of its size it is not given, and never resizes.
     sent = len(made.sent())
     _ok(made.deploy("delta", "--set", "proxmox_vm_force_update=true"))
@@ -2034,6 +2081,35 @@ def test_passwordless_sudo_off_with_no_vm_password_is_refused_before_anything_is
         "common_user_passwordless_sudo is false, so sudo asks the VM user's password, and the fleet's vault holds none"
         " to become root with: set vm_password there" in " ".join(ran.stderr.split())
     )
+    assert made.writes(sent) == [] and not [entry for entry in made.sent()[sent:] if entry["path"].endswith("/clone")]
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (("vm_automation_user=aw", "common_user_passwordless_sudo=false"), wiring.SUDO_OFF),
+        (("vm_automation_user=dev",), wiring.SAME),
+    ],
+    ids=["beside-sudo-off", "vm-user-s-own"],
+)
+def test_an_automation_account_the_create_cannot_make_is_refused_before_any_clone(made, given, said) -> None:
+    """Card F23 (review 367's H-2): beside sudo that asks a password, with the vault's password there so that the sudo
+    check itself passes, or named as vm_user, the account is refused by the create's checks before anything is sent:
+    cloud-init would make it root without a password, which only configure would refuse, after."""
+    where = paths.home(REPO)
+    values = overrides.resolve(where, "pve")
+    key = vaultkey.open(
+        where,
+        key_file=values["vault_key_file"].value,
+        key_command=values["vault_key_command"].value,
+        environ=os.environ,
+    )
+    before = dict(sealed.read(where, key) or {})
+    sealed.write(where, key, {**before, secrets.entry("vm_password"): Secret(PASSWORD)}, expect=before)
+    sent = len(made.sent())
+    ran = made.deploy("delta", *(word for value in given for word in ("--set", value)))
+    _ok(ran, 1)
+    assert " ".join(said.split()) in " ".join(ran.stderr.split()), ran.stderr
     assert made.writes(sent) == [] and not [entry for entry in made.sent()[sent:] if entry["path"].endswith("/clone")]
 
 

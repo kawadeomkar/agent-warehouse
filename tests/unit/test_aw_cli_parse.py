@@ -61,6 +61,8 @@ BAD = f"{TYPED}\x07"
 # One value each pattern takes, for an option or a verb's words that names it.
 SAMPLES = {
     "vm_name": "alpha",
+    "ip_prefix": "192.0.2.20/24",
+    "age_recipient": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
     "vm_names": "alpha,beta",
     "host_name": "lab2",
     "current_host": "lab2",
@@ -76,6 +78,7 @@ SAMPLES = {
     "session": "0a608ad8-1b2c-4d3e-8f90-123456789abc",
     "setting_name": "vm_cores",
     "job_id": "0123456789abcdef",
+    "approval_id": "0123456789abcdef0123456789abcdef",
     "editor": "zed",
     "verb": "deploy",
     "text": "two words",
@@ -92,9 +95,15 @@ SAMPLES = {
     "secret_name": "github_token",
     "ssh_fingerprint": "SHA256:" + "A" * 43,
     "release": "v3.0.0",
+    "control_word": "unlock",
+    "device_kind": "agent",
+    "agent_approve": "every_change",
     "dependency_group": "mcp",
     "release_tree": ".",
     "fleet_id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "date": "2026-12-06",
+    "account": "pi",
+    "machine_address": "build.example.net",
 }
 # What a refusal never has: argparse's own usage block.
 USAGE = "usage:"
@@ -232,7 +241,7 @@ def test_any_word_of_a_verb_that_refuses_every_one_is_refused_by_its_own_rule_in
         ["init", TYPED],
         ["install", TYPED],
         ["control", TYPED],
-        ["control", "--detach"],
+        ["control", "--address", TYPED],
         [TYPED],
         ["--bogus", "deploy"],
         [f"--attended={TYPED}", "deploy"],
@@ -272,15 +281,17 @@ def test_each_refusal_says_what_was_wrong() -> None:
     assert checks.no_option("", "--bogus").endswith("has no --bogus option before its command (aw help lists them)")
 
 
-def test_control_is_an_unknown_verb_since_the_add_on_s_verbs_are_not_the_base_s(capsys) -> None:
-    # The owner's answer 3 of 2026-11-20: control is the add-on's, and aw control is refused as a word that is no
-    # command is, before anything runs and whatever follows it: never "not built yet", which would name a card.
-    for words in (["control"], ["control", "--detach"], ["control", TYPED], ["--attended=1", "control"]):
-        assert _refused(words) == checks.no_such_command(), words
-    assert checks.check("control", {}) == checks.no_such_command()
+def test_control_is_the_add_on_s_verb_its_word_and_kinds_held_to_their_patterns(capsys) -> None:
+    # The owner's answer 3 of 2026-11-20: control is the add-on's, its row added by L22 with its four words and L18's
+    # making of the control VM; with nothing given at a computer it is refused in one line before anything is asked.
+    assert checks.check("control", {"word": "unlock"}) is None
+    assert checks.check("control", {"add_device": "agent"}) is None
+    assert checks.check("control", {"word": "sync"}) is None
+    for values in ({"word": "rsync"}, {"add_device": "tablet"}, {"update": "main"}):
+        assert checks.check("control", values) not in (None, checks.no_such_command()), values
     assert main([str(REPO / "tools" / "aw"), "control"]) == EXITS["refused"]
     said = capsys.readouterr()
-    assert (said.out, said.err) == ("", checks.no_such_command() + "\n")
+    assert (said.out, said.err.startswith("error: "), said.err.count("\n")) == ("", True, 1)
 
 
 def test_a_word_that_starts_with_a_dash_is_given_with_equals() -> None:
@@ -356,7 +367,7 @@ def test_detach_is_on_exactly_the_verbs_whose_run_is_a_job(monkeypatch) -> None:
     # The parser alone: code with no VM breaks a rule between options (code.1).
     monkeypatch.setattr(rules, "run", lambda codes, values: None)
     for verb in VERBS.values():
-        if verb.changes:
+        if verb.changes and verb.detach:
             assert parse.read([verb.name, "--detach"]).values == {"detach": True}, verb.name
         else:
             assert _refused([verb.name, "--detach"]) == checks.no_option(verb.name, "--detach")
@@ -511,6 +522,30 @@ def test_a_changing_verb_with_no_fleet_names_aw_init_and_says_which_fleet_it_dri
     shutil.rmtree(paths.fleet_dir(paths.home(REPO)))
     assert dispatch.dispatch(REPO, _with_handler("status"), run, {}) == EXITS["done"]
     assert capsys.readouterr().err == ""
+
+
+EMPTY_GIVEN = {
+    ("init", "export"): "error: aw init --export <file> takes a value, and an empty one names nothing: nothing is run",
+    ("init", "import_"): "error: aw init --import <file> takes a value, and an empty one names nothing: nothing is run",
+    ("init", "rekey"): "error: aw init --rekey <names> takes a value, and an empty one names nothing: nothing is run",
+}
+
+
+@pytest.mark.parametrize(("name", "field"), list(dispatch.BY_OPTION))
+def test_an_option_by_option_names_given_at_all_takes_its_handler_and_given_empty_runs_none(
+    monkeypatch, home, name: str, field: str
+) -> None:
+    assert set(EMPTY_GIVEN) == set(dispatch.BY_OPTION)
+    called = []
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: called.append(handler) or 0)
+    verb, run = VERBS[name], before.RunWords()
+    with pytest.raises(parse.Refused) as refused:
+        dispatch.dispatch(REPO, verb, run, {field: ""})
+    assert (refused.value.sentence, called) == (EMPTY_GIVEN[name, field], [])
+    for value, handler in (("x", dispatch.BY_OPTION[name, field]), (None, verb.handler)):
+        assert dispatch.dispatch(REPO, verb, run, {field: value}) == 0
+        assert called.pop() == handler
 
 
 def test_a_fleet_a_client_yml_points_at_is_said_and_the_default_is_not(monkeypatch, tmp_path) -> None:
@@ -769,6 +804,11 @@ def test_a_python_that_is_no_virtualenv_s_is_refused_for_every_verb_before_anyth
         sentence = refused.value.sentence
         assert sentence == dispatch.NO_VIRTUALENV.format(python=sys.executable), verb.name
     assert "PYTHON" in sentence and "aw install" not in sentence
+    # A first install, install --from, runs on the standard library alone, on uv's own Python (card H47).
+    ran = []
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: ran.append((handler, values)))
+    assert dispatch.dispatch(REPO, VERBS["install"], before.RunWords(), {"from_": "."}) == EXITS["done"]
+    assert ran == [("cli.install:install", {"from_": "."})]
 
 
 def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys) -> None:
@@ -1176,7 +1216,7 @@ def test_started_in_another_repository_with_no_environment_the_launcher_makes_no
         "install", home=home, launcher=checkout / "aw", cwd=project, env=env, first_on_path=(theirs.parent,)
     )
     assert (made.returncode, _ran(made)["argv"][1:]) == (0, ["install"]), made.stderr
-    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14", "--group", "control"]]
 
 
 # How a dirname first on PATH, which the launcher runs before it asks where it was started, takes that folder, its
@@ -1236,16 +1276,22 @@ def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(ho
     checkout, start, bin_dir, env = _taken_away(tmp_path, how)
     _uv(tmp_path)
     if how == "gone" or os.geteuid() != 0:
-        refused = _from_taken_away(home, checkout, start, bin_dir, env, "install")
-        assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", [])
-        assert _past_the_shell_s_word(refused.stderr) == (
-            "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which"
-            " may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's,"
-            f" or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can read, which makes this"
-            " checkout's own\n"
-        )
-        start.mkdir(exist_ok=True)
-        (tmp_path / "taken").unlink()
+        # A first install (install --from) too, which asks python3 nothing, by the shell's own check (review 444, B3).
+        # It is told to run the same words from a folder it can read, never the roads it keeps off (review 448, L2).
+        unread = "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read,"
+        said = {
+            ("install",): f"{unread} which may be another project's, so python3 on PATH is not taken: set PYTHON to a"
+            f" virtualenv of this project's, or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can"
+            " read, which makes this checkout's own\n",
+            ("install", "--from", str(checkout)): f"{unread} which may be another project's: run the same command from"
+            " a folder it can read\n",
+        }
+        for words, sentence in said.items():
+            refused = _from_taken_away(home, checkout, start, bin_dir, env, *words)
+            assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", []), refused.stderr
+            assert _past_the_shell_s_word(refused.stderr) == sentence
+            start.mkdir(exist_ok=True)
+            (tmp_path / "taken").unlink()
     data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
     own = _made_by_uv(Path(data.strip()) / "venv")
     result = _from_taken_away(home, checkout, start, bin_dir, env, "status")
@@ -1342,7 +1388,7 @@ def test_with_no_environment_the_launcher_makes_the_checkout_s_own_then_the_hook
     result = run_launcher("status", "--json", home=home, launcher=checkout / "aw", cwd=tmp_path, **managed)
     assert result.returncode == 0, result.stderr
     # Today's just install's words for the checkout's own environment, from the checkout's top, once.
-    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14", "--group", "control"]]
     assert _uv_env(tmp_path) == [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
     assert _lines(tmp_path / "uv.env")[2] == f"PWD={checkout.resolve()}"
     hook = checkout / ".git" / "hooks" / "pre-commit"
@@ -1382,7 +1428,7 @@ def test_aw_init_in_a_fresh_clone_installs_the_environment_and_the_hook_before_i
     assert result.returncode == 0, result.stderr
     seen = _ran(result)
     assert (seen["argv"][1:], seen["synced"], seen["hook"]) == (["init"], True, True), seen
-    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
+    assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14", "--group", "control"]]
     assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes()
 
 

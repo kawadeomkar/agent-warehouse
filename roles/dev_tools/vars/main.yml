@@ -1,0 +1,26 @@
+---
+# Docker's programs, which dev_tools_keep_existing looks for.
+dev_tools_docker_programs: [/usr/bin/docker, /snap/bin/docker]
+# The repository file this role writes for Docker, which tells its own install from the machine's.
+dev_tools_docker_repository: /etc/apt/sources.list.d/docker.sources
+# Node.js's programs, which dev_tools_keep_existing looks for.
+dev_tools_node_programs: [/usr/bin/node, /usr/local/bin/node]
+# The repository file this role writes for Node.js, which tells its own install from the machine's.
+dev_tools_node_repository: /etc/apt/sources.list.d/nodesource.sources
+# Every path dev_tools_keep_existing reads.
+dev_tools_existing_paths: >-
+  {{ dev_tools_docker_programs + [dev_tools_docker_repository] + dev_tools_node_programs + [dev_tools_node_repository] }}
+# The paths of those that are there, where dev_tools_keep_existing read them.
+dev_tools_existing_found: >-
+  {{ dev_tools_existing.results | default([]) | selectattr('stat', 'defined') | selectattr('stat.exists')
+     | map(attribute='item') | list }}
+# A Docker the machine has of its own, which dev_tools_keep_existing leaves: its
+# program there, and no repository file this role wrote.
+dev_tools_docker_foreign: >-
+  {{ dev_tools_keep_existing | bool and dev_tools_existing_found | intersect(dev_tools_docker_programs) | length > 0
+     and dev_tools_docker_repository not in dev_tools_existing_found }}
+# A Node.js the machine has of its own, which dev_tools_keep_existing leaves, by
+# the same reading.
+dev_tools_node_foreign: >-
+  {{ dev_tools_keep_existing | bool and dev_tools_existing_found | intersect(dev_tools_node_programs) | length > 0
+     and dev_tools_node_repository not in dev_tools_existing_found }}

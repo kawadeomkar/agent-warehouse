@@ -1,14 +1,17 @@
 """The kernel's file locks a run holds: the fleet's, each machine's by its host and its name, and the short sections it
 waits for (docs/architecture/engine/8-runs.md §16.8).
 
-Every lock is `fcntl.flock` on a file of the state folder's `locks/` (fleet/paths.py's `locks_dir`), opened here alone
-at mode 0600, never through a link, and kept open for as long as it is held. As Python opens every descriptor, no child
-inherits one, and the one way a run starts a child refuses one (runs/children.py's HOLDERS reads `locks_held`). The
-kernel lets a lock go when the process that holds it ends, however it ends: nothing is ever released by hand, nothing
-is left to clear, and no pid or process's start is read to decide a lock. That rests on one rule: a lock file is never
-removed, nor `locks/`, nor the state folder that holds it, and every cleanup keeps `locks/` (a few empty files). A
-flock is held on the file, not its name: once a file is unlinked under its holder, the next run makes a new one of the
-same name and takes the same lock beside the first. Nothing here removes one. The files:
+Every lock is `fcntl.flock` on a file of the state folder's `locks/` (fleet/paths.py's `locks_dir`), but a folder's
+(`FOLDER_LOCK`, in the folder it holds: init --import's staging folder, or a controller's client folder for `aw mcp`),
+opened here alone at mode 0600, never through a link, and kept open for as long as it is held. As Python opens every
+descriptor, no child inherits one, and the one way a run starts a child refuses one (runs/children.py's HOLDERS reads
+`locks_held`). The kernel lets a lock go when the process that holds it ends, however it ends: nothing is ever released
+by hand, nothing is left to clear, and no pid or process's start is read to decide a lock. That rests on one rule: a
+lock file is never removed, nor `locks/`, nor the state folder that holds it, and every cleanup keeps `locks/` (a few
+empty files). A flock is held on the file, not its name: once a file is unlinked under its holder, the next run makes a
+new one of the same name and takes the same lock beside the first. Nothing here removes one; a folder's goes with its
+folder, removed by its holder alone (the import's own removal, or the ladder's of the run's `own_dir`), and a client
+folder's is never removed. The files of `locks/`:
 
 - `fleet`: shared by a run that names machines, exclusive for one that names none, and for `exclusive`.
 - `machine-<host>@<name>`, one for each machine, exclusive: `<host>` is the Proxmox host's name, or for an adopted
@@ -79,7 +82,7 @@ import re
 import stat
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -103,6 +106,7 @@ POLICIES = ("machine", "fleet")
 # The fleet's lock file, and the start of a machine's.
 FLEET = "fleet"
 RELEASES_LOCK = ".lock"
+FOLDER_LOCK = ".held"
 MACHINE = "machine-"
 # The host of an adopted machine, which no Proxmox host may be named (hosts/model.py's RESERVED).
 ADOPTED = "machines"
@@ -465,7 +469,7 @@ def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: 
 
 
 @contextlib.contextmanager
-def exclusive(state: str | os.PathLike[str], command: str) -> Iterator[None]:
+def exclusive(state: str | os.PathLike[str], command: str) -> Generator[None]:
     """The fleet's lock, exclusively, for one write of a verb that is no run (host <name>, vault --rotate), for just
     clean's part of the state folder (prune.py's clean), or for the whole of an install whose job goes outside the fleet
     (cli/install.py's _ran): command, as typed, written as the holder's record (no job, no pid) for a person who reads
@@ -491,7 +495,7 @@ def exclusive(state: str | os.PathLike[str], command: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def releases(folder: str | os.PathLike[str]) -> Iterator[bool]:
+def releases(folder: str | os.PathLike[str]) -> Generator[bool]:
     """The lock of the installed program's releases, folder's RELEASES_LOCK, which are the computer's and no fleet's
     (cli/install.py), a folder that is there: taken exclusively without waiting, True, or False where another holds
     it; let go at the block's end, and never handed to a child."""
@@ -511,8 +515,42 @@ def releases(folder: str | os.PathLike[str]) -> Iterator[bool]:
         _close(held)
 
 
+def folder_held(folder: str | os.PathLike[str]) -> int | None:
+    """folder held by a lock file made in it (FOLDER_LOCK: a file's, as a folder's flock holds nothing on macOS's NFS),
+    taken exclusively without waiting and kept until folder_let_go: init --import's staging folder, which its sweep
+    takes out only where none holds it, and a controller's client folder, one aw mcp at a time (control/client/agents).
+    The descriptor, None where another, or this process, holds it; never handed to a child. OSError as opening or
+    locking it raises (a folder gone, a link at the folder or its file, no locks)."""
+    where = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        if _holding(Path(folder) / FOLDER_LOCK) is not None:
+            return None
+        made = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+        held = os.open(FOLDER_LOCK, made, paths.FILE_MODE, dir_fd=where)
+    finally:
+        os.close(where)
+    try:
+        if stat.S_IMODE(os.fstat(held).st_mode) != paths.FILE_MODE:
+            os.fchmod(held, paths.FILE_MODE)
+        if not _try(held, fcntl.LOCK_EX):
+            _close(held)
+            return None
+    except BaseException:
+        _close(held)
+        raise
+    _hold(held, fcntl.LOCK_EX)
+    _IN_BLOCKS[held] = f"the folder {plain_text(str(folder))}"
+    return held
+
+
+def folder_let_go(held: int) -> None:
+    """A folder's lock folder_held took, let go."""
+    _IN_BLOCKS.pop(held, None)
+    _close(held)
+
+
 @contextlib.asynccontextmanager
-async def section(ctx: Context, name: str, *, shared: bool = False, machine: str | None = None) -> AsyncIterator[None]:
+async def section(ctx: Context, name: str, *, shared: bool = False, machine: str | None = None) -> AsyncGenerator[None]:
     """One short section of the run ctx gives, by its lock file's name (lock_sets.section_name, `<word>-<host>`): its
     lock taken, shared or exclusively, waiting for it where another run holds it, with a `waiting` event that names it
     (about machine, by the key its events name: its identity, or a VM's stand-in until its join, runs/job.py; or the
@@ -596,7 +634,7 @@ def _short_path(state: str | os.PathLike[str], target: str | os.PathLike[str], *
 
 
 @contextlib.contextmanager
-def short(state: str | os.PathLike[str], target: str | os.PathLike[str], *, reading: bool = False) -> Iterator[None]:
+def short(state: str | os.PathLike[str], target: str | os.PathLike[str], *, reading: bool = False) -> Generator[None]:
     """target's short lock, for one read and write of it: a lock file of its own in state's locks/, named from target's
     real path, taken exclusively and waited for, this process's other threads before it; let go at the block's end.
     reading makes nothing: where no write has made the lock file, the block runs without it. Refused, never waited

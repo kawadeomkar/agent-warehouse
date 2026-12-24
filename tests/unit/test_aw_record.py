@@ -63,7 +63,9 @@ WHOLE = Record(
     stage="finished",
     provisioned=True,
     keyed=True,
+    automation="aw",
     repositories=("my-app", "my_lib.2"),
+    push=True,
     cores=8,
     memory="16G",
     disk="128G",
@@ -238,6 +240,7 @@ def test_white_space_at_either_end_of_a_value_is_refused(value: str) -> None:
         {"kind": "vm", "joined": ("",)},
         {"kind": "vm", "provisioned": "no"},
         {"kind": "vm", "made_by_agent": "true"},
+        {"kind": "vm", "push": "no"},
     ],
 )
 def test_render_refuses_fields_it_could_not_read_back(fields: dict) -> None:
@@ -342,6 +345,10 @@ def test_writing_the_list_changes_that_line_alone() -> None:
         ({"job": "a‮b"}, "job"),
         ({"job": "3f9a0c1e7b2d4a58 pid 4242 on laptop"}, "job is a job's ID, with the run's computer"),
         ({"repositories": ("../x",)}, "repositories"),
+        # Card F23: the automation account, as vm_automation_user's rule takes one.
+        ({"automation": "root"}, "automation is an account's name"),
+        ({"automation": "ALL"}, "automation is an account's name"),
+        ({"automation": "ci.bot"}, "automation is an account's name"),
     ],
 )
 def test_a_record_holds_each_field_to_what_it_may_be(changes: dict, said: str) -> None:
@@ -354,6 +361,7 @@ def test_a_record_holds_each_field_to_what_it_may_be(changes: dict, said: str) -
     [
         {"provisioned": 1},
         {"made_by_agent": "yes"},
+        {"push": "yes"},
         {"repositories": ["a"]},
         {"joined": ["tailscale"]},
         {"packages": ["vim"]},
@@ -434,6 +442,8 @@ REFUSED_LINES = [
     "packages: vim,vim",
     "joined: wireguard",
     "joined: tailscale,tailscale",
+    "automation: root",
+    "automation: AW",
 ]
 
 
@@ -791,9 +801,13 @@ NAMES_A_DESCRIPTION = {
     "lib/claude_vm/engine/record.py": "the one writer of a VM's notes",
     "lib/claude_vm/pve/client.py": "the client, which sends a clone's description as its caller gives it",
     "lib/claude_vm/pve/privileges.py": "the table, whose row for a configuration's write names the key it covers",
+    "lib/claude_vm/pve/outside.py": "the control VM's clone (card L18), given notes of its own that name it no VM of"
+    " the fleet's and carry no record: it is outside the pool, and engine/record.py never reads or writes it",
     "lib/claude_vm/pve/answers.py": "a configuration read back, its description among its fields",
     "lib/claude_vm/fleet/passthrough.py": "a role's spec read, whose description of an option is what a person reads of"
     " it: no VM's, and nothing sent",
+    "lib/claude_vm/control/service/page/operations.py": "a generated form's field, whose schema's description is what"
+    " a person reads of it: no VM's, and nothing sent",
     "lib/claude_vm/fleet/settings_verb.py": "the settings verb's reads, which print what a setting or an option does as"
     " its description, for a person to read: no VM's, and nothing sent",
     "lib/claude_vm/engine/golden.py": "the build VM's clone, which carries pve/ownership.py's one line naming the run's"
@@ -809,9 +823,15 @@ NAMES_A_DESCRIPTION = {
     " to no VM",
     "lib/claude_vm/cli/mcp_backend.py": "the agents' tools' JSON Schemas, each property with the description a model"
     " reads: no VM's, and nothing sent",
-    "lib/claude_vm/pve/commands.py": "qm create of the base template over root SSH, the record its build made as its"
-    " first notes, rendered by pve/record.py: the template's first write, before it exists, so that no client can send"
-    " it (card E12, tests/unit/test_aw_engine_template.py)",
+    "lib/claude_vm/pve/commands.py": "qm create of the base template over root SSH, the build's record as its first"
+    " notes, and qm set of the template's record before qm template, each rendered by pve/record.py: the template's"
+    " writes before it is one, so that no client can send them (cards E12 and L18g,"
+    " tests/unit/test_aw_engine_template.py)",
+    "lib/claude_vm/pve/storage.py": "the add-on's create of the seed route's VM, which sends a description as its"
+    " caller gives it, as the client's clone does, the record rendered by pve/record.py (card B15)",
+    "lib/claude_vm/engine/template.py": "the API route's create of the base template's build VM, which carries"
+    " pve/ownership.py's one line naming the run's job and no record, as golden.py's clone does: its first write is"
+    " engine/record.py's image (card E16)",
 }
 
 

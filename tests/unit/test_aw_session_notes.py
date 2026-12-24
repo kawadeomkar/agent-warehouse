@@ -29,6 +29,7 @@ import subprocess
 import sys
 import termios
 import time
+import types
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -54,6 +55,7 @@ from claude_vm.engine import code
 from claude_vm.guest.signin import github as signin_github
 from claude_vm.schema import printer
 from claude_vm.schema.words import VERBS
+from claude_vm.status import lines
 
 AW = code.PRODUCT
 # 2.x's variable the start helper read its program from, which no task sets now: whatever it says, the helper names aw.
@@ -423,6 +425,29 @@ def notes(tmp_path_factory) -> dict[str, str]:
     return {name: run.result() for name, run in runs.items()}
 
 
+def test_a_machine_s_notes_say_nothing_only_a_vm_has_and_name_the_deploy_that_adopts_it_again() -> None:
+    # Card J12, review 505's medium 3 and low 1: a listed machine has no VM ID, node, console, Docker group or destroy,
+    # and its new host key is the vault's, filed by the deploy that adopts it again, never by ssh-keygen -R (J8's).
+    machine = {"name": "alpha", "node": "", "address": "192.0.2.60", "machine": True}
+    text, vm = _aw("default", claude_vm_addressed=[machine]), _aw("default")
+    assert text.startswith("# alpha\n\nA machine machines.yml lists · written by `aw code` on your machine")
+    assert "\n## Reach this machine\n" in text and "\n## Reach this VM\n" in vm
+    for only_a_vm in (
+        "Proxmox node",
+        "Proxmox's console",
+        "docker ps",
+        "aw destroy alpha",
+        "ssh-keygen",
+        "DHCP",
+        "ssh dev@",
+    ):
+        assert only_a_vm not in text and only_a_vm in vm, only_a_vm
+    assert (
+        '- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after the machine was installed again: `aw deploy alpha` on'
+        " your machine adopts it again and files its new key.\n"
+    ) in text
+
+
 def test_the_sections_in_order_with_the_placeholder_until_the_window_has_opened(notes):
     text = notes["default"]
     at = [text.index(section) for section in SECTIONS]
@@ -649,7 +674,7 @@ GITHUB_SIGNING_IN = (
 )
 
 
-GITHUB_STATUS = "gh auth status --hostname github.com --active"
+GITHUB_STATUS = "gh auth status --hostname github.com --json hosts"
 
 
 GITHUB_LOGIN = "gh auth login -h github.com -p https -w -s workflow --skip-ssh-key"
@@ -725,19 +750,28 @@ exit 0
 # GH_LOGIN_RC=wait, a minute's wait for an approval that never comes, in one
 # process as gh's is: a shell looping over sleep can outlive a Ctrl-C that
 # lands between its fork and the exec.
-# The status answers the one question the script must ask, about the active
-# github.com account alone, from GH_STATUS_RC, and anything broader from
-# GH_STATUS_ANY_RC: in text mode gh answers for every host and account it holds.
+# The status, asked as JSON for github.com, answers as gh 2.81.0 writes it (experiment X78): the active account's
+# entry from GH_STATUS_RC (0 its check passed, 1 its token refused, 2 no login at all), then a second account's,
+# inactive, from GH_STATUS_ANY_RC, each exit 0. Asked any other way it answers as gh's text does, for every host and
+# account it holds, with most of an installation's token on its Token line, from GH_STATUS_ANY_RC.
 GH_STAND_IN = """#!/bin/sh
 echo "gh $*" >> "$CLAUDE_LOG"
 case "$1 $2" in
   "auth status")
     [ -z "$GH_AGES" ] || touch -t 200001010000 -- "$GH_AGES"
     [ -z "$GH_GONE" ] || rm -f -- "$GH_GONE"
-    case " $* " in
-      *" --hostname github.com "*) case " $* " in *" --active "*) exit "$GH_STATUS_RC";; esac;;
-    esac
-    exit "$GH_STATUS_ANY_RC";;
+    if [ "$*" != "auth status --hostname github.com --json hosts" ]; then
+      echo "  - Token: ghs_424242_eyJh.eyJ_first-0.sig"
+      exit "$GH_STATUS_ANY_RC"
+    fi
+    refused='"state":"error","error":"HTTP 401: Bad credentials (https://api.github.com/)"'
+    [ "$GH_STATUS_RC" != 2 ] || { echo '{"hosts":{}}'; exit 0; }
+    active='"state":"success"' second='"state":"success"'
+    [ "$GH_STATUS_RC" = 0 ] || active=$refused
+    [ "$GH_STATUS_ANY_RC" = 0 ] || second=$refused
+    printf '{"hosts":{"github.com":[{%s,"active":true,"host":"github.com","login":"octo"},' "$active"
+    printf '{%s,"active":false,"host":"github.com","login":"old"}]}}\\n' "$second"
+    exit 0;;
   "auth login")
     t=$(date -r "${GH_AGES%/*}/github-flow" +%s 2>/dev/null) || t=0
     [ -z "$GH_AGES" ] || [ -e "$GH_AGES" ] || [ $(($(date +%s) - t)) -ge 60 ] ||
@@ -1057,7 +1091,7 @@ TERMINAL_CASES = [
     # page opened through BROWSER and the code printed on a line of its own, then setup-git, so a push from this
     # terminal works at once. gh's clipboard warning is not repeated into the terminal.
     pytest.param(
-        {"status_rc": 0, "gh_status_rc": 1},
+        {"status_rc": 0, "gh_status_rc": 2},
         SIGNED_OUT_OF_GITHUB,
         GITHUB_FLOW + "Logged in as octo\n" + GITHUB_SIGNED_IN + "\n",
         id="a-vm-signed-out-of-github-signs-in-there-and-makes-gh-git-s-helper",
@@ -1075,20 +1109,21 @@ TERMINAL_CASES = [
         GITHUB_FLOW + GITHUB_EXPIRED + "\n" + GITHUB_FAILED + "\n",
         id="a-failed-github-sign-in-still-starts-claude",
     ),
-    # Asked about every account, gh fails over one with a dead token, though the active one is signed in; the script
-    # asks about that one alone.
+    # gh's JSON holds a second account with a dead token beside the active one, signed in: the script reads the active
+    # one's entry alone.
     pytest.param(
         {"status_rc": 0, "gh_status_rc": 0, "gh_status_any_rc": 1},
         ["claude auth status", GITHUB_STATUS, "claude --continue"],
         "",
         id="a-stale-second-github-account-starts-no-device-flow",
     ),
-    # Asked about every host, gh is content with another one's account.
+    # gh's JSON holds a second account signed in beside the active one, whose token GitHub refused: the script reads
+    # the active one's entry alone.
     pytest.param(
         {"status_rc": 0, "gh_status_rc": 1, "gh_status_any_rc": 0},
         SIGNED_OUT_OF_GITHUB,
         GITHUB_FLOW + "Logged in as octo\n" + GITHUB_SIGNED_IN + "\n",
-        id="gh-signed-in-only-to-another-host-is-signed-in-to-github-com",
+        id="a-second-github-account-signed-in-beside-a-refused-active-one-starts-the-device-flow",
     ),
     pytest.param(
         {"status_rc": 0, "gh_installed": False},
@@ -1392,6 +1427,21 @@ def test_the_shared_helper_counts_a_running_claude_as_the_modules_do():
         assert helper[name] == shared[name], name
 
 
+def test_the_shared_helper_takes_a_ps_that_fails_reading_nothing_as_unread(tmp_path, engine_guard):
+    # Its copy run, not only compared: with no /proc, procps fails having read nothing, so a claude's argv is unread
+    # (counted as running), never [] (review 313 of card F48, finding 1). The ps put first through the guard.
+    tree = ast.parse(_start_python())
+    kept = [node for node in tree.body if isinstance(node, ast.Import) or getattr(node, "name", "") == "process_argv"]
+    space: dict = {}
+    exec(compile(ast.Module(body=kept, type_ignores=[]), "claude-start", "exec"), space)
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    (folder / "ps").write_text("#!/bin/sh\necho 'Unable to find /proc: mount -t proc proc /proc' >&2\nexit 1\n")
+    (folder / "ps").chmod(0o755)
+    engine_guard.first_on_path(folder)
+    assert space["process_argv"](42, str(tmp_path / "no-proc")) is None
+
+
 def test_the_shared_helper_is_fixed_text_run_with_no_arguments():
     # Any editor's: run as `bash <helper>`, with nothing variable in it and nothing to hand it, ending exit 0 with
     # no exec, and naming no editor.
@@ -1623,13 +1673,64 @@ def test_the_helper_removes_what_plain_text_removes():
     ("gh", "row"),
     [
         pytest.param('{"hosts":{"github.com":[]}}', "not signed in: aw login ", id="an empty github.com"),
-        pytest.param("", "unknown (gh auth status gave no status; it needs gh 2.81.0 or newer)", id="no JSON"),
-        pytest.param('{"error":"unknown flag"}', "unknown (gh auth status gave no status", id="not gh's JSON"),
+        pytest.param("", "unknown (gh gave no status as JSON; it needs gh 2.81.0 or newer)", id="no JSON"),
+        pytest.param('{"error":"unknown flag"}', "unknown (gh gave no status as JSON", id="not gh's JSON"),
     ],
 )
 def test_the_github_row_tells_signed_out_from_a_gh_it_cannot_read(tmp_path, gh, row):
     _, _, after, _, _ = _helper(tmp_path, answers={**SIGNED_IN, "gh": gh})
     assert f"| GitHub (`gh`) | {row}" in _live(after)
+
+
+def _notes_helper(**given: object):
+    """session_notes.py run in this process as a module of its own, its globals set from given: compiled from its
+    text, so that no bytecode lands beside the helpers aw code copies."""
+    helper = types.ModuleType("session_notes_in_process")
+    exec(compile(NOTES_PYTHON.read_text(), str(NOTES_PYTHON), "exec"), helper.__dict__)
+    for name, value in {"vm": "alpha", **given}.items():
+        setattr(helper, name, value)
+    return helper
+
+
+# The notes' row of the line that signs gh in by the device flow, with one host.
+GITHUB_ROW = "| `aw login alpha --only github` | sign `gh` in, then clone the private repositories |\n"
+
+
+# gh's status as JSON, its active account (login, state) or none at all, and the GitHub row under the opt-in or not.
+MINT_ROW = "under the GitHub App opt-in the controller's mint signs gh in, a mint now (credentials.mint)"
+OWN_ROW = "which GitHub refused or did not answer for: a login of your own, left as it is"
+APP_ROWS = (
+    (None, False, "not signed in: aw login alpha --only github on your machine"),
+    (("octocat", "error"), False, "`octocat`, but its token is refused: aw login alpha --only github"),
+    (None, True, f"not signed in: {MINT_ROW}"),
+    (
+        ("aw-app[bot]", "error"),
+        True,
+        "`aw-app[bot]`, the GitHub App's, its hour out: a mint now (credentials.mint) signs gh in with its next token",
+    ),
+    (("octocat", "error"), True, f"`octocat`, {OWN_ROW}"),
+    (("octocat", "timeout"), True, f"`octocat`, {OWN_ROW}"),
+    (("aw-app[bot]", "success"), True, "`aw-app[bot]` · git over https"),
+)
+
+
+def test_under_the_github_app_s_opt_in_the_notes_say_the_mint_and_list_no_device_flow(tmp_path):
+    """Review 525's M2 (card L29e): under the opt-in aw code marks the notes, whose GitHub row then says the mint for
+    gh signed out or the App's login past its hour, a person's own login GitHub refused or did not answer for left as
+    it is, never aw login's device flow; the notes' table lists no aw login --only github. The opt-in off, as
+    before."""
+    marker = "\n<!-- agent-warehouse:github-app -->\n"
+    app, off = _aw("default", github_app=True), _aw("default")
+    assert marker in app and marker not in off and app.replace(marker, "\n") == off.replace(GITHUB_ROW, "")
+    for account, opted, row in APP_ROWS:
+        entry = {} if account is None else {"active": True, "login": account[0], "state": account[1]}
+        entries = [{**entry, "gitProtocol": "https"}] if entry else []
+        answer = (0, json.dumps({"hosts": {"github.com": entries}}))
+        assert _notes_helper(app=opted).github_row(answer) == row, (account, opted)
+    helper = _notes_helper()
+    assert (helper.BOT.pattern, helper.MINT) == (lines.APP_ACCOUNT.pattern, lines.MINT)
+    _, _, after, _, _ = _helper(tmp_path, answers=SIGNED_OUT, text=NOTES_TEXT.replace("VM 101\n", "VM 101" + marker))
+    assert f"| GitHub (`gh`) | {APP_ROWS[2][2]} |" in _live(after)
 
 
 def test_a_read_that_hangs_costs_two_seconds_and_is_said(tmp_path):

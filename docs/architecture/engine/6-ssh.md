@@ -7,9 +7,14 @@ of a file it makes, and `secret.py`; of `lib/claude_vm/`'s own modules what `REU
 and `text`); nothing of `engine/`, `cli/` or `control/`, and no pydantic.
 
 **A target: `runner.py`'s `Target`.** A frozen record of everything a connection is made from, each value held before
-any child starts: the machine's identity (`checks.HOST_KEY_ALIAS_RE`, `agent-warehouse-<its SMBIOS UUID>`); the one IPv4
-address it is reached at, the one value a machine supplies, held with `ipaddress.IPv4Address` and never `0.0.0.0`,
-loopback, multicast, the reserved range or broadcast; the account and the port; the known-hosts file its key is checked
+any child starts: the machine's identity (`checks.HOST_KEY_ALIAS_RE`, `agent-warehouse-<its SMBIOS UUID>`; or, for a
+machine listed in `machines.yml`, `LISTED_IDENTITY`, `agent-warehouse-machine-<its name in lower case>`, a shape no IPv4
+address, pattern character of a known-hosts line or comma can take, which `hostkeys.py` files a key under too:
+`is_identity`); the one IPv4 address it is reached at, the one value a machine supplies, held with
+`ipaddress.IPv4Address` and never `0.0.0.0`, loopback, multicast, the reserved range or broadcast (a listed machine's is
+the owner's, as `machines.yml` gives it, by `listed_address`: one IPv4 address, loopback kept for a tunnel, or one host
+name, `schema/patterns.py`'s `machine_address`, never a spelling `ssh` reads as an address, so that the person's own
+`~/.ssh/config` applies to it as to their own `ssh`; its key is checked under `HostKeyAlias` all the same); the account and the port; the known-hosts file its key is checked
 against, the product's own `~/.ssh/agent-warehouse.known_hosts` (`KNOWN_HOSTS`), one file for every fleet beside the
 person's own, which the editor's alias names too, or a scratch file; the one shared control directory, of plain
 characters, where a machine whose socket's path would pass 86 bytes (a long home: 103, the most macOS binds a socket's
@@ -80,28 +85,38 @@ the file's short lock (`runs/locks.py`'s `short`, 16.8), a lock file of its own 
 beside the file, reading the file only once it holds it, so that two writers at once lose neither line: only where no key of the key's type is filed for the identity
 (the three ECDSA curves count as one), and where another is, it raises `Changed`, which names both fingerprints and the
 line the new key goes on in place of the old, the file left byte for byte. It never replaces or removes a line, so a
-deleted machine's key stays under an identity no machine made later has. For a first use, `fresh` makes an empty
+deleted VM's key stays under an identity no VM made later has. A listed machine keeps its name, and so its identity,
+when it is installed again: `replace`, for a listed machine's identity alone, puts the key it answers with in place of
+the old, under the same lock and by a rename, only where the file still files under it the keys a person was shown
+beside the new one and said yes to (16.4's `_rekeyed`), and refuses a line that files them under more names. For a
+first use, `fresh` makes an empty
 scratch file, 0600, in the run's own directory, named for the identity, which is the file a first use's `Target`
 names; `taken` reads back the one line `ssh` wrote there - three words, under the identity by name or hashed - and
 refuses a file with no line, two, or one under another name, an address among them, with nothing filed. The caller
 shows the key where it asks a person (an adopted machine's question) and files it with `file`, by name, never by the
-hash `ssh` wrote. Neither ever reads or writes the person's own `known_hosts`.
+hash `ssh` wrote. Neither ever opens the person's own `known_hosts`: `keys_in` finds the keys a text its caller read
+files under a name, lowercased as `ssh` looks a host up, the one function here that takes what may be an address, for
+the comparison a listed machine's question shows beside its fingerprint (16.4's `_own`).
 
 **A key kept with the fleet: `engine/fleet_keys.py`.** The fleet's vault holds each machine's key under its identity
 too (16.9), so that a second computer of the fleet's, one its folder and its vault's key were copied to, reaches a VM
-the first one made and checks it strictly from its first connection. A provision (`create.py`'s `_key`) puts the one key
+the first one made, or a listed machine one filed on a person's `y`, and checks it strictly from its first connection,
+asked nothing. A provision (`create.py`'s `_key`), and a deploy's `y` to a listed machine's fingerprint (`deploy.py`'s
+`_filed`, from the vault's format 3), puts the one key
 this computer files for the machine in the vault, where it holds none under that identity (`keep`), once a connection
 took or checked it: the run's own first use, its master, or, where the machine takes no shared connection, one login. A
 key the vault does not take, or another one there, is said and fails nothing. The product's aliases take no key
 (`StrictHostKeyChecking yes`, 16.4), so that none a person's own `ssh` met at first use is there to be kept. A run that
 reaches machines (`fleet.requested`, where it asks their addresses, `deploy --check` among them) first files here the
 vault's key of each machine this computer has none for (`taken`); a vault or a known-hosts file that cannot be read is
-said and ends no run, since no first use takes the key of a machine whose record is `keyed`. Neither replaces a key, in
-the file or in the vault, and neither takes an address; a deleted
-VM's key stays in both. A machine that answers with another key is refused by `ssh`, as any changed key is. No verb
-replaces the vault's copy: where a VM's key was changed knowingly, the new one takes the old one's place by hand, on
-that
-identity's line of each computer's known-hosts file, since a line only taken out would be filed again from the vault.
+said and ends no run, since no first use takes the key of a machine whose record is `keyed`. Neither takes an address,
+and neither replaces a VM's key, in the file or in the vault; a deleted VM's key stays in both. A machine that answers
+with another key is refused by `ssh`, as any changed key is. No verb replaces a VM's copy in the vault: where a VM's key
+was changed knowingly, the new one takes the old one's place by hand, on that identity's line of each computer's
+known-hosts file, since a line only taken out would be filed again from the vault. A listed machine's is replaced in
+both on a person's `y` at a terminal to the question that shows the old key and the new (`replace`, through
+`sealed.replace_host_keys`, only where the vault holds the old key or none), so a second computer then takes the new
+one, asked nothing; a line taken out by hand is filed again from the vault, so no text offers that way.
 `tests/unit/test_aw_fleet_keys.py` holds it, with two fleet folders against one fake.
 
 **The command line.** `argv(target, command)` is `ssh`, then the product's options, then the hop's, then the person's,
@@ -317,7 +332,8 @@ makes sure of the master (`Route.ready`) before a VM's first connection, which m
 configure before it reaches a VM and before each layer-1 child, so that a killed master's socket file, which a
 `ProxyCommand` leaves there and says "Connection refused" of, heads no VM's failure. No run ever ends a master, the hop's or a machine's, but a golden's build VM's, below: it ends by itself, `ControlPersist`
 after its last client (`60s` for a machine), and two runs never ride one machine's master at once, since each
-holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions; `-O stop` only through
+holds that machine's lock. And `-O exit` is never sent, which would cut another run's sessions, but by a job of the
+control VM's to its own masters in its unit's private `/tmp`, which no other run reaches ([§16.11](11-control.md#1611-control--what-exists-only-with-a-control-vm)); `-O stop` only through
 `route.hop_stop`, for the hop, and `Connections.let_go`, for a golden's build VM ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), which
 no other run reaches and no later one rides: its master ends once its last session has, its socket gone at once, and until then it outlives any idle step of the
 bake (`ControlPersist` of `BAKING`, the bake's own limit).
@@ -436,6 +452,7 @@ loop lets it go, an `ssh -G` ended by a signal or out of its time settling nothi
 pins first, the route through the host refused from a long home while `direct` settles there, a master's open, a
 machine's and the hop's, left out of what a run remembers, and the forward, `route.hop_forward`'s, in a group of its
 own and only for a machine that takes the hop; and three rules by scans: no control
-command but `-O check` in the new subpackages, and `let_go`'s `-O stop`, which `bake` alone calls, never `-O exit`; nothing in `ssh/` tries a connection again; and only
+command but `-O check` in the new subpackages, and `let_go`'s `-O stop`, which `bake` alone calls, never `-O exit` but a
+job's one to its own masters; nothing in `ssh/` tries a connection again; and only
 `ensure` opens a master, with the kind that carries no marker, an f-string's `ControlMaster` and ssh's flags run
 together (`-NM`) read too.

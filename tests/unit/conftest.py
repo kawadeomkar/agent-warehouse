@@ -28,8 +28,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py), and the oracle that
 # holds the Proxmox client's requests to Proxmox VE 9.2's schema where its extract is made (tests/unit/pve_schema.py).
 pytest_plugins = ("aw_kit", "pve_schema")
-# The new engine's tests: every test of a file named so, which `just test engine` runs alone (-m engine).
-ENGINE_FILES = "test_aw_"
+# The new engine's tests, the add-on's (test_control_*.py) among them: every test of a file named so, which `just test
+# engine` runs alone (-m engine).
+ENGINE_FILES = ("test_aw_", "test_control_")
 # The tests outside the engine's that read the tree, whose result a new file or a changed page can change, marked
 # `tree`: `just test --short` runs them beside the engine's (-m "engine or tree"), for a change that touches no file of
 # main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml (docs/architecture/testing.md §11.1). Each a file, every

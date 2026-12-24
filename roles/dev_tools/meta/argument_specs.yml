@@ -14,7 +14,16 @@ argument_specs:
         description:
           - Install Docker Engine from Docker's repository and add dev_tools_user to the docker group.
           - false installs nothing and removes no package, but takes dev_tools_user out of the docker group an earlier run
-            put it in, since that group is root.
+            put it in, since that group is root; never where dev_tools_docker_group is false.
+      dev_tools_keep_existing:
+        type: bool
+        description:
+          - Leave a Docker or Node.js already there that this role did not install - its program there, and no repository file
+            of this role's - as it is, and say so. On in the machines profile.
+      dev_tools_docker_group:
+        type: bool
+        description: Add dev_tools_user to the docker group, which is root, and take them out where Docker is off. Off in the
+          machines profile, where the role leaves the group as the owner has it.
       dev_tools_install_gh:
         type: bool
         description:
@@ -97,7 +106,16 @@ argument_specs:
         description:
           - Install Docker Engine from Docker's repository and add dev_tools_user to the docker group.
           - false installs nothing and removes no package, but takes dev_tools_user out of the docker group an earlier run
-            put it in, since that group is root.
+            put it in, since that group is root; never where dev_tools_docker_group is false.
+      dev_tools_keep_existing:
+        type: bool
+        description:
+          - Leave a Docker or Node.js already there that this role did not install - its program there, and no repository file
+            of this role's - as it is, and say so. On in the machines profile.
+      dev_tools_docker_group:
+        type: bool
+        description: Add dev_tools_user to the docker group, which is root, and take them out where Docker is off. Off in the
+          machines profile, where the role leaves the group as the owner has it.
       dev_tools_install_gh:
         type: bool
         description:
@@ -180,7 +198,16 @@ argument_specs:
         description:
           - Install Docker Engine from Docker's repository and add dev_tools_user to the docker group.
           - false installs nothing and removes no package, but takes dev_tools_user out of the docker group an earlier run
-            put it in, since that group is root.
+            put it in, since that group is root; never where dev_tools_docker_group is false.
+      dev_tools_keep_existing:
+        type: bool
+        description:
+          - Leave a Docker or Node.js already there that this role did not install - its program there, and no repository file
+            of this role's - as it is, and say so. On in the machines profile.
+      dev_tools_docker_group:
+        type: bool
+        description: Add dev_tools_user to the docker group, which is root, and take them out where Docker is off. Off in the
+          machines profile, where the role leaves the group as the owner has it.
       dev_tools_install_gh:
         type: bool
         description:

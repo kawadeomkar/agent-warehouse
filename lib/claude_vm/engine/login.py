@@ -25,8 +25,8 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import claims, fleet, report, routes
-from .configure import SUDO, settings_of
+from . import adoption, claims, fleet, report, routes
+from .configure import SUDO, flag_of, listed_settings, settings_of
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -348,7 +348,7 @@ async def reach(
     failed: dict[str, str] = {}
 
     def unreached(target: fleet.Target, why: str) -> None:
-        line = _again(target.name, only, host.host_flag)
+        line = _again(target.name, only, flag_of(host, target))
         told = runner.ended_at_once(target.name, target.address, why)
         values = {"name": target.name, "why": full_stop(told or one_line(why, 300)), "line": line}
         sentence = said(NOT_LET_IN if told else UNREACHED, values)
@@ -361,13 +361,13 @@ async def reach(
         if not target.name:
             report.say(run, target.identity, matter, UNNAMED.format(name=target.said), "")
             continue
-        login = _again(target.name, only, host.host_flag)
+        login = _again(target.name, only, flag_of(host, target))
         if target.runs_unread:
             values = {"name": target.name, "why": one_line(target.runs_unread, 300), "login": login}
             sentence = said(RUNS_UNREAD, values)
             report.say(run, target.identity, matter, sentence, _line(login))
             failed[target.identity] = sentence
-        elif not target.running:
+        elif target.kind != fleet.MACHINE and not target.running:
             values = {"names": [target.name], "start": True}
             start = Line("deploy", values, host_flag=host.host_flag)
             sentence = said(STOPPED_VM, {"name": target.name, "line": start, "login": login})
@@ -413,16 +413,18 @@ async def reach(
 def targets(
     run: Context, host: fleet.Host, reached: Sequence[tuple[fleet.Target, runner.Target]], attended: bool
 ) -> list[Target]:
-    """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of),
-    no sign-in following, as its account, its sudo the machine's own, asking the run's password where it must."""
+    """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of: the
+    host's for a VM, configure.listed_settings for a listed machine), no sign-in following, as its account, its sudo
+    the machine's own, asking the run's password where it must."""
     made = []
     for target, runner_target in reached:
-        settings = {**settings_of(host, target), "claude_code_sign_in_follows": False}
+        own = listed_settings(host, target) if target.kind == fleet.MACHINE else None
+        settings = {**settings_of(host, target, own), "claude_code_sign_in_follows": False}
         password = remote.Password(lambda: host.password)
         ctx = step.Context(
             run.job, runner_target, target.identity, settings, dict(host.environ), run.cancelled, None, SUDO, password
         )
-        made.append(Target(target.name, target.identity, ctx, run, host.host_flag, target, attended))
+        made.append(Target(target.name, target.identity, ctx, run, flag_of(host, target), target, attended))
     return made
 
 
@@ -448,7 +450,8 @@ async def queue(
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a login run asks: the names, the one sign-in (None: all), --take-over, the settings its --set gave by name,
-    whether a person can answer a prompt and whether the agents' server says one is at the screen."""
+    whether a person can answer a prompt and whether the agents' server says one is at the screen; of the names, those
+    machines.yml lists, and whether an agent's tool asked."""
 
     names: tuple[str, ...]
     only: str | None
@@ -456,6 +459,65 @@ class Asked:
     given: tuple[str, ...]
     answers: bool
     attended: bool
+    machines: tuple[str, ...] = ()
+    agent: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class Deciding:
+    """What a login's start decided of the listed machines it names (§16.4): the decision the run's later read keeps
+    (adoption.kept), each machine's decision, and each one refused or not reached, by key: its name and its sentence."""
+
+    decided: adoption.Decided
+    decisions: tuple[adoption.PartyDecision, ...]
+    left: Mapping[str, tuple[str, str]]
+    unreached: int
+
+
+async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: Asked) -> Deciding | None:
+    """Each listed machine asked read for its marker and decided (adoption.decide_party) before anything is read of its
+    sign-ins: a login changes a machine, and adopts none, so only a marker of this fleet's lets one in, and an agent's
+    tool is asked as such; one not reached, or refused, said and left out. None where no listed machine is named."""
+    import asyncio
+
+    from ..guest import marker
+
+    if not asked.machines:
+        return None
+    found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
+    reached = await route.targets(found.targets)
+    way = adoption.Asked.AGENT if asked.agent else adoption.Asked.PLAIN
+    party = adoption.party_of(host.fleet)
+    reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
+    decisions: list[adoption.PartyDecision] = []
+    left: dict[str, tuple[str, str]] = {}
+    unreached = 0
+    for target, at in zip(found.targets, reached, strict=True):
+        read = await marker.read(run.job, at, env=dict(host.environ))
+        if isinstance(read, marker.NotReached) and runner.key_changed(read.why) and at.known_hosts is not None:
+            from . import deploy
+
+            sentence = deploy.unreached(target.name, at, read.why, strict=True)
+            rekey = printer.line("deploy", {"names": [target.name]}, refused=False, host_flag="")
+            report.say(run, target.identity, "vm", sentence, rekey)
+            left[target.identity], unreached = (target.name, sentence), unreached + 1
+            continue
+        if isinstance(read, marker.NotReached):
+            again = _again(target.name, asked.only, "")
+            values = {"name": target.name, "why": full_stop(one_line(read.why, 300)), "line": again}
+            sentence = said(UNREACHED, values)
+            report.say(run, target.identity, "vm", sentence, _line(again))
+            left[target.identity], unreached = (target.name, sentence), unreached + 1
+            continue
+        decision = adoption.decide_party(party, read, way, machine=target.name)
+        if decision.outcome is adoption.Outcome.REFUSE:
+            deploy = printer.line("deploy", {"names": [target.name]}, refused=False, host_flag="")
+            report.say(run, target.identity, "vm", decision.sentence, deploy)
+            left[target.identity] = (target.name, decision.sentence)
+        reads[target.name] = read
+        decisions.append(decision)
+    how = dict.fromkeys(reads, way)
+    return Deciding(adoption.Decided(host.fleet, reads, how), tuple(decisions), left, unreached)
 
 
 def _refused(sentence: str) -> int:
@@ -514,17 +576,37 @@ def _ends(
 
 
 async def signed_in(run: Context, host: fleet.Host, asked: Asked) -> int:
-    """The login run on host: with names, each named stood back from or queued (queue); with none, the report of
-    every machine the fleet owns (Queue.report). The exit status."""
+    """The login run on host: with names, each listed machine decided first (deciding), then each named stood back from
+    or queued (queue); with none, the report of every machine the fleet owns (Queue.report). The exit status, the
+    listed machines' decisions' (adoption.run_exit) where the queue's is done."""
     import asyncio
 
     requested = await asyncio.to_thread(fleet.requested, host, asked.names, change=bool(asked.names))
+    vms = not asked.names or len(asked.machines) < len(asked.names)
+    route = await routes.settle(run, host, vms=vms)
+    started = await deciding(run, host, route, asked)
+    found = list(adoption.kept(None if started is None else started.decided, requested.targets))
     for line in requested.said:
         report.say(run, None, "fleet", line, "")
-    found = list(requested.targets)
     for target in found:
         run.emit("stage", target.identity, STAGE, name=target.name)
-    route = await routes.settle(run, host)
+    left: Mapping[str, tuple[str, str]] = {} if started is None else started.left
+    for key, (name, sentence) in left.items():
+        run.emit("stage", key, STAGE, name=name)
+        run.emit("stage", key, FINISH)
+        run.emit("end", key, sentence, outcome="failed")
+    status = await _queued(run, host, route, asked, found)
+    if started is None or status != EXITS["done"]:
+        return status
+    return adoption.run_exit(started.decisions, failed=started.unreached)
+
+
+async def _queued(
+    run: Context, host: fleet.Host, route: routes.Route, asked: Asked, found: Sequence[fleet.Target]
+) -> int:
+    """found stood back from and queued, or the bare report: the exit status of their ends (_ends)."""
+    import asyncio
+
     failed: dict[str, list[str]] = {}
     signing = Queue(run, route, providers(asked.only, host=host, route=route), True, asked.answers)
     try:
@@ -579,9 +661,9 @@ async def _report(
 
 
 def run(given: Any, **values: object) -> int:
-    """login's handler (words.py's row): the run, under each named machine's lock, or none for the report. The exit
-    status: 0 where every machine was signed in or read, 1 for a refusal before the run, 2 where one failed, 130 for a
-    run a person cancelled."""
+    """login's handler (words.py's row): the run, under each named machine's lock, or none for the report, against no
+    Proxmox host where every name is a listed machine (fleet.open_machines, card J14). The exit status: 0 where every
+    machine was signed in or read, 1 for a refusal before the run, 2 where one failed, 130 for a run cancelled."""
     only = str(values.get("only") or "") or None
     environ = dict(os.environ)
     asked_names = values.get("names") or ()
@@ -591,19 +673,25 @@ def run(given: Any, **values: object) -> int:
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
-        reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
-        many = layout.many()
-        for note in reached.notes:
+        machine = fleet.listed_refusal("login", values, fleet.listed(home, names) if names else ())
+        if machine is not None:
+            return _refused(machine)
+        listed = fleet.listed_names(home, names) if names else ()
+        alone = fleet.every_listed(home, names)
+        reached = None if alone else hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
+        many = reached is not None and layout.many()
+        for note in reached.notes if reached is not None else ():
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
+        host_name = fleet.LISTED if reached is None else reached.host.name
         given_values = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, reached.host.name, given_values, environ=environ)
-    except (hosts.Refused, overrides.Refused, paths.Refused, ValueError) as error:
+        settings = overrides.resolve(home, host_name, given_values, environ=environ)
+    except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(str(error))
 
     from .. import runs
     from ..runs import ask, detached, live, locks, textlog
 
-    host_name = reached.host.name
+    spelled = {name.lower(): name for name in listed}
     away = getattr(given, "detached_run", False) is True
     starter = detached.starter() if away else {"kind": "terminal"}
     attended = getattr(given, "attended", False) is True
@@ -614,6 +702,8 @@ def run(given: Any, **values: object) -> int:
         claims.given({"set": list(words)}),
         ask.terminal() is not None or attended,
         attended,
+        listed,
+        starter["kind"] == "mcp",
     )
     verbosity = getattr(given, "verbosity", 0)
     flag = None if values.get("host") else host_name if many else ""
@@ -631,7 +721,10 @@ def run(given: Any, **values: object) -> int:
             host=host_name if many else "",
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
+            if reached is None:
+                host = await asyncio.to_thread(fleet.open_machines, home, words, environ, aside=view.aside)
+            else:
+                host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:
@@ -652,7 +745,9 @@ def run(given: Any, **values: object) -> int:
         True,
         inputs={"names": list(names)},
         values=values,
-        lock_machines=[(host_name, name) for name in names],
+        lock_machines=[
+            (fleet.LISTED, spelled[name.lower()]) if name.lower() in spelled else (host_name, name) for name in names
+        ],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, given),
         detached_limit=detached.limit_of(settings["run_detached_limit"].value),

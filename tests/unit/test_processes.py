@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 import pytest
-from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes, pytest_command
+from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes, execed, pytest_command
 
 processes = _processes()
 
@@ -44,6 +44,8 @@ WAITS = """- hosts: all
         seconds: 120
 """
 
+# The starts test_a_child_is_read_once_its_exec_has_set_its_words makes, each one chance at exec's window.
+STARTS = 200
 # macOS's ps -E, stood in for where Linux's /proc gives the environments: each process's command, then its environment
 # as at its exec, word after word and unquoted; every other call of ps is the real one's.
 MACOS_PS = """import os, subprocess, sys
@@ -244,6 +246,8 @@ def test_carrying_finds_a_mark_as_each_system_shows_it_a_whole_word_each_with_it
     given = ({name: value}, {name: value + "0"}, {"X" + name: value})
     started = [subprocess.Popen(sleeping, env={**os.environ, **each}) for each in given]
     try:
+        for each in started:
+            execed(each.pid, lambda words: words == sleeping)
         found = processes.carrying(name, value)
         table = processes._table()
         assert found == {started[0].pid: table[started[0].pid][1]}, found
@@ -251,6 +255,22 @@ def test_carrying_finds_a_mark_as_each_system_shows_it_a_whole_word_each_with_it
         for each in started:
             each.kill()
             each.wait()
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="no /proc: macOS reads a process's words through ps")
+def test_a_child_is_read_once_its_exec_has_set_its_words():
+    """execve closes the descriptors marked close-on-exec, the pipe Popen waits on among them, before it sets where the
+    new argv and environment lie: /proc/<pid>/cmdline and environ read empty meanwhile, so a child read the moment Popen
+    returned had now and then no words and no variable (A61, A62). Repeated, since each start is one chance at that
+    window."""
+    words = ["a62-stand-in", "600"]
+    for _ in range(STARTS):
+        child = subprocess.Popen(words, executable="/bin/sleep", env={"A62": "stand-in"})
+        try:
+            assert execed(child.pid, lambda read: read == words) == (b"a62-stand-in\x00600\x00", b"A62=stand-in\x00")
+        finally:
+            child.kill()
+            child.wait()
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="macOS's ps takes -E")

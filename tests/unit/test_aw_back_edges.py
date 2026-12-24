@@ -49,8 +49,14 @@ JUMP = dis.opmap["JUMP_BACKWARD"]
 # terminal's mode or a line is, and such a loop is a function of its own on either.
 CLOSES = "its finally closes a descriptor, which the process's end closes; its except catches OSError alone"
 MACHINE = "the machine's helper, which sets no handler and holds no lock: a raise there ends the program"
+ALARM = "the machine's helper, whose one handler, SIGALRM's, unlinks what PENDING names and ends the program at once"
+SHUT = "its finally closes a descriptor, which the process's end closes"
 HARMLESS = {
     ("cli/mcp_runs.py", "follow"): (1, 1, "its try catches asyncio.CancelledError alone"),
+    ("control/client/saves.py", "_digest"): (1, 0, "its with closes a file, which the frame's end closes too"),
+    ("control/keys/slots.py", "Keeper.__call__"): (1, 0, SHUT),
+    ("control/service/main.py", "serve"): (1, 0, "run's loop takes SIGTERM and SIGINT by setting stop: none raises"),
+    ("control/updater/updater.py", "_drained"): (1, 0, "its try catches Exception alone"),
     ("engine/aliases.py", "forget"): (1, 1, "its try catches Refused and OSError alone"),
     ("engine/create.py", "_waited"): (0, 2, "its try catches ProxmoxError and TransportError alone"),
     ("engine/deploy.py", "walk"): (0, 1, "its try catches the verbs' Refused and a group, never a raise of its own"),
@@ -61,7 +67,8 @@ HARMLESS = {
     ("engine/init.py", "_offer"): (5, 6, "its try catches _NotOffered alone; the y's phase holds none (_ran_of)"),
     ("engine/init.py", "_write"): (3, 3, "its try catches the writers' refusals and OSError alone"),
     ("engine/init_checks.py", "_keep"): (1, 1, "its try catches overrides' and paths' Refused, and OSError, alone"),
-    ("engine/login.py", "signed_in"): (1, 1, "its try catches asyncio.CancelledError alone"),
+    ("engine/login.py", "_queued"): (1, 1, "its try catches asyncio.CancelledError alone"),
+    ("fleet/importing.py", "_new"): (1, 0, SHUT),
     ("fleet/overrides.py", "_bytes"): (1, 0, CLOSES),
     ("fleet/vault_verb.py", "_from_file"): (1, 0, CLOSES),
     ("fleet/vaultkey.py", "_read"): (1, 0, CLOSES),
@@ -77,6 +84,10 @@ HARMLESS = {
     ("guest/helper/claude_sessions_info.py", "summary_of_part"): (1, 2, MACHINE),
     ("guest/helper/export.py", "summarize"): (2, 2, "the machine's helper, where no handler raises; its file closes"),
     ("guest/helper/git_sync_apply.py", "tree_step"): (2, 2, MACHINE),
+    ("guest/helper/keylines.py", "_made"): (1, 0, ALARM),
+    ("guest/helper/keylines.py", "_written"): (1, 0, ALARM),
+    ("guest/helper/keylines_read.py", "read"): (1, 0, "the machine's helper; " + SHUT),
+    ("guest/helper/marker.py", "write"): (1, 0, ALARM),
     ("guest/helper/status_probe.py", "reboot"): (2, 2, MACHINE),
     ("guest/states.py", "document"): (1, 1, "its try catches OSError alone"),
     ("mcp/cancels.py", "tee_stdin.<locals>.pump"): (2, 1, "a thread of its own, where no signal's handler runs"),
@@ -87,7 +98,7 @@ HARMLESS = {
     ("runs/listing.py", "_followed"): (1, 0, "its with closes a file, which the frame's end closes too"),
     ("runs/listing.py", "_printed"): (1, 0, "its with closes a file the frame's end closes; OSError alone caught"),
     ("runs/locks.py", "take"): (1, 1, "inside runs.run's hold of TAKEN, before any of its handlers is set"),
-    ("ssh/hostkeys.py", "_append"): (1, 0, "its finally closes a descriptor, which the process's end closes"),
+    ("ssh/hostkeys.py", "_append"): (1, 0, SHUT),
 }
 
 # Each shape the scan reads, as a function's source, and whether 3.13 and 3.14 leave its back edge out inside the try
@@ -384,6 +395,9 @@ def test_a_probe_s_connection_started_on_a_thread_of_the_pool_takes_the_interrup
 # asyncio.to_thread runs on a loop's own executor: the new engine's (_Threads) or the agents' server's.
 THREADS = {
     ("cli/mcp_runs.py", "stop"): (1, "none", "the agents' server's, which takes no hold"),
+    ("control/service/store.py", "Store.open"): (1, "none", "the service's store, whose process takes no hold"),
+    ("guest/export.py", "_sealed.sealing"): (1, "none", "a save's encryption, a controller's job's: no hold"),
+    ("guest/export.py", "unseal"): (1, "none", "a save's decryption, the new engine's at a client, as _Threads"),
     ("guest/helper/clones.py", "run"): (1, "none", "the machine's helper, which takes no hold"),
     ("guest/helper/status_probe.py", "_at_once"): (1, "none", "the machine's helper, which takes no hold"),
     ("guest/helper/status_probe.py", "probe"): (2, "none", "the machine's helper, which takes no hold"),
@@ -507,13 +521,21 @@ class _Read(ast.NodeVisitor):
 # new engine's own (asyncio.to_thread: its ladder holds whatever thread a signal is handed to). A new road is named
 # here.
 MADE_ON = {
-    ("status/reach.py", "_attempt"): {("status/reach.py", "read"): 3},
+    ("status/reach.py", "_attempt"): {
+        ("status/reach.py", "read"): 3,
+        ("status/reach.py", "_held"): 1,
+        ("status/reach.py", "_end"): 1,
+    },
+    ("status/reach.py", "_end"): {("status/reach.py", "read"): 1},
+    ("status/reach.py", "_held"): {("status/reach.py", "read"): 1},
     ("status/reach.py", "read"): {("status/engine.py", "Run.probe"): 1},
     ("status/engine.py", "Run.probe"): {
         ("status/engine.py", "Run.reach_vm"): 1,
         ("status/engine.py", "Run.recheck"): 1,
+        ("status/engine.py", "Run.read_listed"): 1,
     },
     ("status/engine.py", "Run.reach_vm"): {("status/engine.py", "Run.reach_each"): 1},
+    ("status/engine.py", "Run.read_listed"): {("status/engine.py", "Run.start_listed"): 1},
     ("status/hosts.py", "_started"): {("status/hosts.py", "_ran"): 1},
     ("route.py", "addresses_of"): {
         ("route.py", "route_settle"): 1,

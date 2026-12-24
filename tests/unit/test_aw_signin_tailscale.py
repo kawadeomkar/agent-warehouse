@@ -144,6 +144,7 @@ def _settings(made: Machine, **over: object) -> dict[str, object]:
         "tailscale_marker_dir": str(made.home / "markers"),
         "vm_name": made.name,
         "tailscale_joined_before": False,
+        "tailscale_key_allowed": True,
         "tailscale_sign_in_follows": False,
         "tailscale_login_timeout": 30,
         "login_desktop": False,

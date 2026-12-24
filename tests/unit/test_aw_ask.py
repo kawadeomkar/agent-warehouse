@@ -1193,6 +1193,46 @@ def test_two_questions_asked_at_once_take_turns_at_the_terminal(home, monkeypatc
     assert waits == [("alpha", "alpha's key"), ("alpha", ""), ("beta", "beta's key"), ("beta", "")], waits
 
 
+class _Screen(io.StringIO):
+    """Standard output at the terminal: what is written kept, its descriptor the terminal's."""
+
+    def __init__(self, fd: int) -> None:
+        super().__init__()
+        self.fd = fd
+
+    def fileno(self) -> int:
+        return self.fd
+
+
+def test_what_a_question_shows_is_written_just_before_it_at_the_terminal_and_in_no_event(home, monkeypatch) -> None:
+    # Card L18h's recovery key: shown once with its question, never a run's event, record or log; and only where
+    # standard output is the terminal (review 596's L2), else neither shown nor asked, no event heard (597's L2).
+    master, slave = pty.openpty()
+    given = os.fdopen(slave, "r")
+    out, piped = _Screen(slave), io.StringIO()
+    monkeypatch.setattr(sys, "stdin", given)
+    monkeypatch.setattr(os, "tcgetpgrp", lambda fd: os.getpgrp())
+    heard: list[jobs.Event] = []
+    shown = Secret("SHOWN-ONCE-unit-only\n\n")
+    try:
+        with _job() as made:
+            made.listen(heard.append)
+            typing = _Typing(made, master, [b"yes\n"])
+            monkeypatch.setattr(sys, "stdout", piped)
+            with pytest.raises(asking.Unshown, match="standard output is no terminal"):
+                asyncio.run(asking.ask(typing, "Written down?", Secret(""), hidden=True, shown=shown))
+            before = list(heard)
+            monkeypatch.setattr(sys, "stdout", out)
+            answer = asyncio.run(asking.ask(typing, "Written down?", Secret(""), hidden=True, shown=shown))
+            kept = b"".join(path.read_bytes() for path in made.folder.rglob("*") if path.is_file())
+    finally:
+        given.close()
+        os.close(master)
+    assert isinstance(answer, Secret) and answer.reveal() == "yes" and (piped.getvalue(), before) == ("", [])
+    assert out.getvalue() == "SHOWN-ONCE-unit-only\nWritten down? \n"
+    assert b"SHOWN-ONCE" not in kept and not [event for event in heard if "SHOWN-ONCE" in repr(event)]
+
+
 def test_a_question_puts_the_terminal_back_through_a_signal_that_interrupts_the_change(home, monkeypatch) -> None:
     # A hidden answer turns the echo off; a signal meanwhile is no reason to leave it off, or to fail the question.
     master, slave = pty.openpty()
@@ -1470,6 +1510,21 @@ def test_what_was_typed_before_a_raise_is_what_the_questions_end_reads() -> None
     with pytest.raises(OSError, match="gone"):
         asyncio.run(asking._typed(_Typed([b"ab", b"c"]), 0, got))
     assert got == b"abc"
+
+
+def test_a_typed_answer_loses_only_the_spaces_and_tabs_around_it_and_its_end(monkeypatch) -> None:
+    # Card J9, review 385 (review 382, L4): a line answer keeps a control key or a Unicode space typed around it, so
+    # that `pi` then Ctrl-K is no machine's name; Enter alone is still the default.
+    lines: list[str] = []
+
+    async def line(*_, **__) -> str:
+        return lines.pop(0)
+
+    monkeypatch.setattr(asking, "_line", line)
+    typed = [" pi\t\n", "pi\x0b\n", "\u00a0pi\n", "pi\x1d\r\n", "\n"]
+    lines.extend(typed)
+    got = [asyncio.run(asking._answered(None, Question("Machine:", "kept"), 0, sys.stdout)) for _ in typed]
+    assert got == ["pi", "pi\x0b", "\u00a0pi", "pi\x1d", "kept"]
 
 
 @pytest.mark.parametrize(("typed", "keys", "left"), CUT)

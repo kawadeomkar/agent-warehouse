@@ -107,8 +107,9 @@ them are not treated as vulnerabilities:
       computer is asleep or off, so nothing warns before a login or a credential lapses, and `aw status` shows it
       once it has.
 
-  A control VM is what would keep these apart - a second account, a lock and an audit trail the acting account cannot
-  reach, a store that seals again, a scheduler - and it is an add-on this version does not build.
+  A control VM is what keeps these apart - accounts of its own, a lock and an audit trail the acting account cannot
+  reach, a store that seals again, a scheduler - and it is an add-on, with trade-offs of its own:
+  [The add-on: a control VM](#the-add-on-a-control-vm).
 - **Opening a VM in your editor trusts that VM with this computer.** `aw code`, and the last step of `aw deploy`
   (`deploy_code`, on by default), open a VS Code Remote - SSH or Zed window on a VM where an agent runs with
   passwordless sudo. Microsoft says of Remote - SSH: "A compromised remote could use the VS Code Remote connection to
@@ -279,6 +280,58 @@ them are not treated as vulnerabilities:
   impostor to your tailnet.
 
 If you can show one of these is exploitable beyond the documented trade-off, please report it.
+
+## The add-on: a control VM
+
+A control VM ([A control VM](docs/guides/control-vm.md)) runs the engine as services on a VM of the fleet's own, and
+it is in scope too: `lib/claude_vm/control/`, the release `aw control` installs on it, and the page it serves. Five
+programs under five accounts, and root's updater, keep apart what one account holds without it
+([What runs on the control VM](docs/guides/control-vm.md#what-runs-on-the-control-vm)), and these hold on it, each a
+rule of [CLAUDE.md](CLAUDE.md) with its test; a finding that breaks one is in scope:
+
+- the service keeps no secret but the key that signs its notifications, is handed no value by the key holder and runs
+  no step of a job;
+- a job gets only what its kind allows, on a grant it redeems itself from its own unit;
+- an approval is verified by one check, on the passkey's assertion as it arrived and the approval as it was stored, or,
+  where you turned on `approvals_cli typed:<device>`, by that computer's terminal (below);
+- a job changes only the machines it names, each under a lock of its own;
+- no job waits on a person, but the two below that still do;
+- the status read job changes nothing and holds its two credentials only for its run;
+- no administrator's credential reaches the control VM.
+
+Its trade-offs, which reports that only restate are not treated as vulnerabilities:
+
+- **The approvals' check runs in the process that serves the page.** A bug in the page's handling of a request runs
+  beside the check. The check takes from the page only the assertion as the browser signed it and the names a person
+  typed, and works out the rest from the approval it stored; the page answers only enrolled devices, over the tailnet.
+- **A revoked device's SSH login ends at a rewrite, not a look-up.** A revoke closes the device's connections and
+  sessions at once, but `sshd` reads the device's key from a file the control VM writes again; where that write fails,
+  the key's line stays until the next write succeeds, and the revoke says so.
+- **Under `approvals_cli typed:<device>`, one computer's terminal is the approval.** You turn it on for one computer;
+  its own listed requests through its terminal are then admitted with no passkey: a destroy of the VMs typed there, a
+  fleet-wide change, a start, the repositories or a push given under the GitHub App, the control VM's update or reboot,
+  a setting, a secret replaced.
+  Adding or revoking a device, an enrolment and the setting itself still take a passkey, and a request from the page,
+  another device or an agent is never admitted this way.
+- **The service holds one key**, the one that signs its notifications to the devices that turned them on, a credential
+  of its unit that systemd hands it.
+- **A step back to the release before loses what was written since a store's migration.** Two releases are kept, the
+  one that runs and the one before; going back across a change of the service's store format puts back the copy made
+  before the migration, so every row written since, the audit trail's included, is gone, and the signers file is not
+  stepped back.
+- **The ways back go through the Proxmox administrator.** A phone and this computer each hold a passkey; with both
+  lost, or the passphrase forgotten, the way back is the administrator's console on the control VM, or new
+  secrets for the whole fleet ([Locked out](docs/guides/control-vm.md#locked-out-and-the-ways-back)).
+- **Not built yet:**
+  - two jobs still wait on a person, each holding its lock: GitHub's first sign-in, up to about 15 minutes at
+    GitHub's page, and the GitHub App's setup, up to 15 minutes for the browser to come back; each is to be split into
+    a job that starts it and one that completes it;
+  - `aw control --retire`, and a control VM made again from its export;
+  - one lock for a Claude sign-in and a deploy of the same VM;
+  - a deploy job is granted every secret of the fleet's store, the VMs' `sudo` password among them, not only its own
+    machine's;
+  - your own SSH key stays on every VM after the hand-over to a control VM, until you take it off;
+  - a lost computer's key taken off the machines by a job; until then it is done by hand on each machine.
 
 ## Secrets committed by mistake
 

@@ -244,15 +244,23 @@ EXAMPLES = (
     "destroy alpha",
     "destroy alpha,beta",
     "destroy --confirm=alpha alpha",
+    "release pi",
+    "release --confirm=pi pi",
     "host",
     "host --json",
     "host lab2",
     "logs",
     "logs 0123456789abcdef --follow",
     "cancel",
+    "control unlock",
+    "control --add-device agent",
+    "control --update=v3.2.0",
+    "control --reboot",
     "mcp",
     "mcp --remove",
     "mcp --any-branch",
+    "control --address 192.0.2.20/24 --gateway 192.0.2.1",
+    "control --address 192.0.2.20/24 --gateway 192.0.2.1 --name aw-control-2 --no-tpm",
 )
 
 
@@ -785,9 +793,9 @@ def test_a_placeholder_given_back_is_refused_as_a_word_and_as_json(verb, words, 
 
 def test_only_the_values_of_free_text_would_pass_their_own_pattern_as_a_placeholder() -> None:
     # Which is why the check refuses a placeholder before the pattern (review/code/OWNER-9.md 1, "What it gives"):
-    # settings --value and mcp --browser take one as text, and so do init --token-secret-file and vault --file, which
-    # take what a path takes (X24 F5); every other placeholder its pattern refuses too. The words of init and mcp, which
-    # their rules refuse whatever they are, are not given back here.
+    # settings --value and mcp --browser take one as text, and so do init --token-secret-file, vault --file and the
+    # export's files, which take what a path takes (X24 F5); every other placeholder its pattern refuses too. The words
+    # of init and mcp, which their rules refuse whatever they are, are not given back here.
     passing = []
     for verb, words, values, _ in GIVEN_BACK:
         row = VERBS.get(verb)
@@ -797,6 +805,9 @@ def test_only_the_values_of_free_text_would_pass_their_own_pattern_as_a_placehol
         if all(item.pattern is None or full(item.pattern, words[-1]) for item in held):
             passing.append(" ".join(words))
     assert sorted(passing) == [
+        "control --export <file>",
+        "init --export <file>",
+        "init --import <file>",
         "init --token-secret-file <file>",
         "mcp --browser <browser>",
         "settings --value <value>",

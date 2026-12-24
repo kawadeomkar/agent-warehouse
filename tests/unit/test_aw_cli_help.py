@@ -159,7 +159,7 @@ def test_help_of_a_verb_shows_its_usage_doc_options_and_words_in_the_table_s_ord
     assert (helps.OPTIONS in lines) is bool(options) and (helps.WORDS in lines) is bool(words)
     detach = helps.shown(checks.DETACH_FLAG)
     detached = [row for row in rows if row.lstrip().startswith(f"{detach} ")]
-    assert detached == (rows[len(shown) - 1 : len(shown)] if verb.changes else []), name
+    assert detached == (rows[len(shown) - 1 : len(shown)] if verb.changes and verb.detach else []), name
 
 
 @pytest.mark.parametrize("name", list(VERBS))
@@ -239,26 +239,52 @@ def test_set_s_row_names_the_placeholder_it_prints_and_never_name_equals_value()
 
 
 ADOPTED = re.compile(r"(?i)adopt|--machines\b|machines\.yml|become_password|aw release\b")
+ADOPT = next(option for option in VERBS["deploy"].options if option.long == "adopt")
+MACHINES = next(option for option in VERBS["init"].options if option.long == "machines")
+
+
+def _but_adopt(text: str) -> str:
+    """text with deploy --adopt's and init --machines' own rows taken out, and release's, as help wraps them: J7, J14
+    and J13 put those rows back in 3.1."""
+    text = " ".join(text.split())
+    release = VERBS["release"]
+    for words in (ADOPT.help, MACHINES.help, release.doc, *(option.help for option in release.options)):
+        text = text.replace(" ".join(str(words).split()), "")
+    assert release.words is not None and release.words.value_words is not None
+    text = text.replace(" ".join(release.words.help.split()), "").replace(release.words.value_words, "")
+    return text.replace("--adopt", "").replace("--machines", "").replace("aw release", "")
 
 
 def test_help_and_the_reference_name_no_adopted_machine() -> None:
-    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none: release,
-    deploy --adopt and init --machines are rows J7, J13 and J14 put back."""
-    assert "release" not in VERBS
-    assert not [(name, option.long) for name, verb in VERBS.items() for option in verb.options
-                if option.long in ("adopt", "machines")]  # fmt: skip
+    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none but the rows J7,
+    J13 and J14 put back, which alone name one: deploy --adopt, release and init --machines."""
+    assert VERBS["release"].card == "J13"
+    assert [(name, option.long) for name, verb in VERBS.items() for option in verb.options
+            if option.long in ("adopt", "machines")] == [("init", "machines"), ("deploy", "adopt")]  # fmt: skip
     pages = {"aw help": helps.listing(), "the reference": reference.commands()}
-    pages |= {f"aw help {name}": helps.of(name) for name in VERBS}
+    pages |= {f"aw help {name}": helps.of(name) for name in VERBS if name != "release"}
+    assert "--adopt" in pages["aw help deploy"] and "--adopt" in pages["the reference"]
+    assert "--machines" in pages["aw help init"] and "--machines" in pages["the reference"]
+    pages = {page: _but_adopt(text) for page, text in pages.items()}
     assert {page: found.group(0) for page, text in pages.items() if (found := ADOPTED.search(text))} == {}
 
 
+def test_release_s_rows_say_one_adopted_machine_never_a_vm() -> None:
+    # Its words and --confirm are held to a VM's patterns, which take several names: their form says one machine
+    # (review/code/H29.md 2).
+    rows = [row for row in _joined(helps.of("release")) if row.startswith("  ")]
+    formed = [row for row in rows if row.lstrip().startswith(("--confirm ", "<machine> "))]
+    assert len(formed) == 2 and all(f"[{WORDS_OF['release', '<machine>']}, e.g. alpha]" in row for row in formed)
+    assert [row for row in rows if "VM" in row or "commas" in row] == []
+
+
 def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card(monkeypatch) -> None:
-    # No option is a later card's now: the installed program's, H14's and H15's, are shown. One marked so, as install's
-    # --newer was until H15, is left out of help and the reference, and the parser and the check take it all the same.
+    # One option is a later card's now, control's --retire (L25's, which the base's sentences name). One marked so is
+    # left out of help and the reference, and the parser and the check take it all the same.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {}
+    assert later == {("control", "retire"): "L25"}
     for long in ("version", "newer", "rollback", "without", "from", "lock"):
         assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long
     verb = VERBS["install"]
@@ -282,9 +308,11 @@ USAGE_WORDS = {
     "status": ["[<name>...]"],
     "settings": ["[<name>]"],
     "destroy": ["[<name>...]"],
+    "release": ["<machine>"],
     "host": ["[<name>]"],
     "logs": ["[<job>]"],
     "cancel": ["[<job>]"],
+    "control": ["[<word>]"],
     "mcp": [],
 }
 
@@ -301,7 +329,7 @@ def test_a_verb_that_needs_its_word_refuses_none_once_built() -> None:
     # Help shows <name> without brackets only where the verb needs it: once its handler is built, the one check refuses
     # it given none. code's is refused today, built or not, by its rule code.1, as today's page shows it.
     needed = [name for name, verb in VERBS.items() if verb.words is not None and verb.words.needed]
-    assert needed == ["code"]
+    assert needed == ["code", "release"]
     for name in needed:
         if VERBS[name].handler is not None:
             assert checks.check(name, {}) is not None, name
@@ -580,10 +608,9 @@ def test_the_launcher_prints_help_of_deploy(home) -> None:
     assert (result.returncode, result.stdout, result.stderr) == (EXITS["done"], helps.of("deploy"), "")
 
 
-@pytest.mark.parametrize("word", ["lint", "swordfish", "control"])
+@pytest.mark.parametrize("word", ["lint", "swordfish"])
 def test_a_word_that_is_no_verb_is_refused_unsaid(home, word) -> None:
-    # lint is a recipe of the repository's own, which stays just's: no verb of aw's. control is the add-on's, whose row
-    # the add-on adds (H22): none of the base's.
+    # lint is a recipe of the repository's own, which stays just's: no verb of aw's.
     result = run_aw("help", word, home=home)
     expected = (EXITS["refused"], "", checks.no_such_command() + "\n")
     assert (result.returncode, result.stdout, result.stderr) == expected

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/">Fleet</a></p>
+<header class="ph"><h1>Set up your fleet</h1><span class="muted small">{{ done }} of {{ tasks|length }} done</span></header>
+<p class="muted small">Proxmox, Tailscale, the passphrase, this controller and this device were set up at your computer. Each answer here can be changed later.</p>
+{% if notice %}<p class="warnline bad" role="alert">{{ notice }}</p>{% endif %}
+{% for t in tasks %}
+<details class="sect task" id="{{ t.task.name }}"{% if t.opened %} open{% endif %}>
+  <summary><b>{{ t.task.title }}</b>{% if t.task.optional %} <span class="muted small">optional</span>{% endif %} <span class="pill {{ t.pill }}">{{ t.status }}</span></summary>
+  {% if t.problem %}<div class="problem" role="alert"><h2>There is a problem</h2><p>{{ t.problem }}</p></div>{% endif %}
+  <p class="muted small">{{ t.task.said }}</p>
+  {% if t.why %}<p class="{% if t.pill == 'bad' %}warnline bad{% else %}note{% endif %}">{{ t.why }}</p>{% endif %}
+  {% if t.status == "Cannot start yet" %}
+  {% elif not t.task.fields %}
+  <a class="btn primary" href="/new">Create your first VM</a>
+  {% else %}
+  <form class="form" method="post" action="/setup"{% if t.task.name == "notifications" and push_key %} data-push="{{ push_key }}"{% endif %}>
+    <input type="hidden" name="task" value="{{ t.task.name }}">
+    {% if t.task.rows or t.task.secret %}<input type="hidden" name="request" value="{{ request_id }}">{% endif %}
+    {% for f in t.fields %}{% set value = t.answers.get(f.name, f.default) %}
+    {% if f.choices %}
+    <fieldset class="choices"><legend>{{ f.label }}</legend>
+      {% for c in f.choices %}<label class="choice"><input type="radio" name="{{ f.name }}" value="{{ c.value }}"{% if c.value == value %} checked{% endif %}><span><b>{{ c.label }}</b>{% if c.said %} <span class="small muted">{{ c.said }}</span>{% endif %}</span></label>
+      {% endfor %}
+    </fieldset>
+    {% else %}
+    <label class="field"><span>{{ f.label }}</span><input type="text" name="{{ f.name }}" value="{{ value }}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    {% endif %}
+    {% endfor %}
+    {% if t.task.secret %}<label class="field"><span>The API key, where you choose one</span><input type="text" class="masked" name="secret" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>{% endif %}
+    {% if t.task.name == "notifications" and push_key %}<p class="warnline bad" id="push-said" role="alert" hidden></p>{% endif %}
+    <div class="row end"><button class="btn primary" type="submit">{% if t.answers %}Change{% else %}Save{% endif %}</button></div>
+  </form>
+  {% endif %}
+</details>
+{% endfor %}
+{% if push_key %}<script type="module" src="/static/push.js"></script>{% endif %}
+{% endblock %}

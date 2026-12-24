@@ -1702,20 +1702,21 @@ def _rel(path: Path) -> str:
 
 
 def _imports(tree: ast.AST) -> set[str]:
-    """Every module an import names, at the top or in a function: for from a import b, a and a.b both."""
+    """Every module an import names, at the top or in a function: for from a import b, a and a.b both; and a module
+    named whole to import_module or __import__, first or by name=, import_module under any name it is imported as."""
+    loaders = {"import_module", "__import__"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "importlib" and not node.level:
+            loaders |= {alias.asname for alias in node.names if alias.name == "import_module" and alias.asname}
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             names |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
-        elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in (
-            "import_module",
-            "__import__",
-        ):
-            names |= {
-                arg.value for arg in node.args[:1] if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
-            }
+        elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in loaders:
+            given = [*node.args[:1], *(keyword.value for keyword in node.keywords if keyword.arg == "name")]
+            names |= {arg.value for arg in given if isinstance(arg, ast.Constant) and isinstance(arg.value, str)}
     return names
 
 
@@ -1739,9 +1740,14 @@ def test_only_the_transport_speaks_http_client_or_wraps_a_socket() -> None:
     assert set(wrapping) <= {_rel(TRANSPORT)}
 
 
+# The updater, root's program apart on a control VM, which imports nothing of the engine and so not its transport: its
+# one fetch, uv's wheel, is held to the SHA-256 of the release's signed lock (tests/unit/test_control_updater.py).
+UPDATER = "lib/claude_vm/control/updater/updater.py"
+
+
 def test_only_proxy_reads_urllib_request_and_only_its_proxy_readers() -> None:
     importing = [_rel(path) for path in _new_engine() if "urllib.request" in _imports(ast.parse(path.read_text()))]
-    assert importing == [_rel(PROXY)]
+    assert sorted(importing) == sorted([_rel(PROXY), UPDATER])
     tree = ast.parse(PROXY.read_text())
     used, aliased, imported = set(), [], set()
     for node in ast.walk(tree):

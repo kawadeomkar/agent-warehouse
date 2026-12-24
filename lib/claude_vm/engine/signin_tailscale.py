@@ -61,11 +61,13 @@ class Tailscale:
 
     def context(self, target: login.Target) -> step.Context:
         """target's step Context without the store's Tailscale key, which a sign-in never sends, told whether one is
-        filed (tailscale.FILED) and whether it is an OAuth client's (tailscale.FILED_CLIENT), its kind alone."""
+        filed (tailscale.FILED) and whether it is an OAuth client's (tailscale.FILED_CLIENT), its kind alone; on a
+        machine the key may not reach (tailscale.ALLOWED false), neither, the key never read (§16.10)."""
         held = target.ctx.settings.get(tailscale.SECRET)
+        allowed = target.ctx.settings.get(tailscale.ALLOWED) is True
         settings = {name: value for name, value in target.ctx.settings.items() if name != tailscale.SECRET}
-        settings[tailscale.FILED] = isinstance(held, Secret)
-        settings[tailscale.FILED_CLIENT] = tailscale.client_filed(target.ctx.settings)
+        settings[tailscale.FILED] = allowed and isinstance(held, Secret)
+        settings[tailscale.FILED_CLIENT] = allowed and tailscale.client_filed(target.ctx.settings)
         return dataclasses.replace(target.ctx, settings=settings)
 
     async def state(self, target: login.Target) -> login.State:
@@ -115,7 +117,7 @@ class Tailscale:
         """Asked first where wanted() said so, then one attempt at the web login on target (guest/signin/tailscale.py),
         a login seen or a sign-in under way written to its record: signed in where one was seen, skipped where the
         answer, or no terminal to ask at, held it back, stopped with the run, failed where its record was not
-        written."""
+        written (a listed machine, no VM, has none: its join is the marker's alone)."""
         from ..runs import ask
 
         ctx = self.context(target)
@@ -130,7 +132,7 @@ class Tailscale:
             if answer.strip().lower() not in GOES[here]:
                 return login.Ended(login.SKIPPED)
         seen = await web.attend(ctx)
-        why = await self._record(target) if seen else ""
+        why = await self._record(target) if seen and target.ctx.settings.get(tailscale.ALLOWED) is not False else ""
         if why:
             return login.Ended(login.FAILED, self._unrecorded(target, why))
         if ctx.cancelled.is_set():

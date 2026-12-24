@@ -28,6 +28,9 @@ entry the listing gives with no name is read by its configuration; and the first
 run that cloned it, by its own job and its own clone's task, never by the job its record names. And review 51's: what
 is judged is the Member a target's read made, so a target changed after its read (a record given to it by
 dataclasses.replace above all) and a Member made by hand of a VM outside the pool are refused, nothing sent.
+And card J3's: a machine machines.yml lists is a target of its own kind, read with a Proxmox that refuses every
+request, refused to a changing run, and refused where a VM of the pool carries its name; and `aw deploy pi --cores 4`
+and `aw destroy pi` are refused with their sentences, nothing sent.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ import socket
 from pathlib import Path
 
 import pytest
+from aw_kit import run_aw
 from fleet_fixture import Template, mark_pool, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
@@ -61,12 +65,14 @@ from claude_vm import proxmox
 from claude_vm.engine import fleet
 from claude_vm.engine import record as engine_record
 from claude_vm.engine.record import Record
-from claude_vm.fleet import hosts, opened, overrides, paths
+from claude_vm.fleet import hosts, machines, opened, overrides, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, ownership, pin, privileges
 from claude_vm.pve import record as block
 from claude_vm.pve.client import Changed
+from claude_vm.runs import locks
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 FLEET = REPO / "lib" / "claude_vm" / "engine" / "fleet.py"
 OWNERSHIP = REPO / "lib" / "claude_vm" / "pve" / "ownership.py"
@@ -482,7 +488,7 @@ def test_an_owned_is_made_by_owned_alone_and_never_by_hand_or_a_copy_s_change(fa
         lambda: dataclasses.replace(alpha.owned, vmid=BETA),
         lambda: copy.replace(alpha.owned, vmid=BETA),
     ):
-        with pytest.raises(TypeError, match="made by ownership.owned, built or aged alone"):
+        with pytest.raises(TypeError, match="made by ownership.owned, built, aged or replaced alone"):
             made()
     with pytest.raises(dataclasses.FrozenInstanceError):
         alpha.owned.vmid = BETA
@@ -988,17 +994,20 @@ def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_
     assert "owned" in called
     # The one check is pve/ownership.py's refusal, which owned raises: nothing here holds a record to the VM it is in,
     # and there no function but refusal reads the UUID a record names (and build_refusal, built_refusal and
-    # aged_refusal, which judge a build VM and an image by the same rule), nor makes an Owned but owned, built and
-    # aged (card E18), nor a Building but building, each through its own type's constructor alone.
+    # aged_refusal, which judge a build VM and an image by the same rule, and replaced_refusal, card E17's), nor makes
+    # an Owned but owned, built, aged (card E18) and replaced, nor a Building but building, each through its own type's
+    # constructor alone.
     assert _reading("uuid") == set() and _reading("record_uuid", OWNERSHIP) == {
         "refusal",
         "build_refusal",
         "built_refusal",
         "aged_refusal",
+        "replaced_refusal",
     }
     tree = ast.parse(OWNERSHIP.read_text())
     scopes = [("", tree.body), *((node.name, node.body) for node in tree.body if isinstance(node, ast.ClassDef))]
-    for key, makers, made in (("_MINT", ("owned", "built", "aged"), "Owned"), ("_BUILDING", ("building",), "Building")):
+    minted = ("owned", "built", "aged", "replaced")
+    for key, makers, made in (("_MINT", minted, "Owned"), ("_BUILDING", ("building",), "Building")):
         making = {
             (scope, function.name)
             for scope, body in scopes
@@ -1019,3 +1028,107 @@ def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> 
     # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's.
     # A refusal's HTTP status, read on the name an except clause binds (_pool's 401 or 403), is no VM's (review 462, 4).
     assert _reading("status", caught=False) == {"_running", "elsewhere"}
+
+
+# ------------------------------------------------------------ the machines machines.yml lists ----
+
+LISTED = "nas:\n  address: nas.example.net\n  user: admin\npi:\n  address: 192.0.2.50\n  user: pi\n  port: 2222\n"
+
+
+class _Refusing:
+    """A Proxmox client that refuses every request: anything asked of it fails the test."""
+
+    def __getattr__(self, name: str) -> object:
+        raise AssertionError(f"Proxmox was asked for {name}")
+
+
+def _listing(text: str) -> None:
+    (paths.fleet_dir(paths.home(REPO)) / machines.FILE).write_text(text)
+
+
+def test_a_listed_machine_is_a_target_of_its_own_read_with_no_proxmox_call_changing_or_not(fake) -> None:
+    _listing(LISTED)
+    before = fake.sent()
+    with _host() as host:
+        refusing = dataclasses.replace(host, client=_Refusing())
+        found = fleet.requested(refusing, ["pi", "NAS"], change=False)
+        # A changing read gives the machine too: its workflow holds it to the run's decision (adoption.kept, J7).
+        changing = fleet.requested(refusing, ["pi"])
+        assert fake.sent() == before
+        mixed = fleet.requested(host, ["alpha", "pi"], change=False)
+    pi, nas = found.targets
+    assert changing.targets == (pi,)
+    assert (pi.kind, pi.identity, pi.host, pi.address, pi.user, pi.port, pi.vmid) == (
+        fleet.MACHINE,
+        runner.listed_identity("pi"),
+        fleet.LISTED,
+        "192.0.2.50",
+        "pi",
+        2222,
+        0,
+    )
+    assert (nas.identity, nas.address, nas.port) == ("agent-warehouse-machine-nas", "nas.example.net", 22)
+    assert pi.member is None and pi.owned is None and locks.machine_lock(*pi.lock) == "machine-machines@pi"
+    assert [(each.name, each.kind) for each in mixed.targets] == [("alpha", fleet.KIND), ("pi", fleet.MACHINE)]
+
+
+def test_a_listed_machine_that_carries_a_vm_s_name_is_refused(fake) -> None:
+    # As a VM's alias records it, in any letters' case (review 326's low 6), Proxmox asked nothing; as the pool lists
+    # it, where the pool is read for the request's other names.
+    _listing(LISTED)
+    _aliases(("pi", "pve"))
+    before = fake.sent()
+    with pytest.raises(fleet.Refused, match="pi is the name of a VM of the fleet's"):
+        _requested("PI", change=False)
+    assert fake.sent() == before
+    _listing(LISTED + "beta:\n  address: 192.0.2.51\n  user: pi\n")
+    with pytest.raises(fleet.Refused, match="beta is the name of a VM of the fleet's"):
+        _requested("alpha", "nas", change=False)
+
+
+def _left(where: paths.Home) -> list[Path]:
+    """The run's jobs and locks under the fleet's state: none made by a run refused before its lock."""
+    folders = [folder for folder in (paths.jobs_dir(where), paths.locks_dir(where)) if folder.exists()]
+    return sorted(path for folder in folders for path in folder.iterdir())
+
+
+def test_a_bare_deploy_in_a_fleet_with_no_proxmox_host_is_refused_before_its_lock(fake, home) -> None:
+    # Review 326's high 2 and low 8, review 328's low 5: refused in one sentence before the fleet's hosts are read
+    # (none here), nothing made, naming the machines listed (code opens one since card J12, login signs one in, J10).
+    _listing(LISTED)
+    where = paths.home(REPO)
+    hosts_dir = paths.fleet_dir(where) / "hosts"
+    hosts_dir.rename(hosts_dir.with_name("hosts-aside"))
+    before = _left(where)
+    bare = run_aw("deploy", home=home)
+    assert _left(where) == before
+    assert bare.returncode == 1 and "error: this fleet has no Proxmox host, so a deploy" in bare.stderr, bare
+    assert "(nas, pi are listed)" in bare.stderr, bare
+
+
+def test_a_default_name_or_a_name_with_an_underscore_never_reaches_a_listed_machine_s_lock(fake, home) -> None:
+    # Review 328's highs: a default VM's name that machines.yml lists is refused by deploy and destroy before their
+    # lock, their job and the host's store; and machines.yml refuses a name with _, which the command line reads as -.
+    _listing(LISTED)
+    where = paths.home(REPO)
+    before, sent = _left(where), fake.sent()
+    deployed = run_aw("deploy", "--set", "vm_default_name=pi", home=home)
+    deleted = run_aw("destroy", "--set", "vm_default_name=pi", home=home)
+    _listing(LISTED + "my_box:\n  address: 192.0.2.52\n  user: pi\n")
+    underscore = run_aw("code", "my_box", home=home)
+    assert _left(where) == before and fake.sent() == sent
+    assert "\nerror: vm_default_name is pi, a machine machines.yml lists, and a deploy reaches" in deployed.stderr
+    assert "\nerror: pi is a machine machines.yml lists, which the product never owns" in deleted.stderr, deleted
+    assert underscore.returncode == 1 and "a machine's name has no underscore" in underscore.stderr, underscore
+
+
+def test_a_hypervisor_s_option_and_a_deletion_of_a_listed_machine_are_refused_and_nothing_is_sent(fake, home) -> None:
+    _listing(LISTED)
+    before = fake.sent()
+    sized = run_aw("deploy", "pi", "--cores", "4", home=home)
+    deleted = run_aw("destroy", "pi", home=home)
+    assert fake.sent() == before
+    assert sized.returncode == deleted.returncode != 0, (sized, deleted)
+    assert "\nerror: --cores sizes a new VM, and pi is a machine machines.yml lists" in sized.stderr, sized
+    assert sized.stderr.endswith(" deploy pi without it\n"), sized
+    assert "\nerror: pi is a machine machines.yml lists, which the product never owns" in deleted.stderr, deleted

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ title }} · agent-warehouse</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="ceremony.js"></script>
+</head>
+<body data-ceremony="{{ ceremony }}">
+<main class="main bare">
+<div class="brand">agent-warehouse</div>
+<div class="card" id="joining">
+  <h1>Add this device</h1>
+  <p>This one-time link adds this device to the controller, once. Its passkey comes next, on this device.</p>
+</div>
+<div class="card" id="over" hidden>
+  <h1>Add this device</h1>
+  <p class="warnline bad" id="said" role="alert"></p>
+  <p class="small muted">Ask for a new link on a device that is enrolled already.</p>
+</div>
+</main>
+</body>
+</html>

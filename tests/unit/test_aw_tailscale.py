@@ -155,6 +155,7 @@ def _settings(made: Machine, key: str | None = None, **over: object) -> dict[str
         "tailscale_marker_dir": str(_markers(made)),
         "vm_name": made.name,
         "tailscale_joined_before": False,
+        "tailscale_key_allowed": True,
         "tailscale_sign_in_follows": False,
         **({} if key is None else {"tailscale_auth_key": Secret(key)}),
         **over,

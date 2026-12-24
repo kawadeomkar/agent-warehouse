@@ -6,12 +6,23 @@ claude_vm, which is not there. Before it calls main, the script defines each sou
 it is imported by, so a verb's module is taken from sys.modules, never from the machine's own path.
 
 - probe: the status probe (status_probe.py), unchanged, given what it is asked for: one JSON
-  document a line on standard output, every program it runs one of its fixed list of reads.
+  document a line on standard output, every program it runs one of its fixed list of reads. In the installed program,
+  given words, it is the held probe (held.py): its words the account and the projects folder, what it is asked held.
 - clones: the checkouts of the projects folder cloned where missing and pulled where asked, GitHub's host keys in
   known_hosts (clones.py), run as the machine's account: one JSON document.
 - export: what of the account's Claude Code sessions a save reads, its transcripts' summaries and its auto memory
   folders (export.py), run as the machine's account: one JSON document.
 - present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
+- marker-read, marker-write, marker-remove: the adoption marker read as the machine's account, written from standard
+  input and removed as root (marker.py): one JSON line, and the verb's own exit status.
+- base-read: what layer 1's raw base check reads of the machine, its os-release's family, uname's machine and its
+  userland's bits, as the account (marker.py): one JSON line.
+- keylines-connection, keylines-files, keylines-list, keylines-remove, keylines-add: the account's connection, as the
+  account; the files sshd reads its keys from for it, asked of sshd -T as root; each key line of them by its
+  fingerprint; some keys' lines taken out; and one key's line put on, as the account (keylines.py): one JSON line.
+- signin-start, signin-complete, signin-end, signin-watch: Claude Code's sign-in kept waiting on the machine, in a
+  transient unit as root or on a pipe as its account (signin.py), the add-on's: one JSON document, and the verb's own
+  exit status.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry,
   git_sync_info, git_sync_apply: the helper's module by that name, its own main given what it is
   asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
@@ -40,7 +51,25 @@ MODULES = (
 )
 VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export", "present": "present"}
 VERBS.update({name: name for name in MODULES})
+STEPS = {
+    "marker-read": ("marker", "read"),
+    "marker-write": ("marker", "write"),
+    "marker-remove": ("marker", "remove"),
+    "base-read": ("marker", "base"),
+    "keylines-connection": ("keylines", "connection"),
+    "keylines-files": ("keylines", "files"),
+    "keylines-list": ("keylines", "list"),
+    "keylines-remove": ("keylines", "remove"),
+    "keylines-add": ("keylines", "add"),
+    "signin-start": ("signin", "start"),
+    "signin-complete": ("signin", "complete"),
+    "signin-end": ("signin", "end"),
+    "signin-watch": ("signin", "watch"),
+}
+VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"
+PROBE = "probe"
+HELD = "held"
 # The exit status of a verb not run: it, its words or what it was asked are not what it takes.
 REFUSED = 2
 
@@ -52,11 +81,14 @@ def _refused(text: str) -> int:
     return REFUSED
 
 
-def main(entry: object, asked: object) -> int:
-    """The verb entry names, its words after it, run with asked: its exit status."""
+def main(entry: object, asked: object, installed: bool = False) -> int:
+    """The verb entry names, its words after it, run with asked: its exit status; in the installed program, the probe
+    given words held (held.py)."""
     if not isinstance(entry, list) or not entry or not all(isinstance(word, str) for word in entry):
         return _refused("no verb given")
     verb, words = entry[0], entry[1:]
+    if installed and verb == PROBE and words:
+        return sys.modules[HELD].main(words, asked)
     if verb not in VERBS:
         return _refused(f"no verb {json.dumps(verb)}: the verbs are {', '.join(sorted(VERBS))}")
     if words:
@@ -65,6 +97,9 @@ def main(entry: object, asked: object) -> int:
         return _refused(f"{verb} is asked for a JSON object")
     if VERBS[verb] not in sys.modules:
         return _refused(f"{verb} is not carried by this script")
+    if verb in STEPS:
+        module, step = STEPS[verb]
+        return sys.modules[module].main(step, asked)
     if verb in MODULES:
         sys.modules[BASIC].run(sys.modules[verb].main, asked)
     else:

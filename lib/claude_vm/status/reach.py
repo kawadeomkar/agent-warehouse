@@ -1,10 +1,14 @@
-"""How aw status reaches a VM: one connection, the probe (guest/helper/status_probe.py) on its standard
-input, its answer read a line at a time.
+"""How aw status reaches a VM: a connection, the probe (guest/helper/status_probe.py) on its standard input, its
+answer read a line at a time.
 
 Over OpenSSH: status's own options, the host key held to what this machine knows (cli/status_inputs.py's OWN_SSH),
 then the person's vm_ssh_options, the port and the key, and BatchMode. Root through sudo (become_exe):
 without a password first, and only where that is refused with the VM user's password, on standard input and never on
-a command line; where sudo cannot be had at all, as the VM user, Tailscale said not to have been read.
+a command line, its line alone, the script only once Python says it runs; where sudo asks again first, that sudo is
+ended by SIGKILL, its own process by the number its shell said, as the VM user, from a connection of its own, as
+guest/remote.py's held session ends it, so a wrong password costs one failure where PAM counts them; a run reads a VM
+once, so it is sent to that VM no more in the run. Where sudo cannot be had at all, as the VM user, Tailscale said
+not to have been read.
 
 What a VM sends is held to a size, a time and a shape, and is only ever data: its root chooses every byte.
 """
@@ -27,7 +31,7 @@ if TYPE_CHECKING:
 
 REPO = Path(__file__).resolve().parents[3]
 UTILS = REPO / "lib" / "claude_vm" / "guest" / "helper"
-SOURCES = ("agent_warehouse", "git_checkouts", "status_probe")
+SOURCES = ("agent_warehouse", "git_checkouts", "keylines_read", "marker_read", "status_probe")
 # What the probe's connection may take: a VM whose root sends more is cut off, and said as not read.
 LINE_BYTES = 16 * 1024 * 1024
 SECONDS = 45
@@ -41,6 +45,12 @@ TAKE_SECONDS = 2
 # never handing the password to Python, whose syntax error would say the line.
 MARK = "#!status-probe"
 BOOTSTRAP = f"import sys; d = sys.stdin.read(); exec(d[d.index({MARK!r}):])"
+# How much of a connection's standard error is kept.
+ERRORS_KEPT = 1 << 16
+# What a VM's row says where sudo did not run the probe with the password (guest/remote.py's NOT_TAKEN and NOT_ENDED,
+# short), before sudo's own words, so that the row's cut (model.FIELD_LIMIT) ends those alone.
+NOT_TAKEN = "not sent again this run"
+NOT_ENDED = "sudo not ended at its asking again, a second failure"
 
 # The connections still open, each started and added in one step under the lock end_all takes (_attempt), as route.py
 # starts its ssh (route._started), so that an end_all waiting for it (TAKE_SECONDS at most) never runs between the two;
@@ -100,11 +110,16 @@ def _killed(processes: Iterable[subprocess.Popen[str]]) -> list[int]:
 
 
 def probe_script(asked: Record) -> str:
-    """The probe as one script: each file of the helper's it needs defined in memory under its own name, then run."""
+    """The probe as one script: a Python older than the helper's floor refused as the helper's own script refuses it
+    (guest/bundle.py's FLOOR_REFUSAL), each file of the helper's it needs defined in memory under its own name, then
+    run."""
     sources = {name: (UTILS / f"{name}.py").read_text(encoding="utf-8") for name in SOURCES}
+    from ..guest import bundle
+
     return (
         f"{MARK}\n"
         "import json, sys, types\n"
+        f"{bundle.FLOOR_REFUSAL}"
         "def _module(name, source):\n"
         "    module = types.ModuleType(name); sys.modules[name] = module\n"
         "    exec(compile(source, name, 'exec'), module.__dict__); return module\n"
@@ -116,21 +131,40 @@ def probe_script(asked: Record) -> str:
     )
 
 
-def _python(how: Record) -> list[str]:
-    return [how["python"], "-I", "-B", "-c", BOOTSTRAP]
+def held_bootstrap() -> str:
+    """BOOTSTRAP after the helper's own line (guest/bundle.py's STARTED), said before it reads anything: what the
+    password's attempt waits for before it sends the script, so that sudo never reads a line of it as a password."""
+    from ..guest import bundle
+
+    return f"import sys; sys.stdout.write({bundle.STARTED!r} + chr(10)); sys.stdout.flush(); {BOOTSTRAP}"
+
+
+def _python(how: Record, held: bool = False) -> list[str]:
+    return [how["python"], "-I", "-B", "-c", held_bootstrap() if held else BOOTSTRAP]
 
 
 def _become(how: Record, password: bool) -> list[str]:
     if not how["become"]:
         return _python(how)
     if password:
-        return [how["become_exe"], "-S", "-p", "", "-H", *_python(how)]
+        # As guest/remote.py's held session runs it: a shell that names sudo's process, sudo in the C locale.
+        from ..guest import remote
+
+        sudo = [remote.ENV, remote.LOCALE, how["become_exe"], "-S", "-p", "", "-H"]
+        return [remote.SH, "-c", remote.NAMED, "sh", *sudo, *_python(how, held=True)]
     return [how["become_exe"], "-n", "-H", *_python(how)]
 
 
-def command(how: Record, as_root: bool = True, password: bool = False) -> list[str]:
-    """The program that runs the probe on this host. ``as_root`` false runs it as whoever the connection is."""
-    argv = _become(how, password) if as_root else _python(how)
+def command(how: Record, as_root: bool = True, password: bool = False, ending: int | None = None) -> list[str]:
+    """The program that runs the probe on this host. ``as_root`` false runs it as whoever the connection is; a reader's
+    key (how's reader) sends no command, its line's own the one that runs. ``ending``, a process: the words that end
+    that sudo (guest/remote.py's ending) in place of the probe."""
+    if ending is not None:
+        from ..guest import remote
+
+        argv = remote.ending(ending)
+    else:
+        argv = _become(how, password) if as_root else _python(how)
     directory = os.path.expanduser(how["control_dir"])
     os.makedirs(directory, mode=0o700, exist_ok=True)
     options = shlex.split(how["ssh_args"])
@@ -143,16 +177,29 @@ def command(how: Record, as_root: bool = True, password: bool = False) -> list[s
         options += ["-i", how["key"]]
     if how.get("user"):
         options += ["-l", how["user"]]
+    if how.get("reader"):
+        return [how["ssh_executable"], *options, "-T", "--", how["host"]]
     return [how["ssh_executable"], *options, how["host"], shlex.join(argv)]
 
 
-def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> Record:
-    """One connection: what it said, as {"started", "final", "rc", "errors"}. Started and recorded in one step under the
-    lock end_all takes: an end_all meanwhile waits for the start, TAKE_SECONDS at most, and ends it with the rest, and
-    once one has run, none is started (OSError)."""
+def _attempt(
+    argv: list[str],
+    stdin: str,
+    early: Callable[[Record], object],
+    password: str = "",
+    end: Callable[[int], bool] | None = None,
+    seconds: float | None = None,
+) -> Record:
+    """One connection: what it said, as {"started", "final", "rc", "errors", ...}. Started and recorded in one step
+    under the lock end_all takes: an end_all meanwhile waits for the start, TAKE_SECONDS at most, and ends it with the
+    rest, and once one has run, none is started (OSError). With ``password``, its line alone first, and ``stdin``
+    only once the helper's line says Python runs ("ran"); where sudo asks again first ("again"), ``end`` is handed the
+    last process the shell named, and says whether it ended it ("ended"), and nothing more is sent; "near" where what
+    sudo said came near ERRORS_KEPT. ``seconds``: SECONDS."""
     import subprocess  # only where a connection is made: imported with the package, it would slow every run's start
 
     from .. import proc
+    from ..guest import remote
 
     with _children_lock:
         if _over.is_set():
@@ -170,7 +217,7 @@ def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> 
         _children.add(process)
     into, out, err = process.stdin, process.stdout, process.stderr
     assert into is not None and out is not None and err is not None
-    timer = threading.Timer(SECONDS, process.kill)
+    timer = threading.Timer(SECONDS if seconds is None else seconds, process.kill)
     timer.start()
     silent = threading.Event()
 
@@ -181,11 +228,37 @@ def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> 
     start_timer = threading.Timer(START_SECONDS, said_nothing)
     start_timer.start()
     errors: list[str] = []
-    drain = threading.Thread(target=lambda: errors.append(err.read(1 << 16)), daemon=True)
+    # Where a password is sent: whether Python ran or sudo asked again first, and the last process the shell named,
+    # one slot.
+    heard = threading.Event()
+    state = {"ran": False, "again": False, "ended": False}
+    named: list[int] = []
+    readline = err.readline
+
+    def watch():
+        kept: list[str] = []
+        for line in iter(lambda: readline(ERRORS_KEPT), ""):
+            if sum(map(len, kept)) < ERRORS_KEPT:
+                kept.append(line)
+            if not heard.is_set() and remote.asks_again(line):
+                state["again"] = True
+                state["ended"] = bool(named) and end is not None and end(named[-1])
+                heard.set()
+        errors.append("".join(kept)[:ERRORS_KEPT])
+
+    drain = threading.Thread(target=watch if password else lambda: errors.append(err.read(ERRORS_KEPT)), daemon=True)
     drain.start()
 
     def send():
         try:
+            if password:
+                into.write(f"{password}\n")
+                into.flush()
+                # Neither said in time: its input's end, so that sudo says its own refusal before the start's time.
+                heard.wait(max(0.0, START_SECONDS - remote.REFUSAL_GRACE))
+                if not state["ran"]:
+                    into.close()
+                    return
             into.write(stdin)
             into.close()
         except (BrokenPipeError, OSError, ValueError):
@@ -198,11 +271,19 @@ def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> 
             cut = True
             process.kill()
             break
+        if password and not heard.is_set() and (found := remote.PROCESS_LINE.fullmatch(text[:-1])):
+            named[:] = [int(found[1])]
+            continue
         try:
             said = loads(text)
         except (RecursionError, ValueError):
             continue
         if not isinstance(said, dict):
+            continue
+        if said.get("helper") == "started":
+            if password and not heard.is_set():
+                state["ran"] = True
+                heard.set()
             continue
         if said.get("started") is True:
             started = True
@@ -212,6 +293,7 @@ def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> 
             early(last_early)
         else:
             final = said
+    heard.set()
     process.wait()
     timer.cancel()
     start_timer.cancel()
@@ -225,14 +307,44 @@ def _attempt(argv: list[str], stdin: str, early: Callable[[Record], object]) -> 
         "silent": silent.is_set(),
         "rc": process.returncode,
         "errors": (errors[0] if errors else "").strip(),
+        "near": len(errors[0] if errors else "") >= ERRORS_KEPT - remote.CUT_NEAR,
         "cut": cut,
+        **state,
     }
+
+
+def _end(how: Record, process: int) -> bool:
+    """process, the sudo that asked again, ended by SIGKILL from a connection of its own, as the VM user, within
+    guest/remote.py's END_SECONDS: whether the kill said it ended it (exit 0)."""
+    from ..guest import remote
+
+    try:
+        done = _attempt(command(how, ending=process), "", lambda _: None, seconds=remote.END_SECONDS)
+    except (OSError, ValueError):
+        return False
+    return done["rc"] == 0
+
+
+def _not_taken(done: Record, secret: str) -> str:
+    """What a VM's row says where sudo did not run the probe with the password: NOT_TAKEN, NOT_ENDED where it asked
+    again and was not ended, then sudo's words as guest/remote.py's sudo_said says them, every form of the password
+    struck, an end that begins one too where they came near ERRORS_KEPT."""
+    from ..guest import remote
+    from ..secret import Secret
+
+    again, ended = done["again"], done["ended"]
+    said = remote.sudo_said(done["errors"], remote.forms_of(Secret(secret)), done["near"], again and ended)
+    why = "; ".join([NOT_TAKEN, *([NOT_ENDED] if again and not ended else [])])
+    return f"sudo refused the password ({why})" + (f": {said}" if said else "")
 
 
 def read(how: Record, asked: Record, early: Callable[[Record], object], password: Callable[[], object]) -> Record:
     """What this host's probe found: {"user": ..., "root": ...}, or {"unreachable": True, "msg": ssh's words}, or
     {"failed": True, "msg": why}. ``early`` is told the reads but apt's the moment only that is left; ``password`` is
-    called for the VM user's password only where sudo asks for one."""
+    called for the VM user's password only where sudo asks for one. A reader's key is sent what its line takes alone
+    (guest/reader.py), and is never asked again with a password or as the VM user."""
+    if how.get("reader"):
+        return _held(how, asked, early)
     script = probe_script(asked)
     try:
         done = _attempt(command(how), script, early)
@@ -245,19 +357,26 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
         return {"unreachable": True, "msg": done["errors"]}
     if how["become"] and not done["started"] and done["rc"] != -9:
         # sudo said no before Python started: with the password, then as the VM user alone, Tailscale's reads left out.
-        refused = done["errors"]
+        refused = f"sudo refused: {done['errors']}"
         secret = password()
         if secret:
-            done = _attempt(command(how, password=True), f"{secret}\n{script}", early)
+            given = str(secret)
+            done = _attempt(command(how, password=True), script, early, given, lambda process: _end(how, process))
+            if not done["ran"]:
+                refused = _not_taken(done, given)
         if not done["started"]:
             alone = _attempt(
                 command(how, as_root=False), probe_script({k: v for k, v in asked.items() if k != "tailscale"}), early
             )
+            if below := _below(alone):
+                return below
             if alone["final"] is not None:
-                return {**alone["final"], "root": {"failed": True, "msg": f"sudo refused: {refused}"}}
+                return {**_theirs(alone["final"]), "root": {"failed": True, "msg": refused}}
             done = alone
+    if below := _below(done):
+        return below
     if done["final"] is not None:
-        return done["final"]
+        return _theirs(done["final"])
     why = _why(done)
     if done["early"] is not None:
         # All but apt's simulation had landed: the rest of what it read stands.
@@ -269,6 +388,37 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
             system["unread"] = {**(unread if isinstance(unread, dict) else {}), "upgrades": why}
         return kept
     return {"failed": True, "msg": why}
+
+
+def _theirs(final: Record) -> Record:
+    """The probe's final document as the machine sent it, less a refusal's kind, which _below alone gives."""
+    return {key: value for key, value in final.items() if key != "refusal"}
+
+
+def _below(done: Record) -> Record | None:
+    """The probe's refusal of a Python older than the helper's floor (guest/remote.py's below), as a read that says it
+    with its refusal, "floor", which no run of aw's passes; None for any other end."""
+    from ..guest import remote
+
+    refused = remote.below(done["rc"], (done["final"],)) if done["final"] is not None else None
+    return {"unreachable": True, "refusal": "floor", "msg": refused.said} if refused is not None else None
+
+
+def _held(how: Record, asked: Record, early: Callable[[Record], object]) -> Record:
+    from ..guest import reader
+
+    sent = reader.sent(reader.held(asked), gate=how["reader"] == "gate")
+    try:
+        done = _attempt(command(how), sent, early)
+    except (OSError, ValueError) as error:
+        return {"failed": True, "msg": str(error)}
+    if done["silent"]:
+        return {"unreachable": True, "msg": f"it took the connection and said nothing for {START_SECONDS} s: timed out"}
+    if done["rc"] == 255 or reader.unpinned(done["errors"]):
+        return {"unreachable": True, "msg": done["errors"]}
+    if done["final"] is not None:
+        return _theirs(done["final"])
+    return {"failed": True, "msg": _why(done)}
 
 
 def _why(done: Record) -> str:

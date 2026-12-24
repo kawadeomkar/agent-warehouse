@@ -36,13 +36,35 @@ argument_specs:
       common_user_ssh_public_keys:
         type: list
         elements: str
-        description: Public keys added to common_user's authorized_keys. Keys already there are kept.
+        description: Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. Keys already there are kept.
+      common_automation_user:
+        type: str
+        description:
+          - An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. A
+            lower-case name of at most 32 characters, never root, common_user or an account the system has for itself.
+          - Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule
+            of its own (common_manage_sudo), so it is root without a password to whoever holds those keys. Refused while
+            common_user_passwordless_sudo is false.
       common_timezone:
         type: str
         description: Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime.
       common_manage_hostname:
         type: bool
         description: Set the hostname to common_hostname. Never done in a container (common_container_virt_types).
+      common_manage_user:
+        type: bool
+        description:
+          - Give common_user its shell and groups, making the account where it is missing. Off on a machine of the person's own,
+            whose account is kept as it is.
+      common_manage_sudo:
+        type: bool
+        description: Write common_user's sudo rule, or take it away. Off on a machine of the person's own, whose sudo is kept as it is.
+      common_manage_timezone:
+        type: bool
+        description: Set the timezone to common_timezone. Off on a machine of the person's own, whose clock is kept as it is.
+      common_guest_agent:
+        type: bool
+        description: Install and start qemu-guest-agent, which a Proxmox VM's address is read from. Off on a machine of the person's own.
       common_hostname:
         type: str
         description: Hostname given to the VM. Defaults to the inventory hostname, the VM's name.
@@ -170,6 +192,9 @@ argument_specs:
         description: >-
           Services enabled at boot and started, where systemd runs. qemu-guest-agent is started only where the VM has its port,
           /dev/virtio-ports/org.qemu.guest_agent.0, which Proxmox adds while the VM's agent is enabled.
+      common_guest_agent:
+        type: bool
+        description: Install and start qemu-guest-agent, which a Proxmox VM's address is read from.
   image_options:
     short_description: Record the options the image entry point is built with, for a golden template's key
     options:
@@ -235,3 +260,6 @@ argument_specs:
         description: >-
           Services enabled at boot and started, where systemd runs. qemu-guest-agent is started only where the VM has its port,
           /dev/virtio-ports/org.qemu.guest_agent.0, which Proxmox adds while the VM's agent is enabled.
+      common_guest_agent:
+        type: bool
+        description: Install and start qemu-guest-agent, which a Proxmox VM's address is read from.

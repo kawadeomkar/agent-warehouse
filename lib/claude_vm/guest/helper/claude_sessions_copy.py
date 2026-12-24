@@ -278,7 +278,7 @@ def edit_transcript(
             and results_at.search(line)
             and transcript_entry(line).get("type") == "user"
         ):
-            line = results_at.sub(lambda _: results_escaped, line)  # pyrefly: ignore[implicit-any-lambda]
+            line = results_at.sub(lambda _: results_escaped, line)
         if b'"prompt_snapshot"' in line:
             entry = transcript_entry(line)
             attachment = entry.get("attachment")

@@ -71,7 +71,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from typing import IO, NoReturn, Protocol, override
 
 from claude_vm.runs import job as jobs
@@ -113,7 +113,7 @@ def _the_log(job: jobs.Job, stream: IO[str]) -> bool:
         return False
     try:
         mine, its = os.fstat(stream.fileno()), os.fstat(held)
-    except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
+    except (OSError, ValueError, AttributeError):
         return False
     return (mine.st_dev, mine.st_ino) == (its.st_dev, its.st_ino)
 
@@ -134,7 +134,7 @@ def _to_null(stream: IO[str]) -> None:
     note on SIGPIPE). The descriptor keeps the flag it had: a child that inherits the run's standard output inherits
     /dev/null, and one that does not is never handed it (tests/unit/test_aw_children.py's scan holds that). A stream
     with no descriptor of its own is left as it is."""
-    with contextlib.suppress(OSError, ValueError, AttributeError, io.UnsupportedOperation):
+    with contextlib.suppress(OSError, ValueError, AttributeError):
         fd = stream.fileno()
         null = os.open(os.devnull, os.O_WRONLY)
         try:
@@ -362,7 +362,7 @@ class Live:
         """The stream's width, for what is said above the region and the summary: WIDTH where it is no terminal."""
         try:
             return os.get_terminal_size(self._stream.fileno()).columns
-        except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
+        except (OSError, ValueError, AttributeError):
             return WIDTH
 
     def _look(self, now: float) -> None:
@@ -463,7 +463,7 @@ class Live:
 
     # --- a question -------------------------------------------------------------------------------------------
     @contextlib.contextmanager
-    def aside(self, question: str | None = None) -> Iterator[None]:
+    def aside(self, question: str | None = None) -> Generator[None]:
         """The region out of the way of a question asked inside, as the region steps aside for a prompt
         (tui/live_region.py's LiveRegion.aside): erased and paused, the echo on; after, the echo off again and the
         region drawn once the run has worked half a second more. What this view would say meanwhile, standard error's

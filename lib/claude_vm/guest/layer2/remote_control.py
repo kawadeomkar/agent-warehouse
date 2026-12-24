@@ -96,6 +96,12 @@ STAY_UP = 20.0
 CLAUDE_JSON = ".claude.json"
 QUICK = runner.Limits(seconds=30.0, silent=None)
 SHOWN = ("LoadState", "ActiveState", "SubState", "UnitFileState", "ExecMainPID", "NRestarts")
+BUS_SAID = re.compile(r"Failed to connect to (?:\w+ scope )?bus")
+NO_BUS = (
+    "systemd's state of {unit} could not be read on the machine: systemctl, run as its account, asks systemd over the"
+    " system's D-Bus, and no D-Bus answers there ({said}). A minimal system can lack one: install the dbus package on"
+    " it, or set claude_code_remote_control to false for it, which leaves Remote Control off"
+)
 # A line that is a form, never the command to run (engine/report.py's, which guest/ cannot import).
 PLACEHOLDER = re.compile(r"(?<!\S)<[a-z][a-z0-9_-]*>")
 
@@ -236,6 +242,14 @@ def _failure(result: runner.Result) -> str:
     return claude_settings._failure(result)
 
 
+def unread(unit: str, result: runner.Result) -> str:
+    """Why systemd's state of unit was not read on the machine, result systemctl's: where it found no D-Bus to ask
+    (BUS_SAID), NO_BUS, which names the package that brings one and the setting that turns the step off (X23)."""
+    if isinstance(result, runner.Done) and BUS_SAID.search(result.said):
+        return NO_BUS.format(unit=unit, said=text.one_line(result.said, 200))
+    return f"systemd's state of {unit} could not be read on the machine: {_failure(result)}"
+
+
 def _bytes(result: runner.Result, what: str) -> str | None:
     lines = list(result.lines) if isinstance(result, runner.Done) and result.status == 0 else []
     if lines == ["absent"]:
@@ -344,7 +358,7 @@ class RemoteControl:
         content = _bytes(await ctx.run(_sh(CAT, path), limits=QUICK), path)
         result = await ctx.run(["systemctl", "show", unit, f"--property={','.join(SHOWN)}"], limits=QUICK)
         if not (isinstance(result, runner.Done) and result.status == 0):
-            raise Failed(f"systemd's state of {unit} could not be read on the machine: {_failure(result)}")
+            raise Failed(unread(unit, result))
         shown = {}
         for said in result.lines:
             key, equals, value = said.partition("=")
@@ -602,9 +616,7 @@ class RemoteControl:
                 content = (units[action[1]].wanted or "").encode()
                 await self._root(ctx, _sh(INSTALL, action[2]), f"installing {action[1]}", content)
             elif kind == "remove":
-                await self._root(ctx, ["systemctl", "disable", "--now", action[1]], f"stopping {action[1]}")
-                await self._root(ctx, ["rm", "-f", "--", action[2]], f"removing {action[1]}")
-                await self._root(ctx, ["systemctl", "daemon-reload"], "systemd's reload")
+                await self._remove(ctx, action[1], action[2])
             elif kind == "reload":
                 await self._root(ctx, ["systemctl", "daemon-reload"], "systemd's reload")
             elif kind == "enable":
@@ -620,6 +632,26 @@ class RemoteControl:
             await self._stayed_up(ctx, state.service.name, started)
         self._say(ctx, state)
         return bool(state.actions)
+
+    async def _remove(self, ctx: Context, unit: str, path: str) -> None:
+        await self._root(ctx, ["systemctl", "disable", "--now", unit], f"stopping {unit}")
+        await self._root(ctx, ["rm", "-f", "--", path], f"removing {unit}")
+        await self._root(ctx, ["systemctl", "daemon-reload"], "systemd's reload")
+
+    @classmethod
+    async def take_off(cls, ctx: Context, service: str, *, units: str = UNITS) -> tuple[str, ...]:
+        """Each of Remote Control's units installed in units on ctx's machine, of service's name, the path unit first,
+        stopped, disabled and removed, systemd made to forget it, as the step's not-wanted branch does: the units
+        removed. A release's (engine/release.py, card J13), no step of a list: it says nothing itself. Failed for a name
+        that is no unit's."""
+        if not re.fullmatch(r"[A-Za-z0-9:_.-]+", service):
+            raise Failed("claude_code_remote_control_service is a systemd unit's name, of letters, digits and :_.-")
+        one = cls(units=units)
+        path, unit = await one._unit(ctx, service, "path"), await one._unit(ctx, service, "service")
+        installed = tuple(each for each in (path, unit) if each.text is not None)
+        for each in installed:
+            await one._remove(ctx, each.name, each.path)
+        return tuple(each.name for each in installed)
 
     async def _directory(self, ctx: Context, target: str, as_root: bool) -> None:
         result = await ctx.run(_sh(MAKE_DIRECTORY, target), as_root=as_root, limits=QUICK)

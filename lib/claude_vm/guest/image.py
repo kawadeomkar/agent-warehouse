@@ -203,8 +203,9 @@ def key(settings: Mapping[str, Value], *, secrets: Iterable[Secret] = (), repo: 
 
 
 def variables(path: str | Path, settings: Mapping[str, Value], *, secrets: Iterable[Secret]) -> Path:
-    """The image mode's variables written at path by system.variables, made from settings and no machine's name."""
-    return system.variables(path, _document(settings), secrets=secrets)
+    """The image mode's variables written at path by system.variables, made from settings and no machine's name, with
+    no helper: an image's part installs none (card F9)."""
+    return system.variables(path, _document(settings), secrets=secrets, helper=False)
 
 
 def _last(text: str) -> str:

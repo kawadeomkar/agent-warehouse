@@ -304,6 +304,66 @@ def test_a_save_that_fails_keeps_the_vm_and_resumes_remote_control(fake, stand, 
     _fed(heard)
 
 
+class Sealing:
+    """A controller's job's place for a sealed save (guest/export.py's Sealing), stood in by a folder: each VM's save a
+    file, those dropped and those kept."""
+
+    def __init__(self, folder: Path, recipients: tuple[str, ...]) -> None:
+        self.folder, self.recipients = folder, recipients
+        self.dropped_names: list[str] = []
+        self.made: list[export.Sealed] = []
+
+    def opened(self, vm: str):
+        return f"{vm}-1", open(self.folder / f"{vm}-1.age", "xb")
+
+    def dropped(self, name: str) -> None:
+        self.dropped_names.append(name)
+        (self.folder / f"{name}.age").unlink()
+
+    def kept(self, sealed: export.Sealed) -> None:
+        self.made.append(sealed)
+
+
+@GNU
+@pytest.mark.parametrize("sent", ["whole", "part way"])
+def test_at_a_controller_a_save_is_sealed_then_the_vm_deleted_and_a_save_that_fails_keeps_the_vm(
+    fake, stand, job, heard, tmp_path, sent
+):
+    """Card L23: sealed to the computer's key and the recovery key, a save holds what a save here holds and either key
+    opens it, then the VM is deleted; one that stops part way is dropped, nothing kept, and the VM is kept, running."""
+    from claude_vm.fleet import sealed
+
+    age = sealed.age()
+    laptop, recovery = age.x25519.Identity.generate(), age.x25519.Identity.generate()
+    sealing = Sealing(tmp_path, (str(laptop.to_public()), str(recovery.to_public())))
+    alpha = stand.on(ALPHA, "alpha")
+    _sessions(alpha.home)
+    if sent == "part way":
+        _sends(alpha, _archive(_member(f"{VM_FOLDER}/{STARTED}.jsonl", data=b"x" * 8192))[:2048])
+        assert _destroyed(("alpha",), job, sealed=sealing) == EXITS["failed"]
+        assert ALPHA in fake.listed() and _status(fake, ALPHA) == "running"
+        assert (sealing.dropped_names, sealing.made, list(tmp_path.glob("*.age"))) == (["alpha-1"], [], [])
+        [(_, text, outcome)] = _ends(heard)
+        assert outcome == "failed" and text.startswith(f"{KEPT} - its Claude Code sessions could not be saved ("), text
+        return
+    assert _destroyed(("alpha",), job, sealed=sealing) == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    [made] = sealing.made
+    assert (made.name, made.vm, made.host, made.sessions, made.files) == ("alpha-1", "alpha", "pve", 2, len(SAVED))
+    for key, root in ((laptop, tmp_path / "laptop"), (recovery, tmp_path / "recovery")):
+        with open(tmp_path / "alpha-1.age", "rb") as source:
+            unsealed = export.unseal(source, key, root)
+        folder = unsealed.saved.folder
+        assert unsealed.opened == made.opened and folder is not None
+        here = sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
+        assert here == [*SAVED, "sessions.json"]
+        for name in SAVED:
+            assert (folder / name).read_bytes() == (alpha.home / ".claude" / name).read_bytes(), name
+    said = _reports(heard)
+    assert "and sealed on the controller as save alpha-1, for the computer that holds its key to collect." in said
+    assert "deleted, with its disks." in said
+
+
 def test_a_stop_whose_task_ended_403_after_the_save_resumes_remote_control_and_says_the_refusal(
     fake, stand, job, heard, tmp_path
 ):

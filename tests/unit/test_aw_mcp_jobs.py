@@ -112,6 +112,10 @@ def note(kind, **said):
 
 
 note("program", argv=sys.argv[1:], server=os.environ.get(SERVER), cwd=os.getcwd(), folder=os.environ.get(FOLDER))
+# A run at a controller's client: it says its job there, as control/client/remote.py's DETACHED does, and ends.
+if (CONTROL / "controlled").exists() and "--detach" in sys.argv[1:]:
+    print((CONTROL / "controlled").read_text(), end="")
+    sys.exit(0)
 
 
 def handler(verb):
@@ -741,6 +745,33 @@ def test_install_code_init_and_a_nameless_configure_each_start_a_detached_run(wo
     assert [each["verb"] for each in world.notes("run")] == [tool]
 
 
+def test_a_run_asked_of_a_controller_answers_what_its_client_said_of_its_job_there(world) -> None:
+    """Card L30a: at a controller's client a run's aw says its job on the controller and ends, and no folder here holds
+    that job: the tool answers what it said, never "no run" (test_control_agents_server.py holds the sentence)."""
+    said = "Job 0123456789abcdef runs on the controller c0. Follow it: aw logs 0123456789abcdef --follow\n"
+    (world.control / "controlled").write_text(said)
+    (result,) = _calls(world, ("code", {"name": "alpha"}))
+    text = _text(result)
+    assert not result.is_error and "Job 0123456789abcdef runs on the controller c0." in text, text
+    assert world.notes("run") == [] and jobs.find(world.jobs_dir, "0123456789abcdef") is None
+
+
+def test_a_create_by_an_agent_device_s_server_asks_no_host_document_and_keeps_the_host_as_given(
+    world, monkeypatch
+) -> None:
+    """Review 590's H1: with an agent device registered (a controller's client), deploy asks no aw host --json, which
+    only a computer's files answer: the run goes with the host as given, the controller saying which it reaches."""
+    monkeypatch.setattr(World, "args", lambda self, given=World.args: [*given(self), "--device=agent0a1b2c3d"])
+    said = "Job 0123456789abcdef runs on the controller c0. Follow it: aw logs 0123456789abcdef --follow\n"
+    (world.control / "controlled").write_text(said)
+    (result,) = _calls(world, ("deploy", {"names": ["alpha"]}))
+    text = _text(result)
+    argvs = [note["argv"] for note in world.notes("program")]
+    assert not result.is_error and "Job 0123456789abcdef runs on the controller c0." in text, text
+    assert not [argv for argv in argvs if "host" in argv] and any("deploy" in argv for argv in argvs), argvs
+    assert "--host" not in next(argv for argv in argvs if "deploy" in argv)
+
+
 @pytest.mark.parametrize(
     ("client", "said"), [(("claude-ai", "1.0"), "claude-ai 1.0"), (("claude-code", "2.1.308"), "claude-code 2.1.308")]
 )
@@ -828,9 +859,11 @@ def test_deploy_s_refusals_and_the_branch_guard_come_before_anything_runs(world)
     assert unplaced.is_error and "more than one Proxmox host" in _text(unplaced) and uses in _text(unplaced)
     env = {**os.environ, **GIT_ENV}
     subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=world.checkout, env=env, check=True)
-    (branched,) = _calls(world, ("login", {"names": ["alpha"]}))
-    text = _text(branched)
-    assert branched.is_error and "on side at" in text and _said(Line("mcp", {"any_branch": True})) in text, text
+    # Review 527, low 3: release's and destroy's guard too, before their dialog.
+    steps = ("login", {"names": ["alpha"]}), ("release", {"name": "pi"}), ("destroy", {"names": ["alpha"]})
+    for branched in _calls(world, *steps):
+        text = _text(branched)
+        assert branched.is_error and "on side at" in text and _said(Line("mcp", {"any_branch": True})) in text, text
     assert world.notes("run") == []
     assert not any("--detach" in each["argv"] for each in world.notes("program"))
 

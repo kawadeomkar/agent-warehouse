@@ -62,6 +62,16 @@
         path: /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
       register: system_verify_drop_in_stat
 
+    # Card F9: the helper the play installs, this release's (converge.py's record, read above), root's alone.
+    - name: Stat the helper and its folder
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop:
+        - /usr/local/lib/agent-warehouse
+        - /usr/local/lib/agent-warehouse/helper
+      register: system_verify_helper
+
     - name: Run the tools the user would use
       ansible.builtin.command:
         argv: "{{ item }}"
@@ -85,13 +95,150 @@
           - (system_verify_drop_in.content | b64decode | from_yaml) == system_verify_drop_in_wanted
           - system_verify_drop_in_stat.stat.mode == '0644'
           - system_verify_drop_in_stat.stat.pw_name == 'root'
+          - system_verify_helper.results | map(attribute='stat.pw_name') | list == ['root', 'root']
+          - system_verify_helper.results | map(attribute='stat.mode') | list == ['0755', '0755']
+          - system_verify_helper.results[1].stat.checksum == system_verify_helper_wanted
         quiet: true
       vars:
+        system_verify_helper_wanted: >-
+          {{ ((hostvars['localhost'].system_verify_converged.content | b64decode).splitlines() | last
+             | from_json).helper }}
         system_verify_drop_in_wanted:
           ssh_deletekeys: false
           system_info:
             default_user:
               lock_passwd: false
+
+# Card F23: the automation account beside the person's, made as the person's is, with the same key list and a
+# passwordless sudo rule of its own, and the person's account passwordless as today. Then a login as each, over the
+# container's own sshd, with a key made here and added to each account as the account (no listed key has a private
+# half), and sudo asked for no password over each.
+- name: Verify the automation account beside the person's
+  hosts: all
+  become: true
+  tasks:
+    - name: Look up both accounts
+      ansible.builtin.getent:
+        database: passwd
+
+    - name: Read both accounts' authorized keys
+      ansible.builtin.slurp:
+        src: "{{ ansible_facts.getent_passwd[item][4] }}/.ssh/authorized_keys"
+      loop: [dev, aw]
+      register: system_verify_both_keys
+
+    - name: Read both accounts' sudo rules
+      ansible.builtin.slurp:
+        src: /etc/sudoers.d/90-{{ item }}
+      loop: [dev, aw]
+      register: system_verify_both_rules
+
+    - name: Stat the automation account's sudo rule
+      ansible.builtin.stat:
+        path: /etc/sudoers.d/90-aw
+      register: system_verify_aw_rule
+
+    - name: Assert both accounts are there, with the key list, the automation account's rule its own
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.getent_passwd.aw[5] == '/bin/bash'
+          - system_verify_aw_keys == [system_verify_listed]
+          - system_verify_dev_keys[0] == system_verify_listed
+          - "'dev ALL=(ALL) NOPASSWD:ALL' in (system_verify_both_rules.results[0].content | b64decode).splitlines()"
+          - "'aw ALL=(ALL) NOPASSWD:ALL' in (system_verify_both_rules.results[1].content | b64decode).splitlines()"
+          - system_verify_aw_rule.stat.mode == '0440'
+          - system_verify_aw_rule.stat.pw_name == 'root'
+        quiet: true
+      vars:
+        system_verify_listed: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000 molecule@test
+        system_verify_dev_keys: "{{ (system_verify_both_keys.results[0].content | b64decode).splitlines() }}"
+        system_verify_aw_keys: "{{ (system_verify_both_keys.results[1].content | b64decode).splitlines() }}"
+
+    # An sshd of the verify's own, on a port of its own, stopped at the end: whatever the image's units do with port 22.
+    - name: Make the host keys sshd needs
+      ansible.builtin.command:
+        argv: [ssh-keygen, -A]
+      changed_when: false
+
+    - name: Make sshd's run folder
+      ansible.builtin.file:
+        path: /run/sshd
+        state: directory
+        mode: "0755"
+
+    - name: Start an sshd of the verify's own
+      ansible.builtin.command:
+        argv: [/usr/sbin/sshd, -p, "2222", -o, PidFile=/run/system_verify_sshd.pid]
+      changed_when: true
+
+    - name: Make root's ssh folder
+      ansible.builtin.file:
+        path: /root/.ssh
+        state: directory
+        mode: "0700"
+
+    - name: Make a key to log in with
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, login@verify, -f, /root/.ssh/system_verify_login]
+        creates: /root/.ssh/system_verify_login
+
+    - name: Read the key's public half
+      ansible.builtin.slurp:
+        src: /root/.ssh/system_verify_login.pub
+      register: system_verify_login_key
+
+    - name: Add the key to each account, as the account
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_facts.getent_passwd[item][4] }}/.ssh/authorized_keys"
+        line: "{{ system_verify_login_key.content | b64decode | trim }}"
+      become: true
+      become_user: "{{ item }}"
+      loop: [dev, aw]
+
+    - name: Log in as each account and run sudo with no password
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -i
+          - /root/.ssh/system_verify_login
+          - -o
+          - BatchMode=yes
+          - -o
+          - StrictHostKeyChecking=no
+          - -o
+          - UserKnownHostsFile=/dev/null
+          - -p
+          - "2222"
+          - "{{ item }}@127.0.0.1"
+          - sudo -n id -un
+      loop: [dev, aw]
+      register: system_verify_signed_in
+      changed_when: false
+
+    - name: Stop the verify's sshd
+      ansible.builtin.command:
+        argv: [pkill, -F, /run/system_verify_sshd.pid]
+      changed_when: true
+
+    - name: Take the key to log in with off each account
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_facts.getent_passwd[item][4] }}/.ssh/authorized_keys"
+        line: "{{ system_verify_login_key.content | b64decode | trim }}"
+        state: absent
+      become: true
+      become_user: "{{ item }}"
+      loop: [dev, aw]
+
+    - name: Take the key to log in with away
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: [/root/.ssh/system_verify_login, /root/.ssh/system_verify_login.pub]
+
+    - name: Assert each login became root without a password
+      ansible.builtin.assert:
+        that: system_verify_signed_in.results | map(attribute='stdout') | list == ['root', 'root']
+        quiet: true
 
 # Last, since it leaves the container a machine of no one: an image's system layer built on it and the generalise play
 # run, through image_build.py (lib/claude_vm/guest/image.py), once a login of each kind the scrub deletes is there. A gh

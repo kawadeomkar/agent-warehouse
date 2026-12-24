@@ -30,3 +30,107 @@
           - not dev_tools_npm_installed.changed
         fail_msg: "npm installed again what it had: {{ dev_tools_npm_installed.results | map(attribute='item') | list }}"
         quiet: true
+
+# A machine of the person's own, as the machines profile runs the role: a
+# Docker and a Node.js whose programs are there with no repository file of
+# this role's are the machine's own, as a docker.io is, and are left as they
+# are and said, their repositories never written. The repository files are
+# taken aside for it and put back after, so verify.yml checks the state
+# converge left.
+- name: Run the role as a machine's profile runs it, over a Docker and a Node.js of the machine's own
+  hosts: all
+  become: true
+  vars:
+    dev_tools_side_effect_repositories:
+      - /etc/apt/sources.list.d/docker.sources
+      - /etc/apt/sources.list.d/nodesource.sources
+  tasks:
+    - name: Take this role's repository files aside
+      ansible.builtin.command:
+        argv: [mv, "{{ item }}", "{{ item }}.aside"]
+        creates: "{{ item }}.aside"
+      loop: "{{ dev_tools_side_effect_repositories }}"
+
+    - name: Run the role under the machine's profile
+      ansible.builtin.include_role:
+        name: dev_tools
+      vars:
+        dev_tools_keep_existing: true
+        dev_tools_docker_group: false
+        dev_tools_npm_global_packages: [cowsay]
+        dev_tools_install_rust: true
+        dev_tools_rust_components: [clippy, rustfmt, rust-src]
+
+    - name: Look for the repository files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ dev_tools_side_effect_repositories }}"
+      register: dev_tools_side_effect_written
+
+    - name: Assert both were left and said, and neither repository written
+      ansible.builtin.assert:
+        that:
+          - dev_tools_kept.msg is search('Docker and Node.js')
+          - dev_tools_side_effect_written.results | selectattr('stat.exists') | list == []
+        quiet: true
+
+    - name: Put this role's repository files back
+      ansible.builtin.command:
+        argv: [mv, "{{ item }}.aside", "{{ item }}"]
+        removes: "{{ item }}.aside"
+      loop: "{{ dev_tools_side_effect_repositories }}"
+
+# dev_tools_docker_group off, as the machines profile turns it: the role's own
+# Docker leaves dev out of the docker group, and with Docker off the role takes
+# out no one the owner put in. dev ends in the group, as converge left it.
+- name: Run the role with the docker group left to the owner
+  hosts: all
+  become: true
+  tasks:
+    - name: Take dev out of the docker group
+      ansible.builtin.command:
+        argv: [gpasswd, --delete, dev, docker]
+      changed_when: true
+
+    - name: Install Docker with the docker group left to the owner
+      ansible.builtin.include_role:
+        name: dev_tools
+        tasks_from: docker
+      vars:
+        dev_tools_docker_group: false
+
+    - name: Read dev's groups after the role's own Docker
+      ansible.builtin.command:
+        argv: [id, -Gn, dev]
+      changed_when: false
+      register: dev_tools_side_effect_installed
+
+    - name: Put dev in the docker group by hand, as a machine's owner would
+      ansible.builtin.command:
+        argv: [gpasswd, --add, dev, docker]
+      changed_when: true
+
+    - name: Run the role with Docker off, as a person's settings turn it off for a machine
+      ansible.builtin.include_role:
+        name: dev_tools
+      vars:
+        dev_tools_install_docker: false
+        dev_tools_keep_existing: true
+        dev_tools_docker_group: false
+        dev_tools_install_node: false
+        dev_tools_install_gh: false
+        dev_tools_install_uv: false
+        dev_tools_install_rust: false
+
+    - name: Read dev's groups after the run with Docker off
+      ansible.builtin.command:
+        argv: [id, -Gn, dev]
+      changed_when: false
+      register: dev_tools_side_effect_off
+
+    - name: Assert the role added dev to the group neither time, nor took them out
+      ansible.builtin.assert:
+        that:
+          - "'docker' not in dev_tools_side_effect_installed.stdout.split()"
+          - "'docker' in dev_tools_side_effect_off.stdout.split()"
+        quiet: true

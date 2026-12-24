@@ -131,6 +131,9 @@ MUST_BLOCK = [
     ".aw/state/jobs/0123456789abcdef/job.json",
     ".aw/state/locks/fleet.lock",
     "tests/unit/.aw/vault-key",
+    # The machines the owner lists by hand, each by its address: at any depth, and an editor's swap file beside it.
+    "lib/.aw/fleet/machines.yml",
+    ".aw/fleet/.machines.yml.swp",
     # The new engine's key and any age file, by name, wherever a fleet's home lies: an AGENT_WAREHOUSE_HOME inside a
     # project, or the installed program's data folder under a repository (review 325's M3).
     "vault-key",
@@ -198,6 +201,9 @@ MUST_ALLOW = [
     "tools/aw",
     "lib/claude_vm/fleet/paths.py",
     "tests/unit/test_aw_fleet_paths.py",
+    # The reader of the machines the owner lists, and its test: no .aw/ folder.
+    "lib/claude_vm/fleet/machines.py",
+    "tests/unit/test_aw_machines_file.py",
     # Near misses of .aw/: a pattern any broader blocks these.
     ".awx/README.md",
     "lib/claude_vm/fleet/notes.aw",

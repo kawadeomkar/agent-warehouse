@@ -37,7 +37,8 @@ whose write end its starter alone holds, so that it outlives the starter however
 registry. A read that no run starts, `aw install --newer`'s (cli/newer.py) or a host's of `aw status`
 (cli/status.py), is `start_read`'s: unmarked, in a session of its own, so that a question it asks at the terminal fails
 at once, its standard input /dev/null or a pipe's read end, its standard output and error each a pipe its caller reads,
-never a lock, and in no registry; its caller waits for it and ends its tree.
+never a lock, and in no registry; its caller waits for it and ends its tree. A page's opener that no run starts, an
+approval's at a controller's client (control/client/control.py), is `start_opener`'s, made as outlive's child is.
 Nothing here reads the process table, and nothing is written to a file.
 
 Standard library only; asyncio and subprocess are imported inside the functions that start a child.
@@ -494,6 +495,17 @@ def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subpr
     import subprocess
 
     _job_id(job)
+    process = _in_a_session(_argv(argv), env, subprocess.DEVNULL)
+    _OUTLIVING.append(process)
+    return process
+
+
+def start_opener(argv: Sequence[str], env: Mapping[str, str]) -> subprocess.Popen[bytes]:
+    """argv, a page's opener that no run starts (an approval's page at a controller's client), started as outlive's
+    child is: unmarked, in a session of its own, the signals at their defaults, its standard streams on /dev/null and
+    no other descriptor open, never a lock's; in no registry but outliving's. Nothing ends it."""
+    import subprocess
+
     process = _in_a_session(_argv(argv), env, subprocess.DEVNULL)
     _OUTLIVING.append(process)
     return process

@@ -1,7 +1,7 @@
 """The helper's verb `present`: layer 1's states read on a machine, as root, for guest/desired.py's table, changing
-nothing; asked {user, parts: {part: {paths, needs, packages, units, npm, account}}, due: {...} or None}, it prints one
-JSON document, {found: {part: ...}, due: [why layer 1 is due]}, or {error}. Python 3.10 and the standard library,
-with the probe's `run` (§16.10).
+nothing; asked {user, parts: {part: {paths, needs, packages, units, npm, account, accounts}}, due: {...} or None}, ~
+the account's home and ~name/ another's, it prints one JSON document, {found: {part: ...}, due: [why layer 1 is
+due]}, or {error}. Python 3.10 and the standard library, with the probe's `run` (§16.10).
 """
 
 from __future__ import annotations
@@ -59,6 +59,10 @@ def _home(user: str) -> str:
 def _expanded(pattern: str, home: str) -> str:
     if pattern == "~" or pattern.startswith("~/"):
         return (home + pattern[1:]) if home else ""
+    if pattern.startswith("~"):
+        name, slash, rest = pattern[1:].partition("/")
+        other = _home(name)
+        return (other + slash + rest) if other else ""
     return pattern
 
 
@@ -173,6 +177,8 @@ def part(asked: dict[str, Any], user: str, home: str) -> tuple[dict[str, Any], l
     if asked.get("account"):
         found["account"] = account(user)
         found["hostname"] = os.uname().nodename
+    if asked.get("accounts"):
+        found["accounts"] = {name: account(name) for name in asked["accounts"]}
     return found, due
 
 

@@ -2,7 +2,7 @@
 docs/architecture/engine/10-guest.md §16.10).
 
 - Its sources: each parses as Python 3.10 and imports nothing but the standard library and the script's own modules;
-  `sources()` reads the probe's three files from guest/helper/, whatever the working directory, and no function of
+  `sources()` reads the probe's five files from guest/helper/, whatever the working directory, and no function of
   lib/claude_vm/ names a module_utils folder (a scan, with its samples).
 - The script: one text under 200 KB, itself Python 3.10, behind its mark's line with its length. Run by `python3 -I -B
   -c <bootstrap>` against today's stand-in VMs (tests/unit/test_status_vms.py's), it prints the bootstrap's first line,
@@ -14,7 +14,9 @@ docs/architecture/engine/10-guest.md §16.10).
 - Its floor, Python 3.10 (the owner's answer to review 25): the script run on a Python 3.10 - this computer's
   python3.10, or `python:3.10-slim` under docker where it is pulled (a lane), the test skipped and saying so where
   neither is - which parses every carried file with its own parser and finds every import in its own standard library;
-  and ruff's rules that would write past 3.10 kept off the helper's folder.
+  and ruff's rules that would write past 3.10 kept off the helper's folder. bundle.FLOOR is that floor, refused below
+  by the script's first lines, before any source is compiled, in syntax the oldest parser ast holds takes: one
+  document of the version, exit status 3, and any Python from the floor up runs on (a stand-in sys, in-process).
 - The invariant with a test of its own: the rule aw status rests on holds over the whole bundle. At run time, the
   script started by a test-only bootstrap that first sets an audit hook (PEP 578) recording every program started,
   every file opened, every file-system write, every socket and every signal sent of the machine's Python: each program
@@ -33,10 +35,12 @@ import ast
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import os
 import pwd
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -47,11 +51,12 @@ from pathlib import Path
 import pytest
 import tomllib
 from aw_machine import filed, machine, ssh_stand_in, target, unbounded
-from harness import REPO, _json_lines
+from harness import REPO, _executable, _json_lines
 from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
 from claude_vm.fleet import paths
-from claude_vm.guest import bundle
+from claude_vm.guest import bundle, reader
+from claude_vm.guest.helper import keylines_read, marker_read
 from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 from claude_vm.status import reach
@@ -94,9 +99,16 @@ STARTERS = (
 # network. On a lane: docker pull python:3.10-slim.
 FLOOR = (3, 10)
 IMAGE = "python:3.10-slim"
+# The installed program run on the floor from its text on standard input, framed by its length, its entry after it.
+LOADED = (
+    "import sys; b = sys.stdin.buffer; n = int(b.readline()); "
+    "exec(compile(b.read(n), 'installed', 'exec'), {'__name__': '__main__'})"
+)
 VERBS_SAID = (
-    "the verbs are claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones,"
-    " export, git_checkouts_info, git_sync_apply, git_sync_info, present, probe"
+    "the verbs are base-read, claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, "
+    "clones, export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
+    "keylines-files, keylines-list, keylines-remove, marker-read, marker-remove, marker-write, present, probe, "
+    "signin-complete, signin-end, signin-start, signin-watch"
 )
 # ruff's rules that would write the helper's folder past FLOOR, which lib/**'s py313 would otherwise apply there.
 PAST_THE_FLOOR = {"UP017", "B905"}
@@ -377,7 +389,7 @@ def test_every_source_of_the_helper_is_python_3_10_and_imports_the_standard_libr
 def test_the_probe_s_sources_are_today_s_files_read_where_they_are_whatever_the_working_directory(
     tmp_path, monkeypatch
 ) -> None:
-    # The same three, in the same order, as today's bundler packs: reach.probe_script is held equal to this one.
+    # The same five, in the same order, as today's bundler packs: reach.probe_script is held equal to this one.
     assert bundle.PROBE == reach.SOURCES
     monkeypatch.chdir(tmp_path)
     packed = bundle.sources()
@@ -557,6 +569,60 @@ def test_a_verb_it_does_not_take_is_one_line_and_exit_2_with_nothing_run(entry, 
     assert (ran.returncode, ran.stdout, ran.stderr.decode()) == (2, STARTED, f"{said}\n")
 
 
+def test_the_installed_program_is_python_3_10_holds_every_verb_and_reads_its_entry_as_the_bootstrap_reads_a_script(
+    tmp_path,
+) -> None:
+    program = bundle.installed()
+    ast.parse(program, feature_version=FLOOR)
+    assert program.startswith(f"#!{bundle.PYTHON} -IB\n")
+    assert bundle.INSTALLED == "/usr/local/lib/agent-warehouse/helper"
+    for verb in bundle.VERBS:
+        for name, source in bundle.sources(verb).items():
+            assert json.dumps(json.dumps(source))[1:-1] in program, (verb, name)
+    path = tmp_path / "helper"
+    path.write_text(program)
+    # No verb on its command line; then one it does not take, after a password's line, as sudo -S leaves one.
+    alone = _ran([sys.executable, "-I", "-B", str(path)], bundle.entry([], {}))
+    assert (alone.returncode, alone.stdout) == (2, STARTED), alone
+    assert alone.stderr.decode() == "helper: no verb, or no whole entry on standard input\n"
+    ran = _ran(bundle.command(sys.executable, str(path), "nosuch"), "a password\n" + bundle.entry([], {}))
+    said = f'helper: no verb "nosuch": {VERBS_SAID}\n'
+    assert (ran.returncode, ran.stdout, ran.stderr.decode()) == (2, STARTED, said), ran
+
+
+def test_the_installed_program_reads_under_a_bound_and_a_limit(tmp_path) -> None:
+    """Card L14 (X23b): given the sudoers rule's words, the installed program's probe is the held one, which refuses an
+    input it does not take with nothing read; what comes before its mark past BEFORE_MOST is no entry, nor a frame past
+    ENTRY_MOST; and held open with nothing sent it ends at its limit (1 s here, INSTALLED_SECONDS's seam)."""
+    path = tmp_path / "helper"
+    path.write_text(bundle.installed(seconds=1))
+    program = [sys.executable, "-I", "-B", str(path), "probe"]
+    held = _ran([*program, "alice", "/home/alice/projects"], bundle.entry([], {"user": "root"}))
+    assert (held.returncode, held.stdout) == (2, STARTED), held
+    assert held.stderr.decode() == "helper: probe: refused: it takes no user\n"
+    long = _ran(program, "x" * bundle.BEFORE_MOST + "\n" + bundle.entry([], {}))
+    assert (long.returncode, long.stdout) == (2, STARTED), long
+    assert long.stderr.decode() == "helper: no verb, or no whole entry on standard input\n"
+    held_open = subprocess.Popen(program, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert held_open.wait(10) == -signal.SIGALRM
+    finally:
+        held_open.kill()
+        held_open.communicate()
+    # A fourth start, for ENTRY_MOST alone: a frame past it is refused at once, its input still open, never read to the
+    # limit's kill.
+    past = subprocess.Popen(program, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert past.stdin is not None
+        past.stdin.write(f"\n{bundle.MARK} {bundle.ENTRY_MOST + 1}\n".encode())
+        past.stdin.flush()
+        assert past.wait(10) == 2 and past.stderr is not None
+        assert past.stderr.read() == b"helper: no verb, or no whole entry on standard input\n"
+    finally:
+        past.kill()
+        past.communicate()
+
+
 @pytest.mark.parametrize(
     ("entry", "asked"),
     [
@@ -670,6 +736,84 @@ def test_the_helper_runs_on_python_3_10(tmp_path) -> None:
     refused = _ran(on_floor, bundle.script(["nosuch"], {}).encode() + b"\nnever said = (\n", env)
     assert (refused.returncode, refused.stdout) == (2, STARTED)
     assert refused.stderr.decode() == f'helper: no verb "nosuch": {VERBS_SAID}\n'
+
+
+def test_the_held_probe_runs_on_python_3_10(tmp_path) -> None:
+    """Card L14: helper/held.py, which bundle.sources leaves out, run on the floor both ways a reader's key runs it:
+    the pinned script through an adopted machine's gate, and the installed program given the sudoers rule's words, its
+    text sent ahead of its entry (LOADED), since no file reaches the floor's container and it is past an argument's
+    length. Each takes one input whole and refuses one with nothing read: four starts, since a name past 3.10 in
+    held.py's read, its refusal, the gate's frame or the installed program's held road each fails only its own."""
+    floor, env = _floor_python(tmp_path / "empty")
+    account = "nobody" if env is None else pwd.getpwuid(os.getuid()).pw_name
+    words = [account, "/nonexistent/projects"]
+    gate = [*floor, "-I", "-B", "-c", reader.code([bundle.pinned_digest()]), *words]
+    program = [*floor, "-I", "-B", "-c", LOADED, "probe", *words]
+    text = bundle.installed().encode()
+    installed = f"{len(text)}\n".encode() + text
+    taken = {"upgrades": False, "timeout": 1}
+    for argv, ahead, first in ((gate, b"", []), (program, installed, [{"helper": "started"}])):
+        take, refuse = (reader.sent(asked, gate=argv is gate).encode() for asked in (taken, {"user": "root"}))
+        ran = _ran(argv, ahead + take, env)
+        assert ran.returncode == 0, ran.stderr.decode()[-3000:]
+        lines = [json.loads(line) for line in ran.stdout.decode().splitlines()]
+        assert lines[: len(first) + 1] == [*first, {"started": True}] and set(lines[-1]) == {"user", "root"}, lines
+        refused = _ran(argv, ahead + refuse, env)
+        assert (refused.returncode, refused.stderr.decode()) == (2, "helper: probe: refused: it takes no user\n")
+
+
+# The oldest Python ast.parse's feature_version holds: the script's own lines, read before any source is compiled, parse
+# there, and hold no f-string, which no version gate of the parser refuses.
+OLDEST = (3, 7)
+
+
+def test_the_floor_is_the_python_the_helper_runs_on_and_refused_before_any_source_is_compiled() -> None:
+    assert bundle.FLOOR == FLOOR and bundle.VERSION_PARTS == 3
+    for text in (bundle.script(["claude_sessions_info"], {}), bundle.installed()):
+        assert text.index(bundle.FLOOR_REFUSAL) < text.index("def _module("), text[:2000]
+        tree = ast.parse(text, feature_version=OLDEST)
+        assert not [node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)]
+    assert bundle.script(["probe"], {}).split("\n", 3)[3].startswith(bundle.FLOOR_REFUSAL)
+
+
+# The first Python with -I and re.fullmatch, which the bootstrap and the installed program read with.
+FIRST_READ = (3, 4)
+
+
+def test_what_runs_before_the_refusal_is_read_by_every_python_from_3_4() -> None:
+    # Review 337, Later 4: a match indexed (3.6), an f-string (3.6) or json.loads of bytes (3.6) before the refusal
+    # would end a 3.4 or 3.5 in a TypeError, never the floor's sentence.
+    for text in (bundle.BOOTSTRAP, bundle.INSTALLED_RUN, bundle.FLOOR_REFUSAL):
+        tree = ast.parse(text, feature_version=FIRST_READ)
+        assert not [node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)], text
+        assert not [
+            node for node in ast.walk(tree) if isinstance(node, ast.Subscript) and _dotted(node.value) == "m"
+        ], text
+        loads = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _dotted(node.func) == "json.loads"]
+        assert not [node for node in loads if _dotted(node.args[0]) == "s"], text
+
+
+@pytest.mark.parametrize(
+    ("version", "said"),
+    [
+        ((3, 9, 6, "final", 0), '{"python": [3, 9, 6]}\n'),
+        ((3, 0, 0, "final", 0), '{"python": [3, 0, 0]}\n'),
+        ((3, 9, 99, "final", 0), '{"python": [3, 9, 99]}\n'),
+        ((3, 10, 0, "alpha", 1), ""),
+        ((3, 14, 2, "final", 0), ""),
+        ((4, 0, 0, "final", 0), ""),
+    ],
+)
+def test_a_python_below_the_floor_is_one_document_of_its_version_and_exit_3_and_any_other_runs_on(version, said):
+    # The refusal's own seam: it reads the sys and json its script imported, here a stand-in sys of that version.
+    machine = types.SimpleNamespace(version_info=version, stdout=io.StringIO(), exit=sys.exit)
+    if not said:
+        exec(bundle.FLOOR_REFUSAL, {"sys": machine, "json": json})
+        assert machine.stdout.getvalue() == ""
+        return
+    with pytest.raises(SystemExit) as ended:
+        exec(bundle.FLOOR_REFUSAL, {"sys": machine, "json": json})
+    assert (ended.value.code, machine.stdout.getvalue()) == (bundle.BELOW, said)
 
 
 def test_ruff_keeps_the_rules_that_write_past_the_floor_off_the_helper_s_folder() -> None:
@@ -807,7 +951,113 @@ def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base6
         (tmp_path / ".ssh").mkdir()
         (tmp_path / ".ssh" / "authorized_keys").write_text(held, encoding="utf-8")
     found = _carried_probe().authorized({"listed": listed}, str(tmp_path))
-    assert found == {"missing": [_fingerprint(one) for one in missing]}
+    assert found["missing"] == [_fingerprint(one) for one in missing]
+
+
+def test_the_keys_read_names_each_unlisted_key_line_once_and_counts_those_past_its_most(tmp_path) -> None:
+    """Card J19, review 497's L4: each key line of the two default files whose key no list names, once a file and
+    fingerprint, the first UNLISTED_MOST by name and how many more; a listed key's lines none of them. Card J19a: with
+    no word of sshd's, the two default files, said (defaults); with sshd's words, those files alone."""
+    probe = _carried_probe()
+    lines = [_ed25519(fill) for fill in range(probe.UNLISTED_MOST + 3)]
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "authorized_keys").write_text("".join(f"{line}\n{line} again\n" for line in lines))
+    (tmp_path / ".ssh" / "authorized_keys2").write_text(f"{lines[0]}\n")
+    (tmp_path / ".ssh" / "third").write_text(f"{lines[2]}\n")
+    found = probe.authorized({"listed": [lines[1]]}, str(tmp_path))
+    named = [{"file": ".ssh/authorized_keys", "fingerprint": _fingerprint(line)} for line in lines if line != lines[1]]
+    named.append({"file": ".ssh/authorized_keys2", "fingerprint": _fingerprint(lines[0])})
+    most = {"missing": [], "unlisted": named[: probe.UNLISTED_MOST], "unlisted_more": 3}
+    assert found == {**most, "defaults": True}, found
+    told = {"files": [".ssh/authorized_keys2", "%h/.ssh/third"]}
+    found = probe.authorized({"listed": [lines[1]], "sshd": told}, str(tmp_path))
+    third = [{"file": ".ssh/authorized_keys2", "fingerprint": _fingerprint(lines[0])}]
+    third.append({"file": "%h/.ssh/third", "fingerprint": _fingerprint(lines[2])})
+    assert found == {"missing": [], "unlisted": third}, found
+    stopped = {"files": [".ssh/authorized_keys2"], "defaults": True, "sshd_said": "'Match LocalPort' in configuration"}
+    found = probe.authorized({"listed": [lines[1]], "sshd": stopped}, str(tmp_path))
+    assert found == {"missing": [], "unlisted": third[:1], "defaults": True, "sshd_said": stopped["sshd_said"]}, found
+
+
+def test_the_key_files_are_sshd_s_words_for_the_account_or_the_two_default_files_said(tmp_path, monkeypatch) -> None:
+    """Card J19a: the probe asks sshd -T which files it reads for the account's sessions from the loopback; where sshd
+    did not answer, the two default files, defaults true, and where root asked (review 508's M1), why in whole words,
+    since sshd tells root alone: sshd's last line, its reason after any warning (review 514's L2 and L5). What sshd
+    said is read by keylines_read's said_files, the keylines-files verb's own reading."""
+    probe = _carried_probe()
+    defaults = {"files": [".ssh/authorized_keys", ".ssh/authorized_keys2"], "defaults": True}
+    for text, files in (
+        ("Port 22\nAuthorizedKeysFile .ssh/a %h/b\n", {"files": [".ssh/a", "%h/b"]}),
+        ("authorizedkeysfile none\nauthorizedkeyscommand /bin/keys\n", {"files": [], "command": True}),
+        ("port 22\n", {"error": "sshd"}),
+    ):
+        assert keylines_read.said_files(text) == files, text
+    log, said = tmp_path / "args", tmp_path / "said"
+    said.write_text("port 22\nauthorizedkeysfile .ssh/authorized_keys %h/.ssh/third\nauthorizedkeyscommand none\n")
+    stopped = "'Match LocalPort' in configuration but 'lport' not in connection test specification."
+    warned = "/etc/ssh/sshd_config line 1: Deprecated option UsePrivilegeSeparation"
+    (tmp_path / "stopped").write_text(f"{warned}\n{stopped}\n\n")
+    for answer, files in (
+        (f"cat '{said}'", {"files": [".ssh/authorized_keys", "%h/.ssh/third"]}),
+        (f"cat '{tmp_path / 'stopped'}' >&2; exit 255", {**defaults, "sshd_said": f"sshd -T said: {stopped}"}),
+    ):
+        probe.SSHD = str(_executable(tmp_path / "sshd", f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}'\n{answer}\n"))
+        assert probe.key_files("dev", True) == files, answer
+        assert log.read_text().splitlines() == ["-T", "-C", "user=dev,host=127.0.0.1,addr=127.0.0.1"]
+    # Not root, sshd's refusal is the one it gives anyone else, said by the line's reason alone.
+    assert probe.key_files("dev", False) == defaults
+    probe.SSHD = str(tmp_path / "gone")
+    assert probe.key_files("dev", False) == defaults
+    assert probe.key_files("dev", True) == {**defaults, "sshd_said": f"there is no {tmp_path / 'gone'}"}
+    for rc, stdout, why in (
+        (0, "port 22", "sshd -T named no file"),
+        (-1, "", "sshd -T took longer than 4 s"),
+        (1, "", "sshd -T ended with exit 1 and said nothing"),
+    ):
+        monkeypatch.setattr(
+            probe, "run", lambda argv, rc=rc, stdout=stdout, **_: {"rc": rc, "stdout": stdout, "stderr": ""}
+        )
+        assert probe.key_files("dev", True) == {**defaults, "sshd_said": why}, why
+
+
+def test_the_probe_as_root_asks_sshd_in_the_parent_before_the_fork_for_the_vm_user_s_account(monkeypatch) -> None:
+    """Card J19a, review 508's H1: sshd tells root alone, so the probe's root parent asks sshd -T which files sshd
+    reads for the VM user's account, before it forks the child that becomes the account, and hands the child sshd's
+    words. Root here, in-process: euid 0, a made-up account, sshd, the fork, the child and its end stood in for (review
+    514's L1). Where root's sshd -T fails, the child is handed why, as root's (review 514's M1)."""
+    probe = _carried_probe()
+    entry = pwd.struct_passwd(("made-up", "x", 54321, 54321, "", "/nonexistent", "/bin/sh"))
+    done: list[object] = []
+    stopped = "'Match LocalPort' in configuration but 'lport' not in connection test specification."
+
+    class Ended(Exception):
+        pass
+
+    def child(given: pwd.struct_passwd, write_end: int, asked: dict) -> None:
+        os.close(write_end)
+        done.append(("child", given, asked["keys"]["sshd"]))
+
+    def ended(status: int) -> None:
+        done.append(("ended", status))
+        raise Ended
+
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(pwd, "getpwnam", lambda name: entry if name == "made-up" else pytest.fail(name))
+    monkeypatch.setattr(os, "fork", lambda: done.append("fork") or 0)
+    monkeypatch.setattr(os, "_exit", ended)
+    monkeypatch.setattr(probe, "_as_the_user", child)
+    sshd = [probe.SSHD, "-T", "-C", "user=made-up,host=127.0.0.1,addr=127.0.0.1"]
+    defaults = {"files": [".ssh/authorized_keys", ".ssh/authorized_keys2"], "defaults": True}
+    for answer, handed in (
+        ({"rc": 0, "stdout": "authorizedkeysfile .ssh/authorized_keys %h/.ssh/third", "stderr": ""}, None),
+        ({"rc": 255, "stdout": "", "stderr": stopped}, {**defaults, "sshd_said": f"sshd -T said: {stopped}"}),
+    ):
+        done.clear()
+        monkeypatch.setattr(probe, "run", lambda argv, answer=answer, **_: done.append(argv) or answer)
+        with pytest.raises(Ended):
+            probe.probe({"user": "made-up", "limit": 25, "keys": {"listed": []}})
+        handed = handed or {"files": [".ssh/authorized_keys", "%h/.ssh/third"]}
+        assert done == [sshd, "fork", ("child", entry, handed), ("ended", 0)], done
 
 
 def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:
@@ -977,6 +1227,7 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
     assert set(built) == {
         "[APT_GET, '-s', '-q', '-o', 'Debug::NoLocking=1', 'dist-upgrade']",
         "['systemctl', 'show', name, '-p', ','.join(UNIT_KEYS)]",
+        "[SSHD, '-T', '-C', spec_for(account, None)]",
         "args",
         "argv",
     }, built
@@ -1001,10 +1252,26 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
     assert _starts(bundle.script(["probe"], {})) == []
 
 
+# The flags each carried file's os.open is given, by the module: the key lines' and the marker's readers', none of
+# them a writer's.
+OS_OPENS = {
+    "ansible.module_utils.keylines_read": ("READING", "OPENING"),
+    "ansible.module_utils.marker_read": ("READING",),
+}
+
+
 def test_each_carried_file_opens_every_file_to_read() -> None:
+    for half in (keylines_read, marker_read):
+        named = OS_OPENS[f"ansible.module_utils.{half.__name__.rpartition('.')[2]}"]
+        assert not any(getattr(half, name) & WRITE_FLAGS for name in named)
     for module, source in _carried(bundle.script(["probe"], {})).items():
         for node in _calls(source, "open"):
             if getattr(node.func, "attr", "") == "fdopen":
+                continue
+            if _dotted(node.func) == "os.open":
+                # §16.10
+                flags = node.args[1] if len(node.args) > 1 else None
+                assert isinstance(flags, ast.Name) and flags.id in OS_OPENS.get(module, ()), (module, ast.unparse(node))
                 continue
             assert _dotted(node.func) == "open", (module, ast.unparse(node))
             modes = [arg.value for arg in node.args[1:2] if isinstance(arg, ast.Constant)] + [
