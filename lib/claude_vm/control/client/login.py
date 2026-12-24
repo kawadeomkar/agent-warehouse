@@ -34,6 +34,7 @@ JOB: Final = "job_id"
 ID: Final = "id"
 JOB_ID: Final = re.compile(patterns.PATTERNS[JOB].text)
 NOT_WAITING: Final = methods.NOT_WAITING_SIGNIN
+UNKNOWN: Final = "signin.unknown"
 READ: Final = methods.READ_SIGNIN
 FORM: Final = f"{methods.COMPLETE_SIGNIN}.{CODE}:value"
 MOVING: Final = frozenset({"starting", "completing"})
@@ -87,6 +88,10 @@ LOST: Final = (
 )
 ENDED: Final = "{name}: the Claude sign-in ended {state} before a code was given. {line} signs it in later."
 EXPIRED: Final = "{name}: the Claude sign-in expired before a code was given. {line} signs it in later."
+UNREAD: Final = (
+    "{name}: its Claude sign-in could not be read on the controller ({why}), so its code is still waited for here until"
+    " the attempt is read ended or its deadline has passed."
+)
 MOVED: Final = (
     "{name}: the controller still shows its Claude sign-in {state}, so it is cancelled. {line} signs it in later."
 )
@@ -281,6 +286,11 @@ class _Queue:
         except KeyboardInterrupt:
             print(NOT_BEGUN.format(names=", ".join(names)), file=self.err)
             return EXITS["cancelled"]
+        except _Unreached as gone:
+            print(remote._unreached(self.controller, gone.lost), file=self.err)
+            line = printer.line(LOGIN, {NAMES: list(names)}, refused=False, host_flag="")
+            print(banner([line], live.NEXT_STEPS), file=self.out, end="")
+            return EXITS["refused"]
         for index, name in enumerate(names):
             try:
                 failed = not self._both(name) or failed
@@ -318,13 +328,14 @@ class _Queue:
 
     def _used(self) -> tuple[str, ...]:
         """Claude's sign-in, then Tailscale's where the fleet's vpn is tailscale and GitHub's where its github_auth is
-        on, each as the controller's jobs read it (its settings' FLEET); all three where it gives none."""
+        on, each as the controller's jobs read it (its settings' FLEET); all three where it gives none or refuses;
+        _Unreached where no connection opened."""
         from claude_vm.fleet import registry
 
         every = (claude.MATTER, TAILSCALE, GITHUB)
         try:
             answer = self._call(SETTINGS, {FLEET: True})
-        except (_Unreached, transport.Answered, transport.Lost, transport.Skewed):
+        except (transport.Answered, transport.Lost, transport.Skewed):
             return every
         fleet = answer.get(FLEET) if isinstance(answer, Mapping) else None
         if not isinstance(fleet, Mapping):
@@ -573,19 +584,19 @@ class _Queue:
             print(printer.said(HELD_HERE, {"name": name, "port": port}), file=self.out)
             return None
         wait = _wait()
-        try:
+
+        def said() -> None:
             print(claude.COMES_BACK.format(name=name, page=plain_text(full), opens="", wait=wait), file=self.out)
             if self.typing is not None:
-                print(INSTEAD.format(name=name), file=self.out)
-            with _quiet(self.typing):
+                print(INSTEAD.format(name=name), file=self.out, flush=True)
+
+        try:
+            with _quiet(self.typing, said, lambda: print(INSTEAD.format(name=name), file=self.out, flush=True)):
                 came = _awaited(servers, time.monotonic() + RETURN_SECONDS, self.typing)
+                typed = _typed_now(self.typing) if came == TYPED else None
         finally:
             _closed(servers)
         if came == TYPED:
-            try:
-                typed = _line(self.typing, 0.0) if self.typing is not None else None
-            except UnicodeDecodeError:
-                typed = None
             return pasted(Secret(typed)) if typed else None
         if came and keeper.callback(signin, Secret(f"http://localhost:{port}{came}")) is not None:
             return Secret(f"http://localhost:{port}{came}")
@@ -624,34 +635,57 @@ class _Queue:
         """The code typed hidden after CODE_PROMPT, None for none; at a terminal (typing) waited for only while a read
         of the attempt, each POLL and once its expires_at has passed, says it waits, else _Over with that read."""
         try:
-            typed = self.read(CODE_PROMPT) if self.typing is None else self._typed(attempt, expires)
+            typed = self.read(CODE_PROMPT) if self.typing is None else self._typed(name, attempt, expires)
         except UnicodeDecodeError:
             typed = None
         except KeyboardInterrupt:
             self._stop(name, attempt, line)
         return None if typed is None else pasted(Secret(typed))
 
-    def _typed(self, attempt: str, expires: object) -> str:
+    def _typed(self, name: str, attempt: str, expires: object) -> str:
         from claude_vm.fleet import editor
 
-        print(CODE_PROMPT, end="", file=self.err, flush=True)
-        try:
-            with editor.quit_as_ctrl_c(), _quiet(self.typing):
-                return self._waited(attempt, expires)
-        finally:
-            print(file=self.err, flush=True)
+        with editor.quit_as_ctrl_c(), _quiet(self.typing, self._prompted, self._prompted, self._ended_line):
+            return self._waited(name, attempt, expires)
 
-    def _waited(self, attempt: str, expires: object) -> str:
-        """The line typed at the terminal, the attempt read each time none came within _step: _Over where it no longer
-        waits. A loop of its own, out of _typed's with (tests/unit/test_aw_back_edges.py)."""
+    def _prompted(self) -> None:
+        print(CODE_PROMPT, end="", file=self.err, flush=True)
+
+    def _ended_line(self) -> None:
+        print(file=self.err, flush=True)
+
+    def _waited(self, name: str, attempt: str, expires: object) -> str:
+        """The line typed at the terminal, the attempt polled each time none came within _step (_polled). A loop of its
+        own, out of _typed's with (tests/unit/test_aw_back_edges.py)."""
         assert self.typing is not None
+        unread: list[str] = []
         while True:
             typed = _line(self.typing, _step(expires))
             if typed is not None:
                 return typed
-            found = self._read(attempt)
-            if found.get("state") != "waiting":
-                raise _Over(found)
+            self._polled(name, attempt, expires, unread)
+
+    def _polled(self, name: str, attempt: str, expires: object, unread: list[str]) -> None:
+        """The attempt read once while its code is waited for: _Over where it no longer waits or moves; a read that
+        fails said once (unread keeps it) and waited past, but once expires (its expires_at) and GRACE have passed,
+        _Over as expired; an attempt the controller does not know (UNKNOWN) raised as its refusal."""
+        try:
+            found = self._call(READ, {ATTEMPT: attempt})
+        except (transport.Answered, transport.Lost, transport.Skewed) as error:
+            if isinstance(error, transport.Answered) and error.code == UNKNOWN:
+                raise
+            if type(expires) is int and time.time() >= expires + GRACE:
+                raise _Over({"state": "expired"}) from None
+            if not unread:
+                unread.append(_why(error))
+                print(file=self.err)
+                print(printer.said(UNREAD, {"name": name, "why": unread[0]}), file=self.err)
+                self._prompted()
+            return
+        if not isinstance(found, Mapping):
+            raise transport.Lost("the controller answered the attempt's read with no attempt")
+        if found.get("state") not in MOVING | {"waiting"}:
+            raise _Over(found)
 
     def _stop(self, name: str, attempt: str, line: str) -> NoReturn:
         """A Ctrl-C at name: its attempt cancelled, what that came to said, its line kept but where it signed in
@@ -846,23 +880,51 @@ def _erred(signin: claude.Signin, path: str) -> str:
     return one_line(plain_text(f"{error}: {described}" if described else error), 200)
 
 
-def _quiet(typing: int | None) -> contextlib.AbstractContextManager[None]:
-    """The terminal typing is, where it is one, with its echo off while the browser is awaited, so that a code pasted
-    meanwhile is not shown."""
-    return _unechoed(typing) if typing is not None and os.isatty(typing) else contextlib.nullcontext()
+def _typed_now(typing: int | None) -> str | None:
+    """The line waiting at the terminal typing, read at once (_line); None where there is none or it is not text."""
+    try:
+        return _line(typing, 0.0) if typing is not None else None
+    except UnicodeDecodeError:
+        return None
 
 
 @contextlib.contextmanager
-def _unechoed(typing: int) -> Generator[None]:
+def _quiet(
+    typing: int | None,
+    said: Callable[[], None],
+    again: Callable[[], None] | None = None,
+    done: Callable[[], None] | None = None,
+) -> Generator[None]:
+    """said, then what is inside, with the terminal typing, where it is one, in cooked mode with its echo off, set and
+    put back as found by TCSAFLUSH's changes (tui/live_region.py's change and put_back, as runs/ask.py's hidden
+    answer): the keys typed before are flushed, what is left unread is discarded; again once its mode is back after a
+    Ctrl-Z, done at its end."""
     import termios
 
-    kept = termios.tcgetattr(typing)
-    quiet = [*kept[:3], kept[3] & ~termios.ECHO, *kept[4:]]
-    termios.tcsetattr(typing, termios.TCSANOW, quiet)
+    from claude_vm.tui import live_region
+
+    if typing is None or not os.isatty(typing):
+        said()
+        try:
+            yield
+        finally:
+            if done is not None:
+                done()
+        return
+    found = termios.tcgetattr(typing)
+    mode = list(found)
+    mode[3] = (found[3] | termios.ICANON | termios.ISIG) & ~(termios.ECHO | termios.ECHONL)
+    live_region.change(typing, termios.TCSAFLUSH, mode, wait=True, back=again)
     try:
+        said()
         yield
     finally:
-        termios.tcsetattr(typing, termios.TCSANOW, kept)
+        with live_region.uninterrupted():
+            try:
+                if done is not None:
+                    done()
+            finally:
+                live_region.put_back(typing, termios.TCSAFLUSH, found)
 
 
 def _listened(port: int, ours: Callable[[str], object]) -> list[Any]:

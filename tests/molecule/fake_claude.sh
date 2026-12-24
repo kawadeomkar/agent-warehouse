@@ -6,13 +6,14 @@
 #
 #   auth status     the JSON `claude auth status` prints: signed in through
 #                   claude.ai once .credentials.json exists, signed out before
-#   auth login      what Claude Code 2.1.296 does with no terminal: prints the
-#                   sign-in page on a line of its own, as Claude Code does (the
+#   auth login      what Claude Code does with no terminal: prints the
+#                   sign-in page on a line of its own, as 2.1.333 does (the
 #                   keeper reads it so: experiment X26), and its prompt, then
-#                   reads lines from stdin. A
-#                   line without "#" prints "Invalid code" and it reads again;
-#                   with fake-reject present it prints "Login failed" and exits
-#                   1; otherwise it writes .credentials.json, prints "Login
+#                   reads lines from stdin; its words are still 2.1.296's, and
+#                   its short page still carries a state, which 2.1.333's does
+#                   not. A line without "#" prints "Invalid code" and it reads
+#                   again; with fake-reject present it prints "Login failed" and
+#                   exits 1; otherwise it writes .credentials.json, prints "Login
 #                   successful." and exits 0. A TERM is logged as "TERM".
 #                   Three files stand in for what else claude can do, each
 #                   printed as it is, escape sequences included:

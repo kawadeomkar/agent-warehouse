@@ -992,5 +992,126 @@ def test_the_paste_waits_a_poll_at_a_time_and_reads_its_attempt_just_after_its_e
     assert {expires: login._step(expires) for expires in rows} == rows
 
 
+class _Typing(Controller):
+    """The controller stood in, the code typed at the terminal (typed, a pipe's end) once the at-th read of the attempt
+    is answered."""
+
+    def __init__(self, answers: Mapping[str, list[object]], typed: int, at: int) -> None:
+        super().__init__(answers)
+        self.typed, self.at = typed, at
+
+    def answer(self, ident: int) -> object:
+        got = super().answer(ident)
+        if self.calls[ident - 1][0] == names.READ_SIGNIN and self.methods().count(names.READ_SIGNIN) == self.at:
+            os.write(self.typed, f"{CODE}\n".encode())
+        return got
+
+
+@pytest.mark.parametrize("case", ["lost reads among the polls", "a lost read past its expiry", "a completing read"])
+def test_a_poll_that_fails_or_reads_completing_is_waited_past_and_only_its_expiry_ends_the_unread_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Review 736's M1 and L1: a read of the attempt that fails while its code is waited for (a lost connection, a
+    skew) is said once and waited past, nothing cancelled, the code then taken; once its expires_at and GRACE have
+    passed, one that fails ends the prompt said expired, nothing cancelled; a read of completing (its code given on the
+    controller's page, refused there) is waited past, never said moved or cancelled."""
+    now = int(time.time())
+    waiting = _attempt("alpha", "waiting", expires_at=now - 5 if case == "a lost read past its expiry" else now + 3600)
+    lost = transport.Lost("a moment's loss")
+    polls: list[object] = {
+        "lost reads among the polls": [lost, transport.Skewed("another schema"), waiting],
+        "a lost read past its expiry": [lost],
+        "a completing read": [_attempt("alpha", "completing"), _attempt("alpha", "waiting", again=True)],
+    }[case]
+    typing, typed = os.pipe()
+    reads = [waiting, *polls, _attempt("alpha", "signed_in")]
+    answers = {START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], names.READ_SIGNIN: reads}
+    controller = _Typing(answers, typed, len(polls) + 1)
+    monkeypatch.setattr(ask, "terminal", lambda: typing)
+    monkeypatch.setattr(login, "POLL", 0.01)
+    try:
+        got, out, err, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [])
+    finally:
+        os.close(typing)
+        os.close(typed)
+    line = "aw login alpha --only claude"
+    assert CANCEL not in controller.methods() and prompts == [] and "moment" not in out
+    if case == "a lost read past its expiry":
+        assert (got, controller.methods()) == (EXITS["failed"], [START, names.READ_SIGNIN, names.READ_SIGNIN])
+        assert err == f"{login.CODE_PROMPT}\n" + printer.said(login.EXPIRED, {"name": "alpha", "line": line}) + "\n"
+        return
+    signed = [START, *[names.READ_SIGNIN] * (len(polls) + 1), COMPLETE, names.READ_SIGNIN]
+    assert (got, controller.methods()) == (EXITS["done"], signed) and claude.SIGNED.format(name="alpha") in out
+    unread = printer.said(login.UNREAD, {"name": "alpha", "why": "a moment's loss"})
+    said = f"\n{unread}\n{login.CODE_PROMPT}" if case == "lost reads among the polls" else ""
+    assert err == f"{login.CODE_PROMPT}{said}\n"
+
+
+class _Said(io.StringIO):
+    """What the run says, given typed at a terminal's master once words are said: by then its mode is set."""
+
+    def __init__(self, master: int, words: str, given: bytes) -> None:
+        super().__init__()
+        self.master, self.words, self.given = master, words, given
+
+    def write(self, text: str) -> int:
+        if self.given and self.words in text:
+            given, self.given = self.given, b""
+            os.write(self.master, given)
+        return super().write(text)
+
+
+@pytest.mark.parametrize("case", ["the paste's prompt", "the browser's wait"])
+def test_an_enter_typed_before_a_hidden_wait_answers_nothing_and_a_second_line_pasted_in_it_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Review 736's M2: the paste's prompt, as the browser's wait, sets its mode and puts it back by TCSAFLUSH's
+    changes (8-runs.md's rule for a hidden answer): an Enter typed before it, at a pseudo-terminal of the test's own,
+    is flushed, never a blank code that skips the VM or ends the wait; the line after the code pasted is discarded,
+    never left for the shell. The pseudo-terminal echoes nothing, so its master holds no output at a change."""
+    import pty
+    import select
+    import termios
+
+    master, slave = pty.openpty()
+    found = termios.tcgetattr(slave)
+    termios.tcsetattr(slave, termios.TCSANOW, [*found[:3], found[3] & ~termios.ECHO, *found[4:]])
+    os.write(master, b"\n")
+    browser = case == "the browser's wait"
+    first = _whole(_free()) if browser else _attempt("alpha", "waiting")
+    reads = [first, _attempt("alpha", "signed_in")]
+    controller = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    given = f"{CODE}\nsecond line\n".encode()
+    out = _Said(master, login.INSTEAD.format(name="alpha"), given if browser else b"")
+    err = _Said(master, login.CODE_PROMPT, b"" if browser else given)
+    monkeypatch.setattr(ask, "terminal", lambda: slave)
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.setattr(login, "RETURN_SECONDS", 5)
+    where = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
+    left: list[int] = [slave]
+    try:
+        assert select.select([slave], [], [], 5)[0]
+        asked = {"connect": controller.connect, "out": out, "err": err, "answers": True, "browse": lambda page: False}
+        got = login.asked(where, tmp_path, {"names": ["alpha"], "sign_in": "claude"}, **asked)
+        left = select.select([slave], [], [], 0)[0]
+    finally:
+        os.close(master)
+        os.close(slave)
+    sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
+    signed = [START, "signin.read", COMPLETE, "signin.read"]
+    assert (got, sent, left, controller.methods()) == (EXITS["done"], [CODE], [], signed)
+    pasting = claude.PASTE.format(name="alpha", page=PAGE, opens="") in out.getvalue()
+    assert (pasting, err.getvalue()) == ((False, "") if browser else (True, f"{login.CODE_PROMPT}\n"))
+
+
+def test_a_login_with_no_only_at_an_unreachable_controller_connects_once_and_says_so_once(tmp_path: Path) -> None:
+    """Review 736's L2: with no --only, a controller that cannot be reached when the fleet's settings are asked is said
+    once, after one connection, the run refused and its whole line left; no start is tried."""
+    down = Controller({}, unopened=(1, 2, 3))
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"]}, down)
+    assert (got, down.opened, down.calls, err.count(CONTROLLER)) == (EXITS["refused"], 1, [], 1)
+    assert out.rstrip().endswith("aw login alpha beta")
+
+
 def _unused(*_: object) -> Callable[[], None]:
     raise AssertionError("nothing is connected before the login's own module")

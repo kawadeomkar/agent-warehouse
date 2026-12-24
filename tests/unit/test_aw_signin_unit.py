@@ -504,13 +504,15 @@ def test_a_sign_in_asked_again_over_a_waiting_unit_whose_job_has_ended_ends_that
     ]
 
 
-@pytest.mark.parametrize("answered", [True, False], ids=["answered", "its-asker-gone"])
+@pytest.mark.parametrize("case", ["answered", "its-asker-gone", "its-record-unwritten"])
 def test_a_start_whose_answer_cannot_be_given_stops_the_unit_it_started(
-    tmp_path: Path, monkeypatch, capsys, answered: bool
+    tmp_path: Path, monkeypatch, capsys, case: str
 ) -> None:
     """Card L92 (X5's 5b): a start whose job has gone while claude came up (the pipe of its answer closed) stops the
     unit it has just started, which nothing else would end before its RuntimeMaxSec, and fails; one answered leaves the
-    unit waiting."""
+    unit waiting. Review 736's L5: so does any failure after the unit's start, its record's write among them, the
+    failure raised."""
+    answered = case != "its-asker-gone"
     ran: list[list[str]] = []
     monkeypatch.setattr(helper, "UNITS", str(tmp_path))
     folder = Path(helper._folder(IDENT))
@@ -521,19 +523,28 @@ def test_a_start_whose_answer_cannot_be_given_stops_the_unit_it_started(
     monkeypatch.setattr(helper, "_show", lambda name: seen)
     monkeypatch.setattr(helper, "_run", lambda argv, seconds=0: ran.append(argv) or (0, "", ""))
     monkeypatch.setattr(helper, "_made", lambda path, gid, mode, text: Path(path).write_text(text or ""))
+    if case == "its-record-unwritten":
+        monkeypatch.setattr(helper, "_made", lambda path, gid, mode, text: Path(tmp_path / "gone" / "x").write_text(""))
     reader, writer = os.pipe()
     answer = os.fdopen(writer, "w")
     if not answered:
         os.close(reader)
         monkeypatch.setattr(helper.sys, "stdout", answer)
     kept = {"run": {}, "account": "dev", "started": BEGAN, "deadline": BEGAN + 60}
+    status: object = None
     try:
         status = helper._unit_shown(IDENT, 1.0, 1.0, kept, [])
+    except FileNotFoundError:
+        status = "raised"
     finally:
         answer.close()
         if answered:
             os.close(reader)
     unit = helper._unit(IDENT)
+    if case == "its-record-unwritten":
+        assert status == "raised" and capsys.readouterr().out == ""
+        assert ran == [[helper.SYSTEMCTL, "stop", unit], [helper.SYSTEMCTL, "reset-failed", unit]]
+        return
     if answered:
         assert (status, ran) == (helper.DONE, []) and '"ended": false' in capsys.readouterr().out
         return
