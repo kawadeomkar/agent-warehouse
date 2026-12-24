@@ -375,7 +375,10 @@ Its `controllers` (`Controller`, card J13a) are each controller the record has n
 key of the key line L20b's hand-over writes for it (its type and base64 alone) and its state, `active` or `retired`, kept after a
 retire so that a later typed name or `release` still removes its lines; the add-on's `control` and `control --retire`
 write it, never anything read from a machine; `release` takes their lines out (16.4), and status names no line of an
-active one's (16.10).
+active one's (16.10). Each keeps its probe key's public key too where the hand-over knew it (`reader`, card L84: the
+store step's answer, kept in the bootstrap's record as `probe_key`), written only where given, by which status passes
+over the read job's line of the record's controller or an active one (16.10); a record written before keeps none, and
+status names that line until a hand-over writes it.
 
 Its `retiring` (`Retiring`, card J16) is a retire under way: the retired controller, which `controllers` keeps as
 `retired` with its key line, so that the lines to take out are the record's own and nothing of a machine's is written

@@ -1,8 +1,8 @@
 """The service's Starter (jobs.Starter): a job started by a connection to the job socket, handed its folder there from
-a jobs' folder that gives the jobs' group nothing, the instance of the job's template unit answering with its unit and
-invocation, its grant opened for that unit and handed over, the job alive while that unit runs that invocation and its
-exit record then written with the result its unit left, and a cancel sent on its connection or, with none, a stop of
-the unit that still runs it (docs/architecture/engine/11-control.md §16.11)."""
+a jobs' folder that gives the jobs' group nothing, its unit answering with its unit and invocation, its grant opened
+for that unit and handed over, the job alive while that unit runs that invocation and its exit record then written with
+the result its unit left (lost, after a restart, where it wrote none), and a cancel sent on its connection or, with
+none, a stop of the unit that still runs it (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from claude_vm.control import names
 from claude_vm.control.job import main as job_main
 from claude_vm.control.job import units
 from claude_vm.control.keys.service import CLOSE, OPEN, instance
+from claude_vm.control.service import jobs
 from claude_vm.control.service.api import BUSY, Refused
 from claude_vm.runs import job as runs
 from claude_vm.text import one_line
@@ -46,6 +47,10 @@ LEFT: Final = ("result", "code", "status")
 BOUND: Final = (
     f"The job was stopped at the jobs' memory bound, {units.SLICE_MEMORY_MIB} MiB of {names.JOBS_SLICE}: its unit left"
     f" {units.OOM} ({{code}}, {{status}}). Ask again once fewer jobs run."
+)
+UNKEPT: Final = (
+    "The job ended without saying how across a restart of the service, and its unit's word went with that unit, which"
+    " systemd collects at its end."
 )
 
 Grants = Callable[[str, Mapping[str, object]], tuple[str, str] | None]
@@ -119,6 +124,7 @@ async def _systemctl(systemctl: Sequence[str], verb: Sequence[str], unit: str, w
     process = await asyncio.create_subprocess_exec(
         *systemctl, *verb, "--", unit,
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={key: value for key, value in os.environ.items() if key not in job_main.NOT_HANDED},
     )  # fmt: skip
     try:
         said, _ = await asyncio.wait_for(process.communicate(), wait)
@@ -134,8 +140,8 @@ async def _systemctl(systemctl: Sequence[str], verb: Sequence[str], unit: str, w
 class Units:
     """Jobs started through the job socket at path, each with its folder under folder; grants names a job's grant from
     its method and arguments (its kind and target, or None), keys is the key holder's socket, show reads a unit's state
-    and invocation, stop queues a unit's stop, and a job whose start failed before its unit answered is alive until
-    pending seconds have passed."""
+    and invocation, stop queues a unit's stop, and a job whose start failed before its unit answered is
+    alive until pending seconds have passed."""
 
     def __init__(
         self,
@@ -205,7 +211,8 @@ class Units:
 
     async def alive(self, job: str) -> bool:
         """True while the job's unit runs the invocation it answered with, the program its stop runs included; for a
-        job whose unit never answered, until pending seconds after its start."""
+        job whose unit never answered, until pending seconds after its start. Its exit record is then written, from
+        the file the job handed this service or, after a restart, as lost where the job wrote no outcome."""
         import asyncio
 
         held = self.held.get(job) or await asyncio.to_thread(_found, self.folder / job)
@@ -219,7 +226,10 @@ class Units:
         if invocation == held.invocation and state not in ENDED:
             return True
         with contextlib.suppress(OSError, job_main.Refused):
-            await asyncio.to_thread(_recorded, self.folder / job, held)
+            if held.result is None:
+                await asyncio.to_thread(_unkept, self.folder / job)
+            else:
+                await asyncio.to_thread(_recorded, self.folder / job, held)
         self._forget(job)
         return False
 
@@ -374,15 +384,36 @@ def _recorded(folder: Path, held: Held) -> None:
     record["systemd"] = left
     record.setdefault("id", folder.name)
     if decided is not None:
-        outcome, why = decided
-        code, status = (left or {}).get("code"), (left or {}).get("status", "")
-        exited = int(status) if code == "exited" and status.isdigit() else None
-        record.update(outcome=outcome, why=why, exit=exited, ended=time.time())
+        outcome, why = _closed(record, decided, left)
         events = job_main.Events(os.dup(held.events))
         try:
             events.add("end", None, why, outcome=outcome)
         finally:
             events.close()
+    _written(folder, record)
+
+
+def _unkept(folder: Path) -> None:
+    path = folder / runs.RECORD
+    record = job_main.document(path, os.getuid(), others=True) or job_main.document(path, os.getuid())
+    if "systemd" in record:
+        return
+    record["systemd"] = None
+    record.setdefault("id", folder.name)
+    if record.get("outcome") not in runs.OUTCOMES:
+        _closed(record, (jobs.LOST, UNKEPT), None)
+    _written(folder, record)
+
+
+def _closed(record: dict[str, object], decided: tuple[str, str], left: Mapping[str, str] | None) -> tuple[str, str]:
+    outcome, why = decided
+    code, status = (left or {}).get("code"), (left or {}).get("status", "")
+    exited = int(status) if code == "exited" and status.isdigit() else None
+    record.update(outcome=outcome, why=why, exit=exited, ended=time.time())
+    return decided
+
+
+def _written(folder: Path, record: Mapping[str, object]) -> None:
     where = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         job_main.replace(where, runs.RECORD, json.dumps(record, indent=2) + "\n")

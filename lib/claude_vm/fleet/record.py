@@ -147,12 +147,14 @@ class Retiring:
 @dataclass(frozen=True)
 class Controller:
     """A controller the record has named (card J13a): its ID, the public key of the key line L20 wrote for it ("<type>
-    <base64>", the line's key alone) and its state, ACTIVE or RETIRED, kept after a retire so that a later release or
-    typed name still removes its lines. ValueError for any other shape."""
+    <base64>", the line's key alone), its state, ACTIVE or RETIRED, kept after a retire so that a later release or
+    typed name still removes its lines, and its probe key's public key where known (reader, card L84). ValueError for
+    any other shape."""
 
     controller: str
     key: str
     state: str = ACTIVE
+    reader: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.controller, str) or not patterns.full("fleet_id", self.controller):
@@ -164,6 +166,9 @@ class Controller:
         found = keys.parsed(self.key) if isinstance(self.key, str) else None
         if found is None or f"{found.type} {found.data}" != self.key:
             raise ValueError("a controller the record names keeps its key line's public key, its type and base64 alone")
+        probe = keys.parsed(self.reader) if isinstance(self.reader, str) and self.reader else None
+        if self.reader != "" and (probe is None or f"{probe.type} {probe.data}" != self.reader):
+            raise ValueError("a controller the record names keeps its probe key's public key: its type and base64")
 
 
 @dataclass(frozen=True)
@@ -370,17 +375,18 @@ def _parsed(where: Path, text: str) -> FleetRecord:
     if "handing_over" in data and not (_shaped(handing) and isinstance(handing["machines"], list)):
         raise Unreadable(f"error: {said} is not a fleet's record: its hand-over names no controller and machines{BACK}")
     named = data.get("controllers")
-    fields = ("controller", "key", "state")
-    listed = isinstance(named, list) and all(isinstance(one, dict) and set(one) == set(fields) for one in named)
+    fields = ("controller", "key", "state", "reader")
+    shapes = (set(fields), set(fields[:3]))
+    listed = isinstance(named, list) and all(isinstance(one, dict) and set(one) in shapes for one in named)
     if "controllers" in data and not (listed and named):
-        why = "its controllers are no list of each one's ID, key and state"
+        why = "its controllers are no list of each one's ID, key, state and probe key where known"
         raise Unreadable(f"error: {said} is not a fleet's record: {why}{BACK}")
     retiring = data.get("retiring")
     if "retiring" in data and not (_shaped(retiring) and isinstance(retiring["machines"], list)):
         raise Unreadable(f"error: {said} is not a fleet's record: its retire names no controller and machines{BACK}")
     try:
         over = None if handing is None else HandingOver(handing["controller"], tuple(handing["machines"]))
-        each = tuple(Controller(*(one[field] for field in fields)) for one in named or ())
+        each = tuple(Controller(*(one.get(field, "") for field in fields)) for one in named or ())
         retire = None if retiring is None else Retiring(retiring["controller"], tuple(retiring["machines"]))
         return FleetRecord(data["format"], fleet, stores, controller, over, each, retire)
     except ValueError as error:
@@ -426,11 +432,15 @@ def _text(record: FleetRecord) -> str:
         over = record.handing_over
         named["handing_over"] = {"controller": over.controller, "machines": list(over.machines)}
     if record.controllers:
-        named["controllers"] = [asdict(each) for each in record.controllers]
+        named["controllers"] = [_controller(each) for each in record.controllers]
     if record.retiring is not None:
         named["retiring"] = {"controller": record.retiring.controller, "machines": list(record.retiring.machines)}
     fields = {"format": record.format, "fleet": record.fleet, "stores": dict(record.stores), **named}
     return json.dumps(fields, indent=2) + "\n"
+
+
+def _controller(each: Controller) -> dict[str, str]:
+    return {name: value for name, value in asdict(each).items() if name != "reader" or value}
 
 
 def _lowered(there: FleetRecord, record: FleetRecord) -> list[str]:

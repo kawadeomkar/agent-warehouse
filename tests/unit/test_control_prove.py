@@ -4,8 +4,11 @@
 - The scan's work (job/prove.py's scan): ssh-keyscan of the address and port the controller's machines.yml gives, the
   keys said in one event; none answered refused, saying where.
 - The proof's work (Prove): the host key this computer holds filed for the fleet key under the machine's identity,
-  then a login as the account listed, J5's read of the marker and sudo -n true, nothing else; another key filed, a
-  login refused and sudo refused each fail the job, saying why.
+  then a login as the account listed, J5's read of the marker and sudo -n true, then the read job's line (lined);
+  another key filed, a login refused and sudo refused each fail the job, saying why.
+- The read job's line (lined, card L84): the probe key's, put on the person's account through the proof's login,
+  its folder vm_projects_dir else ~/projects of the person's home, naming the record's fleet and the controller; one
+  commented out said as the owner's no; one not put on fails the proof, saying why.
 - The kinds' arguments, grants and locks: a listed machine's identity alone, a proof's host key; one exclusive lock.
 - The service's place of a listed machine from the controller's own machines.yml (opened.Opened.listed).
 - The computer's side (client/handing.py's Relayed): the scan's keys kept, and the proof of a key held that the scan
@@ -16,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import io
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,21 +27,26 @@ from typing import Any
 
 import pytest
 
-from claude_vm.control import adopted, names
+from claude_vm.control import adopted, layer, names
 from claude_vm.control.client import handing, state
 from claude_vm.control.job import main as job_main
 from claude_vm.control.job import prove
+from claude_vm.control.keys import store
 from claude_vm.control.service import jobs, opened
 from claude_vm.control.service.api import Refused as Answered
-from claude_vm.fleet import machines, paths
-from claude_vm.guest import marker
+from claude_vm.fleet import machines, overrides, paths, record
+from claude_vm.guest import keylines, marker
+from claude_vm.guest import keys as ssh_keys
 from claude_vm.ssh import runner
 
 PI = runner.listed_identity("pi")
 VM = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
 HOST = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiN4f9MRQK2rmbAW1oyWLUf6tfX5oTqwuPykg0QlybF"
 OTHER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAbd2Y0g5vZGxm0EdR8n2T2p8mGb3iT2q0g2y3Rj8Xq1"
-PLACE = {"name": "pi", "address": "192.0.2.30", "user": "dev", "port": 2222}
+PLACE = {"name": "pi", "address": "192.0.2.30", "user": "dev", "port": 2222, "person": "dev"}
+PROBE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UtcmVhZGVyLWtleS1mb3ItdGhlLXRlc3Rz"
+FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 
 
 class _Process:
@@ -61,6 +70,8 @@ class _Ctx:
     ) -> None:
         self.arguments = dict(arguments)
         self.out, self.refused, self.now, self.unfiling = out, filed, now, unfiling
+        self.files = {layer.SELF: CONTROLLER, layer.RECORD: record.text(record.first(FLEET))}
+        self.publics: list[str] = []
         self.started: list[list[str]] = []
         self.filed: list[tuple[str, str]] = []
         self.unfiled: list[str] = []
@@ -85,6 +96,12 @@ class _Ctx:
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         self.events.append((kind, machine, text, data))
         return len(self.events)
+
+    async def public(self, name: str = "") -> str:
+        self.publics.append(name)
+        if name != store.PROBE_KEY:
+            raise Answered("grant.refused")
+        return PROBE
 
 
 @pytest.mark.anyio
@@ -121,16 +138,19 @@ async def test_the_proof_files_the_key_held_logs_in_reads_the_marker_and_runs_su
         reached.append((identity, place.user, key))
         return None, SimpleNamespace(identity=identity), {}  # type: ignore[return-value]
 
+    async def line(ctx: object, run: object, target: object, env: object, place: prove.Listed) -> str:
+        return f"; {place.person}"
+
     monkeypatch.setattr(marker, "read", read)
     monkeypatch.setattr(runner, "run", run)
-    work = prove.Prove(reach=reach)
+    work = prove.Prove(reach=reach, line=line)
     asked = {prove.MACHINE: PI, prove.KEY: f"{HOST} root@pi", prove.PLACE: PLACE}
     reads.extend([marker.Absent(), marker.NotReached("Permission denied (publickey)."), marker.Absent()])
     sudo.extend([runner.Done(0, (), ""), runner.Done(1, (), "sudo: a password is required")])
     ctx = _Ctx(asked)
     assert await work(ctx) == "succeeded"  # type: ignore[arg-type]
     assert ctx.filed == [(PI, HOST)] and reached == [(PI, "dev", HOST)] and ran[0][1:] == ["-n", "true"]
-    assert ctx.events == [(prove.PROVED, PI, prove.SAID.format(name="pi", user="dev"), {})]
+    assert ctx.events == [(prove.PROVED, PI, prove.SAID.format(name="pi", user="dev") + "; dev", {})]
     ends = [
         prove.UNREACHED.format(name="pi", user="dev", why="Permission denied (publickey)."),
         prove.UNSUDO.format(name="pi", user="dev", why="sudo: a password is required"),
@@ -158,6 +178,86 @@ async def test_the_proof_files_the_key_held_logs_in_reads_the_marker_and_runs_su
         assert refusing.unfiled == []
     assert prove.filed_said("pi", "store.sealed") == prove.UNFILED.format(name="pi", code="store.sealed")
     assert len(reached) == 4
+
+
+@pytest.mark.anyio
+async def test_the_proof_puts_the_read_job_s_line_on_the_person_s_account_and_one_not_put_on_fails_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L84: lined asks the key holder for the probe key's line, reads the person's home by getent through the
+    proof's login, and puts the read job's line on the person's account (through aw-auto's sudo where the proof logged
+    in as it), its folder ~/projects or vm_projects_dir, naming the record's fleet and the controller's own ID; a copy
+    commented out is said, and a file left as it was, a machine with no answer or no home fails the proof."""
+    added: list[dict[str, object]] = []
+    answers: list[object] = []
+    homes = [runner.Done(0, ("dev:x:1000:1000::/home/dev:/bin/bash",), "")] * 4 + [runner.Done(2, (), "")]
+
+    async def add_reader(job: object, target: Any, key: ssh_keys.Key, **given: object) -> object:
+        named = {name: given[name] for name in ("fleet", "controller", "folder", "person")}
+        added.append({"key": f"{key.type} {key.data}", **named, "account": target.account})
+        return answers.pop(0)
+
+    async def run(job: object, target: object, words: list[str], *_: object) -> object:
+        assert words == ["getent", "passwd", "dev"]
+        return homes.pop(0)
+
+    monkeypatch.setattr(keylines, "add_reader", add_reader)
+    monkeypatch.setattr(runner, "run", run)
+    opted = prove.Listed("pi", "192.0.2.30", machines.AUTOMATION, 22, "dev", "")
+    alone = dataclasses.replace(opted, user="dev", projects="/srv/work")
+    file = ".ssh/authorized_keys"
+    answers += [keylines.Added(file, "added", keylines.SSHD), keylines.File(file, "declined")]
+    ctx = _Ctx({})
+    said = await prove.lined(ctx, None, SimpleNamespace(account=opted.user), {}, opted)  # type: ignore[arg-type]
+    assert said == prove.LINED.format(state="added", file=file, person="dev") and ctx.publics == [store.PROBE_KEY]
+    said = await prove.lined(ctx, None, SimpleNamespace(account="dev"), {}, alone)  # type: ignore[arg-type]
+    assert said == prove.DECLINED.format(file=file, person="dev")
+    line = {"key": PROBE, "fleet": FLEET, "controller": CONTROLLER}
+    assert added == [{**line, "folder": "/home/dev/projects", "person": "dev", "account": machines.AUTOMATION},
+                     {**line, "folder": "/srv/work", "person": "", "account": "dev"}], added  # fmt: skip
+    answers += [keylines.File(file, "refused", "hard-links"), keylines.NotReached("Connection closed")]
+    for why in (f"{file} was not changed (hard-links)", "Connection closed", prove.NO_HOME.format(person="dev")):
+        with pytest.raises(job_main.Refused) as refused:
+            await prove.lined(ctx, None, SimpleNamespace(account="dev"), {}, alone)  # type: ignore[arg-type]
+        assert str(refused.value) == prove.UNLINED.format(person="dev", name="pi", why=why)
+    ctx.files = {layer.SELF: CONTROLLER}
+    with pytest.raises(job_main.Refused, match=prove.UNHANDED):
+        await prove.lined(ctx, None, SimpleNamespace(account="dev"), {}, alone)  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_a_person_or_folder_the_gate_cannot_take_is_handed_over_unread_and_an_owner_s_change_said(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 718's H2, L2, L3: a person the reader's words refuse (root, a dot, a capital) or a folder they refuse
+    puts no line on and is handed over unread, said (UNREAD), never a failed proof; a line put on where the owner had
+    changed one of its key says so (NARROWED); a place with no person is refused UNPLACED, never read as the login."""
+    added: list[str] = []
+
+    async def add_reader(job: object, target: object, key: ssh_keys.Key, **given: object) -> object:
+        added.append(str(given["person"]))
+        return keylines.Added(".ssh/authorized_keys", "added", keylines.SSHD, narrowed=2)
+
+    async def run(job: object, target: object, words: list[str], *_: object) -> object:
+        home = "/root" if words[2] == "root" else f"/home/{words[2]}"
+        return runner.Done(0, (f"{words[2]}:x:1000:1000::{home}:/bin/bash",), "")
+
+    monkeypatch.setattr(keylines, "add_reader", add_reader)
+    monkeypatch.setattr(runner, "run", run)
+    ctx, place = _Ctx({}), prove.Listed("pi", "192.0.2.30", machines.AUTOMATION, 22, "dev", "")
+    account, folder = "a reader's account is one plain word, never root", "a reader's projects folder is an absolute"
+    for person, projects, why in (("root", "", account), ("john.doe", "", account), ("Pi", "", account),
+                                  ("dev", "/srv/my work", folder)):  # fmt: skip
+        given = dataclasses.replace(place, person=person, projects=projects)
+        said = await prove.lined(ctx, None, SimpleNamespace(account=place.user), {}, given)  # type: ignore[arg-type]
+        assert said.startswith(prove.UNREAD.format(person=person, name="pi", why=why)), said
+    assert added == []
+    own, nobody = dataclasses.replace(place, user="dev"), dataclasses.replace(place, person="")
+    said = await prove.lined(ctx, None, SimpleNamespace(account="dev"), {}, own)  # type: ignore[arg-type]
+    narrowed = prove.LINED.format(state="added", file=".ssh/authorized_keys", person="dev")
+    assert said == narrowed + prove.NARROWED.format(count=2) and added == [""]
+    with pytest.raises(job_main.Refused, match=prove.UNPLACED):
+        await prove.lined(ctx, None, SimpleNamespace(account="dev"), {}, nobody)  # type: ignore[arg-type]
 
 
 @pytest.mark.anyio
@@ -209,12 +309,15 @@ def test_a_scan_and_a_proof_name_a_listed_machine_alone_a_proof_its_host_key_and
             prove.keyed({prove.KEY: key})
     for plan in (prove.SCAN_PLAN, prove.PROVE_PLAN):
         assert plan.locks({prove.MACHINE: PI}) == {jobs.machine(PI): jobs.Mode.EXCLUSIVE}
-    for place in ({**PLACE, "port": "22"}, {**PLACE, "user": ""}, None):
-        with pytest.raises(job_main.Refused):
+    no_person = {key: value for key, value in PLACE.items() if key != "person"}
+    for place in ({**PLACE, "port": "22"}, {**PLACE, "user": ""}, None, no_person, {**PLACE, "unresolved": 1}):
+        with pytest.raises(job_main.Refused, match=prove.UNPLACED):
             prove.placed(place)
 
 
-def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_yml(tmp_path: Path) -> None:
+def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_yml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     folder = paths.fleet_dir(home)
     folder.mkdir(parents=True)
@@ -222,15 +325,25 @@ def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_ym
         "pi:\n  address: 192.0.2.30\n  user: dev\n  port: 2222\nbox:\n  address: box.example\n  user: owner\n"
         "cat:\n  address: 192.0.2.31\n  user: owner\n  automation: true\n"
     )
-    fleet = SimpleNamespace(home=home, held={})
+    fleet = SimpleNamespace(home=home, held={}, environ={})
     listed = opened.Opened.listed
-    assert listed(fleet, PI) == PLACE  # type: ignore[arg-type]
-    box = {"name": "box", "address": "box.example", "user": "owner", "port": 22}
+    # the person's account and vm_projects_dir beside, the read job's line's words (card L84)
+    assert listed(fleet, PI) == {**PLACE, "projects": ""}  # type: ignore[arg-type]
+    box = {"name": "box", "address": "box.example", "user": "owner", "port": 22, "person": "owner", "projects": ""}
     assert listed(fleet, runner.listed_identity("box")) == box  # type: ignore[arg-type]
     assert listed(fleet, runner.listed_identity("gone")) is None  # type: ignore[arg-type]
     # one that opts in is proved as its automation account (card L20d; review 663)
-    cat = {"name": "cat", "address": "192.0.2.31", "user": machines.AUTOMATION, "port": 22}
+    cat = {**box, "name": "cat", "address": "192.0.2.31", "user": machines.AUTOMATION}
     assert listed(fleet, runner.listed_identity("cat")) == cat  # type: ignore[arg-type]
+
+    # settings that cannot be resolved are said as such, never as no place (review 718's L4)
+    def unread(*_: object, **__: object) -> object:
+        raise overrides.Refused("the fleet's settings.yml is not YAML")
+
+    monkeypatch.setattr(overrides, "resolve", unread)
+    unresolved = listed(fleet, PI)  # type: ignore[arg-type]
+    assert unresolved == {**PLACE, "unresolved": "the fleet's settings.yml is not YAML"}
+    assert prove.placed(unresolved).unresolved == "the fleet's settings.yml is not YAML"
     (folder / "machines.yml").write_text("pi: [\n")
     assert listed(fleet, PI) is None  # type: ignore[arg-type]
 
@@ -379,6 +492,7 @@ def test_a_job_s_end_is_its_events_where_it_succeeded_and_else_its_own_last_word
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.service import api
 
     class _Session:
         def close(self) -> None:
@@ -410,3 +524,11 @@ def test_a_job_s_end_is_its_events_where_it_succeeded_and_else_its_own_last_word
         ({"kind": prove.SCANNED, "machine": PI},),
         "no host key answered",
     ]
+    review = transport.Answered(api.REVIEW, "a device is answered only for that review", {})
+    told = f"{review.message}; that computer ends it with aw control reviewed"
+    starts.append(review)
+    with pytest.raises(handing.Reviewing, match="^" + re.escape(told) + "$"):
+        handing.ran(names.SCAN_MACHINE, {}, client, Path("/n"), lambda *_: _Session(), err)
+    relayed = handing.Relayed("c", client, Path("/n"), {"pi": ("k",)}, connect=lambda *_: _Session(), err=err)
+    starts.append(review)
+    assert asyncio.run(relayed.proved("pi")) == adopted.Proof(False, told), "card L99a: a review owed, said so"

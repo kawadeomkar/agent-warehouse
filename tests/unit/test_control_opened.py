@@ -210,8 +210,11 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
             unvaulted.setattr(vaultkey, "open", _never)
             unvaulted.setattr(sealed, "read", _never)
             fresh = await made.fresh()
-        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
+        signing = await made.github_auth()
+        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\ngithub_auth: false\n")
         off, approving_off = await made.minted(), await made.approving()
+        # test: X5's item 8, no renewal of a GitHub login the fleet signs no VM in with
+        assert signing and not await made.github_auth()
     assert hosts == ("bad", "far", "lab") and (cap, seconds) == (3, 120) and made.seeded("bad")
     assert minted == [f"agent-warehouse-{each}" for each in (GAMMA, ALPHA, DELTA)] and off == ()
     states = {"alpha": "running", "delta": "running", "gamma": "running"}

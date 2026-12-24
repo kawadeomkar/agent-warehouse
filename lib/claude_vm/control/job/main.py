@@ -296,12 +296,13 @@ class Context:
         said = await self._job.granted().ask("host.key", {"host": host})
         return str(said.get("key"))
 
-    async def public(self) -> str:
+    async def public(self, name: str = "") -> str:
         """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (key.public, card L81): the
-        line a VM it makes takes in its first boot's keys. Refused where the key holder answers no such line."""
+        line a VM it makes takes in its first boot's keys; name's, the probe key's, where the kind writes the read job's
+        line (card L84). Refused where the key holder answers no such line."""
         from claude_vm.ssh import hostkeys
 
-        said = await self._job.granted().ask("key.public", {})
+        said = await self._job.granted().ask("key.public", {"name": name} if name else {})
         key = said.get("key")
         try:
             return hostkeys.parse(key if isinstance(key, str) else "").text
@@ -387,9 +388,11 @@ class Context:
 
     def register(self, run: runs.Job) -> None:
         """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
-        the job's own, its Ansible children's groups interrupted first."""
+        the job's own, its Ansible children's groups interrupted first; each clone it records is named in the exit
+        record at once (§16.11)."""
         if run not in self._job.runs:
             self._job.runs.append(run)
+            run.heed(self._job.cloned)
 
     async def exported(self) -> tuple[str, dict[str, str]]:
         """The key holder's store as its document, ciphertext alone, and the public host key it files under each VM's
@@ -552,6 +555,7 @@ class Job:
         self.outlasting: list[Callable[[], bool]] = []
         self.fault: str | None = None
         self.keys: Keys | None = None
+        self.writing = threading.RLock()
 
     async def run(self) -> int:
         """The job, from its handshake to its exit record: 0 once the record says how it ended; Refused, with nothing
@@ -801,17 +805,29 @@ class Job:
             await self.keys.aclose()
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
         self.events.add("end", None, why, outcome=outcome)
-        named = _runs_named(run.read() for run in self.runs)
         if self.events.ended:
             self.record.update(machine_outcomes=dict(self.events.ended))
-        self.record.update(named)
+        self._carried()
         self.events.close()
         self._write()
         notify("STOPPING=1", self.environ)
 
+    def cloned(self) -> None:
+        """The machines and clones the base runs' records name written into the exit record as they stand."""
+        with self.writing:
+            self._carried()
+            self._write()
+
+    def _carried(self) -> None:
+        named = _runs_named(run.read() for run in self.runs)
+        for field in (CLONING, SENT):
+            self.record.pop(field, None)
+        self.record.update(named)
+
     def _write(self) -> None:
-        said = _said(self.record, self.events.secrets)
-        replace(self.folder, runs.RECORD, json.dumps(said, indent=2) + "\n")
+        with self.writing:
+            said = _said(self.record, self.events.secrets)
+            replace(self.folder, runs.RECORD, json.dumps(said, indent=2) + "\n")
 
 
 def _removed(made: Iterable[runs.Job]) -> None:

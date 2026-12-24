@@ -10,7 +10,8 @@ problem since deploy refuses it, and root SSH that fails where the template is m
 key; the template's bridge without SDN.Use; the hop's login where the route goes through the host. And the pool's mark
 that names another fleet or a control VM, with D2's sentence; a pool that is not there, said, never a traceback;
 `VM.Audit` on `/vms` missing (a `--` line) or with more beside it (a problem); the node settled and written where the
-host's own settings.yml sets none, and `--check` writing nothing, nor taking `--set`; the storage and the bridge where
+host's own settings.yml sets none, and `--check` writing nothing, nor taking `--set`, which a plain init's checks say
+in a note they never read, and init never writes (card L94); the storage and the bridge where
 it sets none, with nobody there, written only where the default is the one the node lists, else a problem naming the
 option that gives one (card E21); a redirect, never followed; a
 name the host reports outside Proxmox's own format (a template's bridge) never written and said as JSON, and one the
@@ -54,6 +55,7 @@ from claude_vm.secret import Secret
 PROBLEM = init_checks.PREFIX[init_checks.PROBLEM]
 OK = init_checks.PREFIX[init_checks.OK]
 UNCHECKED = init_checks.PREFIX[init_checks.UNCHECKED]
+NOTE = init_checks.PREFIX[init_checks.NOTE]
 KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyDoNotUse+/= dev@laptop"
 OTHER = "00000000-0000-4000-8000-000000000000"
 SETTINGS = "fleet/hosts/pve/settings.yml"
@@ -189,8 +191,21 @@ def test_init_ends_with_the_same_checks_and_writes_the_node_it_settles_where_non
     )
     assert overrides.read(where, "pve").host.settings["proxmox_node"] == "pve"
     assert {entry["method"] for entry in lab.sent()} == {"GET"}
-    again = lab.aw("--no-prompt")
+    # X5's run (card L94): a --set given to init is this run's alone, as its help says. The checks read the fleet's
+    # files (the template at 9000, not 9051), the first of their lines a note that says so, naming what init's own
+    # steps before them took (review 732, L4), with the line that writes one, and nothing is written.
+    files = _files()
+    given = ["proxmox_template_vmid=9051", "vm_ssh_route=direct", "proxmox_audit_scope=node"]
+    again = lab.aw("--no-prompt", *[word for value in given for word in ("--set", value)])
     assert again.returncode == 0 and "written into" not in again.stdout, again
+    checks = [line for line in again.stdout.splitlines() if line.startswith(tuple(init_checks.PREFIX.values()))]
+    assert checks[0] == (
+        f"{NOTE}--set proxmox_template_vmid, vm_ssh_route, proxmox_audit_scope: for this run alone (init's own steps"
+        " before these checks took proxmox_audit_scope), so these checks, which read the fleet's files, read none of"
+        " it, and init writes none of it: aw settings <name> --value <value> writes one"
+    ), again.stdout
+    assert f'{OK}The base template "ubuntu-24.04-cloudinit" (9000) is' in again.stdout
+    assert _files() == files
 
 
 def test_with_nobody_there_a_storage_or_bridge_none_sets_is_the_default_only_where_it_is_the_one_listed(lab) -> None:

@@ -1582,6 +1582,36 @@ def test_a_clone_whose_vmid_cannot_be_recorded_is_never_sent(made, monkeypatch) 
     assert _clones(made) == [] and recorded.entries == []
 
 
+def test_a_clone_the_job_holding_the_run_cannot_record_is_never_sent_nor_kept_in_the_run_s_record(
+    made, monkeypatch, tmp_path
+) -> None:
+    """Review 735's M2 and L1: the record of the job that holds the run (a controller job's, which heeds each clone's
+    write) cannot be written. The run's cloning raises it, nothing is sent, the run's record no longer holds the clone,
+    and the sentence names the record that failed."""
+    monkeypatch.setattr(locks, "section", _open)
+    made.stand_in("one", FIRST)
+    job = jobs.create(tmp_path / "jobs", "deploy", "deploy delta", "pve", ["delta"], {"kind": "detach"}, False)
+
+    def unwritten() -> None:
+        raise OSError(28, "No space left on device")
+
+    job.heed(unwritten)
+    try:
+        with pytest.raises(OSError, match="No space left"):
+            job.cloning("echo", vmid=FIRST + 50, node="pve", source=9000)
+        with _in_process(job) as (making, _), pytest.raises(create.Failed) as failed:  # type: ignore[arg-type]
+            asyncio.run(making._made())
+        left = job.read()
+    finally:
+        jobs.drop(job)
+    assert failed.value.sentence == (
+        "delta: the record of the job that holds this run could not be written ([Errno 28] No space left on device),"
+        " and a clone it does not record could not be found by the next run were this one to end before it: nothing"
+        " was cloned."
+    )
+    assert _clones(made) == [] and set(left.get("cloning") or {}) == {"echo"}
+
+
 @pytest.mark.parametrize("error", ["OSError", "Gone"])
 def test_a_clone_whose_upid_cannot_be_recorded_is_followed_and_recorded_on_the_vm(made, monkeypatch, error) -> None:
     """Review 182's finding 6: the clone is sent; its UPID's write is said, and the run goes on as ever. Where the

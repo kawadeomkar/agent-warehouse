@@ -115,7 +115,10 @@ class AtClient:
         if not held:
             return printer.said(UNHELD, filled)
         self.held[target.name] = held
-        found = await self.relayed.scanned(target.name)
+        try:
+            found = await self.relayed.scanned(target.name)
+        except handing.Reviewing as reviewing:
+            return str(reviewing)
         if isinstance(found, adopted.Unseen):
             return printer.said(UNSEEN, {**filled, "why": one_line(found.why, 300).rstrip(".")})
         if not set(found) & set(held):
@@ -136,7 +139,8 @@ class AtClient:
 
         password = None if target.automation else remote.Password(lambda: host.password)
         fleet, controller = self.record.fleet, self.record.controller
-        over = adopted.Over(target.name, ctx.job, at, self.key, fleet, controller, dict(host.environ), password)
+        env = dict(host.environ)
+        over = adopted.Over(target.name, ctx.job, at, self.key, fleet, controller, env, password, target.user)
 
         def say(sentence: str) -> None:
             report.say(ctx, target.identity, "vm", sentence, "")

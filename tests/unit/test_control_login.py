@@ -42,6 +42,8 @@ START, COMPLETE, CANCEL = names.START_SIGNIN, names.COMPLETE_SIGNIN, names.CANCE
 JOIN, CHECK, RENEW = names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB
 TOOK = "gh there holds the controller's GitHub token"
 OFF = "{name}: Tailscale is off (vpn is not tailscale), so there is nothing to sign in."
+USED = {"settings": {}, "stale": {}, "fleet": {"vpn": "tailscale"}}
+SETTINGS = login.SETTINGS
 
 
 def _attempt(machine: str, state_: str, **more: object) -> dict[str, object]:
@@ -88,6 +90,8 @@ class Controller:
             return {}
         if method == follow.CANCEL:
             return {"sent": True}
+        if method == SETTINGS and not self.answers.get(method):
+            return dict(USED)
         answer = self.answers[method].pop(0)
         if isinstance(answer, BaseException):
             raise answer
@@ -138,8 +142,8 @@ def _joining(
         kind = JOIN if n == 1 else CHECK
         job = _job(kind, machine, n)
         answers[kind].append(job)
-        events[str(job["job_id"])] = [{"kind": "tailscale", "text": text, "data": {"state": state_, **data}}]
-    return answers, events, {str(job["job_id"]): ended}
+        events[_ident(job)] = [{"kind": "tailscale", "text": text, "data": {"state": state_, **data}}]
+    return answers, events, {_ident(job): ended}
 
 
 def _given(
@@ -147,12 +151,20 @@ def _given(
 ) -> tuple[dict[str, object], dict[str, list[dict[str, object]]]]:
     """The n-th renewal's job stood in, with its events, each (kind, text, data)."""
     job = _job(RENEW, "github", n)
-    return job, {str(job["job_id"]): [{"kind": kind, "text": text, "data": dict(data)} for kind, text, data in said]}
+    return job, {_ident(job): [{"kind": kind, "text": text, "data": dict(data)} for kind, text, data in said]}
 
 
 def _job(method: str, machine: str, n: int = 1) -> dict[str, object]:
+    """The answer to method: a sign-in's names its attempt and its job_id (service/signins.py), any other job's its id
+    alone (service/jobs.py's launch)."""
     ident = hashlib.sha256(f"{method} {machine} {n}".encode()).hexdigest()[:16]
+    if method in (JOIN, CHECK, RENEW):
+        return {"id": ident, "state": "running"}
     return {"attempt": machine[0] * 32, "job_id": ident, "state": "x"}
+
+
+def _ident(job: Mapping[str, object]) -> str:
+    return str(job.get("job_id", job.get("id")))
 
 
 def _login(
@@ -196,12 +208,12 @@ def test_each_vm_is_signed_in_in_turn_its_code_sent_only_to_the_complete_and_a_r
     controller = Controller(
         {START: [_job(START, "alpha"), taken], COMPLETE: [refused, _job(COMPLETE, "alpha", 2)]}
         | {"signin.read": reads, JOIN: [alpha[JOIN][0], beta[JOIN][0]], RENEW: [renewal]},
-        jobs={str(refused["job_id"]): "failed"},
+        jobs={_ident(refused): "failed"},
         events={**alpha_said, **beta_said, **renewal_said},
     )
     got, out, err, prompts = _login(tmp_path, {"names": ["alpha", "beta"]}, controller, ["  part  ", CODE])
     assert got == EXITS["failed"] and prompts == [login.CODE_PROMPT] * 2
-    after = [START, "signin.read", COMPLETE, "signin.read", COMPLETE, "signin.read", JOIN, START, JOIN, RENEW]
+    after = [SETTINGS, START, "signin.read", COMPLETE, "signin.read", COMPLETE, "signin.read", JOIN, START, JOIN, RENEW]
     assert controller.methods() == after and controller.opened_pages == []
     assert [params for method, params in controller.calls if method == RENEW][0]["names"] == "alpha,beta"
     assert f"a: {TOOK}" in out and f"b: {TOOK}" in out
@@ -227,7 +239,7 @@ def test_enter_alone_cancels_the_attempt_and_skips_the_vm_and_a_refused_code_fai
     controller = Controller(
         {START: [_job(START, "beta"), _job(START, "alpha")], CANCEL: [_job(CANCEL, "alpha")]}
         | {COMPLETE: [_job(COMPLETE, "beta")], "signin.read": reads},
-        jobs={str(_job(COMPLETE, "beta")["job_id"]): "failed"},
+        jobs={_ident(_job(COMPLETE, "beta")): "failed"},
     )
     got, out, err, _ = _login(tmp_path, {"names": ["beta", "alpha"], "sign_in": "claude"}, controller, [CODE, None])
     assert got == EXITS["failed"] and "not built yet" not in out
@@ -244,12 +256,12 @@ def test_a_ctrl_c_at_the_code_cancels_the_attempt_and_stops_the_run_and_an_agent
         {START: [_job(START, "alpha")], CANCEL: [_job(CANCEL, "alpha")], "signin.read": [_attempt("alpha", "waiting")]}
     )
     got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"]}, controller, [KeyboardInterrupt()])
-    assert got == EXITS["cancelled"] and controller.methods() == [START, "signin.read", CANCEL]
+    assert got == EXITS["cancelled"] and controller.methods() == [SETTINGS, START, "signin.read", CANCEL]
     assert err == login.STOPPED.format(name="alpha") + "\n" + login.NOT_BEGUN.format(names="beta") + "\n"
     assert out.rstrip().endswith("aw login alpha --only claude")
     agent = Controller({START: [_job(START, "alpha")], "signin.read": [_attempt("alpha", "waiting")]})
     got, out, _, prompts = _login(tmp_path, {"names": ["alpha"]}, agent, agent=True)
-    assert (got, prompts, agent.methods()) == (EXITS["done"], [], [START, "signin.read"])
+    assert (got, prompts, agent.methods()) == (EXITS["done"], [], [SETTINGS, START, "signin.read"])
     assert f"alpha: Claude Code's sign-in waits at {PAGE}: a person completes it" in out
 
 
@@ -312,9 +324,9 @@ def test_a_cancel_that_misses_is_said_at_enter_and_at_a_ctrl_c_alike(
     job = _job(CANCEL, "alpha")
     answers = {START: [_job(START, "alpha")], "signin.read": [_attempt("alpha", "waiting")] * 2, CANCEL: [job]}
     given = answers if cancel == "failed" else answers | {CANCEL: [cancel]}
-    controller = Controller(given, jobs={str(job["job_id"]): "failed"}, events=_failed(str(job["job_id"])))
+    controller = Controller(given, jobs={_ident(job): "failed"}, events=_failed(_ident(job)))
     got, out, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [typed])
-    why = HELD.message if cancel is HELD else login._job_said(str(job["job_id"]), "failed", FAILED_WHY)
+    why = HELD.message if cancel is HELD else login._job_said(_ident(job), "failed", FAILED_WHY)
     assert got == exit_ and printer.said(sentence, {"name": "alpha", "why": why}) in err, err
     assert ("aw logs" in why) == (cancel == "failed") and out.rstrip().endswith("aw login alpha --only claude")
 
@@ -327,7 +339,7 @@ def test_a_ctrl_c_during_a_job_stops_the_run_once_the_job_ends_and_next_steps_ke
     of it but waits for its end, then cancels the attempt and stops the run (130); a second stops following and
     cancels the attempt all the same; no next VM is begun, and each is named."""
     started, completed = _job(START, "alpha"), _job(COMPLETE, "alpha")
-    job = str((started if method == START else completed)["job_id"])
+    job = _ident(started if method == START else completed)
     answers = {START: [started], COMPLETE: [completed], CANCEL: [_job(CANCEL, "alpha")]}
     reads = {"signin.read": [_attempt("alpha", "waiting")]}
     controller = Controller(answers | reads, interrupts={job: times})
@@ -373,16 +385,16 @@ def test_nobody_to_ask_starts_nothing_a_failed_job_says_why_an_unreachable_contr
     renewal, renewal_said = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
     alone = Controller({RENEW: [renewal]}, events=renewal_said)
     got, out, err, _ = _login(tmp_path, {"names": ["alpha"]}, alone, answers=False)
-    assert (got, alone.methods(), err) == (EXITS["done"], [RENEW], "")
+    assert (got, alone.methods(), err) == (EXITS["done"], [SETTINGS, RENEW], "")
     tailscale = "aw login alpha --only tailscale"
     assert printer.said(login.JOIN_NOBODY, {"name": "alpha", "line": tailscale}) in out
     assert tailscale in out.split("NEXT STEPS")[-1]
     started = _job(START, "alpha")
     gone = _attempt("alpha", "failed")
-    jobs = {str(started["job_id"]): "failed"}
-    failing = Controller({START: [started], "signin.read": [gone]}, jobs=jobs, events=_failed(str(started["job_id"])))
+    jobs = {_ident(started): "failed"}
+    failing = Controller({START: [started], "signin.read": [gone]}, jobs=jobs, events=_failed(_ident(started)))
     got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, failing)
-    assert got == EXITS["failed"] and login._job_said(str(started["job_id"]), "failed", FAILED_WHY) in err
+    assert got == EXITS["failed"] and login._job_said(_ident(started), "failed", FAILED_WHY) in err
 
     class Unreachable(Controller):
         def connect(self, controller: state.Controller, folder: Path) -> Controller:
@@ -430,7 +442,7 @@ def test_a_ctrl_c_during_a_cancel_stops_following_it_and_the_run_the_cancel_goin
     asked: list[object] = [KeyboardInterrupt()] if first == "Enter alone" else [cancel]
     answers = {START: [_job(START, "alpha")], COMPLETE: [HELD], CANCEL: asked}
     reads = {"signin.read": [_attempt("alpha", "waiting")]}
-    controller = Controller(answers | reads, interrupts={str(cancel["job_id"]): 1})
+    controller = Controller(answers | reads, interrupts={_ident(cancel): 1})
     got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "claude"}, controller, [typed])
     assert got == EXITS["cancelled"] and follow.CANCEL not in controller.methods()
     assert printer.said(login.LEFT, {"name": "alpha"}) in err and login.NOT_BEGUN.format(names="beta") in err
@@ -476,11 +488,11 @@ def test_after_a_cancel_the_attempt_is_read_and_what_it_came_to_said(
     for n, each in enumerate(cancels, 1):
         job = _job(CANCEL, "alpha", n)
         asked.append(each if isinstance(each, BaseException) else job)
-        jobs[str(job["job_id"])] = each if isinstance(each, str) else "succeeded"
+        jobs[_ident(job)] = each if isinstance(each, str) else "succeeded"
     if case == "ctrl-c":
-        interrupts = {str(completed["job_id"]): 1}
+        interrupts = {_ident(completed): 1}
     elif case == "ctrl-c at the start":
-        interrupts = {str(started["job_id"]): 1}
+        interrupts = {_ident(started): 1}
     first = [] if case == "ctrl-c at the start" else [_attempt("alpha", "waiting")]
     if case == "moving":
         first = [_attempt("alpha", "starting")] * login.READS
@@ -490,7 +502,7 @@ def test_after_a_cancel_the_attempt_is_read_and_what_it_came_to_said(
     typed = [CODE] if case == "ctrl-c" else [None]
     got, out, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, typed)
     named = {"name": "alpha", "login": "aw login alpha --only claude", "line": "aw login alpha --only claude"}
-    named |= {"state": "starting", "why": login._job_said(str(_job(CANCEL, "alpha")["job_id"]), "failed", "")}
+    named |= {"state": "starting", "why": login._job_said(_ident(_job(CANCEL, "alpha")), "failed", "")}
     assert got == exit_ and printer.said(said, named) in out + err, out + err
     assert controller.methods().count(CANCEL) == len(cancels) and follow.CANCEL not in controller.methods()
     signed = said in (login.STOPPED_SIGNED, claude.SIGNED) or (case, exit_) == ("moving", EXITS["done"])
@@ -517,7 +529,7 @@ def test_one_connection_that_fails_after_the_first_is_that_vm_s_and_a_ctrl_c_the
     unnamed = Controller({START: [{"attempt": "a" * 32, "job_id": "../job"}], CANCEL: [_job(CANCEL, "alpha")]})
     got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, unnamed)
     assert (got, unnamed.methods()) == (EXITS["failed"], [START, CANCEL]) and "no job's ID" in err
-    started = str(_job(START, "alpha")["job_id"])
+    started = _ident(_job(START, "alpha"))
     lost = Controller(
         {START: [_job(START, "alpha")], CANCEL: [_job(CANCEL, "alpha")]},
         interrupts={started: 1},
@@ -548,15 +560,24 @@ def test_an_agent_s_start_held_for_approval_says_the_approval_and_the_parser_s_v
     renewal, renewal_said = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
     answers = {START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads, **joined}
     whole = Controller({**answers, RENEW: [renewal]}, events={**said, **renewal_said})
-    monkeypatch.setattr(ask, "terminal", lambda: object())
-    monkeypatch.setattr(control, "_hidden", lambda prompt: CODE)
+    typing, typed = os.pipe()
+    os.write(typed, f"{CODE}\n".encode())
+    monkeypatch.setattr(ask, "terminal", lambda: typing)
     monkeypatch.setattr(control, "browse", whole.opened_pages.append)
     reading = parse.read(["login", "alpha"])
     run = type("Run", (), {"detach": False, "detached_run": False, "set": (), "verbosity": 0})()
     where = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
     out, err_ = io.StringIO(), io.StringIO()
-    got = remote.asked(where, tmp_path, VERBS["login"], run, reading.values, connect=whole.connect, out=out, err=err_)
-    assert (got, err_.getvalue()) == (EXITS["done"], "") and claude.SIGNED.format(name="alpha") in out.getvalue()
+    try:
+        got = remote.asked(
+            where, tmp_path, VERBS["login"], run, reading.values, connect=whole.connect, out=out, err=err_
+        )
+    finally:
+        os.close(typing)
+        os.close(typed)
+    sent = [params["code"] for method, params in whole.calls if method == COMPLETE]
+    assert (got, err_.getvalue(), sent) == (EXITS["done"], f"{login.CODE_PROMPT}\n", [CODE])
+    assert claude.SIGNED.format(name="alpha") in out.getvalue()
     assert whole.methods()[-2:] == [JOIN, RENEW] and whole.opened_pages == []
     assert OFF.format(name="alpha") in out.getvalue() and f"alpha: {TOOK}" in out.getvalue()
 
@@ -654,7 +675,8 @@ def test_over_ssh_the_client_listens_for_no_browser_and_while_it_listens_a_line_
 ) -> None:
     """Review 674's M1: a run over SSH, whose browser is another computer's, goes straight to the paste, listening for
     nothing; while the client listens, the terminal is read too: Enter alone goes on to the paste's prompt, and a code
-    pasted is sent as the paste's would be."""
+    pasted is sent as the paste's would be. Card L92: each line is read where it waits at the terminal, one at a time,
+    never through the hidden prompt's change of mode, which would discard it."""
     from claude_vm.runs import ask
 
     def unlistened(port: int, ours: object) -> list[Any]:
@@ -664,7 +686,7 @@ def test_over_ssh_the_client_listens_for_no_browser_and_while_it_listens_a_line_
     reads = [_whole(port), _attempt("alpha", "signed_in")]
     controller = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
     typing, typed = os.pipe()
-    os.write(typed, b"\n")
+    os.write(typed, (b"\n" if case == "enter while it waits" else b"") + f"{CODE}\n".encode())
     monkeypatch.setattr(ask, "terminal", lambda: typing)
     monkeypatch.setattr(login, "RETURN_SECONDS", 5)
     if case == "over ssh":
@@ -672,21 +694,20 @@ def test_over_ssh_the_client_listens_for_no_browser_and_while_it_listens_a_line_
         monkeypatch.setattr(login, "_listened", unlistened)
     else:
         monkeypatch.delenv("SSH_CONNECTION", raising=False)
-    answers: list[str | None | BaseException] = ["", CODE] if case == "enter while it waits" else [CODE]
     try:
-        got, out, _, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, answers)
+        got, out, err, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [])
     finally:
         os.close(typing)
         os.close(typed)
     sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
-    assert (got, sent) == (EXITS["done"], [CODE])
+    assert (got, sent, prompts) == (EXITS["done"], [CODE], [])
     pasting = claude.PASTE.format(name="alpha", page=PAGE, opens="")
     if case == "over ssh":
-        assert prompts == [login.CODE_PROMPT] and "comes back" not in out and pasting in out
+        assert "comes back" not in out and pasting in out and err == f"{login.CODE_PROMPT}\n"
     elif case == "enter while it waits":
-        assert prompts == ["", login.CODE_PROMPT] and login.INSTEAD.format(name="alpha") in out and pasting in out
+        assert login.INSTEAD.format(name="alpha") in out and pasting in out and err == f"{login.CODE_PROMPT}\n"
     else:
-        assert prompts == [""] and pasting not in out
+        assert pasting not in out and err == ""
 
 
 def test_claude_s_refusal_brought_back_ends_the_wait_and_goes_on_to_the_paste(
@@ -858,10 +879,10 @@ def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_b
     stray = {"provider": "github", "state": "waiting", "page": "https://x.example/login/device"}
     elsewhere = ("signin", "enter ABCD-1234 there", stray)
     second, second_said = _given(2, elsewhere, code, took)
-    ends = {} if case in ("kept",) else {str(first["job_id"]): "failed"}
-    interrupts = {str(second["job_id"]): 1} if case == "a ctrl-c at the first sign-in" else {}
+    ends = {} if case in ("kept",) else {_ident(first): "failed"}
+    interrupts = {_ident(second): 1} if case == "a ctrl-c at the first sign-in" else {}
     if interrupts:
-        ends[str(second["job_id"])] = "cancelled"
+        ends[_ident(second)] = "cancelled"
     asked_second: object = KeyboardInterrupt() if case == "a ctrl-c as it is asked" else second
     controller = Controller(
         {RENEW: [first, asked_second]}, jobs=ends, events={**first_said, **second_said}, interrupts=interrupts
@@ -892,6 +913,204 @@ def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_b
     else:
         assert (got, len(asked), TOOK in out) == (EXITS["failed"], 1, False) and out.rstrip().endswith(line)
         assert all(f"{text}\n" in out for _, text, _ in minted) and names.MINT_GITHUB in out
+
+
+@pytest.mark.parametrize("case", ["neither", "both", "unread"])
+def test_a_login_with_no_only_asks_tailscale_and_github_only_where_the_fleet_uses_them(
+    tmp_path: Path, case: str
+) -> None:
+    """Card L92 (X5's 4): with no --only, the fleet's settings as the controller's jobs read them are asked first: with
+    vpn none and github_auth false Claude's sign-in alone is asked and no NEXT STEPS line is left; where the fleet uses
+    both, Tailscale's start and GitHub's renewal are each followed by the ID a job's answer gives (id), never said to
+    have none; a controller that gives no fleet (an earlier release's) is asked all three."""
+    fleet = {"neither": {"vpn": "none", "github_auth": False}, "both": {"vpn": "tailscale"}}
+    shown = {"settings": {}, "stale": {}} | ({"fleet": fleet[case]} if case in fleet else {})
+    joining, joined, _ = _joining("alpha", ("none", "alpha: Tailscale is signed in already.", {}))
+    renewal, renewed = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
+    reads = [_attempt("alpha", "waiting"), _attempt("alpha", "signed_in")]
+    answers = {SETTINGS: [shown], START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")]}
+    answers |= {"signin.read": reads, JOIN: joining[JOIN], RENEW: [renewal]}
+    controller = Controller(answers, events={**joined, **renewed})
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha"]}, controller, [CODE])
+    signed = [START, "signin.read", COMPLETE, "signin.read"]
+    assert controller.calls[0] == (SETTINGS, {login.FLEET: True}) and (got, err) == (EXITS["done"], "")
+    assert claude.SIGNED.format(name="alpha") in out and "aw login" not in out
+    if case == "neither":
+        assert controller.methods() == [SETTINGS, *signed]
+        return
+    assert controller.methods() == [SETTINGS, *signed, JOIN, RENEW]
+    assert "alpha: Tailscale is signed in already." in out and f"alpha: {TOOK}" in out
+
+
+@pytest.mark.parametrize("case", ["it expires", "it is cancelled elsewhere", "a ctrl-c after it expired"])
+def test_the_paste_s_prompt_ends_with_its_attempt_and_a_ctrl_c_after_its_expiry_says_it_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Card L92 (X5's 3): at a terminal the paste's prompt waits only while the attempt does, read each POLL (and just
+    after its expires_at: _step's test): one that expired is said expired, one ended otherwise in its state, and
+    nothing is cancelled; a Ctrl-C at the prompt once it expired, the cancel refused as not waiting, says it expired,
+    never that it was cancelled on the controller."""
+    later = int(time.time()) + 3600
+    waiting = _attempt("alpha", "waiting", expires_at=later)
+    ended = _attempt("alpha", "cancelled" if case == "it is cancelled elsewhere" else "expired", expires_at=later)
+    ctrl_c = case == "a ctrl-c after it expired"
+    reads = [waiting, ended] if ctrl_c else [waiting, waiting, ended]
+    controller = Controller({START: [_job(START, "alpha")], "signin.read": reads, CANCEL: [NOT_WAITING]})
+    typing, typed = os.pipe()
+    if not ctrl_c:
+        monkeypatch.setattr(ask, "terminal", lambda: typing)
+    monkeypatch.setattr(login, "POLL", 0.01)
+    try:
+        values = {"names": ["alpha"], "sign_in": "claude"}
+        got, out, err, prompts = _login(tmp_path, values, controller, [KeyboardInterrupt()])
+    finally:
+        os.close(typing)
+        os.close(typed)
+    line = "aw login alpha --only claude"
+    assert "cancelled on the controller" not in err and out.rstrip().endswith(line)
+    if ctrl_c:
+        assert (got, controller.methods()) == (EXITS["cancelled"], [START, "signin.read", CANCEL, "signin.read"])
+        assert err == login.STOPPED_EXPIRED.format(name="alpha") + "\n"
+        return
+    assert (got, prompts, controller.methods()) == (EXITS["failed"], [], [START] + ["signin.read"] * 3)
+    if case == "it expires":
+        assert err == f"{login.CODE_PROMPT}\n" + printer.said(login.EXPIRED, {"name": "alpha", "line": line}) + "\n"
+    else:
+        said = {"name": "alpha", "state": "cancelled", "line": line}
+        assert err == f"{login.CODE_PROMPT}\n" + printer.said(login.ENDED, said) + "\n"
+
+
+def test_the_paste_waits_a_poll_at_a_time_and_reads_its_attempt_just_after_its_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L92: how long the paste's prompt waits before the attempt is read again: POLL, or to GRACE past the
+    attempt's expires_at where that comes first; an expiry passed, unread or not a whole number waits POLL."""
+    now = 1_700_000_000
+    monkeypatch.setattr(login.time, "time", lambda: float(now))
+    rows = {None: login.POLL, "soon": login.POLL, now + 3600: login.POLL, now - 5: login.POLL}
+    rows[now + 10] = 10 + login.GRACE
+    assert {expires: login._step(expires) for expires in rows} == rows
+
+
+class _Typing(Controller):
+    """The controller stood in, the code typed at the terminal (typed, a pipe's end) once the at-th read of the attempt
+    is answered."""
+
+    def __init__(self, answers: Mapping[str, list[object]], typed: int, at: int) -> None:
+        super().__init__(answers)
+        self.typed, self.at = typed, at
+
+    def answer(self, ident: int) -> object:
+        got = super().answer(ident)
+        if self.calls[ident - 1][0] == names.READ_SIGNIN and self.methods().count(names.READ_SIGNIN) == self.at:
+            os.write(self.typed, f"{CODE}\n".encode())
+        return got
+
+
+@pytest.mark.parametrize("case", ["lost reads among the polls", "a lost read past its expiry", "a completing read"])
+def test_a_poll_that_fails_or_reads_completing_is_waited_past_and_only_its_expiry_ends_the_unread_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Review 736's M1 and L1: a read of the attempt that fails while its code is waited for (a lost connection, a
+    skew) is said once and waited past, nothing cancelled, the code then taken; once its expires_at and GRACE have
+    passed, one that fails ends the prompt said expired, nothing cancelled; a read of completing (its code given on the
+    controller's page, refused there) is waited past, never said moved or cancelled."""
+    now = int(time.time())
+    waiting = _attempt("alpha", "waiting", expires_at=now - 5 if case == "a lost read past its expiry" else now + 3600)
+    lost = transport.Lost("a moment's loss")
+    polls: list[object] = {
+        "lost reads among the polls": [lost, transport.Skewed("another schema"), waiting],
+        "a lost read past its expiry": [lost],
+        "a completing read": [_attempt("alpha", "completing"), _attempt("alpha", "waiting", again=True)],
+    }[case]
+    typing, typed = os.pipe()
+    reads = [waiting, *polls, _attempt("alpha", "signed_in")]
+    answers = {START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], names.READ_SIGNIN: reads}
+    controller = _Typing(answers, typed, len(polls) + 1)
+    monkeypatch.setattr(ask, "terminal", lambda: typing)
+    monkeypatch.setattr(login, "POLL", 0.01)
+    try:
+        got, out, err, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [])
+    finally:
+        os.close(typing)
+        os.close(typed)
+    line = "aw login alpha --only claude"
+    assert CANCEL not in controller.methods() and prompts == [] and "moment" not in out
+    if case == "a lost read past its expiry":
+        assert (got, controller.methods()) == (EXITS["failed"], [START, names.READ_SIGNIN, names.READ_SIGNIN])
+        assert err == f"{login.CODE_PROMPT}\n" + printer.said(login.EXPIRED, {"name": "alpha", "line": line}) + "\n"
+        return
+    signed = [START, *[names.READ_SIGNIN] * (len(polls) + 1), COMPLETE, names.READ_SIGNIN]
+    assert (got, controller.methods()) == (EXITS["done"], signed) and claude.SIGNED.format(name="alpha") in out
+    unread = printer.said(login.UNREAD, {"name": "alpha", "why": "a moment's loss"})
+    said = f"\n{unread}\n{login.CODE_PROMPT}" if case == "lost reads among the polls" else ""
+    assert err == f"{login.CODE_PROMPT}{said}\n"
+
+
+class _Said(io.StringIO):
+    """What the run says, given typed at a terminal's master once words are said: by then its mode is set."""
+
+    def __init__(self, master: int, words: str, given: bytes) -> None:
+        super().__init__()
+        self.master, self.words, self.given = master, words, given
+
+    def write(self, text: str) -> int:
+        if self.given and self.words in text:
+            given, self.given = self.given, b""
+            os.write(self.master, given)
+        return super().write(text)
+
+
+@pytest.mark.parametrize("case", ["the paste's prompt", "the browser's wait"])
+def test_an_enter_typed_before_a_hidden_wait_answers_nothing_and_a_second_line_pasted_in_it_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Review 736's M2: the paste's prompt, as the browser's wait, sets its mode and puts it back by TCSAFLUSH's
+    changes (8-runs.md's rule for a hidden answer): an Enter typed before it, at a pseudo-terminal of the test's own,
+    is flushed, never a blank code that skips the VM or ends the wait; the line after the code pasted is discarded,
+    never left for the shell. The pseudo-terminal echoes nothing, so its master holds no output at a change."""
+    import pty
+    import select
+    import termios
+
+    master, slave = pty.openpty()
+    found = termios.tcgetattr(slave)
+    termios.tcsetattr(slave, termios.TCSANOW, [*found[:3], found[3] & ~termios.ECHO, *found[4:]])
+    os.write(master, b"\n")
+    browser = case == "the browser's wait"
+    first = _whole(_free()) if browser else _attempt("alpha", "waiting")
+    reads = [first, _attempt("alpha", "signed_in")]
+    controller = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    given = f"{CODE}\nsecond line\n".encode()
+    out = _Said(master, login.INSTEAD.format(name="alpha"), given if browser else b"")
+    err = _Said(master, login.CODE_PROMPT, b"" if browser else given)
+    monkeypatch.setattr(ask, "terminal", lambda: slave)
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.setattr(login, "RETURN_SECONDS", 5)
+    where = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
+    left: list[int] = [slave]
+    try:
+        assert select.select([slave], [], [], 5)[0]
+        asked = {"connect": controller.connect, "out": out, "err": err, "answers": True, "browse": lambda page: False}
+        got = login.asked(where, tmp_path, {"names": ["alpha"], "sign_in": "claude"}, **asked)
+        left = select.select([slave], [], [], 0)[0]
+    finally:
+        os.close(master)
+        os.close(slave)
+    sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
+    signed = [START, "signin.read", COMPLETE, "signin.read"]
+    assert (got, sent, left, controller.methods()) == (EXITS["done"], [CODE], [], signed)
+    pasting = claude.PASTE.format(name="alpha", page=PAGE, opens="") in out.getvalue()
+    assert (pasting, err.getvalue()) == ((False, "") if browser else (True, f"{login.CODE_PROMPT}\n"))
+
+
+def test_a_login_with_no_only_at_an_unreachable_controller_connects_once_and_says_so_once(tmp_path: Path) -> None:
+    """Review 736's L2: with no --only, a controller that cannot be reached when the fleet's settings are asked is said
+    once, after one connection, the run refused and its whole line left; no start is tried."""
+    down = Controller({}, unopened=(1, 2, 3))
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"]}, down)
+    assert (got, down.opened, down.calls, err.count(CONTROLLER)) == (EXITS["refused"], 1, [], 1)
+    assert out.rstrip().endswith("aw login alpha beta")
 
 
 def _unused(*_: object) -> Callable[[], None]:

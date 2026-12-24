@@ -77,6 +77,8 @@ TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tail
 # The fleet key the key holder keeps after the hand-over (keys.make), and its public line, which key.public answers.
 FLEET_KEY = Secret(service._ed25519())
 FLEET = store.public(FLEET_KEY)
+# The probe key's public line, which key.public answers by its name to a kind that writes the read job's line (L84).
+PROBE = store.public(Secret(service._ed25519()))
 
 
 class Keys:
@@ -85,7 +87,8 @@ class Keys:
     of secret.unset; each asked kept in asked, a setting asked (setting.get, Allowed.settings) in settings; refused, the
     entries refused with their codes. host.key answers grant.refused, as for a deploy the service handed no VM (card
     L59). key.public answers FLEET to a kind that makes VMs (Allowed.public), refused[store.FLEET_KEY] where given, and
-    grant.refused to another kind, each ask counted in publics (card L81)."""
+    grant.refused to another kind, each ask counted in publics (card L81); by the probe key's name, PROBE to a kind
+    that writes the read job's line (Allowed.reader, card L84)."""
 
     def __init__(self, kind: str, target: str, kept: Mapping[str, Secret], refused: Mapping[str, str] | None = None):
         self.kind, self.target, self.kept, self.refused = kind, target, kept, dict(refused or {})
@@ -98,6 +101,10 @@ class Keys:
             raise api.Refused("grant.refused")
         if verb == "key.public":
             self.publics += 1
+            if given.get("name") == store.PROBE_KEY:
+                if not service.GRANTS[self.kind].reader:
+                    raise api.Refused("grant.refused")
+                return {"key": PROBE, "version": 1}
             if not service.GRANTS[self.kind].public:
                 raise api.Refused("grant.refused")
             if store.FLEET_KEY in self.refused:
@@ -203,7 +210,7 @@ def _ctx(
         id="2026122112000001", method=kind, arguments=dict(arguments), home=str(home), control=str(home / "cp"),
         layer=handed.get(layer.INPUT),
         controller=handed.get(layer.OWN) or {}, files=handed.get(layer.FILES), runs=[], events=events,
-        granted=lambda: keys,
+        granted=lambda: keys, cloned=lambda: None,
     )  # fmt: skip
 
     def held(value: object) -> Secret:
@@ -523,7 +530,7 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
     assert end == "succeeded", "\n".join(said)
     assert set(holder.filed) == {(each.identity, each.key) for each in (first, second)}, holder.filed
     assert holder.unfiled == [] and all(entry.partition("@")[0] != store.HOP_KEY for entry in keys.asked)
-    assert keys.publics == 1 and secrets.entry("vm_password") not in vault
+    assert keys.publics == 2 and secrets.entry("vm_password") not in vault
     for vmid, each in ((FIRST, first), (SECOND, second)):
         assert made.record(vmid).uuid == each.uuid and made.status(vmid) == "running"
         assert (each.home / ".ssh" / "authorized_keys").read_text().splitlines() == [_lined(handed)]
@@ -625,7 +632,9 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
     fixes its listed identity at the ask (NAMED_MACHINES, review 703's L2), its inputs and locks read from it, the
     grant opened with it (verbs.reached), its lock the machine's own (jobs.machine); the job takes its host key from
     the key holder alone, no vm_password asked, its marker read and written by nobody, every part of layer 1 run (the
-    play swapped). A grant that does not name it fails, as does a sudo that asks: none is sent (LISTED_ASKS, M2)."""
+    play swapped). A grant that does not name it fails, as does a sudo that asks: none is sent (LISTED_ASKS, M2). Its
+    configure puts the read job's line on pi's account (card L84: keylines.add_reader, here a recorder, the probe key's
+    line the host carries, the fleet and the control VM named; test_aw_keylines.py puts one on a stand-in)."""
     import datetime
     import hashlib
 
@@ -650,6 +659,13 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
     swapped = Swapped(monkeypatch, tmp_path / "play", True)
     swapped.machines[identity] = pi
     arguments = {verbs.HOSTED: host, "names": ["pi"], "only": "configure"}
+    lined: list[tuple[str, str, str, str, str]] = []
+
+    async def add_reader(job_: Any, target: Any, key: Any, *, fleet: str, controller: str, folder: str, **_: Any):
+        lined.append((target.account, f"{key.type} {key.data}", fleet, controller, folder))
+        return configure.keylines.Added(".ssh/authorized_keys", "added", configure.keylines.SSHD)
+
+    monkeypatch.setattr(configure.keylines, "add_reader", add_reader)
 
     def listed(asked: str) -> Mapping[str, object] | None:
         return {"name": "pi"} if asked == identity else None
@@ -708,6 +724,8 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
         if end_wanted == "succeeded":
             ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
             assert ran == list(configure.SYSTEM_PARTS) and _writes(pi) == 0, ran
+            line = (pi.account, PROBE, fleet_id.fleet, CONTROLLER, f"{pi.home}/projects")
+            assert lined == [line], lined
     assert _marker(pi).read_text() == handed
 
 
@@ -1418,21 +1436,22 @@ def test_a_vm_making_kind_s_host_takes_the_fleet_key_s_public_line_from_the_key_
     """Card L81: a deploy's host carries the fleet key's public line the key holder answers (key.public) in
     images.Opened.keys and fleet.Host.keys, which create's settings call puts in a new VM's first boot's keys; a destroy
     carries none and never asks; a refusal refuses the host naming the line and its code, before any connection (review
-    711's L4); the Context takes an answer's key alone, no comment, and refuses one that is no key line."""
+    711's L4); the Context takes an answer's key alone, no comment, and refuses one that is no key line. Card L84: a
+    deploy's host carries the probe key's public line too (fleet.Host.reader), a destroy's none."""
     host, vault, handed = _host(), _vault(), _handed()
     _unvaulted(monkeypatch)
     keys = Keys(names.DEPLOY, host, vault)
     ctx, _ = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
     opened = _opened(ctx, host)
     with opened.host as found:
-        assert opened.keys == found.keys == (_lined(handed),) and keys.publics == 1
+        assert opened.keys == found.keys == (_lined(handed),) and keys.publics == 2 and found.reader == PROBE
     lined = _lined(handed)
     assert lined.startswith(f"{FLEET} agent-warehouse:fleet=") and lined.endswith(f":controller={CONTROLLER}"), lined
     keys = Keys(names.DESTROY, host, vault)
     ctx, _ = _ctx(tmp_path / "destroy", names.DESTROY, {verbs.HOSTED: host}, keys, handed)
     opened = _opened(ctx, host)
     with opened.host as found:
-        assert opened.keys == found.keys == () and keys.publics == 0
+        assert opened.keys == found.keys == () and keys.publics == 0 and found.reader == ""
     keys = Keys(names.DEPLOY, host, vault, {store.FLEET_KEY: "store.sealed"})
     ctx, _ = _ctx(tmp_path / "sealed", names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
     said = opening.UNGIVEN.format(entry=opening.PUBLIC, code="store.sealed", host=host)

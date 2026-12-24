@@ -185,9 +185,11 @@ LEFT_UNBEGUN = (
 )
 ENDED = {"lost": "was lost", "failed": "failed", "cancelled": "was cancelled"}
 UNRECORDED = (
-    "{name}: this run's job record could not be written ({why}), and a clone it does not record could not be found"
-    " by the next run were this one to end before it: nothing was cloned."
+    "{name}: {record} could not be written ({why}), and a clone it does not record could not be found by the next run"
+    " were this one to end before it: nothing was cloned."
 )
+OWN_RECORD = "this run's job record"
+HEEDED_RECORD = "the record of the job that holds this run"
 NO_UPID = (
     "{name}: the clone at VMID {vmid} was sent, and its task could not be written into this run's job record ({why}):"
     " the record keeps its VMID, which the next run finds it by were this one to end before it."
@@ -627,7 +629,11 @@ class Making:
                     try:
                         await self.call(self.ctx.job.cloning, self.name, vmid=newid, node=node, source=template_id)
                     except (OSError, jobs.Gone) as error:
-                        raise Failed(said(UNRECORDED, {"name": self.name, "why": one_line(str(error), 200)})) from None
+                        if isinstance(error, jobs.Unheard):
+                            await self._uncloned(newid)
+                        unwritten = HEEDED_RECORD if isinstance(error, jobs.Unheard) else OWN_RECORD
+                        why = one_line(str(error), 200)
+                        raise Failed(said(UNRECORDED, {"name": self.name, "record": unwritten, "why": why})) from None
                     if self.route.stopped:
                         await self._uncloned(newid)
                         raise Failed(f"{self.name}: {self.route.stopped}")

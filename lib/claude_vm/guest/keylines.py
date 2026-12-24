@@ -1,8 +1,8 @@
 """An account's key lines on a machine: each listed by its fingerprint (`list`), the lines of some keys taken out of
-every file sshd reads for the account (`remove`), one key's line put on in the product's form (`add`), and every key's
-line but one's taken out (`only`), by the helper's verbs keylines-connection, -files, -list, -remove, -add and -only
-through guest/remote.py's helper alone (docs/architecture/engine/10-guest.md §16.10). Never a line's text: a
-fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
+every file sshd reads for the account (`remove`), one key's line put on in the product's form (`add`), the read job's
+(`add_reader`), and every key's line but one's taken out (`only`), by the helper's verbs keylines-connection, -files,
+-list, -remove, -add and -only through guest/remote.py's helper alone (docs/architecture/engine/10-guest.md §16.10).
+Never a line's text: a fingerprint, an ID held to its pattern, a fixed word, an errno's name or remote.py's sentence."""
 
 from __future__ import annotations
 
@@ -156,13 +156,16 @@ class Removed:
 class Added:
     """A key's line put on an account (add): the file, as AuthorizedKeysFile names it, that holds it now; its state
     there, added or held (a line of the key stood there already); where the files came from (SSHD or DEFAULTED);
-    whether sshd -T named an AuthorizedKeysCommand; and whether the add gave the file's last line a newline first."""
+    whether sshd -T named an AuthorizedKeysCommand; whether the add gave the file's last line a newline first; and, of
+    the read job's line, how many other lines of its key it took out that were no read job's line, an owner's narrowing
+    of it (card L84)."""
 
     file: str
     state: str
     source: str
     command: bool = False
     newline: bool = False
+    narrowed: int = 0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -201,6 +204,13 @@ class Typed:
 @dataclasses.dataclass(frozen=True)
 class Given:
     """Fingerprints a person gave a run's command line (deploy --remove-key), for every machine the run names."""
+
+    fingerprints: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class Read:
+    """The read job's lines a listing holds (read_lines, card L84): their keys' fingerprints, found by their comment."""
 
     fingerprints: tuple[str, ...]
 
@@ -349,8 +359,10 @@ def added_outcome(
         return NotReached(BAD_ANSWER)
     if set(line) == {"file", "state"} and state in ("added", "held"):
         return Added(word, str(state), source, command)
-    if set(line) == {"file", "state", "newline"} and state == "added" and line["newline"] is True:
-        return Added(word, str(state), source, command, newline=True)
+    extra, narrowed = set(line) - {"file", "state"}, line.get("narrowed", 1)
+    if state == "added" and extra and extra <= {"newline", "narrowed"} and line.get("newline", True) is True:
+        if type(narrowed) is int and narrowed > 0:
+            return Added(word, str(state), source, command, "newline" in line, narrowed if "narrowed" in line else 0)
     if set(line) == {"file", "state"} and state in ("absent", "declined"):
         return File(word, str(state))
     found = _file(word, line, frozenset({"refused", "failed"}))
@@ -511,6 +523,7 @@ async def list(
     words, source, command = found
     asked = {"account": person or target.account, "files": [*words]}
     on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
+    on["become_exe"] = become_exe
     outcome = await remote.helper(job, target, LIST, asked=asked, as_root=False, **on)
     return listed_outcome(outcome, words, source, own, command)
 
@@ -523,6 +536,7 @@ async def remove(
     name: str,
     typed: Typed | None = None,
     given: Given | None = None,
+    read: Read | None = None,
     listed: Listed | None = None,
     env: Mapping[str, str],
     password: remote.Password | None = None,
@@ -534,8 +548,8 @@ async def remove(
     person: str = "",
     newline: str = "",
 ) -> Removed | NotReached:
-    """Each line whose key is one of keys, or whose fingerprint typed gives with target's name typed, or given gives,
-    taken out of every file sshd reads for target's account, or person's (list's), as list finds them or listed's
+    """Each line whose key is one of keys, or whose fingerprint typed gives with target's name typed, given or read
+    gives, taken out of every file sshd reads for target's account, or person's (list's), as list finds them or listed's
     where given (no second sshd -T), by keylines-remove as that account, and newline's file's last newline where add
     gave it (Added.newline) and the line taken is the last; name, target's in sentences. Refused before anything
     changes where the name typed is not target's, or a key is one this computer's ssh offers or may offer."""
@@ -547,6 +561,13 @@ async def remove(
             raise Refused("a fingerprint a person gave the run is removed as Given")
         try:
             asked += [ssh_keys.held(each) for each in given.fingerprints]
+        except ssh_keys.Refused as refused:
+            raise Refused(str(refused)) from None
+    if read is not None:
+        if not isinstance(read, Read):
+            raise Refused("the read job's lines are removed as read_lines found them, a Read")
+        try:
+            asked += [ssh_keys.held(each) for each in read.fingerprints]
         except ssh_keys.Refused as refused:
             raise Refused(str(refused)) from None
     if typed is not None:
@@ -585,6 +606,7 @@ async def remove(
         **({"newline": newline} if newline in words else {}),
     }
     on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
+    on["become_exe"] = become_exe
     outcome = await remote.helper(job, target, REMOVE, asked=request, as_root=False, **on)
     return removed_outcome(outcome, words, source, command)
 
@@ -672,6 +694,67 @@ async def add_person(
         job, target, ADD, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
     )
     return added_outcome(outcome, words, source, command)
+
+
+async def add_reader(
+    job: Job,
+    target: runner.Target,
+    key: ssh_keys.Key,
+    *,
+    fleet: str,
+    controller: str,
+    folder: str,
+    env: Mapping[str, str],
+    password: remote.Password | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: str | None = None,
+    person: str = "",
+) -> Added | File | NotReached:
+    """The read job's line of key on target's account, or person's through its sudo (card L84): guest/reader.py's
+    adopted_line, the account and folder its words, the product's comment naming fleet and controller after the key;
+    by keylines-add as the account, appended to the first file sshd reads for it, the key's other lines there taken
+    out; held where it is the first of the key's lines sshd reads, declined where a copy commented out stands. Refused
+    before anything is asked where a word or an ID is not one."""
+    from claude_vm.guest import reader
+
+    if not (isinstance(key, ssh_keys.Key) and _id(fleet) and _id(controller)):
+        raise Refused("the read job's key is put on by its type and base64, a Key, naming the fleet and controller")
+    account = person or target.account
+    try:
+        line = reader.adopted_line(
+            f"{key.type} {key.data}", account, folder, comment=PRODUCT.format(fleet=fleet, controller=controller)
+        )
+    except ValueError as error:
+        raise Refused(str(error)) from None
+    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in, person)
+    if isinstance(found, NotReached):
+        return found
+    words, source, command = found
+    if not words:
+        return NotReached(NO_FILE)
+    request = {"account": account, "files": [*words], "line": line, "reader": True}
+    on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
+    on["become_exe"] = become_exe
+    outcome = await remote.helper(job, target, ADD, asked=request, as_root=False, **on)
+    return added_outcome(outcome, words, source, command)
+
+
+def unadded(found: File) -> str:
+    """Why found, a file keylines-add left as it was (absent, refused or failed), did not take the line."""
+    if found.state == "absent":
+        return f"{found.file}'s folder is not there"
+    return f"{found.file} was not changed ({found.why})"
+
+
+def read_lines(listed: Listed, fleet: str, controllers: Iterable[str]) -> Read:
+    """The read job's lines listed holds (add_reader's, card L84), by their keys' fingerprints: options before the key,
+    the product's comment naming fleet and one of controllers."""
+    named = frozenset(controllers)
+    found = (each for each in listed.lines if not each.form and each.fleet == fleet and each.controller in named)
+    return Read(tuple(sorted({each.fingerprint for each in found})))
 
 
 async def only(

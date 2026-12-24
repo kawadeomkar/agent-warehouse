@@ -18,6 +18,8 @@ from typing import IO, Any, Final, Protocol
 
 from claude_vm.control.client.state import USER, Controller
 from claude_vm.control.service import api
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 
 SSH: Final = "ssh"
 API: Final = "api"
@@ -33,6 +35,13 @@ SAID_MOST: Final = 4096
 SOCKET: Final = "c-"
 TAKEN: Final = "already exists, disabling multiplexing"
 UNREACHABLE: Final = "error: the controller {controller} cannot be reached at {address}: {why}. Nothing was asked of it"
+REBUILDING: Final = (
+    ": the controller's rebuild here has not reached its tailnet step, and this computer reaches the rebuilt"
+    " controller only once that step gives it the old name and pins its host key here: run {again} again with the"
+    " same export, which goes on from where it stopped"
+)
+REVIEWING: Final = "{message}; that computer ends it with {reviewed}"
+REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 SKEWED: Final = (
     "error: the controller {controller} runs release {release}, whose API is schema {schema}; this aw speaks schema"
     " {own}: bring the two to one release"
@@ -186,6 +195,28 @@ def _opened(controller: Controller, control_dir: Path, shared: Path, run: Run, o
         return
     timed = f"no answer within {OPEN_MOST:g} s" if opened["killed"] else f"its ssh exited {opened['rc']}"
     raise Lost(_last(str(opened["said"])) or timed)
+
+
+def unreachable(controller: Controller, why: str) -> str:
+    """UNREACHABLE for controller, why ssh's last words; with REBUILDING, whatever the loss, where the record here
+    names a rebuild whose tailnet step was not answered (card L90)."""
+    from claude_vm.control import bootstrap
+
+    said = UNREACHABLE.format(controller=controller.controller, address=controller.address, why=why)
+    try:
+        kept: Mapping[str, Any] = bootstrap.recorded(controller.folder) or {}
+    except bootstrap.Refused:
+        kept = {}
+    if not kept.get("rebuild") or bootstrap.TAILNET in kept:
+        return said
+    return said + printer.said(REBUILDING, {"again": Line("control", {"rebuild": printer.PLACEHOLDER}, host_flag="")})
+
+
+def told(answered: Answered) -> str:
+    """What the controller said in refusing, REVIEWING's where it refused for a rebuild's review owed (card L90)."""
+    if answered.code != api.REVIEW:
+        return answered.message
+    return printer.said(REVIEWING, {"message": answered.message, "reviewed": REVIEWED})
 
 
 def _last(said: str) -> str:

@@ -211,6 +211,18 @@ def _key_line(path: Path, index: int) -> int | None:
     return root.value[index][0].start_mark.line + 1
 
 
+def named(home: paths.Home, text: str) -> tuple[str, ...]:
+    """The machines text, a machines.yml's as an export carries it, names, in its order, each in a machine name's form
+    (name_refusal: one read as no text, or not in that form, left out); Refused, by the file and why, where it is not
+    read (card L99a)."""
+    path = paths.fleet_dir(home) / FILE
+    try:
+        raw, _ = overrides.literals(path, WHAT, text=text)
+    except overrides.Refused as error:
+        raise Refused(str(error)) from None
+    return tuple(name for name in raw if isinstance(name, str) and not name_refusal(name))
+
+
 def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:
     """The machines home's machines.yml lists, in its order; none where it is not there. vms is the fleet's VMs'
     names (never one string: TypeError), which no machine may carry, nor localhost, a host's name or address, or another

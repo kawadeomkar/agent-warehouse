@@ -121,6 +121,7 @@ KINDS: Final = ("vm", "machine")
 UNKEYED: Final = "no host key of {name} is filed here and status takes none, so its SSH sections are not read"
 # §16.11
 UNFILED: Final = "the controller's key holder files no host key of {name}, so its SSH sections are not read"
+UNREADER: Final = "the controller does not read {user} on {name} ({why}), so it was handed over unread"
 
 
 @dataclass
@@ -195,6 +196,7 @@ class Listed:
         self.machines: list[Mapping[str, Any]] = list(given["machines"])
         self.refused = str(given["refused"])
         self.own = given.get("own") is True
+        self.left = str(given.get("left") or "")
 
     def against(self, vms: Sequence[str]) -> None:
         """The machines held to the names of the VMs a pool lists: machines.yml's refusal in their place where one
@@ -228,6 +230,13 @@ class Listed:
         return found
 
     def _unkeyed(self, one: Mapping[str, Any]) -> tuple[str, str]:
+        if self.own:
+            from claude_vm.guest import reader
+
+            folder = str((((one.get("vm") or {}).get("asked") or {}).get("work") or {}).get("dir") or "")
+            why = reader.unreadable(str(one["user"]), folder if folder.startswith("/") else "/")
+            if why:
+                return UNREADER.format(user=_plain(str(one["user"])), name=_plain(one["name"]), why=why), ""
         try:
             filed = bool(hostkeys.kept(self.known_hosts, str(one["identity"])))
         except hostkeys.Refused as refused:
@@ -272,8 +281,11 @@ class Listed:
         }
 
     def said(self) -> list[dict[str, str]]:
-        """machines.yml's refusal, where it was refused, as the report's one line for the machines."""
-        return [_item("unread", "machines", _plain(self.refused, 400))] if self.refused else []
+        """machines.yml's refusal, where it was refused, as the report's one line for the machines; else the retire's
+        line for the machines still on its list (mode.left, card L25e), where there is one."""
+        if self.refused:
+            return [_item("unread", "machines", _plain(self.refused, 400))]
+        return [_item("problem", "machines", _plain(self.left, 800))] if self.left else []
 
 
 class Hostless:

@@ -86,14 +86,27 @@ HALF_REMOVED: Final = (
     "error: {record} keeps the control VM {name} at VMID {vmid}, and after the retire {done} the guest there {why}: it"
     " went no further, and what was done stays; {line} run again reads it again"
 )
-DEVICE: Final = "The control VM's tailnet device {name}: {said}."
+DEVICE: Final = "The {kind}'s tailnet device {name}: {said}."
 STOPPED: Final = "error: {why}: what was done stays, and {retire} run again goes on"
 UNAUDITED: Final = (
     "error: the host {host}'s token {token} was not deleted ({why}): what was done stays, and {retire} run again"
     " deletes it"
 )
+ON_MACHINE: Final = (
+    "The controller {name} runs on your machine {address}, not on a Proxmox host, so the retire deletes nothing there:"
+    " {told} What control --on made there stays until you remove it: the accounts {accounts}, their folders and units,"
+    " and the key holder's store in {store}, which holds the fleet's secrets sealed; the account {bootstrap}, expired"
+    " at the hand-over; this program's release and the packages it installed, with Tailscale's and GitHub CLI's apt"
+    " sources where it added them; sshd's settings for its own two accounts; and Tailscale, joined to your tailnet as"
+    " the controller's node. The product takes none of them out: reinstall that machine's system to be rid of them."
+)
+ON_TOLD: Final = "told it is retired, it admits no job."
+ON_UNTOLD: Final = (
+    "it was not told it is retired, on your word that it is gone or stopped for good, so should it start again it may"
+    " start jobs: keep it stopped until that machine's system is reinstalled."
+)
 DEVICE_UNKEPT: Final = (
-    "The control VM's tailnet device {name} was not deleted: {record} keeps no ID of its node, which a device is"
+    "The {kind}'s tailnet device {name} was not deleted: {record} keeps no ID of its node, which a device is"
     " deleted by alone: delete it yourself in your tailnet's admin console."
 )
 
@@ -321,9 +334,9 @@ class Admin:
 
     async def removed(self) -> str:
         """retire.Admin's removed (step 10): the control VM bootstrap.json keeps deleted at its host as the replan's
-        removal deletes it (bootstrap.removed), one no guest of its host's now, or a guest at its VMID with none of its
-        mark, said as gone; then its tailnet device deleted by its node's ID (engine/release.py's device), or named for
-        the person. retire.Refused where the guest there is another, or a host refuses, what was done staying."""
+        removal deletes it (bootstrap.removed), or said as gone; a controller it keeps on a machine (no host) said with
+        what is left there (on_machine); then its tailnet device deleted by its node's ID (engine/release.py's device),
+        or named. retire.Refused where the guest there is another, or a host refuses, what was done staying."""
         import asyncio
 
         from claude_vm.control import bootstrap
@@ -339,6 +352,8 @@ class Admin:
             raise retire.Refused(str(refusal)) from None
         if kept is None:
             return UNRECORDED_VM.format(record=record)
+        if not kept["host"]:
+            return await asyncio.to_thread(on_machine, self.home, kept, record, self.api)
         filled = {"name": kept["name"], "vmid": kept["vmid"], "host": kept["host"]}
         place = next((each for each in self.places if each.host == kept["host"]), None)
         if place is None:
@@ -372,16 +387,31 @@ def _vm_removed(admin: Administrator, folder: Any, kept: Mapping[str, Any], wait
     return VM_REMOVED.format(**filled)
 
 
+def on_machine(home: Any, kept: Mapping[str, Any], record: Any, api: Callable[[], Any]) -> str:
+    """Step 10 for a controller control --on put on a machine, which bootstrap.json keeps with no host (card L95):
+    nothing deleted there, what is left said (ON_MACHINE), told or untold on the person's word (retire.untold), then
+    its tailnet device deleted (_device): what is said."""
+    from claude_vm.control import names
+
+    address = str(kept["address"]).partition("/")[0]
+    told = ON_UNTOLD if retire.untold(home) else ON_TOLD
+    filled = {"accounts": ", ".join(names.ACCOUNTS), "store": names.KEYS_STATE, "bootstrap": names.BOOTSTRAP}
+    said = ON_MACHINE.format(name=kept["name"], address=address, told=told, **filled)
+    return f"{said} {_device(kept, record, api)}"
+
+
 def _device(kept: Mapping[str, Any], record: Any, api: Callable[[], Any]) -> str:
-    """The control VM's tailnet device, which kept's TAILNET names, deleted by its node's ID through Tailscale's API on
-    this computer (release.device, under its name alone), or named for the person: what is said."""
+    """The controller's tailnet device, which kept's TAILNET names, deleted by its node's ID through Tailscale's API on
+    this computer (release.device, under its name alone), or named for the person: what is said, a control VM's where
+    kept names a host, else a controller's (review 740's L1)."""
     from claude_vm.control import bootstrap
     from claude_vm.engine import release
 
+    kind = "control VM" if kept["host"] else "controller"
     tailnet = kept.get(bootstrap.TAILNET) or {}
     name = str(tailnet.get("name") or kept["name"])
     if not tailnet:
-        return DEVICE_UNKEPT.format(name=name, record=record)
-    said, _ = release.device(api(), tailnet["node"], name.partition(".")[0], (), "control VM")
+        return DEVICE_UNKEPT.format(kind=kind, name=name, record=record)
+    said, _ = release.device(api(), tailnet["node"], name.partition(".")[0], (), kind)
     said = said.removeprefix("logged out; ").removeprefix("logged out, but ")
-    return DEVICE.format(name=name, said=said)
+    return DEVICE.format(kind=kind, name=name, said=said)
