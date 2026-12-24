@@ -377,13 +377,16 @@ def _alone(
     ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None], again: Line
 ) -> Made:
     """A fleet of machines alone's parties (card L95a): retire_run.Alone for the administrators and Here over no host
-    (retire_run._alone_parts), each refusal naming again, no VM to key. retire.Refused where its settings are not
-    read."""
-    from functools import partial
-
+    (retire_run._alone_parts), each refusal naming again, and no VM to key (_keyless). retire.Refused where its
+    settings are not read."""
     key, alone, none = retire_run._alone_parts(ctx, home, environ, say, again)
     here = Here(ctx, home, plan, (), none, environ, again, key)
-    return Made(alone, here, partial(_rekeyed, ctx, here), here.close, alone=True)
+    return Made(alone, here, _keyless, here.close, alone=True)
+
+
+async def _keyless(_vms: Sequence[str], _key: str) -> tuple[int, tuple[Line, ...]]:
+    """Made's rekeyed where the fleet has no Proxmox host to key a VM through: done, no line."""
+    return EXITS["done"], ()
 
 
 def _made(
