@@ -251,20 +251,22 @@ def locked(reaches: Sequence[Reach]) -> Lock:
 @dataclasses.dataclass(frozen=True)
 class Judged:
     """One machine as the plan found it: its name, its way (WAYS), the marker read (None where none was), what the
-    plan says of it, and whether one unread may go on the record's list (listing)."""
+    plan says of it, whether one unread may go on the record's list (listing), and whether that list holds it while
+    the record names the controller (owed: as after a rebuild, proved again before it comes off, card L99a)."""
 
     name: str
     way: str
     read: Read | None
     said: str
     listing: bool = True
+    owed: bool = False
 
     @property
     def listed(self) -> bool:
         """Whether it goes on, or stays on, the record's list of machines still to hand over."""
         unread = self.read is None and self.listing
         unread = unread or (isinstance(self.read, marker.Fields) and self.read.controller == marker.NONE)
-        return self.way == HAND or (self.way == UNREACHED and unread)
+        return self.way == HAND or (self.way == UNREACHED and unread) or (self.owed and self.way != LEFT)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -383,7 +385,8 @@ async def planned(
         listing = unnamed or each.name.casefold() in held
         stopped = stop(each.name) if stop is not None else None
         found = Judged(each.name, UNREACHED, None, stopped, listing) if stopped else None
-        judged.append(found or await _judged(party, controller, each, listing))
+        found = found or await _judged(party, controller, each, listing)
+        judged.append(dataclasses.replace(found, owed=not unnamed and each.name.casefold() in held))
     return Plan(record.fleet, controller.id, tuple(judged))
 
 
@@ -416,10 +419,12 @@ async def _machine(
     checking: bool = False,
     listed: bool = True,
     said: Callable[[str], None] | None = None,
+    owed: bool = False,
 ) -> _Outcome:
     """One machine handed over: (a) the controller's key line by this computer (the owner's no left, taken off the
     list), (b) the controller's proof, (c) the marker compared and written by this computer (said: root's token, where
-    expect is any), then, where listed, taken off the record's list; checking, (a) and (b) alone."""
+    expect is any), then, where listed, taken off the record's list; checking, (a) and (b) alone, then, where owed (a
+    rebuild's, card L99a), taken off it."""
     import asyncio
 
     from . import bootstrap
@@ -437,7 +442,7 @@ async def _machine(
         return _Outcome(name, failed, told(UNKEYED, UNKEYED_HERE, why=_file_said(added)), False)
     if isinstance(added, keylines.File):
         try:
-            if listed and not checking:
+            if listed and (owed or not checking):
                 await asyncio.to_thread(bootstrap._off, home, controller.id, name)
         except bootstrap.Refused as refusal:
             return _Outcome(name, failed, str(refusal), False)
@@ -448,6 +453,11 @@ async def _machine(
         undone = KEPT if checking else await reach.undo(added)
         return _Outcome(name, failed, told(UNPROVED, UNPROVED_HERE, why=one_line(proof.why, 300), undone=undone), False)
     if checking:
+        try:
+            if owed:
+                await asyncio.to_thread(bootstrap._off, home, controller.id, name)
+        except bootstrap.Refused as refusal:
+            return _Outcome(name, failed, str(refusal), True)
         checked = CHECKED.format(name=name, controller=controller.id, state=state, file=added.file)
         return _Outcome(name, EXITS["done"], checked, True)
     data = _rendered(name, fleet, controller.id, read)
@@ -533,10 +543,11 @@ async def handed(
     for judged in plan.judged:
         if judged.way in (HAND, CHECK) and judged.read is not None:
             reach, read, checking = by_name[judged.name], judged.read, judged.way == CHECK
+            expect = marker.token(read)
             try:
                 async with lock(judged.name):
                     found = await _machine(
-                        home, plan.fleet, controller, reach, read, marker.token(read), checking=checking
+                        home, plan.fleet, controller, reach, read, expect, checking=checking, owed=judged.owed
                     )
             except NotLocked as refused:
                 found = _Outcome(judged.name, refused.status, str(refused), False)

@@ -279,6 +279,15 @@ UNLISTED_NOW: Final = (
     " marker still names this fleet: list it again and {release} gives it up."
 )
 HANDED_WHOLE: Final = "No machine is left on the hand-over's list: the VMs' take goes on."
+LISTED_WHOLE: Final = "No machine is left on the hand-over's list."
+REPROVING: Final = (
+    "The adopted machines {names} are on this computer's record's hand-over list, as the rebuilt controller holds none"
+    " of their host keys: once the review is ended with {reviewed}, {control} proves each again from here."
+)
+REPROVING_ONE: Final = (
+    "The adopted machine {names} is on this computer's record's hand-over list, as the rebuilt controller holds none"
+    " of its host keys: once the review is ended with {reviewed}, {control} proves it again from here."
+)
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
 RULE_GONE: Final = (
     "The control VM's sudo refuses the bootstrap account, whose rule the hand-over removed in an earlier run: the"
@@ -1058,6 +1067,26 @@ def _marked(
         records.write(where, replace(changed, controllers=(*kept, *added)))
     except (records.Refused, ValueError) as refusal:
         raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
+
+
+def _owed(where: Any) -> tuple[str, ...]:
+    """The adopted machines machines.yml lists at where, which a rebuild's last step puts on the record's hand-over list
+    to be proved again, no export carrying their host keys (card L99a). Refused where machines.yml cannot be read."""
+    from ..fleet import machines as listed_machines
+
+    try:
+        return tuple(each.name for each in listed_machines.load(where, vms=()))
+    except listed_machines.Refused as refusal:
+        raise Refused(MARK_LOST.format(why=one_line(str(refusal), 300).removeprefix("error: "))) from None
+
+
+def _reproving(owed: Sequence[str]) -> str:
+    """What a rebuild's last step says of the adopted machines owed (REPROVING, one as one), "" where it owes none."""
+    if not owed:
+        return ""
+    reviewed, again = Line("control", {"word": "reviewed"}, host_flag=""), Line("control", {}, host_flag="")
+    filled = {"names": ", ".join(owed), "reviewed": reviewed, "control": again}
+    return printer.said(REPROVING if len(owed) > 1 else REPROVING_ONE, filled)
 
 
 def _handed(folder: Path, where: Any, controller: str, name: str, identity: str) -> None:
@@ -2715,8 +2744,9 @@ def _unlisted(where: Any, controller: str, listed: Sequence[str]) -> tuple[str, 
 def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mapping[str, str]) -> int:
     """control at the computer whose record names its controller while it still hands adopted machines over (review
     663's H1): those machines handed over (adopted_over), then, where the list is empty, the VMs' take and the vault
-    removed (client/taken.py, L19c's Q4). Its exit status; the vault opened by the current host's settings, or by the
-    listed machines' where the fleet has no host's folder (card L71)."""
+    removed (client/taken.py, L19c's Q4) where the controller imported this computer's export (none after a rebuild,
+    card L99a). Its exit status; the vault opened by the current host's settings, or by the listed machines' where the
+    fleet has no host's folder (card L71)."""
     import sys
 
     from .. import runs
@@ -2755,13 +2785,16 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
         try:
             now = await asyncio.to_thread(records.read, home)
             client = await asyncio.to_thread(state.switch, home, now)
-            if client is not None and (now is None or now.handing_over is None):
+            kept = await asyncio.to_thread(recorded, client.folder) if client is not None else None
+            if client is not None and (now is None or now.handing_over is None) and not (kept or {}).get("imported"):
+                said.append(LISTED_WHOLE)
+            elif client is not None and (now is None or now.handing_over is None):
                 said.append(HANDED_WHOLE)
                 _, lines = await asyncio.to_thread(
                     taken.take, client, paths.control_dir(environ), home, environ, err=sys.stderr
                 )
                 said.extend(lines)
-        except (records.Refused, state.Unenrolled, OSError) as error:
+        except (records.Refused, state.Unenrolled, OSError, Refused) as error:
             said.append(UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: ")))
         return status
 
@@ -3212,7 +3245,12 @@ def _half(half: Half) -> Halves:
         finally:
             for admin in admins:
                 admin.close()
-        await asyncio.to_thread(_marked, home, controller, True)
+        if restoring is None:
+            await asyncio.to_thread(_marked, home, controller, True)
+        else:
+            owed = await asyncio.to_thread(_owed, home)
+            await asyncio.to_thread(_marked, home, controller, True, owed)
+            adopted_said = _reproving(owed)
         await asyncio.to_thread(forget_key, folder)
         taken_said = "" if restoring is not None else await took(controller)
         forgotten = FORGOTTEN if half.noun == VM_NOUN else FORGOTTEN_ON
