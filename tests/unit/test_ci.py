@@ -161,16 +161,22 @@ SAID_NO_RUNNER = "got no runner (tries: 3): GitHub found no hosted runner for it
 def test_ci_result_passes_only_when_each_job_succeeded_or_was_skipped_and_each_half_ran_and_passed(
     tmp_path, results, halves, cancelled, passes, said
 ):
-    halves_read, verdict = RESULT["steps"]
+    halves_read, told, verdict = RESULT["steps"]
     assert halves_read is HALVES
+    # The run's cancel, which a status function reads in an if: alone, handed on to the verdict by the environment.
+    assert told == {
+        "name": "Whether the run was cancelled",
+        "if": "cancelled()",
+        "run": 'echo "CANCELLED=true" >> "$GITHUB_ENV"',
+    }
     # The count the gate holds the reading to is the matrix's, every half it makes.
+    assert set(verdict["env"]) == {"NEEDS", "HALVES"}
     assert verdict["env"]["HALVES"] == len(_matrix_halves()) == len(EVERY_HALF_PASSED)
-    assert verdict["env"]["CANCELLED"] == "${{ cancelled() }}"
     needs = {name: {"result": results.get(name, "success"), "outputs": {}} for name in RESULT["needs"]}
     (tmp_path / "halves.json").write_text(json.dumps(halves))
     summary = tmp_path / "summary.md"
     env = {"NEEDS": json.dumps(needs), "RUNNER_TEMP": str(tmp_path), "GITHUB_STEP_SUMMARY": str(summary)}
-    env |= {"CANCELLED": json.dumps(cancelled), "HALVES": str(verdict["env"]["HALVES"])}
+    env |= {"HALVES": str(verdict["env"]["HALVES"])} | ({"CANCELLED": "true"} if cancelled else {})
     run, _ = _run(verdict["run"], tmp_path, tmp_path, **env)
     assert (run.returncode == 0) is passes, (results, halves, run.stdout, run.stderr)
     for name in RESULT["needs"]:
@@ -280,7 +286,37 @@ def test_a_half_with_no_runner_is_tried_twice_more_as_the_engine_job_runs_it():
     # CI result reads the halves by the same step, and knows the tries' jobs by one pattern, which names them alone.
     assert RESULT["permissions"] == {"actions": "read"}
     assert {name for name in JOBS if re.fullmatch(TRY_KEY, name)} == set(TRIES)
-    assert f'test("{TRY_KEY}")' in RESULT["steps"][1]["run"]
+    assert f'test("{TRY_KEY}")' in RESULT["steps"][-1]["run"]
+
+
+# GitHub's status functions, which it reads in an if: alone: anywhere else (an env:, a with:, a name) it refuses the
+# whole workflow ("Unrecognized function"), so no job of it runs.
+STATUS_FUNCTION = re.compile(r"\$\{\{[^}]*\b(?:always|success|failure|cancelled)\s*\(")
+
+
+def _values(node, key=None):
+    """Each string of a workflow with the key it is the value of."""
+    if isinstance(node, dict):
+        for name, value in node.items():
+            yield from _values(value, name)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _values(value, key)
+    elif isinstance(node, str):
+        yield key, node
+
+
+def test_a_status_function_is_called_in_an_if_alone():
+    setup = REPO / ".github" / "actions" / "setup" / "action.yml"
+    files = [*sorted((REPO / ".github" / "workflows").glob("*.yml")), setup]
+    found = [
+        (path.name, key, value)
+        for path in files
+        for key, value in _values(yaml.safe_load(path.read_text()))
+        if key != "if" and STATUS_FUNCTION.search(value)
+    ]
+    assert found == []
+    assert STATUS_FUNCTION.search("${{ cancelled() }}") and not STATUS_FUNCTION.search("cancelled with the run")
 
 
 TRIED = {"needs.runners-1.result": "success", "needs.runners-2.result": "success"}
