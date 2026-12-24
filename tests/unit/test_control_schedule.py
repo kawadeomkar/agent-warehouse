@@ -691,6 +691,43 @@ async def test_a_deploy_s_or_a_destroy_s_job_makes_the_status_read_due_once_it_h
     assert due == [1900, 1900, 1900, 1000, 1900, 1000]
 
 
+@pytest.mark.anyio
+async def test_a_sign_in_s_completion_that_succeeded_makes_the_status_read_due(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Card L21k, found live at L43's sitting: eight minutes after a sign-in, status still said to sign in, as no read
+    followed it. A sign-in's completion that succeeded makes the status read's row due at once (main._reread), as a
+    deploy's close does; one that failed leaves the row due when it was."""
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import admission, audit
+    from claude_vm.control.service import main as service_main
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    job, due = "2026121612000004", []
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
+        starter = cast("Any", lambda granted: None)
+        made = service_main.parts(opened, trail, "control", "3.1.0", service_main.Unopened(), starter, folder=tmp_path)
+        made.scheduler.clock = Clock(1000)
+        await opened.write(
+            lambda connection: connection.execute(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
+                "VALUES (?, ?, 'running', ?, '{}', 0)",
+                (job, names.COMPLETE_SIGNIN, job),
+            )
+        )
+        for state in ("failed", "succeeded"):
+            await made.scheduler.put(status_read.ROW, names.READ_STATUS, {}, due_at=1900, period=status_read.PERIOD)
+            await service_main._reread(made.jobs, made.scheduler, job, state)
+            due += await opened.read(
+                lambda connection: connection.execute(
+                    "SELECT due_at FROM schedules WHERE name = ?", (status_read.ROW,)
+                ).fetchone()
+            )
+        await trail.aclose()
+    assert due == [1900, 1000]
+
+
 def _found() -> dict[str, object]:
     vms = [
         {"name": "alpha", "vmid": 101, "read": True, "status": "running", "unfinished": True, "config": {}},

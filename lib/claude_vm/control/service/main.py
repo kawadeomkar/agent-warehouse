@@ -537,7 +537,8 @@ def parts(
         import asyncio
 
         told.ended(job_id, state)
-        for each in (_untook(made, read, job_id), _reread(made, scheduler, job_id), _named(whole, job_id, state)):
+        reread = _reread(made, scheduler, job_id, state)
+        for each in (_untook(made, read, job_id), reread, _named(whole, job_id, state)):
             task = asyncio.create_task(each)
             watching.add(task)
             task.add_done_callback(watching.discard)
@@ -855,14 +856,17 @@ async def _untook(made: Jobs, read: Fleet, job: str) -> None:
         _fault("takes")(job, error)
 
 
-async def _reread(made: Jobs, scheduler: Scheduler, job: str) -> None:
+async def _reread(made: Jobs, scheduler: Scheduler, job: str, state: str = "") -> None:
     """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a deploy's or a destroy's
     job has closed (Jobs' ended), whatever its end, so a VM it made, started or deleted is read then, never a period
-    later; another kind's passed over, a fault said."""
+    later, and once a sign-in's completion succeeded, so its machine is read signed in (card L21k); another kind's
+    passed over, a fault said."""
     from claude_vm.control.job import status_read
+    from claude_vm.control.service import schedule
 
     try:
-        if await made.kind(job) in (names.DEPLOY, names.DESTROY):
+        kind = await made.kind(job)
+        if kind in (names.DEPLOY, names.DESTROY) or (kind == names.COMPLETE_SIGNIN and state == schedule.SUCCEEDED):
             await scheduler.due(status_read.ROW, scheduler.clock())
     except Exception as error:
         _fault("schedule")(job, error)

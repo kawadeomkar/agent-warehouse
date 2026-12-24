@@ -2402,8 +2402,10 @@ The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `name
 the schedules is `ROW`, of no arguments, kept by `put` through the scheduler's `keep`: put only where it is missing or
 its period changed. A deploy's or a destroy's job, once closed, whatever its end, makes that row due at once (the
 scheduler's `due`; `main._reread`), so a VM it made or deleted is read then and not a period later (card L88, review
-725's M1); so does each start of the service (`main._start_reread`), so a read a stop cut short between a job's close
-and its `_reread` is made then (review 728's L1). `due` takes the scheduler's lock, as `put` does, so a tick's start
+725's M1), as does a sign-in's completion that succeeded (`signin.complete`), so its machine is read signed in then and
+status stops asking for the sign-in just made (card L21k, found live at L43's sitting); so does each start of the
+service (`main._start_reread`), so a read a stop cut short between a job's close and its `_reread` is made then (review
+728's L1). `due` takes the scheduler's lock, as `put` does, so a tick's start
 is recorded on the row before it is made due again (review 728's L3).
 No read compares against settings or digests older than the read: its operation (`operation(jobs,
 fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
