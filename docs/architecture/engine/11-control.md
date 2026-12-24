@@ -74,8 +74,8 @@ handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
-server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval, so that no device of
-the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
+server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
+so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
 the controller's own acts, `controller.update`, `controller.reboot`, `device.add`, `device.enrol` and `device.set`
 (below): one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
@@ -2830,9 +2830,11 @@ approved `destroy` runs confirmed, the approved names its `confirm`; the identit
 hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
 approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
 page and expiry; once given, `approved` with the job and its state, and `refused`, `approval.spent`, where the audit
-row says its start spent it; an ID never made, expired unsigned or another
-device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's Claude Code did, and
-never approves). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
+row says its start spent it; an ID never made, expired unsigned or another device's alike `approval.unknown`, which says
+nothing of which (an agent polls with it, as X22's Claude Code did, and never approves). A person's computer, the kind
+that approves (`APPROVER`), reads any device's approval as its asker does, since `approval.get` already shows it every
+pending one: an agent's approval read at the person's terminal was answered "never made" (card L10/L38, found live at
+L43's sitting). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
 `destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device, never
 from an agent's, whose approval asks the person for them; a name that differs is refused `confirm.differs`, which names
 none, since a name typed is the caller's word. A destroy naming a machine the service's newest read of the host it

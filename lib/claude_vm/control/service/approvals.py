@@ -719,7 +719,8 @@ class Approvals:
     def operations(self, made: jobs.Jobs) -> tuple[api.Operation, api.Operation, api.Operation]:
         """approval.get, an approval's operation and the options a passkey signs it by; approval.approve, the
         assertion as it arrived checked against the approval's stored row and its job admitted by made; and
-        approval.read, the asking device's read of its own approval by its ID, auditing nothing."""
+        approval.read, the asking device's read of its own approval by its ID, or a person's computer's of any, auditing
+        nothing."""
         held = api.Own("value", _ID.fullmatch, True)
         names = api.Own("value", functools.partial(patterns.full, "vm_names"))
         own = {APPROVAL: held, RESPONSE: api.Own("value", None, True), CONFIRM: names}
@@ -1234,13 +1235,16 @@ def _operation(approval: str, connection: sqlite3.Connection) -> tuple[str] | No
 def _own(
     approval: str, device: str | None, now: int, connection: sqlite3.Connection
 ) -> tuple[str, bytes, str, int, str | None, str | None, bool] | None:
+    """The approval device asked, or any where device is a person's computer, which approves it (card L10/L38)."""
+    mine = _device(device, connection)
+    person = mine is not None and mine[1] == APPROVER and mine[2] is None
     row = connection.execute(
         "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state, "
         "EXISTS (SELECT 1 FROM audit WHERE audit.approval = approvals.id AND audit.outcome = ?) "
         "FROM approvals JOIN devices ON devices.id = approvals.device LEFT JOIN jobs ON jobs.approval = approvals.id "
-        "WHERE approvals.id = ? AND devices.name = ? AND devices.revoked_at IS NULL "
+        "WHERE approvals.id = ? AND (devices.name = ? OR ?) AND devices.revoked_at IS NULL "
         "AND (approvals.state = ? OR approvals.expires_at > ?)",
-        (SPENT, approval, device, CONSUMED, now),
+        (SPENT, approval, device, person, CONSUMED, now),
     ).fetchone()
     return None if row is None else (row[0], bytes(row[1]), row[2], row[3], row[4], row[5], bool(row[6]))
 

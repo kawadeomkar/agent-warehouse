@@ -1058,7 +1058,8 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
     """The agent polls its own approval by its ID, auditing nothing: pending with its page, then, once a person's
     passkey approved it (the agent's own approving call refused at admission), approved with its job, which
     runs confirmed by the names the person typed. An unknown ID, another device's approval and one expired unsigned
-    are refused alike, saying nothing of which."""
+    are refused alike, saying nothing of which; a person's computer, which approves it, reads the agent's approval as
+    the agent does, never told it was never made (card L10/L38, found live at L43's sitting)."""
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -1067,10 +1068,12 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
         audited = len(await service.rows("SELECT seq FROM audit"))
         pending = await service.ask(approvals.READ, AGENT_SEAT, approval=approval)
         polled = len(await service.rows("SELECT seq FROM audit")) - audited
+        by_person = await service.ask(approvals.READ, LAPTOP_SEAT, approval=approval)
         challenge = await _challenge(service, approval)
         by_agent = await service.ask(approvals.APPROVE, AGENT_SEAT, approval=approval, response="{}")
         given = await _approve(service, approval, soft.asserted(challenge, 0), confirm="alpha")
         approved = await service.ask(approvals.READ, AGENT_SEAT, approval=approval)
+        person_after = await service.ask(approvals.READ, LAPTOP_SEAT, approval=approval)
         theirs = await _destroy(service, "p1")
         not_its_own = await service.ask(approvals.READ, AGENT_SEAT, approval=theirs)
         their_own = await service.ask(approvals.READ, LAPTOP_SEAT, approval=theirs)
@@ -1097,6 +1100,7 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
     assert inputs["arguments"]["confirm"] == "alpha" and inputs["machines"] == shown["operation"]["machines"]
     assert _code(not_its_own) == _code(unknown) == _code(expired) == "approval.unknown"
     assert isinstance(their_own["result"], dict) and their_own["result"]["state"] == approvals.PENDING
+    assert (by_person["result"], person_after["result"]) == (shown, approved["result"]), (by_person, person_after)
 
 
 @pytest.mark.anyio
