@@ -1,7 +1,7 @@
 """The helper's verbs account-make, -keys, -end and -drop, as root: the automation account aw-auto of an adopted machine
 made (bootstrap-make: aw-bootstrap alike, card L20g), its password field `*`, its sudo rule checked by visudo; its keys
 exact over every file sshd -T names; its logins of other keys ended by audit session id and read back (sessions-end: the
-caller's own account's of one key, card L96); removed whole, rule and keys first, then processes and files (card L20d,
+caller's own account's of some keys, card L96); removed whole, rule and keys first, then processes and files (card L20d,
 X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10."""
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ DEADLINE = 40.0
 SETTLE = 5.0
 DONE, IN_THE_WAY, FAILED, BAD, LATE = 0, 4, 5, 6, 9
 KEYS_MOST = 64
+LOGINS_MOST = 8
 LINE_MOST = 16384
 LOG_MOST = 1 << 24
 SECONDS = 15.0
@@ -813,12 +814,12 @@ def _caller(proc: str = "/proc") -> tuple[int, str]:
     raise Stop(FAILED, {"error": "unowned"})
 
 
-def sessions(fingerprint: str) -> dict[str, object]:
-    """The caller's own account's logins of the key fingerprint ended as end ends aw-auto's (card L96): a login by a
+def sessions(prints: frozenset[str]) -> dict[str, object]:
+    """The caller's own account's logins of the keys prints names ended as end ends aw-auto's (card L96): a login by a
     password or keyboard-interactive told as no key's, and a logind session of another service than sshd's (a
     console's, a desktop's) none to end; never another key's."""
     uid, account = _caller()
-    return _end(frozenset({fingerprint}), False, uid, account, unkeyed=True, service=SSHD_SERVICE)
+    return _end(prints, False, uid, account, unkeyed=True, service=SSHD_SERVICE)
 
 
 def _end(
@@ -835,12 +836,17 @@ def _end(
         raise Stop(FAILED, {"error": "unseen"})
     audits = _audits()
     held = theirs(open_now, own, uid)
-    opened = sessions_of(_logind(service=service), _scoped(), audits, _loginuids(), uid)
+    logind = _logind(service=service)
+    opened = sessions_of(logind, _scoped(), audits, _loginuids(), uid)
     led = [(login, leader) for login, leader in opened if leader not in own]
     leaders = {leader for _, leader in led}
     lines = _log({pid for pids in held.values() for pid in pids} | leaders) if held or led else []
     keys = prints_of(lines, held, account, unkeyed)
     found = logins_of(held, keys, led, leader_prints(lines, leaders, account, unkeyed), audits)
+    scopes = {leader: scope for _, leader, scope in logind}
+    untold = sorted(said_login(login, links, led, scopes) for login, (told, links) in found.items() if None in told)
+    if untold:
+        raise Stop(FAILED, {"error": "unlogged", "left": len(untold), "logins": untold[:LOGINS_MOST]})
     named = chosen({login: told for login, (told, _) in found.items()}, prints, keeping)
     bare = [login for login in named if not isinstance(login, int)]
     if bare:
@@ -852,6 +858,18 @@ def _end(
     for pid in sorted({pid for pid, aid in audits.items() if aid in links} - own - {1}):
         _signal(pid, signal.SIGTERM)
     return _over(links, own, uid)
+
+
+def said_login(
+    login: Login, links: Iterable[Connection], led: Iterable[tuple[Login, int]], scopes: Mapping[int, str]
+) -> str:
+    """A login named for the person: its first connection's peer (address port N), else its logind session's scope,
+    else its audit session id."""
+    peers = [f"{peer[0]} port {peer[1]}" for _, peer in sorted(links)]
+    named = [scopes.get(leader, "") for each, leader in led if each == login]
+    if isinstance(login, str):
+        named.append(login)
+    return next(iter([*peers, *filter(None, named)]), f"audit session {login}")
 
 
 def _shares(
@@ -1117,7 +1135,7 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 def main(verb: str, asked: object) -> int:
     """verb, make, bootstrap (make of BOOTSTRAP), keys, end, drop or sessions, run as root under DEADLINE with what it
     was asked: make's, bootstrap's and keys' {"keys": [lines]}, end's {"keep": [fingerprints]} or {"end": [...]},
-    drop's {}, sessions' {"key": fingerprint}: its exit status, after its one line."""
+    drop's {}, sessions' {"keys": [fingerprints]}: its exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
     if not isinstance(asked, dict):
@@ -1139,9 +1157,9 @@ def main(verb: str, asked: object) -> int:
             return _answered(DONE, end(prints, "keep" in asked))
         if verb == "drop" and asked == {}:
             return _answered(DONE, drop())
-        key = asked.get("key")
-        if verb == "sessions" and set(asked) == {"key"} and isinstance(key, str) and FINGERPRINT.fullmatch(key):
-            return _answered(DONE, sessions(key))
+        prints = _prints(asked.get("keys")) if verb == "sessions" and set(asked) == {"keys"} else None
+        if prints:
+            return _answered(DONE, sessions(prints))
     except Stop as stop:
         return _answered(stop.status, stop.line)
     except OSError as error:
