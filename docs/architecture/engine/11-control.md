@@ -1173,8 +1173,13 @@ stub that writes the updater and `names.py` sent on its standard input into a fo
 (`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
 computer's tag where `current` names none, the same or an older one, and otherwise the release `current` names (review
 538: a newer release, which an update refuses, is installed here, its whole plan applied); refuses while an update a
-crash cut short stands, which only the controller's own update finishes, and while a job runs; installs git where the
-machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get update`, then
+crash cut short stands, which only the controller's own update finishes, and while a job runs, naming its unit, but
+the service's own status read (card L88a), which it waits for, `READ_WAIT` at most (a read's longest deadline and its
+unit's stop), its answer then saying it waited (`updater._read_out`): a running unit is a read where each job folder
+under `names.JOBS_STATE` whose `unit.json` names it holds `inputs.json` naming `names.READ_STATUS`, both the service's
+account's, a method the scheduler alone asks, as no seat of `admission.table` holds it. A read still running at the
+bound, or any other job beside it, is refused as before, nothing installed; installs git where the machine has none,
+as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get update`, then
 git alone, noninteractive, dpkg's lock waited for up to `APT_LOCK`, a failure said in apt's words naming git); checks a
 kept release again, or fetches the tag as an update does (`_fetched`: the signature against the
 computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
@@ -1333,7 +1338,9 @@ The last step, `hand` (cards L18i and L18j), goes over the tailnet too and is th
 controller is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
 the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
-after which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the
+after which `first` is refused and a release is reached by `control --update` alone (review 560's M1); `first`'s
+wait for the service's own status read is this step's and the `name` step's too, its sentence heading the step's
+words (card L88a). Then the
 bootstrap account's sudo rule is taken out of each file that may hold it (`handover.RULES`): `--on`'s own,
 `names.BOOTSTRAP_RULE`, and cloud-init's `/etc/sudoers.d/90-cloud-init-users`, where a control VM Proxmox made has it
 (review 701's M2, card L83). Only that account's lines go (its rules and cloud-init's heading of them), another

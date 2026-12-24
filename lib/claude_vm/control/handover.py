@@ -878,11 +878,12 @@ def hand(
     if set(request) != HAND_FIELDS:
         raise Unhanded("The hand-over's request is not of its form: nothing was done.")
     name, _, address = _name_request({**request, "agents": "agents0"})
-    where = place or updater.Place()
+    where, waited = place or updater.Place(), ""
     if not os.path.lexists(where.handed):
         found = (bridge or updater.bridged)(where, name, address)
         if found.get("ok") is not True:
             raise Unhanded(f"The updater did not hand the controller over: {one_line(str(found.get('said')), 600)}")
+        waited = f"{one_line(found['waited'], 100)} " if isinstance(found.get("waited"), str) else ""
     ruled = [str(each) for each in rules if unruled(each, run or subprocess.run)]
     try:
         held = home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)
@@ -893,7 +894,7 @@ def hand(
     _ran(run or subprocess.run, EXPIRED, b"", CALL_MOST, "usermod")
     rule = f"its sudo rule removed from {' and '.join(ruled)}" if ruled else "no sudo rule of its left"
     said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's keys removed,"
-    return {"ok": True, "said": f"{said} {rule} and the account expired.", "handed": True}
+    return {"ok": True, "said": f"{waited}{said} {rule} and the account expired.", "handed": True}
 
 
 def unruled(path: Path, run: Run) -> bool:

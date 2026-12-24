@@ -158,6 +158,9 @@ JOURNAL = ("journalctl", "--boot", "--output=json", "--output-fields=MESSAGE,_PI
 LOGGED = "__MONOTONIC_TIMESTAMP"
 SETTLE = 1.0
 LOOKS = 10
+READ_WAIT = 645.0
+JOB_UNIT_FILE = "unit.json"
+JOB_INPUTS = "inputs.json"
 
 
 class Refused(Exception):
@@ -261,6 +264,7 @@ class Place:
     ip: str = "ip"
     apt: str = APT
     handed: Path = Path(names.HANDED)
+    jobs: Path = Path(names.JOBS_STATE)
     bootstrap: Path = dataclasses.field(default_factory=lambda: _authorized(names.BOOTSTRAP))
     shadow: Path = Path("/etc/shadow")
     usermod: str = "usermod"
@@ -998,6 +1002,60 @@ def _jobs(place: Place) -> list[str]:
     return found
 
 
+def _read_out(place: Place) -> str:
+    """An empty sentence where no job runs; where each job that runs is a status read the service started (_reading),
+    the sentence that says how long the updater waited for them to end, READ_WAIT at most; Refused, naming the jobs, at
+    once where another runs, or where a read still runs at READ_WAIT."""
+    started, waited = time.monotonic(), False
+    while busy := _jobs(place):
+        named = _plain(", ".join(busy))
+        if not _reading(place, busy):
+            raise Refused(f"A job runs ({named}): nothing is installed; run control again once it has ended.")
+        if time.monotonic() - started >= READ_WAIT:
+            raise Refused(
+                f"A job runs ({named}, the controller's status read, still after {READ_WAIT:g} s):"
+                " nothing is installed; run control again once it has ended."
+            )
+        waited = True
+        time.sleep(POLL)
+    return f"Waited {time.monotonic() - started:.0f} s for the controller's status read to end." if waited else ""
+
+
+def _reading(place: Place, running: list[str]) -> bool:
+    """Whether each unit of running is a status read the service started: named by the unit file of one job's folder
+    under place.jobs at least, and each folder that names it holding inputs whose method is names.READ_STATUS, every
+    file the service's account's."""
+    methods: dict[str, set[str | None]] = {unit: set() for unit in running}
+    try:
+        folders = [Path(each.path) for each in os.scandir(place.jobs) if each.is_dir(follow_symlinks=False)]
+    except OSError:
+        return False
+    for folder in folders:
+        unit = _owned(place, folder / JOB_UNIT_FILE).get("unit")
+        if isinstance(unit, str) and unit in methods:
+            method = _owned(place, folder / JOB_INPUTS).get("method")
+            methods[unit].add(method if isinstance(method, str) else None)
+    return all(found == {names.READ_STATUS} for found in methods.values())
+
+
+def _owned(place: Place, path: Path) -> dict[str, Any]:
+    """path's JSON object where it is a regular file of the service's account's, KEYS_LINE bytes at most; else {}."""
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return {}
+    try:
+        found = os.fstat(handle)
+        if not stat.S_ISREG(found.st_mode) or found.st_uid != place.service or found.st_size > KEYS_LINE:
+            return {}
+        said = json.loads(os.read(handle, KEYS_LINE + 1))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    finally:
+        os.close(handle)
+    return said if isinstance(said, dict) else {}
+
+
 def _template(unit: str) -> str:
     head, at, rest = unit.partition("@")
     return f"{head}@.{rest.rpartition('.')[2]}" if at else unit
@@ -1245,7 +1303,7 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
     again or fetched, checked against request's signers; its role run by its own ansible-playbook, which makes current
     where none is; else current switched to it by one rename; where handing, bridged's, but on a machine of the
     person's own (OWN, control --on), whose interfaces stay as they were. Refused once handed over
-    (place.handed), while an update cut short is pending, or while a job runs."""
+    (place.handed), while an update cut short is pending, or while a job runs, the service's status read waited for."""
     import tempfile
 
     _made(place, place.releases)
@@ -1261,11 +1319,7 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
                 "An update was cut short here, which only the controller's own update finishes once the hand-over"
                 " opens it: nothing is installed."
             )
-        busy = _jobs(place) if running is not None else []
-        if busy:
-            raise Refused(
-                f"A job runs ({_plain(', '.join(busy))}): nothing is installed; run control again once it has ended."
-            )
+        waited = _read_out(place) if running is not None else ""
         version, here = request["version"], Path(scratch)
         if running is not None and running["version"] != version and not _newer(version, running["version"]):
             version = running["version"]
@@ -1302,6 +1356,8 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
         said = f"{version} runs, installed as its role has it: nothing changed."
     else:
         said = f"{version} is installed: {changed} of its role's tasks changed something{'; it runs now' * moved}."
+    if waited:
+        return {"ok": True, "said": f"{waited} {said}", "release": version, "changed": changed, "waited": waited}
     return {"ok": True, "said": said, "release": version, "changed": changed}
 
 
