@@ -67,6 +67,7 @@ RECORD_MOST: Final = 65536
 LISTED: Final = ("save", "vm", "host", "at", "size", "digest", "sessions")
 KIND: Final = "kind"
 EXPORT: Final = "export"
+HANDBACK: Final = "handback"
 UNKNOWN: Final = f"{COLLECTED}.unknown"
 UNOPENED: Final = f"{COLLECTED}.unopened"
 UNSENT: Final = f"{SENT}.unknown"
@@ -131,15 +132,16 @@ class Saves:
             await self.kept()
 
     async def waiting(self) -> list[dict[str, object]]:
-        """listed's saves, an export's only of a job whose row in the store is names.EXPORT_BACKUP's."""
+        """listed's saves, an export's only of a job whose row in the store is names.EXPORT_BACKUP's (EXPORT) or the
+        retire's hand-back's (names.RETIRE_HANDED: HANDBACK, which only the retire collects)."""
         import asyncio
 
         exporting = await self.store.read(_exporting)
         return await asyncio.to_thread(self.listed, exporting)
 
-    def listed(self, exporting: frozenset[str] = frozenset()) -> list[dict[str, object]]:
-        """Each save waiting, its record's LISTED members, and KIND for an export's, of a job of exporting alone, oldest
-        first."""
+    def listed(self, exporting: Mapping[str, str] | None = None) -> list[dict[str, object]]:
+        """Each save waiting, its record's LISTED members, and KIND for an export's, the kind exporting gives its job
+        (none where it gives none), oldest first."""
         found: list[tuple[float, str, dict[str, object]]] = []
         for job in _names(self.folder):
             for name in _names(self.folder / job):
@@ -147,7 +149,8 @@ class Saves:
                 record = self.record(f"{job}-{matched[1]}") if matched else None
                 at = record["at"] if record is not None else None
                 if record is not None and isinstance(at, (int, float)):
-                    kind = {KIND: EXPORT} if record.get(KIND) == EXPORT and job in exporting else {}
+                    given = (exporting or {}).get(job)
+                    kind = {KIND: given} if record.get(KIND) == EXPORT and given is not None else {}
                     found.append((float(at), str(record["save"]), {**{key: record[key] for key in LISTED}, **kind}))
         return [each for _, _, each in sorted(found, key=lambda one: one[:2])]
 
@@ -327,9 +330,10 @@ def _read(path: Path, most: int) -> bytes:
     return text
 
 
-def _exporting(connection: sqlite3.Connection) -> frozenset[str]:
-    query = "SELECT id FROM jobs WHERE kind = ?"
-    return frozenset(str(job) for (job,) in connection.execute(query, (names.EXPORT_BACKUP,)))
+def _exporting(connection: sqlite3.Connection) -> dict[str, str]:
+    query = "SELECT id, kind FROM jobs WHERE kind IN (?, ?)"
+    found = connection.execute(query, (names.EXPORT_BACKUP, names.RETIRE_HANDED))
+    return {str(job): EXPORT if kind == names.EXPORT_BACKUP else HANDBACK for job, kind in found}
 
 
 def _setting(name: str, connection: sqlite3.Connection) -> str | None:

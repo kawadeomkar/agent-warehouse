@@ -179,8 +179,8 @@ class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
     renewal's facts; its layer and own rows; a host's seed route; a machine's address, place and whether it is held,
-    None where unknown, with no wait; a take kept (took) and read back (taken_kept); and changed, which suspends until
-    the fleet may have changed since it was last called."""
+    None where unknown, with no wait; a take kept (took) and read back (taken_kept); a computer's machines.yml made its
+    copy (relist); and changed, which suspends until the fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -220,6 +220,8 @@ class Fleet(Protocol):
 
     def listed(self, identity: str) -> Mapping[str, object] | None: ...
 
+    async def relist(self, text: str) -> str: ...
+
     async def changed(self) -> None: ...
 
 
@@ -227,7 +229,8 @@ class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted; a status read is refused (UNOPENED);
     the approvals list reads the fleet unread, so each request it lists waits for a person, and the agents' cap, at its
     default, counts each VM an agent's deploy names as one it makes; a renewal is handed no machine running; a job the
-    kept rows alone as the layer, no row of the controller's own; no machine's address is known; and nothing changes."""
+    kept rows alone as the layer, no row of the controller's own; no machine's address is known; a computer's
+    machines.yml is refused (controls.UNOPENED); and nothing changes."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
@@ -300,6 +303,11 @@ class Unopened:
     def listed(self, identity: str) -> Mapping[str, object] | None:
         return None
 
+    async def relist(self, text: str) -> str:
+        from claude_vm.control.service import controls
+
+        raise api.Refused(controls.UNOPENED)
+
     async def changed(self) -> None:
         import asyncio
 
@@ -339,6 +347,7 @@ def granting() -> Mapping[str, Granting]:
         names.BUILD_IMAGES: images.grant,
         names.COLLECT_IMAGES: images.grant,
         names.EXPORT_BACKUP: backup.grant,
+        names.RETIRE_HANDED: backup.grant,
         names.DEPLOY: verbs.grant,
         names.DESTROY: verbs.grant,
         names.TAKE_MACHINE: take.grant,
@@ -537,9 +546,10 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
-        held.then(verbs.operation(made, read.hosts)),
+        held.then(verbs.operation(made, read.hosts, machines=read.machines)),
         verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
         backed.operation(made),
+        backed.handback(made),
     )
     missing = sorted(set(made.plans) - set(job.WORK if work is None else work))
     if missing:
@@ -574,6 +584,7 @@ def parts(
     operations = (
         api.Operation(api.FLEET_OPTED, None, fleet_opted),
         _taken_read(read),
+        controls.listed(trail.act, read.relist),
         made.follower(),
         made.canceller(cancel),
         scheduler.operation(),
@@ -817,7 +828,7 @@ def renewal(fleet: Fleet) -> Plan:
 
     from claude_vm.control.job import github
 
-    async def facts() -> Mapping[str, object]:
+    async def facts(_arguments: Mapping[str, object]) -> Mapping[str, object]:
         return {github.FACTS: (await fleet.renewing()).said()}
 
     return dataclasses.replace(github.PLAN, inputs=facts)

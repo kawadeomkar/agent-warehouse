@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from claude_vm.control import names
 from claude_vm.control.keys import service
@@ -305,11 +305,13 @@ def _extension(body: bytes) -> bytes | None:
 
 class Relay:
     """holder's second listener in front of OpenSSH's agent at agent: one connection to the agent for each caller's,
-    and one release-log line for each refused connection, its refused messages counted in it."""
+    and one release-log line for each refused connection, its refused messages counted in it. Each connection's
+    handler is held in handling until it ends."""
 
     def __init__(self, holder: Holder, agent: str | Path = names.SSH_AGENT_SOCKET) -> None:
         self.holder = holder
         self.agent = str(agent)
+        self.handling: set[asyncio.Task[None]] = set()
 
     async def serve(self, sock: socket.socket) -> asyncio.Server:
         """Serves on sock, a listening Unix socket whose path is never removed."""
@@ -344,6 +346,8 @@ class Relay:
     async def _connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         import asyncio
 
+        handler = cast("asyncio.Task[None]", asyncio.current_task())
+        self.handling.add(handler)  # §16.11
         agent: tuple[asyncio.StreamReader, asyncio.StreamWriter] | None = None
         unit: str | None = None
         named: Grant | None = None
@@ -403,6 +407,7 @@ class Relay:
             writer.close()
             if agent is not None:
                 agent[1].close()
+            self.handling.discard(handler)
 
     def _fault(self, error: Exception) -> None:
         if self.holder.fault is not None:

@@ -57,9 +57,7 @@ def asked(arguments: Mapping[str, object]) -> str:
 def _locks(arguments: Mapping[str, object]) -> jobs.Locks:
     from claude_vm.control.job import verbs
 
-    place = arguments.get(PLACE)
-    held = place if isinstance(place, Mapping) else {}
-    return {verbs.VM.format(host=held.get("host"), name=held.get("name")): jobs.Mode.EXCLUSIVE}
+    return verbs.placed(arguments.get(PLACE))
 
 
 PLAN: Final = jobs.Plan(_locks, lambda arguments: ["take"])

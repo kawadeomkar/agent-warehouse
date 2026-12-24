@@ -67,6 +67,7 @@ from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
 from claude_vm.control.client import taken
 from claude_vm.control.job import backup as exporting
+from claude_vm.control.updater import updater
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.fleet import machines as fleet_machines
@@ -794,7 +795,7 @@ def test_the_row_and_its_calls() -> None:
     )
     making = {"address", "gateway", "nameserver", "name", "no_tpm", "replan", "export", "on"}
     hidden = {option.field: option.until for option in check.options_of(row) if option.until is not None}
-    assert hidden == {"retire": "L25", "on": "L20g"}, "review 628's M2: --on is out of help until its installer"
+    assert hidden == {"retire": "L25", "on": "L20i"}, "review 628's M2: --on is out of help until its run in containers"
     assert {option.field for option in check.options_of(row) if option.until is None} == {
         *(making - {"on"}),
         "add_device",
@@ -1321,8 +1322,8 @@ def _fleet(at: Path) -> tuple[str, str | None]:
 
 
 def _vault(home: paths.Home) -> Secret:
-    """home's vault key, the vault made holding the host's token where there is no key, with the host's folder an
-    export needs (card L19a's export, card L24's HOSTLESS)."""
+    """home's vault key, the vault made holding the host's token where there is no key, with the host's folder the
+    token is of (card L19a's export)."""
     if home.key_file.exists():
         return Secret(home.key_file.read_text(encoding="ascii").strip())
     (paths.fleet_dir(home) / overrides.HOSTS / "pve").mkdir(parents=True, exist_ok=True)
@@ -1518,6 +1519,11 @@ def _read_mark(data: bytes) -> object:
     return marker.parse(data)
 
 
+def _unsent(*_: object) -> None:
+    """The connect of a run that must send no machines.yml (card L69; review 693's M3)."""
+    raise AssertionError("machines.yml was sent where the controller's copy is the file's")
+
+
 def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
     """This computer's reach of made (handing.reaches) and the controller's jobs on them (handing.ran) stood in: the
     scan shows MACHINE_HOST, the proof logs in where its key's line stands and the login is not shut, the run stopped
@@ -1549,6 +1555,7 @@ def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
     monkeypatch.setattr(handing, "reaches", reaches)
     monkeypatch.setattr(handing, "ran", ran)
     monkeypatch.setattr(client_state, "read", lambda at, controller: types.SimpleNamespace(folder=at))
+    monkeypatch.setattr(control, "_relisted", lambda *_: "")
     return asked
 
 
@@ -1574,7 +1581,9 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
         for name in ("pi", "box", "cat")
     }
     made["box"].shut = made["box"].stops = True
+    relisted = control._relisted
     asked = _adopting(monkeypatch, made)
+    monkeypatch.setattr(control, "_relisted", lambda *given: relisted(*given, connect=_unsent))
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
     status, questions = _control(host, pki, first, monkeypatch, login, engine_guard, **given)
@@ -1672,6 +1681,126 @@ def test_a_run_again_s_hand_over_drops_a_name_gone_from_machines_yml_says_one_un
     assert found is not None and (found.controller, found.handing_over) == (named, None)
 
 
+def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_scan_and_an_unchanged_one_sends_none(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L69 (review 682's M1): at a run again, a machines.yml other than the one the controller took last (the
+    bootstrap record's imported_machines) is sent by machines.listed over the client's session before any machine is
+    scanned, the controller's copy then the new one and its digest kept, and the run says so; one unchanged sends
+    nothing; an answer lost or in another form, or a file past what a job is handed, keeps no digest, so the next run
+    sends again, and the digest kept is of the text sent (review 693's M3, L1, L3); one the controller's reader refuses
+    (one of its hosts' names) is said, with its reason, as not handed over, the list and the digest as they were."""
+    from test_control_opened import LAB
+
+    from claude_vm.control import layer
+    from claude_vm.control.client import transport
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import admission, api, controls
+    from claude_vm.control.service import opened as service_opened
+    from claude_vm.control.service.admission import Kind
+
+    home, fleet_id, named = _home(tmp_path / "computer"), record.new_id(), record.new_id()
+    over = record.HandingOver(named, ("pi",))
+    handing = dataclasses.replace(record.first(fleet_id), format=record.CONTROLLED, controller=named, handing_over=over)
+    record.write(home, handing)
+    old, new = (f"pi:\n  address: 192.0.2.4{at}\n  user: me\n" for at in (0, 1))
+    listing = paths.fleet_dir(home) / fleet_machines.FILE
+    listing.write_text(new)
+    folder = client_state.folder(home)
+    folder.mkdir(parents=True)
+    digest = hashlib.sha256(old.encode()).hexdigest()
+    (folder / control.RECORD).write_text(json.dumps({"fleet_key": FLEET_KEY, "imported_machines": digest}))
+    monkeypatch.setattr(control, "recorded", lambda at: json.loads((at / control.RECORD).read_text()))
+    where = service_opened.home(tmp_path / "controller")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    record.write(where, record.first(fleet_id))
+    copy = paths.fleet_dir(where) / fleet_machines.FILE
+    copy.write_text(old)
+    relisted = control._relisted
+    rendered = _rendered("pi", datetime.date(2026, 12, 1), fleet_id)
+    made = {"pi": _Adopted("pi", rendered, ["ssh-ed25519 AAAAperson me@x"])}
+    asked = _adopting(monkeypatch, made)
+    acts: list[tuple[str, str]] = []
+
+    async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+        acts.append((method, outcome))
+
+    fleet_read = service_opened.Opened(where, None, status_read.Documents(tmp_path / "jobs"))  # type: ignore[arg-type]
+    served = api.Api("3.1.0", (controls.listed(act, fleet_read.relist),))
+    seat = (names.Role.BRIDGE, Kind.COMPUTER)
+    caller = api.Caller(admission.table(served.operations)[seat], 0, names.Role.BRIDGE, "laptop1")
+
+    class Session:
+        def call(self, method: str, params: dict[str, object]) -> object:
+            asked.append((method, ""))
+            said = asyncio.run(served.dispatch(api.Request(method, dict(params)), caller))
+            refused = transport._answered(said)
+            if refused is not None:
+                raise refused
+            return said["result"]
+
+        def end(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    class Lost(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            super().call(method, params)
+            raise transport.Lost("the controller's answer was lost")
+
+    class Other(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            return {"digest": "0" * 64, "listed": True}
+
+    environ = {"HOME": str(tmp_path)}
+    monkeypatch.setattr(control, "_relisted", lambda *given: relisted(*given, connect=lambda *_: Session()))
+
+    def over_again() -> tuple[int, str]:
+        given = (types.SimpleNamespace(stopping=asyncio.Event()), home, named, environ, lambda: Secret("key"))
+        return asyncio.run(control.adopted_over(*given, say=lambda text: None))  # type: ignore[arg-type]
+
+    status, said = over_again()
+    assert status == control.EXITS["done"] and said.startswith(control.LISTED_SENT), said
+    assert copy.read_text() == new and asked[:2] == [(controls.LISTED, ""), (names.SCAN_MACHINE, "pi")], asked
+    taken_now = hashlib.sha256(new.encode()).hexdigest()
+    assert control.recorded(folder)["imported_machines"] == taken_now and acts == [(controls.LISTED, "admitted")]
+
+    def unsent(*_: object) -> None:
+        raise AssertionError("an unchanged machines.yml was sent")
+
+    assert relisted(home, named, environ, connect=unsent) == ""
+    third = new.replace("me", "you")
+    listing.write_text(third + "#" * layer.EACH_MOST + "\n")
+    with pytest.raises(control.Refused, match="hands a job"):
+        relisted(home, named, environ, connect=unsent)
+    listing.write_text(third)
+    for session, why in ((Lost, "was lost"), (Other, control.LISTED_UNREAD)):
+        with pytest.raises(control.Refused, match=why):
+            relisted(home, named, environ, connect=lambda *_, made=session: made())
+        assert control.recorded(folder)["imported_machines"] == taken_now
+    assert copy.read_text() == third
+    listed_digest = control._listed_digest
+    monkeypatch.setattr(control, "_listed_digest", lambda where: "e" * 64)
+    assert relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
+    taken_now = hashlib.sha256(third.encode()).hexdigest()
+    assert control.recorded(folder)["imported_machines"] == taken_now
+    monkeypatch.setattr(control, "_listed_digest", listed_digest)
+    record.write(home, handing)
+    asked.clear()
+    listing.write_text("lab:\n  address: 192.0.2.50\n  user: me\n")
+    status, said = over_again()
+    unread = f"The adopted machines {control.UNREAD_NAMES} were not handed over (machines.yml changed since"
+    assert status == control.EXITS["failed"] and said.startswith(unread) and controls.UNLISTED in said, said
+    assert "lab" in said.split(controls.UNLISTED, 1)[1] and str(tmp_path) not in said, said
+    assert asked == [(controls.LISTED, "")] and copy.read_text() == third, asked
+    assert control.recorded(folder)["imported_machines"] == taken_now
+    found = record.read(home)
+    assert found is not None and found.handing_over == over
+
+
 def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootstrap_s(tmp_path, monkeypatch, capsys):
     """Review 671's M1: control at a client whose record hands adopted machines over goes to adopted_again bare or with
     the bootstrap's own options alone; a later word, --retire, --replace or --approve goes on as it would."""
@@ -1688,6 +1817,31 @@ def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootst
         assert (status == 0) == (values in ({}, making)), values
     assert again == [held, held]
     capsys.readouterr()
+
+
+def test_adopted_again_opens_a_fleet_of_machines_alone_by_the_listed_machines_settings(monkeypatch, capsys) -> None:
+    """Card L71 (review 687's H4, its second half): control at the computer of a fleet with no host's folder, whose
+    record names its controller and still hands pi over, opens the vault by the listed machines' settings, never
+    refused as a fleet with no host yet, and goes on to the adopted machines' hand-over (stood in)."""
+    monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
+    where, named = paths.home(REPO), record.new_id()
+    handing = record.HandingOver(named, ("pi",))
+    held = record.FleetRecord(record.CONTROLLED, record.new_id(), record.KNOWN, named, handing)
+    record.write(where, held)
+    key = vaultkey.make_key(paths.key_file(where))
+    sealed.create(where, key)
+    met: list[object] = []
+
+    async def over(_ctx, home, controller, _environ, opened, *, say, pool=None):
+        met.append((home, controller, opened().reveal(), pool))
+        return control.EXITS["done"], "handed"
+
+    monkeypatch.setattr(control, "adopted_over", over)
+    monkeypatch.setattr(client_state, "switch", lambda *_: None)
+    status = control.adopted_again(None, where, held, dict(os.environ))
+    out = capsys.readouterr()
+    assert (status, out.out, out.err) == (control.EXITS["done"], "handed\n", ""), out
+    assert met == [(where, named, key.reveal(), None)]
 
 
 def _rendered(name: str, day: datetime.date, fleet_id: str) -> bytes:
@@ -3273,7 +3427,7 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
     key = tmp_path / "first" / "state" / "controller" / client_saves.KEY
     computer = str(client_saves.key_of(key.read_bytes()).to_public())  # type: ignore[attr-defined]
     assert key.stat().st_mode & 0o777 == 0o600
-    assert _sent(tmp_path / "first" / "ssh", "saves") == [{"computer": computer, "recovery": None}]
+    assert _sent(tmp_path / "first" / "ssh", "saves") == [{"computer": computer, "recovery": None, "device": "laptop"}]
     shutil.copytree(tmp_path / "first" / "state", tmp_path / "refused" / "state")
     refused = {"saves": [UNKEPT, UNKEPT]}
     status, kept = _control(host, pki, tmp_path / "refused", monkeypatch, login, engine_guard, steps=refused, **given)
@@ -3287,7 +3441,10 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
     [first], [second], [last] = [each for each in shown if each]
     recovery = str(client_saves.key_of(last.encode()).to_public())  # type: ignore[attr-defined]
     assert status == 0 and KEPT["said"] in out and len({first, second, last}) == 3 and recovery != computer
-    assert sent == [{"computer": computer, "recovery": None}, {"computer": computer, "recovery": recovery}]
+    assert sent == [
+        {"computer": computer, "recovery": None, "device": "laptop"},
+        {"computer": computer, "recovery": recovery, "device": "laptop"},
+    ]
     assert [_fleet(tmp_path / each) for each in ("first", "again")][0] == (record.NONE, None)
     assert _fleet(tmp_path / "again")[0] == json.loads((key.parent / client_state.FILE).read_text())["controller"]
     files = [path for path in tmp_path.rglob("*") if path.is_file() and path.name != client_saves.KEY]
@@ -3986,8 +4143,32 @@ def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host
             installed(None, 255, "ssh: connect to host 192.0.2.70 port 22: Connection refused\n")
         why = "ssh: connect to host 192.0.2.70 port 22: Connection refused"
         assert str(caught.value) == control.INSTALL_LOST.format(why=why)
+        # Review 687's H5 and H6: control --on's plan, of no host, at its machine's port, the updater asked for OWN;
+        # the hand-over's steps at that port too.
+        plan = dataclasses.replace(plan, host="", port=2222)
+        assert installed(INSTALLED) == INSTALLED["said"]
+        assert json.loads((tmp_path / "ssh" / "argv.json").read_text())[-4:-2] == ["-p", "2222"]
+        assert json.loads((tmp_path / "ssh" / "stdin").read_text())["request"][updater.OWN] == "yes"
+        _ssh(tmp_path / "ssh", engine_guard, {"ok": True, "said": "Handed."}, 0, "")
+        asyncio.run(control.handed(job, folder, plan, handover.HAND, {"name": "n"}, most=60.0))
+        assert json.loads((tmp_path / "ssh" / "argv.json").read_text())[-4:-2] == ["-p", "2222"]
     finally:
         jobs.drop(job)
+
+
+def test_a_plan_s_port_is_kept_in_its_record_where_it_is_not_ssh_s_own_and_another_port_is_another_plan(
+    tmp_path: Path,
+) -> None:
+    """Review 687's H5: control --on's machine's port, as the person's ssh resolves it, kept in the record (Plan.kept)
+    where it is not PORT, read back, and a run at another port refused as another plan (Differs)."""
+    folder = tmp_path / "state"
+    plan = control.Plan("", "", 0, "", "", "", "ctl", "192.0.2.9/32", "", "", False, 2222)
+    assert plan.kept["port"] == 2222 and "port" not in dataclasses.replace(plan, port=control.PORT).kept
+    assert control.prepared(folder, plan) is None
+    control._record(folder, plan, 0)
+    assert control.recorded(folder)["port"] == 2222 and control.prepared(folder, plan)["port"] == 2222
+    with pytest.raises(control.Differs):
+        control.prepared(folder, dataclasses.replace(plan, port=control.PORT))
 
 
 @pytest.mark.parametrize("own", [False, True])
@@ -4533,7 +4714,8 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     tmp_path: Path, monkeypatch
 ) -> None:
     """Card L60: control's half, bound to a Where with no Proxmox host (control --on's, card L20g), sends the last step
-    alone to a controller a record hands over to: no host signed in or marked, the record naming it, the run done."""
+    alone to a controller a record hands over to: no host signed in or marked, the record naming it, the run done; a
+    name left on the record's list that machines.yml does not list refused, never dropped (card L20g)."""
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     held = record.first(record.new_id())
     record.write(home, held)
@@ -4573,3 +4755,7 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     assert asyncio.run(run()) == control.EXITS["done"], said
     assert asked == [(handover.HAND, {"name": full, "address": plan.ip})]
     assert marked == [(controller, False, (), MACHINE_HOST), (controller, True)] and keys == ["key"]
+    # Card L20g: with no host, a name the record hands over that machines.yml does not list is said, never dropped.
+    record.write(home, dataclasses.replace(held, handing_over=record.HandingOver(record.new_id(), ("vm-gone",))))
+    assert asyncio.run(run()) == control.EXITS["failed"]
+    assert said[-1] == control.UNHOSTED_LEFT.format(record=record.path(home), names="vm-gone")

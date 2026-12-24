@@ -24,7 +24,7 @@ from claude_vm.schema.words import EXITS
 
 DIGEST = "ab" * 32
 CHANGED = "cd" * 32
-METHODS = frozenset({"deploy", names.EXPORT_BACKUP, jobs.KEYED, retiring.HOLD, retiring.DRAINED})
+METHODS = frozenset({"deploy", names.EXPORT_BACKUP, jobs.KEYED, names.RETIRE_HANDED, retiring.HOLD, retiring.DRAINED})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 OTHER = dataclasses.replace(LAPTOP, device="laptop2")
 EXPORT = jobs.Plan(lambda given: {}, lambda given: ["export"])
@@ -52,6 +52,7 @@ def _served(service, holder: Holder, acts: list[tuple[str, str, str | None]], *m
         service.jobs.operation("deploy", "deploy", DEPLOY),
         service.jobs.operation(names.EXPORT_BACKUP, None, EXPORT),
         service.jobs.operation(jobs.KEYED, None, KEYED),
+        service.jobs.operation(names.RETIRE_HANDED, None, EXPORT),
     )
     held = retiring.operations(service.store, act, holder.digest, clock=lambda: 500, audit=_audit)
     return api.Api("3.1.0", (*started, *held, *more))
@@ -138,35 +139,36 @@ def _second(connection: sqlite3.Connection) -> None:
 
 
 @pytest.mark.anyio
-async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_computer_alone(tmp_path) -> None:
+@pytest.mark.parametrize("kind", [jobs.KEYED, names.RETIRE_HANDED])
+async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_computer_alone(tmp_path, kind: str) -> None:
     """Review 665's H1: a VM a drained job made is keyed by the held controller as the retire's own job, so the hold
     admits that job (jobs.KEYED) where the computer holding it asks over its bridge (review 673's L1: the page or root
     under its name, or a holder no longer a computer, is refused); the same job asked by another computer, and every
     other job, stay refused controller.held, each refusal audited and no row made; with no hold, any device's is
-    admitted as before."""
+    admitted as before. The retire's hand-back again inside the window (names.RETIRE_HANDED, card L68) alike."""
     acts: list[tuple[str, str, str | None]] = []
     async with _service(tmp_path) as service:
         served = _served(service, Holder(), acts)
         await service.store.write(_second)
-        before = await _ask(served, jobs.KEYED, OTHER, request_id="k0")
+        before = await _ask(served, kind, OTHER, request_id="k0")
         await _ask(served, retiring.HOLD)
-        keyed = await _ask(served, jobs.KEYED, request_id="k1")
-        elsewhere = await _ask(served, jobs.KEYED, OTHER, request_id="k2")
-        paged = await _ask(served, jobs.KEYED, dataclasses.replace(LAPTOP, role=Role.SERVICE), request_id="k3")
-        rooted = await _ask(served, jobs.KEYED, dataclasses.replace(LAPTOP, role=Role.ROOT), request_id="k4")
+        keyed = await _ask(served, kind, request_id="k1")
+        elsewhere = await _ask(served, kind, OTHER, request_id="k2")
+        paged = await _ask(served, kind, dataclasses.replace(LAPTOP, role=Role.SERVICE), request_id="k3")
+        rooted = await _ask(served, kind, dataclasses.replace(LAPTOP, role=Role.ROOT), request_id="k4")
         editing = (
             "UPDATE devices SET kind = 'editor', enrolled_by = (SELECT id FROM devices WHERE name = 'laptop2')"
             " WHERE name = 'laptop1'"
         )
         await service.store.write(lambda connection: connection.execute(editing))
-        editor = await _ask(served, jobs.KEYED, request_id="k5")
+        editor = await _ask(served, kind, request_id="k5")
         deploy = await _ask(served, "deploy", request_id="r1", names=["delta"])
         made = await service.rows("SELECT kind, device FROM jobs ORDER BY created_at, id")
         audited = await service.rows("SELECT operation FROM audit WHERE outcome = 'controller.held' ORDER BY seq")
     assert "result" in before and "result" in keyed
     assert [_code(elsewhere), _code(paged), _code(rooted), _code(editor), _code(deploy)] == [api.HELD] * 5
-    assert [kind for kind, _ in made] == [jobs.KEYED, jobs.KEYED] and len({device for _, device in made}) == 2
-    assert audited == [(jobs.KEYED,)] * 4 + [("deploy",)]
+    assert [each for each, _ in made] == [kind, kind] and len({device for _, device in made}) == 2
+    assert audited == [(kind,)] * 4 + [("deploy",)]
 
 
 async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:

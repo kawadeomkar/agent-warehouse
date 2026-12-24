@@ -56,6 +56,7 @@ HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
 HOLD: Final = restore.HELD
 KEYED: Final = names.RETIRE_KEYED
+ASKER: Final = "device"
 DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
@@ -109,14 +110,16 @@ def machine(identity: str) -> str:
 class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
     the stages its job runs; handed, where given, puts what the job is handed (HANDED_IN) in its folder before it
-    starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read as it starts; and
-    reached, where given, the machines of those inputs its grant is opened with, by identity (Allowed.handed)."""
+    starts, which the job's settling removes; inputs, what its inputs hold beside, read for its arguments as it
+    starts; reached, the machines of those inputs its grant is opened with (Allowed.handed); asker, the asker's
+    device in its arguments (ASKER)."""
 
     locks: Callable[[Mapping[str, object]], Locks]
     stages: Callable[[Mapping[str, object]], Sequence[str]]
     handed: Callable[[Path], Awaitable[None]] | None = None
-    inputs: Callable[[], Awaitable[Mapping[str, object]]] | None = None
+    inputs: Callable[[Mapping[str, object]], Awaitable[Mapping[str, object]]] | None = None
     reached: Callable[[Mapping[str, object]], tuple[str, ...]] | None = None
+    asker: bool = False
 
 
 @dataclass(frozen=True)
@@ -449,7 +452,7 @@ class Jobs:
             plan = self.plans.get(method)
             handed = None if self.handed is None else await self.handed()
             asked = {"method": method, "arguments": given, **(approved or {}), **({AGENT: True} if agent else {})}
-            asked |= {} if plan is None or plan.inputs is None else dict(await plan.inputs())
+            asked |= {} if plan is None or plan.inputs is None else dict(await plan.inputs(given))
             asked |= {} if handed is None else dict(handed)
             inputs = json.dumps(asked, sort_keys=True, separators=(",", ":"))
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
@@ -469,6 +472,7 @@ class Jobs:
         self, method: str, verb: str | None, plan: Plan, arguments: Mapping[str, object], caller: api.Caller
     ) -> object:
         given = {name: value for name, value in arguments.items() if name not in (REQUEST_ID, VALIDATE_ONLY)}
+        given |= {ASKER: caller.device or ""} if plan.asker else {}
         own = owned(given)
         locks = dict(plan.locks(own))
         if arguments.get(VALIDATE_ONLY) is True:
@@ -967,14 +971,14 @@ def _admit(
 
 def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
     """Whether method, asked by caller, is admitted as the controller's hold stands: any job where none does; while
-    one does, an export (the retire's export again inside the window where the store changed) and the retire's own key
-    job (KEYED) where the holding computer asks it over its bridge, and no other job (review 673's L1)."""
+    one does, an export, and the retire's own hand-back again inside the window where the store changed and its key job
+    (KEYED) where the holding computer asks them over its bridge, and no other job (review 673's L1)."""
     held = holder(connection)
     if held is None or method == names.EXPORT_BACKUP:
         return True
     from claude_vm.control.service.admission import Kind
 
-    if method != KEYED or caller.role is not names.Role.BRIDGE or caller.device != held:
+    if method not in (KEYED, names.RETIRE_HANDED) or caller.role is not names.Role.BRIDGE or caller.device != held:
         return False
     kind = connection.execute("SELECT kind FROM devices WHERE name = ?", (held,)).fetchone()
     return kind is not None and kind[0] == Kind.COMPUTER

@@ -255,6 +255,21 @@ class Context:
         said = await self._job.granted().ask("secret.get", {"name": name})
         return self._job.held(said.get("value"))
 
+    async def setting(self, name: str) -> dict[str, object]:
+        """A fleet's setting the key holder keeps (setting.get), a mapping, where the grant's kind reads it, each of its
+        strings with a secret's shape (service/settings.py's secret) struck from every event from here on."""
+        from claude_vm.control.service.settings import secret
+        from claude_vm.fleet.overrides import strings
+
+        said = await self._job.granted().ask("setting.get", {"name": name})
+        value = said.get("value")
+        if not isinstance(value, dict):
+            raise Refused("The key holder answered no setting.")
+        for text in strings(value):
+            if secret([text]):
+                self._job.held(text)
+        return value
+
     async def put(self, name: str, value: Secret) -> int:
         """value kept as name in the key holder's store, where the grant's kind allows; the version it is kept as."""
         said = await self._job.granted().ask("secret.put", {"name": name, "value": value.reveal()})
@@ -366,13 +381,17 @@ class Context:
     async def exported(self) -> tuple[str, dict[str, str]]:
         """The key holder's store as its document, ciphertext alone, and the public host key it files under each VM's
         identity, where the grant's kind allows (store.export)."""
+        return _exported(await self._job.granted().ask("store.export", {}))
+
+    async def wrapped(self) -> tuple[str, dict[str, str], str, str]:
+        """exported's document and host keys with the hand-back's wrap, the store's identity sealed to the computer the
+        key holder keeps, and that computer's recipient, where the grant's kind allows (store.export, §16.11)."""
         said = await self._job.granted().ask("store.export", {})
-        document, hosts = said.get("store"), said.get("hosts")
-        if not isinstance(document, str):
-            raise Refused("The key holder answered no store.")
-        if not isinstance(hosts, dict) or not all(isinstance(each, str) for each in (*hosts, *hosts.values())):
-            raise Refused("The key holder answered no host keys of the fleet's VMs.")
-        return document, hosts
+        document, hosts = _exported(said)
+        wrap, recipient = said.get("wrap"), said.get("recipient")
+        if not (isinstance(wrap, str) and isinstance(recipient, str)):
+            raise Refused("The key holder answered no wrap of the store's identity.")
+        return document, hosts, wrap, recipient
 
     async def fleet_opted(self) -> bool:
         """The fleet's github_app as the service reads it now (api.FLEET_OPTED, asked on its API's socket as the job's
@@ -1073,6 +1092,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.BUILD_IMAGES: images.Build(hosts=fleet.hosts),
                 names.COLLECT_IMAGES: images.Collect(hosts=fleet.hosts),
                 names.EXPORT_BACKUP: backup.work,
+                names.RETIRE_HANDED: backup.handed_back,
                 names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
                 names.DESTROY: verbs.Destroy(),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
@@ -1098,6 +1118,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
             names.EXPORT_BACKUP: backup.work,
+            names.RETIRE_HANDED: backup.handed_back,
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted, homed=reach.home),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
             names.TAKE_MACHINE: taking.Take(machine=reach.machine),
@@ -1110,6 +1131,15 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
 
 
 WORK: Final[Mapping[str, Work]] = works()
+
+
+def _exported(said: Mapping[str, object]) -> tuple[str, dict[str, str]]:
+    document, hosts = said.get("store"), said.get("hosts")
+    if not isinstance(document, str):
+        raise Refused("The key holder answered no store.")
+    if not isinstance(hosts, dict) or not all(isinstance(each, str) for each in (*hosts, *hosts.values())):
+        raise Refused("The key holder answered no host keys of the fleet's VMs.")
+    return document, hosts
 
 
 if __name__ == "__main__":

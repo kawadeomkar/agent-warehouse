@@ -29,6 +29,8 @@ from typing import Any
 
 import httpx2
 import pytest
+from test_control_approvals import Unit
+from test_control_screens import VMIDS, Standing
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
@@ -627,6 +629,55 @@ async def test_a_sign_in_s_lines_name_its_host_by_the_create_s_rule_on_every_scr
             screens.reported.update(reported)
             said = (await screens.attempts(own, "waiting"))["attempts"][0]
             assert (said["login"], said["code"] == "") == (login, login == ""), (fleet, reported)
+
+
+@pytest.mark.anyio
+async def test_the_browser_job_s_new_vm_form_starts_a_deploy_naming_the_vms_its_fleet_holds_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page's new-VM form, posted as the browser job posts it, through the service's own parts over that job's
+    fleet (Standing): a VM the fleet does not hold yet starts a deploy whose inputs name none, one it holds its
+    identity, as the service's own fleet answers (card L75: a stand-in that refused an unheld name failed the job)."""
+    from claude_vm.control.service import main
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    folder, unit = tmp_path / "jobs", Unit()
+    folder.mkdir()
+
+    async def whois(address: str) -> str | None:
+        return {PHONE: "nPHONE1"}.get(address)
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(
+            lambda connection: connection.execute(
+                "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at)"
+                " VALUES ('phone1', 'computer', 'nPHONE1', 'ssh-ed25519 AAAA', 'SHA256:phone1', 0)"
+            )
+        )
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
+        made = main.parts(opened, trail, NAME, "3.1.0", Standing(), lambda grants: unit, folder=folder)
+        token = await session.opened(opened, "phone1", "nPHONE1")
+        transport = httpx2.ASGITransport(app=page_app.application(dataclasses.replace(made.page, whois=whois)))
+        headers = {
+            "x-forwarded-for": PHONE,
+            "x-forwarded-host": NAME,
+            "origin": ORIGIN,
+            "sec-fetch-site": "same-origin",
+            "cookie": f"{session.COOKIE}={token}",
+            "content-type": runs.FORM,
+        }
+        named: dict[str, object] = {}
+        async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            for name in ("delta2", "alpha"):
+                body = _form(name=name, host="pve", request_id=f"r-{name}")
+                created = await client.post("/new", content=body, headers=headers)
+                assert created.status_code == 303, created.text
+                job = created.headers["location"].removeprefix("/runs/")
+                named[name] = json.loads((folder / job / jobs.INPUTS).read_text())[verbs.NAMED_VMS]
+        await made.jobs.aclose()
+        await trail.aclose()
+    alpha = {"name": "alpha", "identity": f"4a1f0c3e-0000-4000-8000-{VMIDS['alpha']:012d}", "vmid": VMIDS["alpha"]}
+    assert named == {"delta2": [], "alpha": [alpha]} and len(unit.started) == 2
 
 
 @pytest.mark.anyio

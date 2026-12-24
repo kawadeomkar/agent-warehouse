@@ -1,7 +1,8 @@
 """The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's
 helper (card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys
 made exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
-words and counts (`outcome`), said by `sentence`. L20f's hand-over and L25's retire and take-over call them too."""
+words and counts (`outcome`), said by `sentence`. L20f's hand-over and L25's retire and take-over call them too;
+`control --on` makes its bootstrap account aw-bootstrap alike (`bootstrap`, card L20g)."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 ACCOUNT = "aw-auto"
 COMMENT = "agent-warehouse automation"
 MAKE, KEYS, END, DROP = "account-make", "account-keys", "account-end", "account-drop"
+BOOTSTRAP, BOOTSTRAP_MAKE = "aw-bootstrap", "bootstrap-make"
 LIMITS = runner.Limits(seconds=60)
 KEYS_MOST = 64
 LATE = 9
@@ -31,6 +33,7 @@ CHANGES = frozenset({"account", "password", "expiry", "rule", "keys"})
 KINDS = frozenset({"account", "group", "home", "rule", "processes", "files"})
 IN_THE_WAY = frozenset(
     {"absent", "not-the-product-s", "own-session", "first-outside-home", "no-file", "command", "token"}
+    | {"closed", "expired"}
 )
 FAILED = frozenset(
     {"sshd", "useradd", "password", "visudo", "rule-unread", "log", "ss", "unlogged", "left", "processes", "expire"}
@@ -40,6 +43,14 @@ BAD = frozenset({"bad-request", "not-root"})
 WHY = {
     "absent": "it has no account aw-auto",
     "not-the-product-s": "it has an account aw-auto that agent-warehouse did not make",
+    "closed": (
+        "its account aw-bootstrap was closed by a hand-over, so a controller was handed over there already, which"
+        " control --on does not make again: nothing was changed there"
+    ),
+    "expired": (
+        "its account aw-bootstrap expired after a run of control --on that stopped: remove it there (sudo userdel -r"
+        " aw-bootstrap && sudo rm -f /etc/sudoers.d/90-aw-bootstrap), then run control --on again"
+    ),
     "own-session": "the account cannot be removed from its own session",
     "first-outside-home": "the first file its sshd reads keys from for aw-auto lies outside the account's home",
     "no-file": "its sshd reads no file of keys for aw-auto (AuthorizedKeysFile none)",
@@ -149,6 +160,7 @@ def _count(value: object) -> int | None:
 def _done(verb: str, line: Mapping[str, object]) -> Outcome:
     shapes = {
         MAKE: {"made", "changed", "removed", "left"},
+        BOOTSTRAP_MAKE: {"made", "changed", "removed", "left"},
         KEYS: {"changed", "removed", "left"},
         END: {"ended"},
         DROP: {"dropped", "swept"} if "swept" in line else {"dropped"},
@@ -270,6 +282,24 @@ async def make(
     exactly keys (held_keys) over every file sshd reads for it."""
     asked = {"keys": held_keys(keys)}
     return await _verb(MAKE, job, target, asked, env, password, python, become_exe, limits, started)
+
+
+async def bootstrap(
+    job: Job,
+    target: runner.Target,
+    keys: Sequence[str],
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+) -> Outcome:
+    """control --on's bootstrap account (BOOTSTRAP) made on target as make makes the automation account, through the
+    person's sudo, its keys exactly keys: the controller's enrolment in place of cloud-init (card L20g)."""
+    asked = {"keys": held_keys(keys)}
+    return await _verb(BOOTSTRAP_MAKE, job, target, asked, env, password, python, become_exe, limits, started)
 
 
 async def exact(

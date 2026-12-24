@@ -31,7 +31,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_aw_deploy import SETTINGS, Links, _ended
@@ -102,10 +102,16 @@ class Ctx:
     """A job's Context as a kind's work reads it, stood in: its method, arguments, approval's machines, whether an agent
     asked, its stop, the runs it registers and its events, numbered as the job's event file numbers them, at time 0."""
 
-    def __init__(self, arguments: Mapping[str, object], approved: tuple[str, ...] = (), agent: bool = False) -> None:
+    def __init__(
+        self,
+        arguments: Mapping[str, object],
+        approved: tuple[str, ...] = (),
+        agent: bool = False,
+        inputs: Mapping[str, object] | None = None,
+    ) -> None:
         self.method, self.id = names.DEPLOY, ID
         self.arguments = {**arguments, verbs.HOSTED: HOST}
-        self.approved, self.agent = approved, agent
+        self.approved, self.agent, self.inputs = approved, agent, inputs or {}
         self.files: Mapping[str, object] | None = None
         self.stopping = asyncio.Event()
         self.runs: list[object] = []
@@ -113,6 +119,9 @@ class Ctx:
 
     def settings(self, host: str | None = None, machine: str | None = None) -> dict[str, object]:
         return dict(NAMED)
+
+    def input(self, name: str) -> object:
+        return self.inputs.get(name)
 
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         seq = len(self.events) + 1
@@ -763,6 +772,66 @@ def test_under_the_opt_in_a_first_list_for_a_vm_held_by_now_is_refused_unless_th
     assert (HELD in said) == (status != 0)
 
 
+STOPPED = verbs.STOPPED.format(name="alpha")
+
+
+FORCED = {"set": ["proxmox_vm_force_update=true"]}
+
+
+@pytest.mark.parametrize(
+    ("running", "approval", "asked", "status", "starts"),
+    [
+        (False, None, {"start": True}, EXITS["refused"], None),
+        (True, None, {"start": True}, 0, (False, False, True)),
+        (False, "a" * 32, {"start": True}, 0, (True, True, False)),
+        (False, None, {"start": True, "check": True}, 0, (True, True, False)),
+        (False, None, FORCED, 0, (False, False, True)),
+    ],
+)
+def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_runs_no_longer(
+    monkeypatch, running, approval, asked, status, starts
+) -> None:
+    """L46g's run-time check (card L59c): a deploy --start each VM of which ran at the ask waits for no approval, so
+    the job, let in with none, reads its VMs again as it runs and refuses one no longer running, by its name exactly as
+    a run takes it (ALPHA running is not alpha); walked, it is handed no start and keeps stopped VMs stopped (review
+    685's H1 and M1: a VM stopped after the read, a repair), as an approval's or a --check's is not."""
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import approvals
+    from claude_vm.engine import deploy, fleet
+
+    walks: list[deploy.Asked] = []
+    walked = fleet.requested
+
+    async def walk(run: object, host: object, asked: deploy.Asked) -> int:
+        walks.append(asked)
+        return 0
+
+    monkeypatch.setattr(deploy, "walk", walk)
+
+    def requested(*given: object, **reading: object) -> object:
+        if reading == {"change": False, "addresses": False}:
+            vms = (SimpleNamespace(name="alpha", running=running), SimpleNamespace(name="ALPHA", running=True))
+            return SimpleNamespace(targets=vms)
+        return walked(*given, **reading)
+
+    monkeypatch.setattr(fleet, "requested", requested)
+    inputs = {} if approval is None else {approvals.APPROVAL: approval}
+    ctx = Ctx({"names": ["alpha"], **asked}, inputs=inputs)
+    asyncio.run(_deploy(_host(), Run("/started-job"))(ctx))  # type: ignore[arg-type]
+    said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+    assert ctx.events[-1]["data"]["exit"] == status
+    assert (STOPPED in said) == (status != 0)
+    handed = [(each.plan.start, each.configuring.start, each.plan.kept_stopped) for each in walks]
+    assert handed == ([] if starts is None else [starts])
+    # test: review 688's L2, the live view draws configure's start only where the walk is handed it
+    [declared] = [event["data"] for event in ctx.events if event["kind"] == drawn.DECLARED]
+    stages = cast("list[dict[str, Any]]", declared["stages"])
+    steps = [step["key"] for stage in stages if stage["key"] == configure.STAGE for step in stage["steps"]]
+    assert ("start" in steps) == (starts is not None and starts[1] and not asked.get("check"))
+    # test: review 685's L1, the way on waits for the status read that finds the VM stopped
+    assert f"status read, every {status_read.PERIOD // 60} minutes, finds it stopped" in STOPPED
+
+
 def test_the_job_s_approved_machines_and_its_agent_are_what_its_inputs_carry(tmp_path: Path) -> None:
     said = []
     for agent in ({jobs.AGENT: True}, {}):
@@ -844,6 +913,138 @@ def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base
     assert verbs.grant(names.BUILD_IMAGES, {verbs.HOSTED: "lab"}) is None
 
 
+def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_them_alone() -> None:
+    """Card L59: a deploy's inputs hold the VMs it names on its host as the service's newest read found them
+    (Fleet.machines; a nameless deploy's default VM, as it reads it), and its grant is opened with their identities
+    (verbs.reached), so host.key answers for those alone; a template's or aliases' stage reaches no VM it names and is
+    handed none, --check the VMs it reads (review 683's M2), and the plan the service serves carries both."""
+    asked: list[Mapping[str, object]] = []
+
+    async def machines(verb: str, arguments: Mapping[str, object]) -> list[SimpleNamespace]:
+        assert verb == names.DEPLOY
+        asked.append(arguments)
+        return [SimpleNamespace(name=name, identity=_vm(name), vmid=_vmid(name)) for name in _named(arguments)]
+
+    one, two = [_found("alpha")], [_found("beta"), _found("gamma")]
+    cases = [({"names": ["beta", "gamma"]}, two), ({}, one), ({"only": "provision"}, one), ({"only": "configure"}, one)]
+    cases += [({"only": "template"}, []), ({"only": deploy.ALIASES}, []), ({"check": True, "names": ["beta"]}, two[:1])]
+    for arguments, found in cases:
+        inputs = asyncio.run(verbs.named(machines, arguments))
+        assert inputs == {verbs.NAMED_VMS: found}, arguments
+        assert verbs.reached(inputs) == tuple(each["identity"] for each in found)
+    assert asked == [arguments for arguments, found in cases if found]
+    planned: list[jobs.Plan] = []
+
+    class Made:
+        def operation(self, method: str, verb: str, plan: jobs.Plan, own: Mapping[str, api.Own]) -> api.Operation:
+            planned.append(plan)
+            return api.Operation(method, verb, lambda given, caller: given, own=dict(own))
+
+    async def hosts() -> list[str]:
+        return ["lab"]
+
+    verbs.operation(Made(), hosts, machines=machines)  # type: ignore[arg-type]
+    verbs.operation(Made(), hosts)  # type: ignore[arg-type]
+    verbs.operation(Made(), hosts, names.DESTROY, machines=machines)  # type: ignore[arg-type]
+    assert planned[0].reached is verbs.reached and planned[0].inputs is not None
+    assert [(plan.inputs, plan.reached) for plan in planned[1:]] == [(None, None), (None, None)]
+    assert asyncio.run(planned[0].inputs({"names": ["alpha"]})) == {verbs.NAMED_VMS: one}
+
+
+def _vm(name: str) -> str:
+    return f"agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-{sum(map(ord, name)):012x}"
+
+
+def _vmid(name: str) -> int:
+    return 100 + sum(map(ord, name)) % 100
+
+
+def _found(name: str) -> dict[str, object]:
+    return {"name": name, "identity": _vm(name), "vmid": _vmid(name)}
+
+
+def _named(arguments: Mapping[str, object]) -> list[str]:
+    """The names a deploy's arguments name, as the service's Fleet.machines reads them: a nameless one's the default
+    VM, its run's --set vm_default_name where it gives one, else alpha."""
+    named = arguments.get("names")
+    if isinstance(named, list) and named:
+        return [str(name) for name in named]
+    words = arguments.get("set")
+    given = overrides.run_values(words if isinstance(words, list) else (), secrets=())
+    default = given.get("vm_default_name")
+    return [default if isinstance(default, str) and default else "alpha"]
+
+
+def test_a_deploy_s_job_is_started_with_the_identities_of_the_vms_its_run_names_as_the_service_read_them(
+    tmp_path: Path,
+) -> None:
+    """Review 683's M1: a deploy the service serves (verbs.operation with machines=) is started through Jobs.launch
+    with the identities of the VMs its run names (hosts=, its grant's), each read as the service read it for the run's
+    own arguments and host: a named deploy's, a nameless one's default VM, --check's, a --set default's; a template's
+    stage none."""
+    from test_control_jobs import LAPTOP, StandIn, _audit, _put
+
+    from claude_vm.control.service import store as kept
+
+    asked: list[tuple[str, object, object, object]] = []
+
+    async def machines(verb: str, arguments: Mapping[str, object]) -> list[SimpleNamespace]:
+        asked.append((verb, arguments.get("names"), arguments.get("check"), arguments.get(verbs.HOSTED)))
+        return [SimpleNamespace(name=name, identity=_vm(name), vmid=_vmid(name)) for name in _named(arguments)]
+
+    async def hosts() -> list[str]:
+        return ["lab"]
+
+    class Starting(StandIn):
+        def __init__(self) -> None:
+            super().__init__()
+            self.hosts: dict[str, tuple[str, ...]] = {}
+
+        async def start(
+            self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+        ) -> None:
+            self.hosts[job] = hosts
+            await super().start(job, folder, method, arguments, hosts)
+
+    cases = [
+        {"names": ["beta", "gamma"]},
+        {},
+        {"check": True, "names": ["beta"]},
+        {"set": ["vm_default_name=delta"]},
+        {"only": "template"},
+    ]
+
+    async def run() -> list[tuple[str, ...]]:
+        unit, started = Starting(), []
+        (tmp_path / "jobs").mkdir()
+        async with await kept.Store.open(tmp_path / "store.sqlite") as opened:
+            await opened.write(_put)
+            made = jobs.Jobs(opened, unit, _audit, tmp_path / "jobs", 0.01)
+            served = api.Api("3.1.0", (verbs.operation(made, hosts, machines=machines),))  # type: ignore[arg-type]
+            try:
+                for n, arguments in enumerate(cases):
+                    request = api.Request(names.DEPLOY, {"request_id": f"r{n}", **arguments})
+                    reply = await served.dispatch(request, LAPTOP)
+                    assert isinstance(reply.get("result"), dict), reply
+                    job = str(reply["result"]["id"])  # type: ignore[index]
+                    started.append(unit.hosts[job])
+                    unit.end(job, "succeeded")
+                    while await made.state(job) != "succeeded":
+                        await asyncio.sleep(0.01)
+            finally:
+                await made.aclose()
+        return started
+
+    started = asyncio.run(run())
+    assert started == [(_vm("beta"), _vm("gamma")), (_vm("alpha"),), (_vm("beta"),), (_vm("delta"),), ()]
+    assert asked == [
+        (names.DEPLOY, ["beta", "gamma"], None, "lab"),
+        (names.DEPLOY, None, None, "lab"),
+        (names.DEPLOY, ["beta"], True, "lab"),
+        (names.DEPLOY, None, None, "lab"),
+    ]
+
+
 @pytest.mark.anyio
 async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_and_refuses_each_other_by_name(
     tmp_path: Path,
@@ -851,7 +1052,7 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
     rows = frozenset(row.name for row in secrets.ROWS) - api_rows
-    assert allowed == service.Allowed(rows, agent=True, file=True, unfile=True)
+    assert allowed == service.Allowed(rows, agent=True, file=True, handed=True, settings=frozenset({store.MANAGED}))
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
     peer = await _redeemed(holder, "job-1", names.DEPLOY)

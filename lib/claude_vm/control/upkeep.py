@@ -9,10 +9,9 @@ from collections.abc import Mapping
 from typing import Final
 
 from claude_vm.control import names
-from claude_vm.control.updater.updater import PATCH
+from claude_vm.control.updater.updater import PATCH, TAILNET
 
 LOOPBACK: Final = "lo"
-TAILNET: Final = "tailscale0"
 WIREGUARD: Final = 41641
 SSH: Final = 22
 NEIGHBOURS: Final = ("nd-neighbor-solicit", "nd-neighbor-advert")
@@ -32,10 +31,10 @@ class Refused(ValueError):
 
 
 def table(bridge: str, owner: str | None = None) -> str:
-    """The firewall's one file: names.TABLE declared, deleted and defined in one transaction, so that a second load
-    replaces it whole. Input is dropped but for loopback, established and related traffic (ICMP's errors), SSH and echo
-    on the tailnet and owner (the interface the owner names, if any), NEIGHBOURS everywhere, and ROUTERS and WireGuard's
-    port on all but bridge, the agents' bridge; Refused where bridge or owner is not an interface's name, or taken."""
+    """The firewall's one file: names.TABLE declared, deleted and defined in one transaction. Input dropped but for
+    loopback, established and related traffic, SSH and echo on the tailnet and owner (the owner's interface, if any),
+    NEIGHBOURS everywhere, and ROUTERS and WireGuard's port on all but bridge. Refused where bridge or owner is not an
+    interface's name, or is taken."""
     answering = [TAILNET, *([] if owner is None else [owner])]
     for interface in (bridge, *answering[1:]):
         if not INTERFACE.match(interface):

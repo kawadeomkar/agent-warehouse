@@ -53,6 +53,13 @@
 #                   the second, or a tag (tag:...) for a tagged node, which
 #                   reads as tagged-devices, as Tailscale 1.104.5 and 1.106.5
 #                   answered (X11's capture); no file: "peer not found", exit 1
+#   serve-refused   `serve --bg` refused, its line said (the line Tailscale
+#                   says where the tailnet's HTTPS is off, if empty)
+#
+# `serve --bg --https=<port> <target>` on a Running node keeps its port, its
+# target and the node's full name as it is then in serve, which `serve status
+# --json` gives as Tailscale's own shape: that name and port under Web (`{}`
+# with none); `serve reset` and `logout` end it.
 set -eu
 
 dir="${TS_FAKE_DIR:-${HOME:?}/.tailscale-fake}"
@@ -154,6 +161,16 @@ status_json() {
       ;;
   esac
   printf '  "CertDomains": null,\n  "ExtraRecords": null,\n  "Peer": null,\n  "User": null,\n  "ClientVersion": null\n}'
+}
+
+serve_json() {
+  if [ -s serve ]; then
+    port=$(sed -n 1p serve)
+    printf '{\n  "TCP": {"%s": {"HTTPS": true}},\n  "Web": {\n    "%s:%s": {"Handlers": {"/": {"Proxy": "%s"}}}\n  }\n}\n' \
+      "$port" "$(sed -n 3p serve)" "$port" "$(sed -n 2p serve)"
+  else
+    printf '{}\n'
+  fi
 }
 
 prefs_json() {
@@ -377,7 +394,7 @@ case "${1:-}" in
     ;;
   logout)
     if [ -n "$(get nodekey)" ]; then
-      rm -f nodekey authurl pending-since loginerror tags prefs-touched
+      rm -f nodekey authurl pending-since loginerror tags prefs-touched serve
       put state NeedsLogin
       put prefs-hostname "" ; put prefs-ssh false ; put prefs-routes false ; put prefs-dns true
       put prefs-loggedout true ; put prefs-wantrunning false
@@ -386,6 +403,35 @@ case "${1:-}" in
   down)
     if [ "$(get state)" = Running ]; then put state Stopped; put prefs-wantrunning false;
     elif [ "$(get state)" = Stopped ]; then echo "Tailscale was already stopped." >&2; fi
+    ;;
+  serve)
+    case "${2:-}" in
+      status)
+        [ "${3:-}" = --json ] && [ "$#" -eq 3 ] || { echo "stand-in tailscale: only serve status --json" >&2; exit 2; }
+        serve_json
+        ;;
+      reset)
+        rm -f serve
+        ;;
+      --bg)
+        case "${3:-}" in --https=?*) port=${3#--https=} ;; *) port= ;; esac
+        [ "$#" -eq 4 ] && [ -n "$port" ] || { echo "stand-in tailscale: only serve --bg --https=<port> <target>" >&2; exit 2; }
+        [ "$(get state)" = Running ] || { echo "error: Tailscale is not running" >&2; exit 1; }
+        if [ -e serve-refused ]; then
+          said=$(get serve-refused)
+          echo "${said:-error: Serve is not enabled on your tailnet: turn on HTTPS certificates in its DNS settings}" >&2
+          exit 1
+        fi
+        printf '%s\n%s\n%s.%s\n' "$port" "$4" "$(node_name)" "$(get suffix tail1234.ts.net)" > serve
+        printf 'Available within your tailnet:\n\nhttps://%s.%s/\n|-- proxy %s\n\n' \
+          "$(node_name)" "$(get suffix tail1234.ts.net)" "$4"
+        printf 'Serve started and running in the background.\n'
+        ;;
+      *)
+        echo "stand-in tailscale: only serve status --json, serve reset and serve --bg" >&2
+        exit 2
+        ;;
+    esac
     ;;
   version)
     printf '1.104.1\n  tailscale commit: stand-in\n  go version: stand-in\n'

@@ -82,14 +82,18 @@ The files a run writes go to the job's own folder and go with it. A deploy at th
 way, and the service hands it the control VM's machines.yml and SSH aliases as text, so it refuses what a deploy at a
 computer refuses; machines.yml is never written. Two things it cannot see yet refuse the deploy, naming them: a new VM's
 name, where the fleet has another Proxmox host (the job holds no other host's token), and a VM it would reach whose SSH
-host key the control VM does not hold yet. Run those from a computer of the fleet's. A destroy at the control VM is
-refused for now. A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt
-waits in the service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's
-setup is two short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page
-for your browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job
-still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while you enter
-its code at GitHub's page, which `aw login <names> --only github` at your computer asks where the controller keeps no
-GitHub login yet, then gives the token to the VMs named. It stays one job: making it two would need a new way for the
+host key the control VM does not hold, such as one made from a computer since. Run those from a computer of the fleet's.
+The control VM hands a deploy the SSH host keys of the VMs it names alone, and is to keep the key of each VM a deploy
+there makes once a deploy there can reach a VM, which it cannot yet; a VM whose key is not the one kept is never given a
+new one by a deploy: it fails, naming the VM. The VMs' password is asked only by a deploy that reaches the VMs it names,
+`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now.
+A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
+service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
+short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page for your
+browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job still
+waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while you enter its
+code at GitHub's page, which `aw login <names> --only github` at your computer asks where the controller keeps no GitHub
+login yet, then gives the token to the VMs named. It stays one job: making it two would need a new way for the
 controller to keep a sign-in going between jobs, which it does not have.
 
 ## Making one
@@ -123,7 +127,8 @@ says (outside the fleet's folder and any git work tree: give it where your home 
 it right after the yes, before anything of the fleet or Proxmox changes, sealed with a passphrase it asks twice: the
 fleet's files and its secrets, as `aw init --export` writes them. Keep it apart from this computer: it holds the fleet
 as it was before the hand-over, which `aw init --import` brings back on any computer should the hand-over stop and
-this computer be lost. A run again names the export an earlier run wrote while it is where it was written; one you
+this computer be lost (a fleet with a Proxmox host's; one of machines alone exports too, and a controller imports it,
+but `aw init --import` does not read it yet). A run again names the export an earlier run wrote while it is where it was written; one you
 moved is written again, with its passphrase asked again. Once the hand-over is under way a run again writes none
 and says where the export is. An export that cannot be written stops the run before anything changes.
 
@@ -234,8 +239,12 @@ password, or opt the machine in to `automation`, first. A machine whose proof fa
 file as it was, and stays on the fleet's record's list with the reason said; so does each machine not begun when you
 stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, bare or with the first
 run's own options (`--address` and the rest) and no other, goes on from them; a later word, `--retire`, `--replace` or
-`--approve` is not this run. Until the list is empty this computer keeps its vault and its key, which reach them, and
-says so.
+`--approve` is not this run. The controller's copy of `machines.yml` is the one the hand-over took; where you change
+the file afterwards (a wrong address, port, user or `automation` fixed, or a machine added), that run again sends it
+to the controller before anything else and says so, and hands nothing over where the controller refuses it, with its
+reason. That holds while the list names a machine: once the hand-over is whole, a change to `machines.yml` is not sent
+until a later release's adoption at a client sends it. Until the list is empty this computer keeps its vault and its
+key, which reach them, and says so.
 
 Where the fleet lists any, the plan says plainly what that leaves: they are held by their markers, which their own
 root can write, so a root that writes the fleet's fields on one gets it changed with no yes, and a marker rolled back
@@ -252,11 +261,13 @@ says that "only a person" means a person at a terminal: what is asked at a termi
 approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot
 give, and the MCP tool never types.
 
-A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not built
-yet, and help leaves it out: it is refused, nothing asked or changed. It is refused first where any of the control VM's
-options is given with it (`--rebuild` too), then by name, where the machine is one machines.yml lists (its name or its
-address), one of the fleet's Proxmox hosts (its name or its address) or this computer (`localhost`, a loopback address
-or its own host name): a controller never goes on a machine of the fleet it drives, and never on a host itself.
+A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not ready
+yet, and help leaves it out. It refuses, before it asks anything, a machine whose Tailscale is already signed in or
+whose address no one interface holds. On that machine it would change the controller's own accounts, folders, packages
+and units; Tailscale's and GitHub CLI's apt sources, each added only where the machine has none of its own for it;
+sshd's settings for its two accounts alone, whose keys answer only from the tailnet and the network you reach it on;
+and Tailscale, which it signs in. Your interfaces, your firewall, your apt's upgrade settings, your other services and
+sshd's password settings for every other account stay as they were.
 
 ## Approvals at a control VM
 

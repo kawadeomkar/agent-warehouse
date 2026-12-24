@@ -7,9 +7,11 @@ its node by whois of the connection's address and its row by root's device.first
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import io
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -129,6 +131,15 @@ async def test_a_passphrase_that_does_not_open_the_store_is_refused_and_nothing_
     assert holder.store is not None and holder.store.names()["token@lab"] == 1
 
 
+def test_an_unlock_the_key_holder_was_too_busy_to_try_is_said_so() -> None:
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        raise Refused("unlock.busy")
+
+    with pytest.raises(handover.Unhanded) as refused:
+        handover._opened(ask, PASSPHRASE)
+    assert str(refused.value) == handover.BUSY
+
+
 @pytest.mark.anyio
 async def test_the_machine_slot_is_made_only_where_it_is_asked_and_none_is(tmp_path: Path) -> None:
     holder, made = Holder({}, tmp_path / "keys"), []
@@ -235,6 +246,20 @@ def test_an_untagged_join_is_logged_out_again_and_refused() -> None:
     assert [words[1] for words, _ in tailscale.calls][-1] == "logout" and tailscale.status["BackendState"] != "Running"
 
 
+@pytest.mark.parametrize(("tags", "freed", "how"), [(None, None, "no tagged node"), (["tag:aw"], "old", "not old")])
+def test_a_node_on_the_tailnet_before_the_run_is_refused_and_never_logged_out(tags, freed, how) -> None:
+    """Review 692's H1: a node Running when the step starts, untagged or not the name the hand-over frees, is the
+    machine's own or an earlier run's, so it is refused as it is, with no logout of it."""
+    running = json.loads(json.dumps(JOINED))
+    running["Self"]["Tags"] = tags
+    tailscale = Tailscale(status=running)
+    request = _tailnet(KEY) | ({} if freed is None else {handover.FREED: freed})
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.joined(request, run=tailscale)
+    assert str(refused.value) == handover.UNJOINED.format(joined=NAME, how=how)
+    assert {words[1] for words, _ in tailscale.calls} == {"status"} and tailscale.status["BackendState"] == "Running"
+
+
 def test_a_serve_that_does_not_take_and_a_key_out_of_its_form_are_refused() -> None:
     tailscale = Tailscale(status=JOINED)
 
@@ -249,6 +274,48 @@ def test_a_serve_that_does_not_take_and_a_key_out_of_its_form_are_refused() -> N
         handover.joined(_tailnet("tskey-api-notAKeyOfAnyKindAtAll0000"), run=Tailscale())
     no_https = handover.joined(_tailnet(https=False), run=Tailscale(status=JOINED))
     assert no_https["served"] is False
+
+
+FAKE_TAILSCALE = Path(__file__).resolve().parents[1] / "molecule" / "fake_tailscale.sh"
+
+
+def test_the_tailnet_step_against_the_scenario_s_fake_tailscale_says_its_refusals_and_serves_the_page_once(
+    tmp_path: Path,
+) -> None:
+    """The controller scenario's tailnet step runs against tests/molecule/fake_tailscale.sh (card L18l): with no key it
+    asks for one; a key Tailscale refuses is said, nothing joined; a tagged key joins and Serve refused stops the step
+    there, said; run again, the page served on the full name serve status names; and again, neither up nor serve. The
+    page served stays the name's it was served under: once the node's name is another, served again; and logged out,
+    no page is served, so the join again serves it."""
+    run = functools.partial(subprocess.run, env={**os.environ, "TS_FAKE_DIR": str(tmp_path)})
+    tailscale = ("sh", str(FAKE_TAILSCALE))
+    asked = handover.joined(_tailnet(), tailscale, run)
+    with pytest.raises(handover.Unhanded, match="tailscale up ended with exit 1: backend error: invalid key"):
+        handover.joined(_tailnet("tskey-auth-kExpiredUnitTestsOnly-0000000000"), tailscale, run)
+    (tmp_path / "serve-refused").write_text("")
+    with pytest.raises(handover.Unhanded, match="tailscale serve ended with exit 1: error: Serve is not enabled"):
+        handover.joined(_tailnet("tskey-auth-kTaggedUnitTestsOnly-00000000000"), tailscale, run)
+    (tmp_path / "serve-refused").unlink()
+    answer = handover.joined(_tailnet(), tailscale, run)
+    again = handover.joined(_tailnet(), tailscale, run)
+    calls = (tmp_path / "calls.log").read_text().splitlines()
+    assert asked == {"ok": True, "joined": False, "said": "The control VM is not on the tailnet yet."}
+    assert {key: answer[key] for key in ("joined", "served", "name", "node")} == {
+        "joined": True,
+        "served": True,
+        "name": "aw-control.tail1234.ts.net",
+        "node": "nFAKE",
+    }
+    counted = [sum(each.startswith(verb) for each in calls) for verb in ("up ", "serve --bg ")]
+    assert again == answer and counted == [2, 2]
+    assert f"serve --bg --https=443 unix:{names.PAGE_SOCKET}" in calls
+    (tmp_path / "suffix").write_text("tail5678.ts.net")
+    renamed = handover.joined(_tailnet(), tailscale, run)
+    run(["sh", str(FAKE_TAILSCALE), "logout"], check=True)
+    joined_again = handover.joined(_tailnet("tskey-auth-kTaggedUnitTestsOnly-00000000000"), tailscale, run)
+    calls = (tmp_path / "calls.log").read_text().splitlines()
+    assert (renamed["name"], renamed["served"], joined_again["served"]) == ("aw-control.tail5678.ts.net", True, True)
+    assert sum(each.startswith("serve --bg ") for each in calls) == 4
 
 
 def test_the_program_answers_one_line_and_refuses_another_step(monkeypatch, capsys) -> None:
@@ -666,11 +733,23 @@ def _kept_before(method: str, params: Mapping[str, object]) -> object:
 
 
 def test_the_saves_step_keeps_a_recovery_key_only_beside_this_computer_s_and_answers_where_none_is_kept() -> None:
-    """Step 10 (card L18h): root's saves.keep; its refusal for want of a recovery key answered as not kept."""
+    """Step 10 (card L18h): root's saves.keep; its refusal for want of a recovery key answered as not kept. Once kept,
+    the key holder keeps the computer's recipient with its device (computer.keep), the one the hand-back's wrap is
+    sealed to (card L68); where the service keeps none, nor does the key holder."""
     ask, asked = _service([], kept=RECIPIENT)
-    unkept = handover.kept({"computer": RECOVERY, "recovery": None}, ask=ask)
-    made = handover.kept({"computer": RECOVERY, "recovery": RECIPIENT}, ask=ask)
-    held = handover.kept({"computer": RECIPIENT, "recovery": None}, ask=ask)
+    holder: list[tuple[str, Mapping[str, object]]] = []
+
+    def keys(method: str, params: Mapping[str, object]) -> object:
+        holder.append((method, params))
+        return {"kept": True}
+
+    unkept = handover.kept({"computer": RECOVERY, "recovery": None, "device": "laptop"}, ask=ask, keys=keys)
+    made = handover.kept({"computer": RECOVERY, "recovery": RECIPIENT, "device": "laptop"}, ask=ask, keys=keys)
+    held = handover.kept({"computer": RECIPIENT, "recovery": None, "device": "laptop"}, ask=ask, keys=keys)
+    assert holder == [
+        ("computer.keep", {"device": "laptop", "recipient": RECOVERY}),
+        ("computer.keep", {"device": "laptop", "recipient": RECIPIENT}),
+    ]
     assert unkept == {"ok": True, "kept": False, "said": "This computer's key to the saves is not kept yet."}
     assert (made["kept"], made["changed"], held["kept"], held["changed"]) == (True, True, True, False)
     assert [params for _, params in asked] == [
@@ -678,8 +757,8 @@ def test_the_saves_step_keeps_a_recovery_key_only_beside_this_computer_s_and_ans
         {"computer": RECOVERY, "recovery": RECIPIENT},
         {"computer": RECIPIENT},
     ]
-    before = handover.kept({"computer": RECIPIENT, "recovery": RECOVERY}, ask=_kept_before)
-    unchanged = handover.kept({"computer": RECIPIENT, "recovery": None}, ask=_kept_before)
+    before = handover.kept({"computer": RECIPIENT, "recovery": RECOVERY, "device": "laptop"}, _kept_before, keys)
+    unchanged = handover.kept({"computer": RECIPIENT, "recovery": None, "device": "laptop"}, _kept_before, keys)
     assert before["said"] == (
         "The saves are sealed to this computer's key and the new recovery key, and still to the 1 recovery key written"
         " down before, which still open them."
@@ -707,30 +786,33 @@ def _full(method: str, params: Mapping[str, object]) -> object:
         (handover.waited, {"device": "laptop", "approvers": 3, "seconds": 0}, None, "not of its form"),
         (handover.waited, {"device": "laptop", "approvers": 1, "seconds": 241}, None, "not of its form"),
         (handover.waited, {"device": "laptop", "approvers": True, "seconds": 0}, None, "not of its form"),
-        (handover.kept, {"computer": "age1short", "recovery": None}, None, "not of its form"),
-        (handover.kept, {"computer": RECIPIENT}, None, "not of its form"),
+        (handover.kept, {"computer": "age1short", "recovery": None, "device": "laptop"}, None, "not of its form"),
+        (handover.kept, {"computer": RECIPIENT, "device": "laptop"}, None, "not of its form"),
+        (handover.kept, {"computer": RECIPIENT, "recovery": None, "device": "Laptop!"}, None, "not of its form"),
+        (handover.kept, {"computer": RECIPIENT, "recovery": None}, None, "not of its form"),
         (
             handover.kept,
-            {"computer": RECIPIENT, "recovery": RECOVERY},
+            {"computer": RECIPIENT, "recovery": RECOVERY, "device": "laptop"},
             _refusing,
             "The controller's service refused saves.keep: the recipients are out of their form (saves.recipients).",
         ),
         (handover.linked, {"device": "laptop", "node": "nLAPTOP"}, lambda method, params: {}, "out of its form"),
         (
             handover.kept,
-            {"computer": RECIPIENT, "recovery": RECOVERY},
+            {"computer": RECIPIENT, "recovery": RECOVERY, "device": "laptop"},
             _unrecovered,
             "The controller's service refused saves.keep: this computer's key is not kept yet (saves.keep.recovery).",
         ),
         (
             handover.kept,
-            {"computer": RECIPIENT, "recovery": None},
+            {"computer": RECIPIENT, "recovery": None, "device": "laptop"},
             _full,
             "The controller's service refused saves.keep: the keys kept before leave no room (saves.keep.full).",
         ),
     ],
     ids=[
-        *("device", "node", "approvers", "seconds", "flag", "recipient", "field", "refused", "unshaped"),
+        *("device", "node", "approvers", "seconds", "flag", "recipient", "field", "saves-device", "no-device"),
+        *("refused", "unshaped"),
         *("unrecovered", "full"),
     ],
 )
@@ -803,11 +885,19 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     bootstrap account's key file removed and the account expired; marked, the updater not asked and the key file's
     absence no refusal; the updater's refusal said, the key kept and the account not expired; an expiry that fails
     said, the key already removed (review 605's M1); marked with the key file there again, the key removed and the
-    account expired, the updater not asked; a request out of form refused before anything."""
+    account expired, the updater not asked; a request out of form refused before anything. The account closed whole:
+    its second key file and its sudo rule removed too (review 687's L4), and the file sshd names in its home, never
+    one outside it (review 692's L7)."""
     place = types.SimpleNamespace(handed=tmp_path / "handed.json")
     keys = tmp_path / "home" / ".ssh" / "authorized_keys"
     keys.parent.mkdir(parents=True)
     keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
+    second, rule = keys.with_name("authorized_keys2"), tmp_path / "90-aw-bootstrap"
+    written, outside = keys.with_name("keys-aw-bootstrap"), tmp_path / "outside" / "aw-bootstrap"
+    outside.parent.mkdir()
+    for each in (second, rule, written, outside):
+        each.write_text("kept\n")
+    sshd_said = f"authorizedkeysfile %h/.ssh/keys-%u {outside.parent}/%u .ssh/%U\nport 22\n"
     asked: list[tuple[str, ...]] = []
     expired: list[tuple[list[str], bool]] = []
 
@@ -821,7 +911,7 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
         return subprocess.CompletedProcess(words, 1 if failed else 0, b"", b"usermod: cannot lock /etc/passwd" * failed)
 
     request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
-    hands = {"place": place, "home": tmp_path / "home", "run": run}
+    hands = {"place": place, "home": tmp_path / "home", "run": run, "rule": rule, "sshd": lambda: sshd_said}
     with pytest.raises(handover.Unhanded) as refused:
         handover.hand(request, bridge=bridge, **hands)
     kept = keys.exists()
@@ -836,11 +926,12 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     with pytest.raises(handover.Unhanded) as out_of_form:
         handover.hand({**request, "agents": "eth0"}, bridge=bridge, **hands)
     said = "The controller control.tail0123.ts.net is handed over: the agents' bridge named, the bootstrap account's"
-    said += " key removed and the account expired."
+    said += " keys and sudo rule removed and the account expired."
     assert made == dropped == again == {"ok": True, "said": said, "handed": True}
     assert str(refused.value) == "The updater did not hand the controller over: A job runs (x): nothing is installed."
     assert str(unexpired.value) == "usermod ended with exit 1: usermod: cannot lock /etc/passwd."
     assert kept and removed and not keys.exists() and asked == [tuple(request.values())] * 3
+    assert not second.exists() and not rule.exists() and not written.exists() and outside.exists()
     words = ["usermod", "--expiredate", "1", names.BOOTSTRAP]
     assert expired == [(words, False)] * 4
     assert str(out_of_form.value) == "The hand-over's request is not of its form: nothing was done."

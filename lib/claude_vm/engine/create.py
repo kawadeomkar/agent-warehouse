@@ -80,6 +80,7 @@ from typing import TYPE_CHECKING
 
 from .. import proxmox
 from ..fleet import overrides, paths
+from ..fleet.opened import Differs
 from ..guest import system, wiring
 from ..pve import agent
 from ..pve import record as block
@@ -198,6 +199,11 @@ LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) already exists and is stopped. Re-running does not start a VM that was shut down, so it'
     " was left as it is, with no address. Start it in Proxmox, or run {line}, which starts it and finishes its deploy."
 )
+KEPT_STOPPED = (
+    'VM "{name}" (VMID {vmid}) is stopped, and its deploy starts it to finish it, which a run no person approved a'
+    " start of never does: it was not started. Run {line} once the controller's status read finds it stopped, and the"
+    " request waits for a person's approval of the start."
+)
 TOO_LARGE = (
     "{name}: {node} has {cpus} CPU threads and {memory} of memory: a VM of {cores} cores and {size} could never start"
     " there, and {ending}. {line} says what it holds and what is free."
@@ -212,6 +218,13 @@ MIB = 1024**2
 UNLABELLED = (
     "{name} is not labelled {label} in Proxmox, which refused the tag ({why}): it is the fleet's by its pool and its"
     " record all the same. Each later bare deploy or --only provision asks for the label again."
+)
+# §16.11
+DIFFERS = (
+    "{name}'s SSH host key is not the one the controller's key holder files under {identity}, and a job never puts a"
+    " new key in place of a filed one: nothing was filed, and {name} was not reached. A VM's key changes when it is"
+    " made again, or when something else answers at its address; nothing at the controller puts a new key in place"
+    " of a filed one yet, so if you know why it changed, deploy {name} from a computer of the fleet's"
 )
 KEPT_HERE = (
     "{name}'s SSH host key, as this computer files it, is not in the fleet's vault, so no other computer of the fleet's"
@@ -266,8 +279,9 @@ class Size:
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What the run asks of each VM: its size, its own repositories, push (None: kept as it is), whether a stopped VM
-    is started, whether an agent's run makes it, --take-over (claims.take), and the run's options as asked, which its
-    take-over line repeats (claims.again)."""
+    is started, whether an agent's run makes it, --take-over (claims.take), the run's options as asked, which its
+    take-over line repeats (claims.again), and kept_stopped: no stopped VM the run did not create is started, a repair
+    or a VM not provisioned either (KEPT_STOPPED)."""
 
     size: Size = Size()
     repos: tuple[str, ...] = ()
@@ -276,6 +290,7 @@ class Plan:
     made_by_agent: bool = False
     take_over: bool = False
     asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
+    kept_stopped: bool = False
 
 
 # ---------------------------------------------------------------- the one decision, and the settings call ----
@@ -783,6 +798,13 @@ class Making:
         self.owned, self.created = owned, True
         self.target = await self._read()
 
+    def _kept_stopped(self) -> bool:
+        return self.plan.kept_stopped and not self.created
+
+    def _unstarted(self, target: fleet.Target) -> Failed:
+        start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
+        return Failed(self.again(KEPT_STOPPED, {"name": self.name, "vmid": target.vmid, "line": start}))
+
     def _automation(self) -> str:
         """The automation account the VM is made with, as vm_automation_user names it: "" for none."""
         return str(self.values.get("vm_automation_user") or "")
@@ -838,6 +860,9 @@ class Making:
             raise Failed(moved)
         force = self.values["proxmox_vm_force_update"] is True
         needs = need_configuration(found, config, force)
+        if needs and self._kept_stopped():
+            if (await self.call(client.current, target.node, target.vmid)).status != "running":
+                raise self._unstarted(target)
         if not needs:
             self.step("settings", "skipped")
             self.step("resize", "skipped")
@@ -883,6 +908,8 @@ class Making:
             report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
             self.ended_as = "left stopped"
             return
+        if not running and self._kept_stopped():
+            raise self._unstarted(target)
         if not running:
             await self._claim()
             await self._start(owned)
@@ -988,7 +1015,11 @@ class Making:
         else:
             first = await self.route.first_use(base)
             if first.first_use:
-                if why := await let_in(self.route, first, self.name, address):
+                try:
+                    why = await let_in(self.route, first, self.name, address)
+                except Differs:
+                    raise Failed(said(DIFFERS, {"name": self.name, "identity": target.identity})) from None
+                if why:
                     raise Failed(why)
                 assert first.known_hosts is not None and base.known_hosts is not None
                 try:
@@ -1004,7 +1035,11 @@ class Making:
         if master is not None and not master.ok:
             told = runner.ended_at_once(self.name, address, master.said)
             raise Failed(told + "." if told else f"{self.name} at {address} could not be reached: {master.said}")
-        if why := await self.call(fleet_keys.keep, self.host, target.identity):
+        try:
+            why = await self.call(fleet_keys.keep, self.host, target.identity)
+        except Differs:
+            raise Failed(said(DIFFERS, {"name": self.name, "identity": target.identity})) from None
+        if why:
             report.say(self.ctx, self.key, "vm", said(KEPT_HERE, {"name": self.name, "why": why}), "")
         self.step("key", "done")
 

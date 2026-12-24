@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import socket
 import sys
 import time
@@ -39,6 +40,9 @@ PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
 EXPIRED: Final = ("usermod", "--expiredate", "1", names.BOOTSTRAP)
+KEY_FILES: Final = ("authorized_keys", "authorized_keys2")
+SSHD: Final = "/usr/sbin/sshd"
+SSHD_ASKS: Final = (SSHD, "-T", "-C", f"user={names.BOOTSTRAP},host=localhost,addr=127.0.0.1")
 RUNNING: Final = "Running"
 UNSETTLED: Final = ("NoState", "Starting")
 KEYLESS: Final = "NeedsLogin"
@@ -80,7 +84,7 @@ KEEP: Final = "saves.keep"
 UNRECOVERED: Final = f"{KEEP}.recovery"
 PASSKEY_FIELDS: Final = frozenset({"device", "node"})
 APPROVERS_FIELDS: Final = frozenset({"device", "approvers", "seconds"})
-SAVES_FIELDS: Final = frozenset({"computer", "recovery"})
+SAVES_FIELDS: Final = frozenset({"computer", "recovery", "device"})
 NAME_FIELDS: Final = frozenset({"name", "agents", "address"})
 HAND_FIELDS: Final = frozenset({"name", "address"})
 APPROVERS_MOST: Final = 2
@@ -95,9 +99,18 @@ UNOPENED: Final = (
     " again."
 )
 WAITS: Final = "The key holder takes no passphrase for {seconds} s after the last that failed: run control again then."
+BUSY: Final = (
+    "The key holder was too busy to try the passphrase, and counted no wrong one: run control again in a minute."
+)
 UNTAGGED: Final = (
     "The control VM joined the tailnet as no tagged node, so it was logged out again: make a single-use key that is"
     " tagged and pre-authorised (the guide, A control VM), and run control again with it."
+)
+UNJOINED: Final = (
+    "The control VM is on the tailnet as {joined}, a node this run did not join, which is {how}, so it was left on the"
+    " tailnet as it is: where it is the controller's from a run that stopped, log it out there (sudo tailscale"
+    " logout), then run control again with a single-use key that is tagged and pre-authorised (the guide, A control"
+    " VM)."
 )
 UNSERVED: Final = "Tailscale Serve did not take the page's socket: {why}"
 UNFREED: Final = (
@@ -245,14 +258,15 @@ def imported(
     account: str | None = names.SERVICE,
 ) -> dict[str, object]:
     """The controller's import (card L19c): the export, data, opened by its passphrase through the base's reader
-    (fleet/importing.py); its vault's secrets put into the key holder's store and its VMs' host keys filed for the
-    fleet key, never written here; its hops' keys kept (hopkeys.keep); then its other files renamed into root's fleet
-    folder, the service's, and its digest kept (FLEET_IMPORTED). Answered asked where a passphrase is needed."""
+    (fleet/importing.py); its vault's secrets and the settings the key holder keeps (_managed) put into its store and
+    its VMs' host keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); then its other
+    files renamed into root's fleet folder, the service's, and its digest kept (FLEET_IMPORTED). Answered asked where a
+    passphrase is needed."""
     import hashlib
     import shutil
 
     from claude_vm import checks
-    from claude_vm.fleet import importing, paths, record, sealed
+    from claude_vm.fleet import importing, overrides, paths, record, sealed
     from claude_vm.secret import Secret
 
     digest, passphrase = _import_request(request, data)
@@ -271,8 +285,10 @@ def imported(
         hops = _hops_kept(where, found.hops)
         number = importing.held(where, found).stores["vault"]
         carried, host_keys = sealed.carried(found.members.get(sealed.FILE, b""), found.key, number)
+        managed = _managed(where)
+        _unmanaged(where)
         there = record.read(home) if paths.fleet_dir(home).exists() else None
-    except (importing.Refused, sealed.Refused, record.Refused, OSError, ValueError) as error:
+    except (importing.Refused, sealed.Refused, record.Refused, overrides.Refused, OSError, ValueError) as error:
         shutil.rmtree(where.root, ignore_errors=True)
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
         raise Unhanded(f"{why}: nothing was imported.") from None
@@ -281,6 +297,8 @@ def imported(
         raise Unhanded(OTHER_FLEET.format(here=there.fleet, there=found.fleet))
     for entry, value in sorted(carried.items()):
         _asked(ask, "secret.put", {"name": entry, "value": value.reveal()})
+    for entry, text in sorted(managed.items()):
+        _asked(ask, "secret.put", {"name": entry, "value": text})
     filed = sorted(machine for machine in host_keys if checks.HOST_KEY_ALIAS_RE.fullmatch(machine))
     for machine in filed:
         for key in host_keys[machine]:
@@ -299,6 +317,38 @@ def imported(
         " keys kept."
     )
     return {"ok": True, "said": said, "imported": True}
+
+
+def _managed(where: Any) -> dict[str, str]:
+    """The settings of the export's settings.yml the key holder keeps (keys/store.py's MANAGED), as JSON's compact
+    text, by name; none where it sets none. ValueError for one that is no mapping or that its rule refuses."""
+    from claude_vm.control.keys import store
+    from claude_vm.fleet import overrides
+
+    given = overrides.read(where, None, environ={}).fleet.settings.get(store.MANAGED)
+    if given is None:
+        return {}
+    try:
+        text = json.dumps(given, separators=(",", ":"), sort_keys=True)
+    except TypeError:
+        text = ""
+    if not isinstance(given, Mapping) or not store.SETTINGS.allows(text):
+        raise ValueError(f"{store.MANAGED} in the export's settings.yml is not {store.SETTINGS.said}")
+    return {store.MANAGED: text}
+
+
+def _unmanaged(where: Any) -> None:
+    """where's settings.yml written again with none of the settings the key holder keeps (keys/store.py's MANAGED),
+    through the fleet's settings writer, and removed where it holds nothing else."""
+    from claude_vm.control.keys import store
+    from claude_vm.fleet import overrides
+
+    held = overrides.read(where, None, environ={}).fleet
+    if store.MANAGED not in held.settings:
+        return
+    overrides.unset(where, store.MANAGED, None, held.digest, environ={})
+    if not held.path.read_bytes():
+        held.path.unlink()
 
 
 def _hops_kept(where: Any, member: bytes) -> int:
@@ -498,6 +548,8 @@ def _opened(ask: Ask, passphrase: str) -> None:
             raise Unhanded(UNOPENED) from None
         if refused.code == "unlock.wait":
             raise Unhanded(WAITS.format(seconds=refused.facts.get("seconds", "some"))) from None
+        if refused.code == "unlock.busy":
+            raise Unhanded(BUSY) from None
         raise Unhanded(f"The key holder refused unlock: {refused.code}.") from None
     except (OSError, ValueError) as error:
         raise Unhanded(f"The key holder was not reached ({type(error).__name__}).") from None
@@ -515,11 +567,11 @@ def _asked(ask: Ask, method: str, params: Mapping[str, str], who: str = "key hol
 def joined(
     request: Mapping[str, Any], tailscale: Sequence[str] = TAILSCALE, run: Run | None = None
 ) -> dict[str, object]:
-    """Step 6's tailnet, its state settled first: joined with the single-use key on tailscale's standard input from a
-    settled NeedsLogin with no node key alone, as a tagged node or logged out again, any other state refused (HELD,
-    GIVEN after up); for a rebuild (FREED), as that full name or logged out and refused, then the service started; Serve
-    to the page's socket where https and it has none. The answer: joined, its name, stable node ID, addresses, whether
-    Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one."""
+    """Step 6's tailnet, settled first: joined with the single-use key on tailscale's standard input from a settled
+    NeedsLogin with no node key alone, as a tagged node (a rebuild's, FREED, as that full name, then the service
+    started) or logged out; any other state refused (HELD, GIVEN), a node it did not join never logged out (UNJOINED);
+    then Serve to the page's socket where https and it has none. The answer: joined, its name, stable node ID,
+    addresses, whether Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one."""
     import subprocess
 
     run = run or subprocess.run
@@ -528,7 +580,8 @@ def joined(
     if FREED in request and not (isinstance(freed, str) and 0 < len(freed) <= 253):
         raise Unhanded("The tailnet's request is not of its form: nothing was done.")
     found = _settled(tailscale, run)
-    if _state(found) != RUNNING:
+    joining = _state(found) != RUNNING
+    if joining:
         if not _keyless(found):
             raise Unhanded(_held(found))
         if key is None:
@@ -540,10 +593,14 @@ def joined(
             way = UNTAKEN_WAY if _keyless(found) else HELD_WAYS.get(_state(found), UNHELD_WAY)
             raise Unhanded(GIVEN.format(state=_state(found), way=way))
     node = _node(found)
+    unfreed = isinstance(freed, str) and node["name"] != freed
+    if not joining and (unfreed or not node["tags"]):
+        how = f"not {freed}" if unfreed else "no tagged node"
+        raise Unhanded(UNJOINED.format(joined=node["name"], how=how))
     if not node["tags"]:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
         raise Unhanded(UNTAGGED)
-    if isinstance(freed, str) and node["name"] != freed:
+    if unfreed:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
         raise Unhanded(UNFREED.format(joined=node["name"], name=freed))
     if isinstance(freed, str):
@@ -663,11 +720,14 @@ def hand(
     place: Any = None,
     home: Path | None = None,
     run: Run | None = None,
+    rule: Path | None = None,
+    sshd: Callable[[], str] | None = None,
 ) -> dict[str, object]:
     """The last step (card L18i): unless the controller is marked handed over (place.handed), the release installed
-    again with the LAN interface as the agents' bridge and no owner's interface, then marked; then the bootstrap
-    account's key file removed and the account expired, so that this ssh is its last and a run again is refused by
-    the key (§16.11; the updater's closed finishes both)."""
+    again with the LAN interface as the agents' bridge and no owner's interface (a machine of the person's own keeps
+    both: control --on), then marked; then the bootstrap account closed whole, its key files (key_paths of sshd's -T)
+    and its sudo rule (rule) removed and the account expired, so that this ssh is its last and a run again is refused by
+    the key (§16.11; the updater's closed finishes the key and the expiry)."""
     import os
     import pwd
     import subprocess
@@ -683,14 +743,41 @@ def hand(
         if found.get("ok") is not True:
             raise Unhanded(f"The updater did not hand the controller over: {one_line(str(found.get('said')), 600)}")
     try:
-        keys = (home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)) / ".ssh" / "authorized_keys"
-        keys.unlink(missing_ok=True)
+        held = home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)
+        for each in (*key_paths(held, (sshd or _sshd_said)()), rule or Path(names.BOOTSTRAP_RULE)):
+            each.unlink(missing_ok=True)
     except (KeyError, OSError) as error:
         raise Unhanded(f"The bootstrap account's key was not removed ({type(error).__name__}).") from None
     _ran(run or subprocess.run, EXPIRED, b"", CALL_MOST, "usermod")
-    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's key removed"
-    said += " and the account expired."
+    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's keys and sudo rule"
+    said += " removed and the account expired."
     return {"ok": True, "said": said, "handed": True}
+
+
+def key_paths(home: Path, said: str) -> list[Path]:
+    """Each key file of the bootstrap account in home: KEY_FILES, and each AuthorizedKeysFile said (sshd -T's) names
+    there, its %%, %h and %u as sshd expands them (the one helper/account.py's exact wrote among them; review 692's L7);
+    a word with another token, or out of home, left out."""
+    import os
+
+    rows = [line.split() for line in said.splitlines()]
+    words = [word for row in rows if row[:1] == ["authorizedkeysfile"] for word in row[1:]]
+    filled = {"%": "%", "h": str(home), "u": names.BOOTSTRAP}
+    expanded = [re.sub("%(.)", lambda found: filled.get(found[1], "\0"), word) for word in words if word != "none"]
+    named = [Path(os.path.normpath(home / word)) for word in expanded if "\0" not in word]
+    kept = [home / ".ssh" / key for key in KEY_FILES]
+    return list(dict.fromkeys([*kept, *(path for path in named if path.is_relative_to(home))]))
+
+
+def _sshd_said() -> str:
+    """What sshd -T prints for the bootstrap account's connection from loopback (SSHD_ASKS); "" where it cannot say."""
+    import subprocess
+
+    try:
+        done = subprocess.run(SSHD_ASKS, capture_output=True, timeout=CALL_MOST, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout.decode(errors="replace") if done.returncode == 0 else ""
 
 
 def _name_request(request: Mapping[str, Any]) -> tuple[str, str, str]:
@@ -709,12 +796,13 @@ def _name_request(request: Mapping[str, Any]) -> tuple[str, str, str]:
     return str(name), str(agents), str(address)
 
 
-def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object]:
+def kept(request: Mapping[str, Any], ask: Ask | None = None, keys: Ask = slots.asked) -> dict[str, object]:
     """Step 10's saves (card L18h): root's saves.keep of the computer's recipient, with the recovery key's where one is
-    given; the answer: kept, saying how many recovery keys are kept, or not where this computer's is not kept and no
-    recovery key was given (a set too full for a new pair refused before then)."""
+    given, then, once kept, the key holder's computer.keep of that recipient and the computer's device, all the
+    hand-back's wrap is sealed to (§16.11); the answer: kept, saying how many recovery keys are kept, or not where this
+    computer's is not kept and no recovery key was given (a set too full for a new pair refused before then)."""
     asking = ask or api_asked
-    computer, recovery = _saves_request(request)
+    computer, recovery, device = _saves_request(request)
     params = {"computer": computer, **({"recovery": recovery} if recovery is not None else {})}
     try:
         found = asking(KEEP, params)
@@ -730,6 +818,7 @@ def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object
     recoveries = found.get("recoveries") if isinstance(found, Mapping) else None
     if type(recoveries) is not int or recoveries < 1:
         raise Unhanded(f"The service answered {KEEP} out of its form.")
+    _asked(keys, "computer.keep", {"device": device, "recipient": computer})
     said = "The saves are sealed to this computer's key and the recovery key."
     if recoveries > 1 and changed:
         said = (
@@ -773,15 +862,18 @@ def _approvers_request(request: Mapping[str, Any]) -> tuple[str, int, int]:
     return str(device), int(approvers), int(seconds)
 
 
-def _saves_request(request: Mapping[str, Any]) -> tuple[str, str | None]:
+def _saves_request(request: Mapping[str, Any]) -> tuple[str, str | None, str]:
     from claude_vm.control.job.verbs import RECIPIENT
+    from claude_vm.control.service.keyfiles import DEVICE
 
-    computer, recovery = request.get("computer"), request.get("recovery")
+    computer, recovery, device = request.get("computer"), request.get("recovery"), request.get("device")
     if set(request) != SAVES_FIELDS or not (isinstance(computer, str) and RECIPIENT.fullmatch(computer)):
         raise Unhanded("The saves' request is not of its form: nothing was done.")
     if recovery is not None and not (isinstance(recovery, str) and RECIPIENT.fullmatch(recovery)):
         raise Unhanded("The saves' request is not of its form: nothing was done.")
-    return computer, recovery
+    if not (isinstance(device, str) and DEVICE.fullmatch(device)):
+        raise Unhanded("The saves' request is not of its form: nothing was done.")
+    return computer, recovery, device
 
 
 def _computer_request(request: Mapping[str, Any]) -> tuple[str, str]:

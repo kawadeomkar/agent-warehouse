@@ -5,7 +5,8 @@ on a machine (card L20d, experiment X73; docs/architecture/testing.md §11.3).
 prepare.yml runs `driver.py prepare <container>`: sshd, logind and three keys (the person's, a controller's, an old
 one's), and two accounts of the owner's, one with sudo and one without. converge.yml runs `driver.py make <container>`:
 account-make as root with the person's key, one line of JSON, whether anything changed. verify.yml runs `driver.py
-verify <container>`: X73's five items and the refusal of an account the product did not make, each answer read as
+verify <container>`: X73's five items, the refusal of an account the product did not make and control --on's
+bootstrap account made by bootstrap-make through the owner's sudo (card L20g), each answer read as
 guest/account.py reads it; one line of JSON, the cases that failed among it, and exit 0 only where none did.
 """
 
@@ -335,6 +336,7 @@ def cases(container: str) -> dict[str, object]:
     taken = ran(container, account.KEYS, {"keys": [person]}, ("person", OWNER))
     over = taken == account.Keyed(True, 0, 0) and logs_in(container, "person") and not logs_in(container, "controller")
     held("item 4: taken over through the owner's sudo", taken, over)
+    bootstrapped(container, held)
     released(container, held)
     return {"found": found, "failed": failed}
 
@@ -421,6 +423,39 @@ def named(container: str, held: Callable[[str, object, bool], None], keep: objec
     alone = ran(container, account.KEYS, {"keys": list(keys[:1])})
     restored = last == account.Ended(1) and alone == account.Keyed(True, 0, 0)
     held("item 2: then ended, the keys the controller's", (last, alone), restored)
+
+
+def bootstrapped(container: str, held: Callable[[str, object, bool], None]) -> None:
+    """control --on's enrolment (card L20g): bootstrap-make through the owner's sudo with a key of the computer's makes
+    aw-bootstrap as aw-auto is made, the key in and root with no password; made again it changes nothing; the
+    hand-over's expiry (control/handover.py's EXPIRED) keeps the key out, and bootstrap-make refuses the account it
+    closed, which stays closed (review 687's H3), and one whose expiry passed as expired (review 692's L6); made, the
+    account expires two days on (H2's day at least)."""
+    named = account.BOOTSTRAP
+    key, rule = public(container, "old"), f"/etc/sudoers.d/90-{named}"
+    made = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
+    entry = sh(container, f"getent passwd {named} | cut -d: -f5-7")
+    rules = sh(container, f"stat -c '%U:%G %a' {rule} && cat {rule}")
+    expiry = sh(container, f"getent shadow {named} | cut -d: -f8")
+    whole = isinstance(made, account.Made) and made.made
+    whole &= entry == f"agent-warehouse bootstrap:/home/{named}:/bin/bash"
+    whole &= rules == f"root:root 440\n{named} ALL=(ALL:ALL) NOPASSWD: ALL" and logs_in(container, "old", named)
+    whole &= expiry == str(int(sh(container, "date +%s")) // 86400 + 2)
+    told = (made, entry, rules, expiry)
+    held("bootstrap: made through the owner's sudo, the key in, root with no password, two days' expiry", told, whole)
+    again = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
+    sh(container, f"usermod --expiredate 1 {named}")
+    closed = again == account.Made(False, (), 0, 0) and not logs_in(container, "old", named)
+    held("bootstrap: made again it changes nothing; expired, the key is out", again, closed)
+    reopened = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
+    still = sh(container, f"getent shadow {named} | cut -d: -f8")
+    shut = reopened == account.Refused(4, "closed") and still == "1" and not logs_in(container, "old", named)
+    held("bootstrap: an account a hand-over closed is refused, and stays closed", (reopened, still), shut)
+    sh(container, f"usermod --expiredate 2 {named}")
+    lapsed = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
+    left = sh(container, f"getent shadow {named} | cut -d: -f8")
+    stays = lapsed == account.Refused(4, "expired") and left == "2" and not logs_in(container, "old", named)
+    held("bootstrap: an account whose expiry passed is refused as expired, and stays so", (lapsed, left), stays)
 
 
 def released(container: str, held: Callable[[str, object, bool], None]) -> None:

@@ -203,7 +203,7 @@ def opened(holder: Holder, credentials: str | Path | None, handle: int | None = 
         if held is None or not held.sealed:
             return None
         secret = _credential(credentials) if store.MACHINE in held.slots else None
-        identity = None if secret is None else held.opened(store.MACHINE, Secret(secret))
+        identity = None if secret is None else _machine(held, Secret(secret))
         if identity is not None:
             held.hold(identity)
             return store.MACHINE
@@ -216,6 +216,16 @@ def opened(holder: Holder, credentials: str | Path | None, handle: int | None = 
         if handle is not None:
             os.close(handle)
         holder.kept()
+
+
+def _machine(held: store.Store, secret: Secret) -> store.Identity | None:
+    """The identity the machine slot opens to with secret, or None, also where store.opened refused it as busy."""
+    try:
+        return held.opened(store.MACHINE, secret)
+    except Refused as refused:
+        if refused.code != "unlock.busy":
+            raise
+        return None
 
 
 def stored(environ: Mapping[str, str], pid: int | None = None) -> int | None:

@@ -73,6 +73,9 @@ HOST_RELEASED: Final = "host.released"
 HOST_KEY: Final = "host.key"
 STATUS_FACTS: Final = "status.facts"
 STATUS_KEYED: Final = "status.keyed"
+SETTING_GET: Final = "setting.get"
+COMPUTER_KEEP: Final = "computer.keep"
+WRAP: Final = "store.wrap"
 PASSWORD: Final = "vm_password"
 TOKEN: Final = "token"
 START: Final = "start"
@@ -87,7 +90,7 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
-        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE, HOST_FILE}),
+        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE, HOST_FILE, COMPUTER_KEEP}),
     }
 )
 DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
@@ -98,10 +101,10 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
     }
 )
 GRANTED: Final = frozenset(
-    {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED}
+    {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED, SETTING_GET}
 )
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
-WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE})
+WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         UNLOCK: frozenset({"slot", "secret"}),
@@ -131,6 +134,8 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         HOST_KEY: frozenset({"host"}),
         STATUS_FACTS: frozenset({"host"}),
         STATUS_KEYED: frozenset({"host"}),
+        SETTING_GET: frozenset({"name"}),
+        COMPUTER_KEEP: frozenset({"device", "recipient"}),
     }
 )
 OPTIONAL: Final[Mapping[str, frozenset[str]]] = MappingProxyType({OPEN: frozenset({"hosts"})})
@@ -148,6 +153,9 @@ DEVICES_MOST: Final = 1024
 HOSTS_MOST: Final = 1024
 DIGEST: Final = 16
 LOG: Final = "release.jsonl"
+COMPUTER: Final = "computer.json"
+COMPUTER_FORMAT: Final = 1
+COMPUTER_MOST: Final = 4096
 LOG_MODE: Final = 0o600
 ATTEMPTS: Final = "attempts.json"
 INPUT: Final = re.compile(r"[a-z][a-z0-9_.]{0,63}")
@@ -181,6 +189,9 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "store.kept": Error(LIVE, "the store is sealed, but systemd still keeps its identity for the next start"),
         "unlock.refused": Error(LIVE, "that slot does not open with what was given"),
         "unlock.wait": Error(LIVE, "that slot opens again after a wait", ("seconds",)),
+        "unlock.busy": Error(
+            LIVE, "the slot's work factor is more than this computer opens now, busy or slower: nothing was tried"
+        ),
         "secret.unknown": Error(LIVE, "no secret the store keeps has that name"),
         "secret.value": Error(ARGUMENTS, "a value that is not of its secret's kind"),
         "secret.unset": Error(LIVE, "that secret is not set"),
@@ -198,6 +209,8 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "host.differs": Error(LIVE, "another key is filed for that host, and a host's key is never replaced"),
         "host.elsewhere": Error(LIVE, "that key is filed for another host, and a key is filed for one host alone"),
         "host.unfiled": Error(LIVE, "no key is filed for that host"),
+        "wrap.unkept": Error(LIVE, "no computer's key is kept to wrap the store's identity for: a hand-over keeps it"),
+        "wrap.device": Error(LIVE, "the computer whose key is kept did not ask, or is no computer now, or is revoked"),
     }
 )
 
@@ -205,10 +218,10 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
 @dataclass(frozen=True)
 class Allowed:
     """What a grant of a kind may have: names to get, put and sign with, a host's own only for its target (every_host:
-    any; hosted: the hosts it was opened with, card L46j), the store's ciphertext, signing with the fleet key through
-    the relay (with host.key for its target, and where handed for each machine it was opened with), filing a VM's host
-    key (host.file) and taking one out, and facts, what is held of status's names (status.facts) and the VMs' password
-    keyed (status.keyed), never a value."""
+    any; hosted: the hosts it was opened with), the store's ciphertext, signing with the fleet key through the relay
+    (host.key for its target, and where handed each machine it was opened with), filing a VM's host key and taking one
+    out, facts, status's names and the VMs' password keyed, never a value, settings to read (setting.get), and wrap,
+    the identity sealed to the computer root kept (§16.11)."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -221,6 +234,8 @@ class Allowed:
     handed: bool = False
     hosted: bool = False
     facts: bool = False
+    settings: frozenset[str] = frozenset()
+    wrap: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -270,7 +285,14 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
-        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True, file=True, unfile=True),
+        names.RETIRE_HANDED: Allowed(frozenset(), export=True, wrap=True),
+        names.DEPLOY: Allowed(
+            frozenset(row.name for row in ROWS) - TAILSCALE_API,
+            agent=True,
+            file=True,
+            handed=True,
+            settings=frozenset({store.MANAGED}),
+        ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
         ),
@@ -289,7 +311,8 @@ class Device:
 @dataclass(eq=False)
 class Grant:
     """A grant open for one job, of a kind for a target, held to the job's unit, the machines the service handed it
-    (hosts, by identity: a renewal's), and the connection that redeemed it once it is; digest names it in the log."""
+    (hosts, by identity: a renewal's), the connection that redeemed it once it is, and the VMs' identities it filed a
+    key under now (filed, host.file's, once its line is written); digest names it in the log."""
 
     ident: str
     job_id: str
@@ -299,6 +322,7 @@ class Grant:
     allowed: Allowed
     hosts: frozenset[str] = frozenset()
     peer: Peer | None = None
+    filed: set[str] = field(default_factory=set[str])
     digest: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -476,6 +500,8 @@ class Holder:
             HOST_KEY: self._host_key,
             STATUS_FACTS: self._status_facts,
             STATUS_KEYED: self._status_keyed,
+            SETTING_GET: self._setting_get,
+            COMPUTER_KEEP: self._computer_keep,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -1009,6 +1035,13 @@ class Holder:
         self.log(grant, GET, entry, version)
         return {"value": value.reveal(), "version": version}
 
+    async def _setting_get(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        grant, entry = self._grant(peer), given["name"]
+        self._granted(grant, entry, grant.allowed.settings)
+        value, version = self._made().get(entry)
+        self.log(grant, SETTING_GET, entry, version)
+        return {"value": json.loads(value.reveal()), "version": version}
+
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, name = self._grant(peer), given["name"]
         self._sweep()
@@ -1029,13 +1062,83 @@ class Holder:
         return {"jwt": signed}
 
     async def _export(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The store's document and the host keys filed; for a grant of Allowed.wrap, read under the store's lock, the
+        identity sealed to the computer root kept (computer.keep) and its recipient beside them, released only once its
+        line is in the log (§16.11): wrap.unkept where none is kept, wrap.device where that device is not the grant's
+        target (the asker) or no computer of the service's table or revoked, store.sealed while sealed."""
         grant = self._grant(peer)
         if not grant.allowed.export:
             raise Refused("grant.refused")
-        document = self._made().exported()
-        filed = await self._filed()
-        self.log(grant, EXPORT)
-        return {"store": document, "hosts": filed}
+        if not grant.allowed.wrap:
+            document = self._made().exported()
+            filed = await self._filed()
+            self.log(grant, EXPORT)
+            return {"store": document, "hosts": filed}
+        from claude_vm.control.service.saves import fingerprint
+
+        with self._opened() as log:
+            async with self._serial():
+                held = self._made()
+                try:
+                    device, recipient = self._computer()
+                    known = self.devices.get(device)
+                    if device != grant.target or known is None or known.revoked or known.kind is not Kind.COMPUTER:
+                        raise Refused("wrap.device")
+                    wrap = held.wrapped(recipient)
+                except Refused as refused:
+                    self.log(grant, WRAP, refused=refused.code, into=log)
+                    raise
+                document = held.exported()
+                filed = await self._filed()
+            self.log(grant, WRAP, into=log, device=device, recipient=fingerprint(recipient))
+        return {"store": document, "hosts": filed, "wrap": wrap, "recipient": recipient}
+
+    def _computer(self) -> tuple[str, str]:
+        """The device and recipient root kept (computer.keep); Refused wrap.unkept where none is, or not in its form."""
+        from claude_vm.control.service.keyfiles import DEVICE
+
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        try:
+            handle = os.open(self.folder / COMPUTER, flags)
+        except OSError:
+            raise Refused("wrap.unkept") from None
+        try:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                raise Refused("wrap.unkept")
+            data = os.read(handle, COMPUTER_MOST + 1)
+        except OSError:
+            raise Refused("wrap.unkept") from None
+        finally:
+            os.close(handle)
+        try:
+            said = json.loads(data) if len(data) <= COMPUTER_MOST else None
+        except ValueError:
+            said = None
+        if not isinstance(said, dict) or set(said) != {"format", "device", "recipient"}:
+            raise Refused("wrap.unkept")
+        device, recipient = said["device"], said["recipient"]
+        whole = isinstance(device, str) and isinstance(recipient, str) and type(said["format"]) is int
+        if not (whole and said["format"] == COMPUTER_FORMAT and DEVICE.fullmatch(device) and _recipient(recipient)):
+            raise Refused("wrap.unkept")
+        return device, recipient
+
+    async def _computer_keep(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """Root's word at the hand-over's saves step: the computer's device and the recipient its saves are sealed to,
+        kept as COMPUTER in the holder's folder, the one recipient the hand-back's wrap is sealed to (§16.11)."""
+        import asyncio
+
+        from claude_vm.control.service.keyfiles import DEVICE
+        from claude_vm.control.service.saves import fingerprint
+
+        device, recipient = given["device"], given["recipient"]
+        if not (DEVICE.fullmatch(device) and _recipient(recipient)):
+            raise Refused("arguments")
+        text = json.dumps({"format": COMPUTER_FORMAT, "device": device, "recipient": recipient}) + "\n"
+        with self._opened() as log:
+            async with self._serial():
+                await asyncio.to_thread(files.write, self.folder / COMPUTER, text)
+            self.log(None, COMPUTER_KEEP, into=log, device=device, recipient=fingerprint(recipient), role=peer.role)
+        return {"kept": True}
 
     async def _handed(self, held: Store) -> str | None:
         """The hand-back's digest (store.handed) of held and the host keys filed; None where the known-hosts file
@@ -1108,8 +1211,8 @@ class Holder:
     async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file or root
         asks (the hand-over's import, card L19c), a listed machine's only by a grant that names it and a proof's grant
-        its own machine alone (card L20f), and the agent given the key again for every host filed, this one now or
-        before: whether it was filed now."""
+        its own machine alone (card L20f), the grant's own once written (Grant.filed), and the agent given the key again
+        for every host filed, this one now or before: whether it was filed now."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1136,6 +1239,8 @@ class Holder:
                     raise Refused("host.elsewhere") from None
                 except ValueError:
                     raise Refused("arguments") from None
+                if grant is not None and filed:
+                    grant.filed.add(host)
                 if not await self._loaded(HOST_FILE):
                     raise Refused("agent.unloaded")
             self.log(grant, HOST_FILE, host, into=log, key=hostkeys.parse(key).fingerprint, filed=filed)
@@ -1144,15 +1249,15 @@ class Holder:
     async def _host_unfile(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's host, a VM's identity (checks.HOST_KEY_ALIAS_RE), or a listed machine's by a proof's grant for it
         alone (review 663's M3; else host.released), taken out of the hosts filed for the fleet key (relay.unfile),
-        where the grant's kind may take one out, and the agent given the key again for those left: whether it was
-        filed."""
+        where the grant's kind may take one out or the grant filed it itself (Grant.filed: a first use's login that
+        failed, card L59), and the agent given the key again for those left: whether it was filed."""
         import asyncio
 
         from claude_vm.control.keys import relay
         from claude_vm.ssh import runner
 
         grant, host = self._grant(peer), given["host"]
-        if not grant.allowed.unfile:
+        if not grant.allowed.unfile and host not in grant.filed:
             raise Refused("grant.refused")
         proving = grant.kind == names.PROVE_MACHINE
         if proving and host != grant.target:
@@ -1172,6 +1277,7 @@ class Holder:
                     raise Refused("arguments") from None
                 if not await self._loaded(HOST_UNFILE):
                     raise Refused("agent.unloaded")
+                grant.filed.discard(host)
             self.log(grant, HOST_UNFILE, host, into=log, unfiled=unfiled)
         return {"unfiled": unfiled}
 
@@ -1319,6 +1425,12 @@ def _fleet_s(entry: str) -> None:
     store.rule(entry)
     if entry not in FLEETS:
         raise Refused("secret.device")
+
+
+def _recipient(text: str) -> bool:
+    from claude_vm.control.job.verbs import RECIPIENT
+
+    return bool(RECIPIENT.fullmatch(text)) and store.sealable(text)
 
 
 def _named(method: str, params: object) -> str | None:
