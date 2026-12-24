@@ -61,6 +61,7 @@ RESTORE_FIELDS: Final = STORE_FIELDS | {
     "device",
     "controller",
     "computer",
+    "fleet",
 }
 SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
@@ -71,6 +72,7 @@ SERVICE_MOST: Final = 120.0
 UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
 IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase", "controller"})
 FLEET_IMPORTED: Final = "fleet-imported"
+FLEET_RESTORED: Final = "fleet-restored"
 STAGING: Final = ".fleet-importing"
 UNIMPORTED: Final = "The import's request is not of its form: nothing was done."
 UNSEALED: Final = "The controller has not imported the export yet, and no passphrase of the export's was given."
@@ -205,6 +207,7 @@ def restored(
     request: Mapping[str, Any],
     document: bytes,
     packed: bytes,
+    fleet: bytes,
     ask: Ask = slots.asked,
     make: Callable[[], str] = slots.make,
     slot: str = names.SLOT_KEY,
@@ -214,8 +217,8 @@ def restored(
     """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps none, opened by the
     passphrase before the export's service store is read (review 609's M2) and re-keyed (card L74); then as stored;
     then that store checked, and the request's device and recipient against it (restore.kept_for, card L73); the
-    service, stopped, given it cleared unless it keeps it already, its own ID beside it (card L72); then root's
-    computer.keep of the device and recipient; the tailnet step starts it once the old name is the controller's."""
+    service, stopped, given it cleared unless it keeps it already, the export's fleet's folder (card L78) and its own
+    ID beside it (card L72); then root's computer.keep; the tailnet step starts it once the old name is its."""
     import subprocess
 
     from claude_vm.control import restore
@@ -224,7 +227,7 @@ def restored(
     from claude_vm.fleet import record
 
     passphrase, machine, secrets = _store_request({field: request.get(field) for field in STORE_FIELDS})
-    digest, head, device, controller, computer = _restore_request(request, document, packed)
+    digest, head, device, controller, computer, folder = _restore_request(request, document, packed, fleet)
     run = run or subprocess.run
     status = _asked(ask, "status", {})
     marker = keys_folder / IMPORTED
@@ -255,14 +258,15 @@ def restored(
         path.with_name(f"{path.name}-journal").unlink(missing_ok=True)
         _state_folder(path.parent, names.SERVICE)
         _written(path, cleared, names.SERVICE)
+    _fleet_written(path.parent, folder, keys_folder / FLEET_RESTORED, digest)
     _written(path.parent / record.SELF_FILE, f"{controller}\n".encode(), names.SERVICE)
     _asked(ask, "computer.keep", {"device": device, "recipient": computer})
     slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
     said = (
         f"The export's key holder's store is opened by its passphrase{slotted}, and the service's store is the"
-        f" export's{' already' if taken else ''}, its page sessions cleared and a review of every device owed; the"
-        " key holder keeps this computer's key for the retire's hand-back; the service starts once the tailnet gives"
-        " the controller its old name."
+        f" export's{' already' if taken else ''}, its page sessions cleared and a review of every device owed, and"
+        " beside it the fleet's folder the controller held; the key holder keeps this computer's key for the retire's"
+        " hand-back; the service starts once the tailnet gives the controller its old name."
     )
     return {"ok": True, "said": said, "made": False, "slot": key, "public": public, "imported": not taken}
 
@@ -338,6 +342,33 @@ def imported(
         " keys kept."
     )
     return {"ok": True, "said": said, "imported": True}
+
+
+def _fleet_written(
+    root: Path, members: Mapping[str, bytes], marker: Path, digest: str, account: str | None = names.SERVICE
+) -> None:
+    """members, the export's fleet's folder (card L78), staged beside root's fleet folder and renamed in place of it
+    whole, the service's (account), then marker naming digest; nothing where marker names it already."""
+    import shutil
+
+    from claude_vm.fleet import export, importing, paths
+
+    if _read(marker) == digest:
+        return
+    home, where = paths.held(root), paths.held(root / STAGING)
+    shutil.rmtree(where.root, ignore_errors=True)
+    try:
+        importing._members_written(where, members)
+        if export.HOP_KEYS in members:
+            _written(paths.fleet_dir(where) / export.HOP_KEYS, members[export.HOP_KEYS])
+        _owned(where.root, account)
+        shutil.rmtree(paths.fleet_dir(home), ignore_errors=True)
+        paths.fleet_dir(where).rename(paths.fleet_dir(home))
+        shutil.rmtree(where.root, ignore_errors=True)
+    except (OSError, KeyError) as error:
+        shutil.rmtree(where.root, ignore_errors=True)
+        raise Unhanded(f"The export's fleet folder was not put in {root}: {type(error).__name__}.") from None
+    _written(marker, f"{digest}\n".encode())
 
 
 def _managed(where: Any) -> dict[str, str]:
@@ -448,12 +479,14 @@ def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str |
 
 
 def _restore_request(
-    request: Mapping[str, Any], document: bytes, packed: bytes
-) -> tuple[str, tuple[int, str], str, str, str]:
+    request: Mapping[str, Any], document: bytes, packed: bytes, fleet: bytes
+) -> tuple[str, tuple[int, str], str, str, str, dict[str, bytes]]:
     import re
 
+    from claude_vm.control import restore
     from claude_vm.control.job.verbs import RECIPIENT
     from claude_vm.control.service import keyfiles
+    from claude_vm.fleet import export
     from claude_vm.schema import patterns
 
     digest, seq, hashed = (request.get(field) for field in ("digest", "seq", "hash"))
@@ -461,6 +494,7 @@ def _restore_request(
         set(request) != RESTORE_FIELDS
         or request.get("document") != len(document)
         or request.get("store") != len(packed)
+        or request.get("fleet") != len(fleet)
     ):
         raise Unhanded(UNRESTORED)
     if not (isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)):
@@ -474,7 +508,12 @@ def _restore_request(
         raise Unhanded(UNRESTORED)
     if not (isinstance(computer, str) and RECIPIENT.fullmatch(computer)):
         raise Unhanded(UNRESTORED)
-    return digest, (seq, hashed), device, controller, computer
+    try:
+        folder = export.folder_read(fleet)
+        restore.fleet_of(folder, controller)
+    except (export.Refused, restore.Refused) as refused:
+        raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
+    return digest, (seq, hashed), device, controller, computer, folder
 
 
 def _unpacked(packed: bytes) -> bytearray:
@@ -1064,22 +1103,23 @@ def _served(tailscale: Sequence[str], run: Run, name: str) -> bool:
     return isinstance(web, dict) and f"{name}:{HTTPS}" in web
 
 
-def _framed(given: Any) -> tuple[dict[str, Any] | None, bytes, bytes]:
-    """The restore's request on given, a binary stream: its JSON line, then the document and the packed store of the
-    sizes it names, and nothing after; (None, ...) where it is not so."""
+def _framed(given: Any) -> tuple[dict[str, Any] | None, bytes, bytes, bytes]:
+    """The restore's request on given, a binary stream: its JSON line, then the document, the packed store and the
+    fleet's folder's archive of the sizes it names, and nothing after; (None, ...) where it is not so."""
     from claude_vm.control.keys import store
     from claude_vm.fleet import export
 
     line = given.readline(REQUEST_MOST + 1)
     request = json.loads(line) if len(line) <= REQUEST_MOST and line.endswith(b"\n") else None
-    sizes = (request.get("document"), request.get("store")) if isinstance(request, dict) else (None, None)
-    bounds = (store.MOST, export.MOST_PACKED)
+    named = ("document", "store", "fleet")
+    sizes = tuple(request.get(each) for each in named) if isinstance(request, dict) else (None, None, None)
+    bounds = (store.MOST, export.MOST_PACKED, export.MOST_TOTAL)
     if not all(type(size) is int and 0 < size <= most for size, most in zip(sizes, bounds, strict=True)):
-        return None, b"", b""
-    document, packed = given.read(sizes[0]), given.read(sizes[1])
-    if len(document) != sizes[0] or len(packed) != sizes[1] or given.read(1):
-        return None, b"", b""
-    return request, document, packed
+        return None, b"", b"", b""
+    document, packed, fleet = (given.read(size) for size in sizes)
+    if (len(document), len(packed), len(fleet)) != sizes or given.read(1):
+        return None, b"", b"", b""
+    return request, document, packed, fleet
 
 
 def _export_framed(given: Any) -> tuple[dict[str, Any] | None, bytes]:
@@ -1103,10 +1143,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     words = list(sys.argv[1:] if argv is None else argv)
     try:
         if words[:1] == [RESTORE]:
-            request, document, packed = _framed(sys.stdin.buffer)
+            request, document, packed, fleet = _framed(sys.stdin.buffer)
             if len(words) != 1 or request is None:
                 raise Unhanded(UNRESTORED)
-            answer = restored(request, document, packed)
+            answer = restored(request, document, packed, fleet)
             print(json.dumps(answer), flush=True)
             return 0
         if words[:1] == [IMPORT]:

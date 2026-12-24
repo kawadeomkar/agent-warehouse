@@ -3,7 +3,8 @@
 
 `connect(home, reached)` opens the host a run is against (hosts.py's `reach` chose it): `fleet.json`'s record, the vault
 opened with its key as vaultkey.py finds it, the host's token's secret from it, and one client (pve/client.py) pinned as
-the host keeps its anchor (pve/pin.py's `kept`), through the proxy the setting `network_proxy` gives. It sends nothing;
+the host keeps its anchor (pve/pin.py's `kept`), through the proxy the setting `network_proxy` gives; given a client (a
+controller's client's repair, the administrator's login, card L82), that one, no vault read. It sends nothing;
 a `Host` closes its client. `client_for` makes a host's client the same way: status's, and another host's for a run that
 asks the fleet's other hosts. Where the host's files say no client that can be made - its address, its anchor, the file
 of certificates `tls_ca_file` names (vendors/trust.py's `Unusable`), its proxy - it is `Refused`, in one sentence, never
@@ -68,9 +69,9 @@ class Differs(Exception):
 class Held:
     """A controller's job's key holder as its run asks it from a worker thread (cards L59, L59b, §16.11): keys, the
     public keys it files of identities the grant names, by identity; file, a VM's key filed, whether filed now
-    (Differs; Refused); unfile, one the job filed now taken back; hop, the hop to the host's VMs for a control
-    directory (route.hop_settings' settings), None where it gives none; control, the job's own control directory, where
-    every shared connection of its run is (units.CONTROL)."""
+    (Differs; Refused); unfile, one the job filed now or a VM it deleted taken out; hop, the hop to the VMs for a
+    control directory (route.hop_settings' settings), None where it gives none; control, the job's own control
+    directory, where every shared connection of its run is (units.CONTROL)."""
 
     keys: Callable[[Sequence[str]], Mapping[str, tuple[str, ...]]]
     file: Callable[[str, str], bool]
@@ -263,12 +264,13 @@ def connect(
     environ: Mapping[str, str] | None = None,
     vault: Mapping[str, Secret] | None = None,
     vault_key: Secret | None = None,
+    client: Proxmox | None = None,
 ) -> Host:
-    """The host reached is, opened: see the module's docstring. values is every setting's value for the run against it
-    (overrides.resolve's), vault the vault's map and vault_key its key, where the caller opened it already, so that the
-    key is asked for once; read here where no vault is given. Refused, in one sentence, where the fleet has no record,
-    the vault cannot be opened or holds no token for the host, the host names no pool, or its files say no API that can
-    be reached. Sends nothing."""
+    """The host reached is, opened (the module's docstring): values every setting's value for the run (resolve's),
+    vault the vault's map and vault_key its key where the caller opened it, else read here; client, at a client the
+    administrator's login, in the token's place, no vault read (card L82). Refused, in one sentence, where the fleet has
+    no record, the vault cannot be opened or holds no token for the host, the host names no pool, or its files say no
+    API that can be reached. Sends nothing."""
     env = os.environ if environ is None else environ
     name = reached.host.name
     layout = hosts.Layout(home, env)
@@ -284,6 +286,8 @@ def connect(
                     {"init": Line("init")},
                 )
             )
+        if vault is None and client is not None:
+            vault = {}
         if vault is None:
             key_file, key_command = overrides.vault_key(values)
             vault_key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
@@ -306,7 +310,7 @@ def connect(
     assert isinstance(pool, str) and isinstance(nic, str) and isinstance(user, str) and isinstance(default_name, str)
     return Host(
         name=name,
-        client=client_for(name, reached.fields, reached.anchor, values, tokens, env),
+        client=client if client is not None else client_for(name, reached.fields, reached.anchor, values, tokens, env),
         pool=pool,
         nic=nic,
         user=user,

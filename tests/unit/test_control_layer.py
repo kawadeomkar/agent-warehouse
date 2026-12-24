@@ -118,7 +118,8 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     assert files[layer.HOSTS]["lab"] == lab_files and files[layer.HOSTS]["bad"] is None
     assert (files[layer.LISTED], files[layer.UNLISTED], files[layer.ALIASES], files[layer.TAKEN]) == ("", "", "", [])
     nothing = {layer.RECORD: None, layer.HOSTS: {}, layer.LISTED: "", layer.UNLISTED: "", layer.ALIASES: ""}
-    assert layer.files(None, ENV) == {**nothing, layer.TAKEN: [], layer.SELF: ""} and files[layer.SELF] == ""
+    unhomed = {**nothing, layer.TAKEN: [], layer.SELF: "", layer.VMS: {}}
+    assert layer.files(None, ENV) == unhomed and files[layer.SELF] == ""
     # Cards L46q and L58: machines.yml's text (its reader's sentence where it cannot be read), the managed SSH config's
     # text, which the job reads in place of the files (paths.Handed), and the VMs taken.
     listed = "pi:\n  address: 192.0.2.40\n  user: me\n"

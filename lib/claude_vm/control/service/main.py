@@ -178,9 +178,9 @@ def _fault(where: str) -> Callable[..., None]:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
-    renewal's facts; its layer and own rows; a host's seed route; a machine's address, place and whether it is held,
-    None where unknown, with no wait; a take kept (took) and read back (taken_kept); a computer's machines.yml made its
-    copy (relist); and changed, which suspends until the fleet may have changed since it was last called."""
+    renewal's facts; its layer, own rows and folder; a host's seed route; a machine's address, place and whether it is
+    held, None where unknown, with no wait; a take kept (took), dropped (untook), read back (taken_kept); a computer's
+    machines.yml made its copy (relist); and changed, which suspends until the fleet may have changed since last."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -204,6 +204,8 @@ class Fleet(Protocol):
 
     async def files(self) -> Mapping[str, object]: ...
 
+    async def folder(self) -> Mapping[str, str]: ...
+
     def seeded(self, host: str) -> bool: ...
 
     def address(self, machine: str) -> str | None: ...
@@ -213,6 +215,8 @@ class Fleet(Protocol):
     def holds(self, identity: str) -> bool | None: ...
 
     def took(self, identity: str) -> None: ...
+
+    def untook(self, identity: str) -> None: ...
 
     def taken_kept(self, identity: str) -> bool: ...
 
@@ -231,8 +235,8 @@ class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted; a status read is refused (UNOPENED);
     the approvals list reads the fleet unread, so each request it lists waits for a person, and the agents' cap, at its
     default, counts each VM an agent's deploy names as one it makes; a renewal is handed no machine running; a job the
-    kept rows alone as the layer, no row of the controller's own; no machine's address is known; a computer's
-    machines.yml is refused (controls.UNOPENED); and nothing changes."""
+    kept rows alone as the layer, no row of the controller's own, no folder; no machine's address is known; a
+    computer's machines.yml is refused (controls.UNOPENED); and nothing changes."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
@@ -281,6 +285,9 @@ class Unopened:
 
         return layer.files(None)
 
+    async def folder(self) -> Mapping[str, str]:
+        return {}
+
     def seeded(self, host: str) -> bool:
         return False
 
@@ -294,6 +301,9 @@ class Unopened:
         return None
 
     def took(self, identity: str) -> None:
+        return None
+
+    def untook(self, identity: str) -> None:
         return None
 
     def taken_kept(self, identity: str) -> bool:
@@ -499,6 +509,15 @@ def parts(
     capping = jobs.Cap(functools.partial(settings.cap, opened, read.agents_cap), fleet_machines)
     streams = stream.Streams()
     told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
+    watching: set[asyncio.Task[None]] = set()
+
+    def closed(job_id: str, state: str) -> None:
+        import asyncio
+
+        told.ended(job_id, state)
+        task = asyncio.create_task(_untook(made, read, job_id))
+        watching.add(task)
+        task.add_done_callback(watching.discard)
 
     made = jobs.Jobs(
         opened,
@@ -508,7 +527,7 @@ def parts(
         fault=_fault("jobs"),
         gate=approving.gate,
         cap=capping,
-        ended=told.ended,
+        ended=closed,
         handed=functools.partial(handed, read, opened),
     )
 
@@ -525,10 +544,10 @@ def parts(
         keys.sealed,
         said=functools.partial(_said, made),
         limited=functools.partial(starter.limited, names.KEYS_SOCKET_UNIT),
+        act=trail.act,
     )
-    watching: set[asyncio.Task[None]] = set()
     waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
-    backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
+    backed = backup.Backups(opened, waiting.recipients, waiting, trail.act, folder=read.folder)
     swept = retention.Retention(opened, made.lasting, trail, folder)
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value", _vm_names)}
@@ -555,14 +574,12 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
-        held.then(verbs.operation(made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed)),
-        verbs.operation(
-            made,
-            read.hosts,
-            names.DESTROY,
-            waiting.recipients,
-            opens=work is not None or names.DESTROY not in job.UNBUILT_KINDS,
+        held.then(
+            verbs.operation(
+                made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed, repaired=listed.made
+            )
         ),
+        verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
         backed.operation(made),
         backed.handback(made),
     )
@@ -799,6 +816,59 @@ async def _machines_said(made: Jobs, job: str, kind: str) -> list[object]:
     return [notice.event.get("machine") async for notice in made.follow(job) if notice.event.get("kind") == kind]
 
 
+async def _untook(made: Jobs, read: Fleet, job: str) -> None:
+    """Card L46r's Q10: each machine a destroy's job said deleted (its end, succeeded) that its approval named, kept no
+    more as taken in the fleet's folder (Fleet.untook) once the job has closed (Jobs' ended), never before; another
+    kind's job passed over, a fault said."""
+    import asyncio
+
+    try:
+        if await made.kind(job) == names.DESTROY:
+            asked = await asyncio.to_thread(_inputs, made.folder / job)
+            await _untaken(read, _approved_of(asked), await _deleted_said(made, job))
+    except Exception as error:
+        _fault("takes")(job, error)
+
+
+def _approved_of(asked: Mapping[str, object]) -> set[object]:
+    """The identities of the machines a job's inputs say its approval named (verbs.APPROVED)."""
+    from claude_vm.control.job import verbs
+
+    given = asked.get(verbs.APPROVED)
+    listed = given if isinstance(given, list) else []
+    return {one.get("identity") for one in listed if isinstance(one, Mapping)}
+
+
+async def _untaken(read: Fleet, approved: set[object], said: list[object]) -> None:
+    """Each of said that approved holds kept no more as taken, once; a loop of its own (test_aw_back_edges.py)."""
+    import asyncio
+
+    for identity in dict.fromkeys(said):
+        if isinstance(identity, str) and identity in approved:
+            await asyncio.to_thread(read.untook, identity)
+
+
+def _inputs(folder: Path) -> Mapping[str, object]:
+    """The job's inputs, as the service wrote them (jobs.INPUTS); none where they are not a mapping."""
+    import json
+
+    from claude_vm.control.service import jobs
+
+    found = json.loads((folder / jobs.INPUTS).read_text(encoding="utf-8"))
+    return found if isinstance(found, dict) else {}
+
+
+async def _deleted_said(made: Jobs, job: str) -> list[object]:
+    """The machines whose end the job said succeeded (engine/destroy.py's _one); a loop of its own
+    (test_aw_back_edges.py)."""
+    return [notice.event.get("machine") async for notice in made.follow(job) if _succeeded(notice.event)]
+
+
+def _succeeded(event: Mapping[str, object]) -> bool:
+    data = event.get("data")
+    return event.get("kind") == "end" and isinstance(data, dict) and data.get("outcome") == "succeeded"
+
+
 def _forgetting(
     operation: api.Operation, made: Jobs, listed: Attention, watching: set[asyncio.Task[None]]
 ) -> api.Operation:
@@ -883,7 +953,7 @@ async def started(made: Parts) -> None:
     """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
     where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
     again, the export's row and the rows put, then again at each change of the fleet, the attention list's gone marks
-    forgotten, and the scheduler's loop begun."""
+    forgotten, each closed destroy's VMs taken dropped again (_start_untook), and the scheduler's loop begun."""
     import asyncio
 
     from claude_vm.control.service import backup, keyfiles, retention
@@ -906,6 +976,7 @@ async def started(made: Parts) -> None:
     made.watching.add(task)
     task.add_done_callback(made.watching.discard)
     await _start_forgot(made)
+    await _start_untook(made)
     made.scheduler.start(made.api)
 
 
@@ -918,6 +989,18 @@ async def _start_forgot(made: Parts) -> None:
         await made.attention.forget()
     else:
         await _forgot(made.jobs, made.attention, newest[0])
+
+
+async def _start_untook(made: Parts) -> None:
+    """Q10's drop made again for each destroy's job closed whose inputs are kept: one the last run's stop cut short, or
+    whose drop failed, is made now (review 707's L3); a drop made already changes nothing (taken.drop)."""
+    import asyncio
+
+    from claude_vm.control.service import jobs
+
+    for job in await made.jobs.closed(names.DESTROY):
+        if await asyncio.to_thread((made.jobs.folder / job / jobs.INPUTS).exists):
+            await _untook(made.jobs, made.fleet, job)
 
 
 async def _rowed(made: Parts) -> None:

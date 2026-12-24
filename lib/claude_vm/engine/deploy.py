@@ -272,6 +272,12 @@ class Handing(Protocol):
     ) -> int: ...
 
 
+# §16.11
+Opening = Callable[
+    ["Context", paths.Home, hosts.Reached, Sequence[str], Mapping[str, str]], Awaitable["fleet.Host | None"]
+]
+
+
 def _refused(sentence: str) -> int:
     print(sentence, file=sys.stderr)
     return EXITS["refused"]
@@ -1508,6 +1514,23 @@ def deploy(run: Any, *, handing: Handing | None = None, **values: object) -> int
     """deploy's handler (words.py's row): --remove-key refused outside a configure, then the links the form asks (walk),
     under each VM's lock, or, for --only template and for a configure or an --only ssh-config that names none, the
     fleet's; handing, a client's (Handing), adopts alone. The exit status."""
+    return _deployed(run, values, handing, None)
+
+
+def repaired(run: Any, opening: Opening, layers: overrides.Layers, **values: object) -> int:
+    """deploy --only template at a controller's client's computer (card L82), its settings read from layers (the
+    controller's fleet layer under this computer's), its host opened by opening in the vault's place, the stage
+    skipped where it gives none: the exit status, as deploy's."""
+    return _deployed(run, {**values, "only": template.STAGE}, None, opening, layers)
+
+
+def _deployed(
+    run: Any,
+    values: Mapping[str, object],
+    handing: Handing | None,
+    opening: Opening | None,
+    layers: overrides.Layers | None = None,
+) -> int:
     refused = refusal(values)
     if refused is not None:
         return _refused(refused)
@@ -1529,7 +1552,7 @@ def deploy(run: Any, *, handing: Handing | None = None, **values: object) -> int
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
         host_name = fleet.LISTED if reached is None else reached.host.name
         given = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, host_name, given, environ=environ)
+        settings = overrides.resolve(home, host_name, given, environ=environ, layers=layers)
     except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
 
@@ -1583,6 +1606,12 @@ def deploy(run: Any, *, handing: Handing | None = None, **values: object) -> int
                 host = await asyncio.to_thread(
                     lambda: fleet.open_machines(home, words, environ, aside=view.aside, client=client)
                 )
+            elif opening is not None:
+                found = await opening(ctx, home, reached, words, environ)
+                if found is None:
+                    ctx.emit("stage", None, template.STAGE, outcome="skipped")
+                    return EXITS["done"]
+                host = found
             else:
                 host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:

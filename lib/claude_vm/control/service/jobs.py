@@ -54,6 +54,8 @@ EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
+# §16.11
+MACHINES: Final = "machines"
 HOLD: Final = restore.HELD
 RETIRED: Final = "retire.retired"  # §16.11
 RELEASED: Final = "retire.released"  # §16.11
@@ -286,6 +288,15 @@ class Jobs:
         """The job's state as its row holds it; None where there is no such job."""
         row = await self.store.read(functools.partial(_state, job))
         return None if row is None else row[0]
+
+    async def kind(self, job: str) -> str | None:
+        """The job's kind as its row holds it; None where there is no such job."""
+        row = await self.store.read(functools.partial(_kind, job))
+        return None if row is None else row[0]
+
+    async def closed(self, kind: str) -> list[str]:
+        """The jobs of kind closed, by ID, oldest first."""
+        return await self.store.read(functools.partial(_closed, kind))
 
     async def whole(self, job: str, caller: api.Caller) -> bool:
         """Whether caller reads job's events whole (_whole)."""
@@ -723,6 +734,15 @@ def _notice(line: bytes) -> Notice | None:
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
         return None
     return Notice(seq, event)
+
+
+def _kind(job: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT kind FROM jobs WHERE id = ?", (job,)).fetchone()
+
+
+def _closed(kind: str, connection: sqlite3.Connection) -> list[str]:
+    query = f"SELECT id FROM jobs WHERE kind = ? AND NOT {_IN_OPEN} ORDER BY id"
+    return [row[0] for row in connection.execute(query, (kind, *OPEN))]
 
 
 def _state(job: str, connection: sqlite3.Connection) -> tuple[str] | None:

@@ -6,6 +6,7 @@ code run here (client/code.py); any other verb refused. An agents' server asks a
 
 from __future__ import annotations
 
+import functools
 import re
 import secrets
 import sys
@@ -31,6 +32,11 @@ JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy"})
 READS: Final = frozenset({"status"})
 DEPLOY: Final = "deploy"
+# §16.11
+OFFERED: Final = "offered"
+OFFER_CAN: Final = "can"
+OFFER_LEFT: Final = "left"
+OFFER_MADE: Final = "made"
 CONTROL: Final = "control"
 MCP: Final = "mcp"
 CODE: Final = "code"
@@ -109,6 +115,7 @@ WAIT_LOST: Final = (
 )
 
 Connect = Callable[[state.Controller, Path], transport.Session]
+Repair = Callable[[Mapping[str, str]], int | str]
 
 
 def client(
@@ -165,15 +172,21 @@ def client(
         return code.word(where, controller, paths.control_dir(environ), run, values, environ)
     browse = None if agents_device(controller) else control.browse
     if verb.name == DEPLOY:
-        from claude_vm.control.client import adopting
+        from claude_vm.control.client import adopting, repair
 
+        offer = (
+            None
+            if agents_device(controller)
+            else functools.partial(repair.offer, where, controller, paths.control_dir(environ), run, environ)
+        )
         here = adopting.run(where, record, controller, run, values, environ)
         if here is not None:
             status, rest = here
             if rest is None:
                 return status
-            there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse)
+            there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse, repair=offer)
             return _worse(status, there)
+        return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, repair=offer)
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
 
 
@@ -234,12 +247,16 @@ def asked(
     out: IO[str] | None = None,
     err: IO[str] | None = None,
     browse: control.Browse | None = None,
+    repair: Repair | None = None,
 ) -> int:
     """verb asked of controller, each line said on out or err: the exit status the same run has at a computer. A
-    request that waits for an approval says it, its page opened by browse, and is followed once approved."""
+    request that waits for an approval says it, its page opened by browse, and is followed once approved. Given repair
+    (a computer's deploy, card L82), it is asked as one that can be offered its template's repair (OFFER_CAN): one
+    offered (verbs.REPAIR) runs repair and is asked again with its answer, or ends with its exit status."""
     out, err = out or sys.stdout, err or sys.stderr
     command = Line(verb.name, host_flag="")
     plain = {name: value for name, value in values.items() if value is not None}
+    plain |= {} if repair is None else {OFFERED: OFFER_CAN}
     fields = {option.field for option in check.options_of(verb)}
     plain.update({name: value for name, value in _own(run).items() if value and name in fields})
     if verb.name == "status":
@@ -309,7 +326,18 @@ def asked(
         cancel = False
         if not following:
             try:
-                job, session, cancel = _start(verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen)
+                try:
+                    job, session, cancel = _start(
+                        verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen
+                    )
+                except transport.Answered as answered:
+                    again = _repaired(answered, repair, plain)
+                    if isinstance(again, int):
+                        return again
+                    plain = again
+                    job, session, cancel = _start(
+                        verb.name, {**plain, REQUEST_ID: secrets.token_hex(16)}, session, reopen
+                    )
             except transport.Answered as answered:
                 approval = answered.facts.get(control.APPROVAL)
                 if (
@@ -393,6 +421,20 @@ def collected(controller: state.Controller, control_dir: Path, saved: list[Mappi
         saves.after(controller, control_dir, saved, root, err=err)
     except KeyboardInterrupt:
         print(saves.STOPPED, file=err)
+
+
+def _repaired(answered: transport.Answered, repair: Repair | None, plain: dict[str, object]) -> dict[str, object] | int:
+    """What a deploy answered is asked again with: plain without OFFERED where the controller does not take it (an
+    earlier release's), with repair's answer where answered offers the template's repair (verbs.REPAIR); the exit
+    status repair ends the run with; answered raised again otherwise."""
+    from claude_vm.control.job import verbs
+
+    if answered.code == f"{DEPLOY}:unknown" and plain.get(OFFERED) == OFFER_CAN:
+        return {name: value for name, value in plain.items() if name != OFFERED}
+    if answered.code != f"{DEPLOY}.{verbs.REPAIR}" or repair is None:
+        raise answered
+    ran = repair(answered.facts)
+    return ran if isinstance(ran, int) else {**plain, OFFERED: ran}
 
 
 class Unknown(Exception):

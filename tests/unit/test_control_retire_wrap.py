@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
-from test_control_backup import DOCUMENT, HOSTS, Ctx, _acted, _exports
+from test_control_backup import DOCUMENT, FOLDER, HOSTS, Ctx, _acted, _exports
 from test_control_jobs import _service
 from test_control_keys import (
     AUDIT,
@@ -36,7 +36,7 @@ from test_control_keys import (
 from test_control_retire_hold import LAPTOP
 from test_control_saves import _waiting
 
-from claude_vm.control import names, retire
+from claude_vm.control import layer, names, retire
 from claude_vm.control.client import saves as collecting
 from claude_vm.control.client import state
 from claude_vm.control.job import backup as exporting
@@ -215,7 +215,8 @@ async def test_the_hand_back_is_sealed_to_the_wrapped_computer_alone_and_carries
     """Rule 2: the job writes the hand-back as an export with the wrap as its KEYS_IDENTITY, sealed to the recipient the
     key holder wrapped for alone, never to the saves' recipients the service gave, listed as a hand-back (HANDBACK);
     the base's reader opens it with that computer's key, refuses it with another, and an export of the
-    backup's kind carries no wrap."""
+    backup's kind carries no wrap. It carries the fleet's folder where handed, and is written without it where the
+    service said why it handed none (review 714's L3)."""
     laptop, recovery = _pair()
     folder = tmp_path / "jobs" / "5e1d0c2b3a4f6e7d"
     folder.mkdir(parents=True)
@@ -225,6 +226,12 @@ async def test_the_hand_back_is_sealed_to_the_wrapped_computer_alone_and_carries
         trail = await _acted(opened, 1, tmp_path / "no-journal")
         await backups.Backups(opened, lambda: None, None, trail.act).handed(folder)  # type: ignore[arg-type]
         assert await exporting.handed_back(ctx) == "succeeded"  # type: ignore[arg-type]
+        bare_folder = tmp_path / "unfolded" / "6f2e1d0c3b4a5f6e"
+        bare_folder.mkdir(parents=True)
+        bare = Handed(bare_folder, str(recovery.to_public()), wrap, str(laptop.to_public()))
+        bare._job.inputs = {layer.UNFOLDED: "the fleet's folder holds a file that is no UTF-8 text"}
+        await backups.Backups(opened, lambda: None, None, trail.act).handed(bare_folder)  # type: ignore[arg-type]
+        assert await exporting.handed_back(bare) == "succeeded"  # type: ignore[arg-type]
         await opened.write(_exports([folder.name], kind=names.RETIRE_HANDED))
         listed = await saves.Saves(opened, trail.act, tmp_path / "jobs").waiting()
         await trail.aclose()
@@ -232,6 +239,9 @@ async def test_the_hand_back_is_sealed_to_the_wrapped_computer_alone_and_carries
     data = (folder / exporting.SEALED).read_bytes()
     members = export.read(data, [Secret(str(laptop))], lambda: None)
     assert members[export.KEYS_IDENTITY] == wrap.encode() and export.vm_host_keys(members) == HOSTS
+    assert {name: data.decode() for name, data in members.items() if export.folder_member(name)} == FOLDER
+    unfolded = export.read((bare_folder / exporting.SEALED).read_bytes(), [Secret(str(laptop))], lambda: None)
+    assert unfolded[export.KEYS_IDENTITY] == wrap.encode() and not any(map(export.folder_member, unfolded))
     with pytest.raises(export.Refused, match="none of the keys here opens it"):
         export.read(data, [Secret(str(recovery))], lambda: None)
     assert [kind for kind, _ in ctx.events] == [exporting.EXPORTED] and "hand-back" in ctx.events[0][1]

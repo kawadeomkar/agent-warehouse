@@ -491,6 +491,7 @@ GRANTS = {
     "destroy": {
         "get": [
             "github_token",
+            "hop_key",
             "tailscale_api_token",
             "tailscale_oauth_client_id",
             "tailscale_oauth_client_secret",
@@ -504,7 +505,7 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": True,
-        "handed": False,
+        "handed": True,
         "hosted": False,
         "facts": False,
         "settings": [],

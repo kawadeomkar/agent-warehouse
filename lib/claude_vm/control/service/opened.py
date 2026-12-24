@@ -140,6 +140,12 @@ def _unread(now: Sequence[Found], before: Sequence[Found], said: Collection[str]
     return tuple(dataclasses.replace(one, state="") for one in kept)
 
 
+def _missed(said: Collection[str], held: Sequence[Found]) -> bool:
+    """Whether a read said a VM unread (unread) that none of held is, by its name or its VMID's form."""
+    known = {each for one in held for each in (one.name, VMID.format(vmid=one.vmid))}
+    return bool(set(said) - known)
+
+
 def folded(
     held: Mapping[str, tuple[Found, ...]], landed: Mapping[str, Sequence[Mapping[str, object]]], hosts: Collection[str]
 ) -> dict[str, tuple[Found, ...]]:
@@ -209,6 +215,7 @@ class Opened:
     ) -> None:
         self.home, self.store, self.documents, self.environ, self.poll = home, store, documents, environ, poll
         self.held: dict[str, tuple[Found, ...]] = {}
+        self.missed: dict[str, bool] = {}
         self.kept: Mapping[str, object] = {}
         self._seen: tuple[object, ...] | None = None
         self.open, self._seeded, self._refused = False, False, ""
@@ -280,12 +287,37 @@ class Opened:
         return await asyncio.to_thread(layer.own, self.home if opened else None, self.environ)
 
     async def files(self) -> Mapping[str, object]:
+        """layer.files at the home where a fleet is opened, with the names of each host's VMs its newest read that
+        landed found (refresh), a host none landed, or whose newest read said a VM unread none holds (missed), left
+        out, as every host where the store cannot be read (card L46r; review 713's M-a)."""
         import asyncio
 
         from claude_vm.control import layer
 
         opened = await asyncio.to_thread(self._opened)
-        return await asyncio.to_thread(layer.files, self.home if opened else None, self.environ)
+        held: Mapping[str, tuple[Found, ...]]
+        try:
+            held = await self.refresh() if opened else {}
+        except OSError:
+            held = {}
+        vms = {host: [one.name for one in found] for host, found in held.items() if not self.missed.get(host)}
+        return await asyncio.to_thread(layer.files, self.home if opened else None, self.environ, vms)
+
+    async def folder(self) -> Mapping[str, str]:
+        import asyncio
+
+        from claude_vm.control import layer
+
+        opened = await asyncio.to_thread(self._opened)
+        if not opened and (self._refused or await asyncio.to_thread(self._held)):
+            why = self._refused.removeprefix("error: ") or "it holds no fleet.json"
+            raise layer.Unread(f"the fleet's record cannot be read ({why})")
+        return await asyncio.to_thread(layer.folder, self.home if opened else None)
+
+    def _held(self) -> bool:
+        from claude_vm.fleet import paths
+
+        return paths.fleet_dir(self.home).exists()
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         """The machines a request of verb names, each whole, in its order, of the host the service named for its run
@@ -486,6 +518,12 @@ class Opened:
 
         taken.keep(self.home, identity)
 
+    def untook(self, identity: str) -> None:
+        """identity kept no more as taken in the fleet's folder (fleet/taken.py): a destroy's deleted VM (card L46r)."""
+        from claude_vm.fleet import taken
+
+        taken.drop(self.home, identity)
+
     def taken_kept(self, identity: str) -> bool:
         """Whether identity is kept as taken in the fleet's folder, read from it now (fleet/taken.py)."""
         from claude_vm.fleet import taken
@@ -530,12 +568,15 @@ class Opened:
         hosts = await self.hosts()
         if hosts is None and not self.open:
             self.held.clear()
+            self.missed.clear()
             self._seeded = False
             return self.held
         reads = await self.store.read(status_read.reads)
         landed = await self.documents.landed(reads, every=not self._seeded)
         if hosts is not None:
             self.held, self._seeded = folded(self.held, landed, hosts), True
+            newest = {host: unread(each[0]) for host, each in landed.items() if each}
+            self.missed.update({host: _missed(said, self.held.get(host, ())) for host, said in newest.items()})
         return self.held
 
     def _opened(self) -> bool:

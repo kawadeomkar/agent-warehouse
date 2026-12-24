@@ -24,6 +24,7 @@ from claude_vm.schema.words import VERBS, Line
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
+    from claude_vm.control.service import api
     from claude_vm.control.service.store import Store
 
 LEVELS: Final = ("unread", "problem", "todo")
@@ -39,6 +40,8 @@ BROKEN: Final = "audit.broken"
 LARGE: Final = "store.large"
 REVIEW: Final = "devices.review"
 RELEASED: Final = "retire.released"
+# §16.11
+MADE: Final = "template.made"
 JOBS: Final = "jobs"
 CONTROLLER: Final = "controller"
 STATUS: Final = "status"
@@ -97,6 +100,7 @@ _COPIED: Final = (
 
 
 Said = Callable[[str], Awaitable[Sequence[Mapping[str, object]]]]
+Act = Callable[["api.Caller", str, str, str | None], Awaitable[None]]
 
 
 class Documents(Protocol):
@@ -108,12 +112,15 @@ class Documents(Protocol):
 @dataclass(frozen=True)
 class Item:
     """An item of the list: its kind and what it is of (a machine, or a job by its ID), which a dismissal's mark is kept
-    by; its line, an item of status's attention as status prints it; and when a person dismissed it, if one did."""
+    by; its line, an item of status's attention as status prints it; when a person dismissed it, if one did; a repair's
+    build job (job) and when a computer made that repair since (made_at, card L82)."""
 
     kind: str
     machine: str
     line: Mapping[str, str | None]
     dismissed_at: int | None = None
+    job: str = ""
+    made_at: int | None = None
 
 
 def _now() -> int:
@@ -264,6 +271,7 @@ class Attention:
         clock: Callable[[], int] = _now,
         said: Said | None = None,
         limited: Callable[[], Awaitable[bool]] | None = None,
+        act: Act | None = None,
     ) -> None:
         self.store = store
         self.documents = documents
@@ -271,21 +279,24 @@ class Attention:
         self.clock = clock
         self.said = said
         self.limited = limited
+        self.act = act
 
     async def items(self) -> list[Item]:
-        """Every item now, ranked by level as status ranks them, each with its dismissal where it has one."""
+        """Every item now, ranked by level as status ranks them, each with its dismissal, a repair with its build and
+        made mark, where it has one."""
         newest, ended, copied, marks, built, exported, size, review = await self.store.read(_known)
         sealed = await self._sealed()
         limited = sealed is None and await self._limited()
         said = await self.documents.read(newest[0]) if newest is not None else {}
-        repaired = [item for job in built for item in repairs(await self.said(job))] if self.said is not None else []
+        events = self.said
+        repaired = [replace(item, job=job) for job in built for item in repairs(await events(job))] if events else []
         breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
         release = await self.store.read(jobs.release)
         released = None if release is None else release[0]
         listed = [*stored(sealed, ended, copied, size, review is not None, limited, released), *documented(said)]
         listed += [*repaired, *breaks]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
-        return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
+        return [_marked(item, marks.get((item.kind, item.machine)), marks.get(_made(item))) for item in items]
 
     async def _sealed(self) -> bool | None:
         try:
@@ -306,10 +317,32 @@ class Attention:
         await self.store.write(functools.partial(_dismissed, kind, machine, self.clock()))
         return True
 
+    async def made(self, host: str, caller: api.Caller | None = None) -> bool:
+        """host's repair listed now (images.REPAIR) marked made at caller's computer (card L82), until a newer build
+        lists it, its act audited by act (MADE, naming host): whether one is."""
+        found = [_made(item) for item in await self.items() if (item.kind, item.machine) == (images.REPAIR, host)]
+        for kind, machine in [each for each in found if each[0]]:
+            await self.store.write(functools.partial(_dismissed, kind, machine, self.clock()))
+        if any(each[0] for each in found) and self.act is not None and caller is not None:
+            await self.act(caller, names.DEPLOY, MADE, host)
+        return any(each[0] for each in found)
+
     async def forget(self) -> int:
-        """Each mark whose item is gone, its cause with it, removed, so that it comes back undismissed: how many."""
-        present = sorted({(item.kind, item.machine) for item in await self.items()})
+        """Each mark whose item is gone, its cause with it, removed, so that it comes back undismissed, and each made
+        mark of a build no longer the newest: how many."""
+        listed = await self.items()
+        present = sorted({(item.kind, item.machine) for item in listed} | {_made(item) for item in listed})
         return await self.store.write(functools.partial(_forgotten, present))
+
+
+def _marked(item: Item, dismissed: int | None, made: int | None) -> Item:
+    """item with its dismissal and made mark, a repair made since its build read as dismissed then (card L82)."""
+    return replace(item, dismissed_at=dismissed if dismissed is not None else made, made_at=made)
+
+
+def _made(item: Item) -> tuple[str, str]:
+    """The mark (MADE) of item's repair made since its build: ("", "") for an item of no build."""
+    return (MADE, f"{item.machine} {item.job}") if item.kind == images.REPAIR and item.job else ("", "")
 
 
 def _kept(one: object) -> dict[str, str | None] | None:

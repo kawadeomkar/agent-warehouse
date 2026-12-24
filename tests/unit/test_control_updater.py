@@ -1221,17 +1221,20 @@ def test_the_controller_scenario_s_import_asks_what_the_control_vm_s_import_take
 
 def test_the_controller_scenario_s_rebuild_asks_what_the_control_vm_s_restore_takes() -> None:
     """Card L72: the driver's restore request is one handover's restore takes (RESTORE_FIELDS, the control VM's own ID
-    a fleet ID, and card L73's computer an age recipient), as control's own is, so the scenario's rebuild restores,
-    never stops at UNRESTORED."""
+    a fleet ID, card L73's computer an age recipient, and card L78's fleet's folder, its record naming that ID), as
+    control's own is, so the scenario's rebuild restores, never stops at UNRESTORED."""
     from claude_vm.control import restore
     from claude_vm.fleet import sealed
 
-    found = restore.Restored(b"", b"packed", b"{}", 0, "a" * 64, None, 0, None, "b" * 64)
     driver, controller = _driver(), record.new_id()
+    held = record.FleetRecord(record.CONTROLLED, record.new_id(), record.KNOWN, controller=controller)
+    folder = {record.FILE: record.text(held).encode()}
+    found = restore.Restored(b"", b"packed", b"{}", 0, "a" * 64, None, 0, None, "b" * 64, folder)
     computer = str(sealed.age().x25519.Identity.generate().to_public())
     asked, tail = driver.restore_asked(found, controller, computer)
-    said = handover._restore_request(asked, tail[: asked["document"]], tail[asked["document"] :])
-    assert said == (found.digest, (0, found.hashed), driver.REBUILDER, controller, computer)
+    stored = asked["document"] + asked["store"]
+    said = handover._restore_request(asked, tail[: asked["document"]], tail[asked["document"] : stored], tail[stored:])
+    assert said == (found.digest, (0, found.hashed), driver.REBUILDER, controller, computer, folder)
 
 
 def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:

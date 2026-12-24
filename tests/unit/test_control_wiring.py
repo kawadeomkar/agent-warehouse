@@ -182,6 +182,7 @@ class Fleet:
         self.asked = 0
         self.change = asyncio.Event()
         self.waited = 0
+        self.untaken: list[str] = []
 
     async def hosts(self) -> Sequence[str] | None:
         return self.hosted
@@ -220,6 +221,9 @@ class Fleet:
     async def files(self) -> Mapping[str, object]:
         return layer.files(None)
 
+    async def folder(self) -> Mapping[str, str]:
+        return layer.folder(None)
+
     def seeded(self, host: str) -> bool:
         return host == "lab"
 
@@ -243,6 +247,9 @@ class Fleet:
 
     def took(self, identity: str) -> None:
         return None
+
+    def untook(self, identity: str) -> None:
+        self.untaken.append(identity)
 
     def road(self, machine: str) -> Mapping[str, object] | None:
         return None
@@ -480,6 +487,9 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     asking = asking.args[0] if isinstance(asking, functools.partial) else asking
     reader = inspect.getclosurevars(asking).nonlocals["listed"]
     assert reader.__func__ is type(reader.__self__).listed
+    for kind in (names.EXPORT_BACKUP, names.RETIRE_HANDED):
+        reading = getattr(getattr(whole.jobs.plans[kind].inputs, "__self__", None), "folder", None)
+        assert getattr(reading, "__func__", None) is Fleet.folder, kind
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},
@@ -816,6 +826,42 @@ async def test_an_attempt_a_stopped_service_left_starting_is_heard_by_recover_at
                 await asyncio.sleep(STEP)
             assert (await second.signins.read(attempt) or {}).get("state") == "waiting"
         await units.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_closed_destroy_s_drop_of_the_vms_taken_is_made_again_at_the_next_start(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L46r (review 707's L3): the start drops from the VMs taken each VM a closed destroy's job said deleted
+    that its approval named (main._start_untook), so a drop the last run's stop cut short, or that failed, is made; a
+    destroy's job still open is left to its own close (Q10's never before; review 713's L-e)."""
+    from claude_vm.pve.ownership import IDENTITY as PREFIX
+
+    fleet, rows = Fleet(), list[tuple[str, str]]()
+    gone, going = (f"{PREFIX}0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c{each}" for each in (1, 2))
+    for ident, state, identity in (("2026121612000002", "succeeded", gone), ("2026121612000003", "running", going)):
+        folder = tmp_path / "jobs" / ident
+        folder.mkdir(parents=True)
+        machines = [{"name": "alpha", "identity": identity, "vmid": 100}]
+        (folder / jobs.INPUTS).write_text(json.dumps({"method": names.DESTROY, jobs.MACHINES: machines}))
+        end = {"seq": 1, "kind": "end", "machine": identity, "text": "", "data": {"outcome": "succeeded"}}
+        (folder / jobs.EVENTS).write_text(json.dumps(end) + "\n")
+        rows.append((ident, state))
+    async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
+        await made.store.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES (?, ?, ?, ?, '{}', 0)",
+                [(ident, names.DESTROY, state, ident) for ident, state in rows],
+            )
+        )
+        closed = await made.jobs.closed(names.DESTROY)
+        # test: an open job's events are followed until it closes, so taking it would wait on it for good
+        await asyncio.wait_for(main._start_untook(made), WAITS)
+        early, fleet.untaken = fleet.untaken, []
+        await made.store.write(lambda connection: connection.execute("UPDATE jobs SET state = 'succeeded'"))
+        await main.started(made)
+    assert (closed, early) == (["2026121612000002"], [gone])
+    assert sorted(fleet.untaken) == sorted([gone, going])
 
 
 # ------------------------------------------------------------------ the rows and the list ----

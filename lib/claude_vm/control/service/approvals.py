@@ -485,7 +485,8 @@ def canonical(method: str, verb: str, arguments: Mapping[str, object], machines:
     """The operation as its digest is taken: the method, the verb, the arguments, every machine's name, identity and
     VMID, and the device that asked, as canonical JSON."""
     reached = [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in machines]
-    operation = {"method": method, "verb": verb, "arguments": dict(arguments), "machines": reached, "device": device}
+    given = {"arguments": dict(arguments), jobs.MACHINES: reached, "device": device}
+    operation = {"method": method, "verb": verb, **given}
     return json.dumps(operation, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
 
@@ -1001,7 +1002,7 @@ class Approvals:
         connection.execute("UPDATE approvals SET state = ?, consumed_at = ? WHERE id = ?", (CONSUMED, now, approval))
         self.audit(connection, dataclasses.replace(by_typed, job=job))
         reached = [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in asked.machines]
-        approved = {APPROVAL: approval, "machines": reached}
+        approved = {APPROVAL: approval, jobs.MACHINES: reached}
         admitted = _Admitted(method, _confirmed(asked.verb, own, reached), approved, asked.given, caller)
         return _Typed(made, job, admitted)
 
@@ -1103,10 +1104,9 @@ class Approvals:
         )
         made_job = None if act is not None else job
         self.audit(connection, jobs.Act(device, role, APPROVE, made_job, APPROVED, approval, subject(passkey), detail))
-        approved = {APPROVAL: approval, "machines": kept["machines"], **({jobs.AGENT: True} if kind == "agent" else {})}
-        return _Admitted(
-            kept["method"], _confirmed(kept["verb"], own, kept["machines"]), approved, kept["arguments"], asking
-        )
+        machines, agent = kept[jobs.MACHINES], {jobs.AGENT: True} if kind == "agent" else {}
+        approved = {APPROVAL: approval, jobs.MACHINES: machines, **agent}
+        return _Admitted(kept["method"], _confirmed(kept["verb"], own, machines), approved, kept["arguments"], asking)
 
 
 def _confirmed(verb: str, own: Mapping[str, object], machines: Sequence[Mapping[str, Any]]) -> dict[str, object]:
@@ -1128,10 +1128,11 @@ def _typed(kept: Mapping[str, Any], typed: str | None) -> str | None:
     stated = kept["arguments"].get(CONFIRM)
     if stated is not None and typed is not None:
         return "confirm.unasked"
-    names = typed if stated is None else stated
-    if names is None:
+    confirmed = typed if stated is None else stated
+    if confirmed is None:
         return "confirm.needed"
-    return None if differs(names, [one["name"] for one in kept["machines"]]) is None else "confirm.differs"
+    machines = kept[jobs.MACHINES]
+    return None if differs(confirmed, [one["name"] for one in machines]) is None else "confirm.differs"
 
 
 def _credential(data: bytes) -> AttestedCredentialData:

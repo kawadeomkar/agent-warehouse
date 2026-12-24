@@ -39,8 +39,9 @@ refused), as a prompt's default.
    managed SSH config (engine/aliases.py's forget), unless the block records another host of the fleet, whose VM of the
    name it is: kept, and said. A removal that fails is said with the run that prunes it, and fails nothing.
 
-The VM's line in the product's known-hosts file stays, as the tombstone of its identity; nothing here writes a
-record. Exits 0 where every VM was deleted, 2 (EXITS' failed) where one was not, the
+The VM's line in the product's known-hosts file stays, as the tombstone of its identity (in a controller's job its key
+is taken out of the key holder's, fleet_keys.unheld); nothing here writes a record. Exits 0 where every VM was
+deleted, 2 (EXITS' failed) where one was not, the
 others gone on, 1 for a refusal, and 130 for a run a person stopped; a lock another run holds is refused by cli/main.py,
 in runs/locks.py's Held's sentence. Blocking calls of the client run in threads; asyncio is imported where it is used.
 """
@@ -66,7 +67,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import banner, one_line
 from ..vendors.transport import TransportError, Unknown
-from . import adoption, aliases, claims, confirm, fleet, release, report, routes
+from . import adoption, aliases, claims, confirm, fleet, fleet_keys, release, report, routes
 
 if TYPE_CHECKING:
     from ..guest.export import Saved, Sealed
@@ -828,6 +829,7 @@ async def _one(
                 )
             # Gone, so its alias would point at nothing, or at whatever takes its address next.
             forgotten = await aliases.forget(ctx, host, target, MATTER)
+            unheld = await _call(fleet_keys.unheld, host, key)
         step(DELETE_STEP, "done")
     except asyncio.CancelledError:
         await _as_found_at_once(ctx, host, target, reached, paused, started, password)
@@ -849,6 +851,8 @@ async def _one(
     ctx.emit("stage", key, DELETE, outcome="done")
     ctx.emit("stage", key, aliases.STAGE)
     ctx.emit("stage", key, aliases.STAGE, outcome=forgotten)
+    if unheld:
+        report.say(ctx, key, MATTER, unheld, "")
     if not how.release:
         left_line = OFF_RELEASED.format(left=release.left(release.api_of(host), release.hostname_of(host, name)))
         report.say(ctx, key, MATTER, left_line, "")
@@ -1189,11 +1193,12 @@ async def _release(
     machine = release.Machine(ctx.job, reached, env, name, hostname, password, SUDO)
     service = release.service_of(host)
     vault = host.secrets.get("github_token")
-    listed = [each for each in (*others, *_elsewhere(host)) if each and each != name]
+    elsewhere, unseen = _elsewhere(host)
+    listed = list(dict.fromkeys(each for each in (*others, *elsewhere) if each and each != name))
     steps = (
         (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, service, release.method_of(host))),
         (GITHUB_STEP, release.GITHUB, lambda: release.github(machine, vault)),
-        (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, list(dict.fromkeys(listed)))),
+        (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, listed, unseen=unseen)),
     )
     done = []
     for each, part, work in steps:
@@ -1205,16 +1210,22 @@ async def _release(
     return sentence if kept else ""
 
 
-def _elsewhere(host: fleet.Host) -> list[str]:
-    """The names of the VMs whose aliases record another of the checkout's hosts (aliases.Rules' others)."""
+def _elsewhere(host: fleet.Host) -> tuple[list[str], list[str]]:
+    """The names of the VMs of the checkout's other hosts (aliases.Rules' others), from the aliases recording them, and
+    the hosts unseen: none. In a controller's job (paths.Handed), from the VMs the service handed of each (its reads),
+    and each of the others or of Handed.unread whose VMs it handed none of, unseen (card L46r; review 707's H1)."""
+    rules = aliases.Rules.of(host, ())
+    handed = host.layout.home.handed
+    if handed is not None:
+        others, read = list(dict.fromkeys((*rules.others, *handed.unread))), dict(handed.vms)
+        return [name for each in others for name in read.get(each, ())], [each for each in others if each not in read]
     path = host.layout.alias_file()
     try:
         content = aliases.read(path) if path is not None else None
     except aliases.Refused:
-        return []
-    rules = aliases.Rules.of(host, ())
+        return [], []
     found = proxmox.ssh_config_elsewhere(proxmox.ssh_config_blocks(content), rules.origin, list(rules.others))
-    return [each["name"] for each in found]
+    return [each["name"] for each in found], []
 
 
 def _as_root(

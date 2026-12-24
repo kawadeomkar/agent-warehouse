@@ -328,13 +328,17 @@ HOSTILE = {
         lambda: _archive([*WHOLE, STORE]),
         f"the export holds {export.SERVICE_STORE}, {CROSSED}",
     ),
-    "a fleet's member in a control VM's": (
-        lambda: _archive([*CONTROLLERS, (record.FILE, b"{}")]),
-        f"the export holds {record.FILE}, {CROSSED}",
+    "a fleet's export key in a control VM's": (
+        lambda: _archive([*CONTROLLERS, (record.FILE, b"{}"), (export.KEY, b"k\n")]),
+        f"the export holds {export.KEY}, {CROSSED}",
     ),
-    "a host in a control VM's": (
-        lambda: _archive([*CONTROLLERS, (f"hosts/pve/{hosts.HOST_FILE}", b"h")]),
-        f"the export holds hosts/pve/{hosts.HOST_FILE}, {CROSSED}",
+    "a fleet's vault in a control VM's": (
+        lambda: _archive([*CONTROLLERS, (f"hosts/pve/{hosts.HOST_FILE}", b"h"), (sealed.FILE, b"v")]),
+        f"the export holds {sealed.FILE}, {CROSSED}",
+    ),
+    "the VMs a controller took in a fleet's": (
+        lambda: _archive([*WHOLE, (export.TAKEN, b"")]),
+        f"the export holds {export.TAKEN}, {CROSSED}",
     ),
     "a control VM's store not packed": (
         lambda: _archive([CONTROLLERS[0], (export.SERVICE_STORE, b"s"), *CONTROLLERS[2:]]),
@@ -399,6 +403,28 @@ def test_an_archive_an_export_never_is_refused_and_nothing_is_returned(case: str
         export.read(source, [Secret(str(mine))], _no_ask)
     sentence = str(refused.value)
     assert sentence.startswith("error: ") and says in sentence and "\n" not in sentence, sentence
+
+
+def test_a_control_vm_s_export_carries_its_fleet_s_folder_whose_archive_holds_nothing_else(tmp_path) -> None:
+    """Card L78: a controller's fleet's folder (folder) is the files a fleet's export carries, with its hops' keys and
+    the VMs it took, by those names, each as it lies; a control VM's export holds them beside its own, and a folder's
+    archive (folder_read) holds them alone, a manifest or a store in it refused."""
+    where = paths.held(tmp_path)
+    fleet = paths.fleet_dir(where)
+    (fleet / "hosts" / "pve").mkdir(parents=True)
+    (fleet / "hosts" / ".dot").mkdir()
+    lying = {name: f"{name} as it lies\n".encode() for name in (*CARRIED, export.HOP_KEYS, export.TAKEN)}
+    for name, data in lying.items():
+        (fleet / name).write_bytes(data)
+    (fleet / sealed.FILE).write_bytes(b"the vault, never a controller's")
+    assert export.folder(where) == lying and export.folder(paths.held(tmp_path / "none")) == {}
+    mine = x25519.Identity.generate()
+    held = [*CONTROLLERS, *lying.items()]
+    assert export.read(pyrage.encrypt(_archive(held), [mine.to_public()]), [Secret(str(mine))], _no_ask) == dict(held)
+    assert export.folder_read(export.archive(lying, 0.0)) == lying
+    for other in (OWN_MANIFEST, STORE):
+        with pytest.raises(export.Refused, match=f"the fleet's folder holds {other[0]}, which a folder never carries"):
+            export.folder_read(export.archive({**lying, other[0]: other[1]}, 0.0))
 
 
 def test_a_file_that_is_no_export_or_sealed_to_another_key_opens_nothing(tmp_path) -> None:

@@ -11,7 +11,7 @@ from ..fleet import paths, sealed
 from ..fleet.opened import Differs, Host, Refused, sentence
 from ..ssh import hostkeys, runner
 
-__all__ = ("Differs", "keep", "lacking", "replace", "taken")
+__all__ = ("Differs", "keep", "lacking", "replace", "taken", "unheld")
 
 
 def lacking(identities: Iterable[str]) -> list[str]:
@@ -40,6 +40,19 @@ def taken(host: Host, identities: Iterable[str]) -> str:
     except (sealed.Refused, hostkeys.Refused, hostkeys.Changed, Refused, OSError) as error:
         where = "its vault" if host.vault_key is not None else "the controller's key holder"
         return f"The fleet's SSH host keys were not taken from {where}: {sentence(error)}."
+    return ""
+
+
+def unheld(host: Host, identity: str) -> str:
+    """A deleted VM's key taken out of those a controller's key holder files for the fleet key (Host.held, card L46r),
+    so that key signs for it no more: "", or why it stays filed. Nothing at a computer, whose known-hosts line stays,
+    the tombstone of its identity."""
+    if host.held is None or not identity:
+        return ""
+    try:
+        host.held.unfile(identity)
+    except (Refused, OSError) as refused:
+        return f"Its SSH host key stays filed with the controller's key holder: {sentence(refused)}."
     return ""
 
 
