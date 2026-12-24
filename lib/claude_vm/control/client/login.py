@@ -20,12 +20,12 @@ from claude_vm.control import names as methods
 from claude_vm.control.client import follow, remote, state, transport
 from claude_vm.guest.signin import claude, pasted
 from claude_vm.schema import patterns, printer
-from claude_vm.schema.words import EXITS, Line
+from claude_vm.schema.words import EXITS, VERBS, Line
 from claude_vm.secret import Secret
 from claude_vm.text import one_line, plain_text
 
 LOGIN: Final = "login"
-ONLY: Final = "sign_in"
+ONLY: Final = next(str(option.field) for option in VERBS[LOGIN].options if option.long == "only")
 NAMES: Final = "names"
 ATTEMPT: Final = "attempt"
 MACHINE: Final = "machine"
