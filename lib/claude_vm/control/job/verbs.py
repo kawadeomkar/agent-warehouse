@@ -642,7 +642,8 @@ class Deploy:
             asked = _unstarting(asked)
         title = deploy.title_of(values, name, many)
         began = _began(opened.run)
-        drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, began)
+        declared = deploy.drawn(asked, settings, controller=True)
+        drawing = drawn.Drawing(declared, title, name if many else "", asked.check, began)
         ctx.emit(drawn.DECLARED, None, "", **drawn.data(drawing))
         repairs = repairs_of(ctx, name)
         if asked.stage == template.STAGE or repairs:

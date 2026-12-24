@@ -1314,7 +1314,10 @@ window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any fai
 skips the window with the line that opens it later), which opens `--project`'s folder where one is given, said in
 `opening` as `<project> on <name>` and kept by every line that opens the window later (`Opening.again`, and
 `Opening.start` where `deploy_code` is on), and for a deploy of several no window but each VM's `code` line,
-counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
+counting every VM named (`FLEET_WINDOWS`); a controller's job (`controlled`) declares no editor's stage
+(`declared(controller=True)`, the job's `verbs` drawing) and opens no window, since it holds the fleet key alone and
+never vm_user's, but names each VM's `code` line for the person's computer (`AT_COMPUTER`, and `opening`'s clause
+says so; card L21a, found live at L43's sitting); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
 listener of the job's: `left stopped`, `configured, finished`). Last, once every VM is done and the window open, the

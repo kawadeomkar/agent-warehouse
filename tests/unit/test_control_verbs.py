@@ -336,6 +336,18 @@ def _at_a_computer(
 CLOCK = re.compile(r"(?m)( · (?:started )?)[0-9]{2}:[0-9]{2}(?= ·|$)")
 
 
+def _editorless(said: tuple[int, str, str], *, computer: bool = False) -> tuple[int, str, str]:
+    """A deploy's exit and output, its lines unwrapped and the editor's clause of its first sentence cut, leaving out
+    what a controller's job says otherwise by design (card L21a): the editor's stage a computer's declares, and the
+    window a computer's opens where the job names the line that opens it at the person's computer."""
+
+    def cut(text: str) -> str:
+        flat = re.sub(r", and (?:opening|naming the line that opens) [^.…]*", "", " ".join(text.split()))
+        return flat.replace(" · editor", "") if computer else flat
+
+    return said[0], cut(said[1]), cut(said[2])
+
+
 def unclocked(said: tuple[int, str, str]) -> tuple[int, str, str]:
     """A run's exit and output, the clock its view says made HH:MM: two runs of one ask say the same across a minute."""
     return said[0], CLOCK.sub(r"\1HH:MM", said[1]), CLOCK.sub(r"\1HH:MM", said[2])
@@ -411,7 +423,7 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
         # a computer opens its host once its view is up, which draws the summary; a job opens it before it can declare
         assert (there[0], there[1], there[2]) == (here[0], "", here[2]) and here[2] == f"error: {UNREAD}\n"
     else:
-        assert unclocked(there) == unclocked(here)
+        assert _editorless(unclocked(there)) == _editorless(unclocked(here), computer=True)
     assert here[0] == status and (here[1] if status != EXITS["refused"] else here[2]), here
     assert plans == ([how.get("agent", False)] * 2 if plans else [])
     assert (f" · {HOST}" in here[1]) == bool(how.get("many")), here[1]
@@ -871,6 +883,8 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
     stages = cast("list[dict[str, Any]]", declared["stages"])
     steps = [step["key"] for stage in stages if stage["key"] == configure.STAGE for step in stage["steps"]]
     assert ("start" in steps) == (starts is not None and starts[1] and not asked.get("check"))
+    # test: card L21a (L43's fourth round), a controller's job declares no editor's stage
+    assert "editor" not in [stage["key"] for stage in stages], stages
     # test: review 685's L1, the way on waits for the status read that finds the VM stopped
     assert f"status read, every {status_read.PERIOD // 60} minutes, finds it stopped" in STOPPED
 
