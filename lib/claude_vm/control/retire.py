@@ -557,12 +557,21 @@ async def unmarked(
     return copied
 
 
-async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:
+async def retired(
+    home: Home,
+    plan: Plan,
+    held: Held,
+    admin: Admin,
+    over: Over,
+    *,
+    say: Callable[[str], None],
+    removes: bool = True,
+) -> Ended:
     """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
-    mark and its copy (J18) unless kept, each after the hold is read again (still), or run again the VMs listed; step 8
-    for each VM on the list, the controller told (a failure said), and once the list is empty the tokens (9), the
-    control VM (10) and standalone. Ended, its status J6's: 0 once all ran, 3 where only machines whose marker another
-    party wrote are left (Over.refused), 2 where a VM or machine is left otherwise or a step refused."""
+    mark and its copy (J18) unless kept, after still, or run again the VMs listed; step 8 for each VM on the list, the
+    controller told, and once the list is empty the tokens (9), the control VM (10) and standalone, a failed tell owed
+    first where removes is false (card L95). Ended, its status J6's: 0 once all ran, 3 where only machines whose marker
+    another party wrote are left (Over.refused), 2 where a VM or machine is left, the tell owed, or a step refused."""
     import asyncio
 
     said: list[str] = []
@@ -596,6 +605,7 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             for line in await over.unkeyed(left, (key,), done):
                 told(line)
         left = await asyncio.to_thread(_left, home, plan.controller)
+        owed = False
         if not kept.get(TOLD):
             try:
                 told(await held.told())
@@ -603,11 +613,15 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             except Refused as refused:
                 why = one_line(refused.sentence, 300).removeprefix("error: ").rstrip(".")
                 filled = {"controller": plan.controller, "why": why}
-                told(printer.said(UNTOLD, {**filled, "retire": RETIRE}) if left else UNTOLD_REMOVED.format(**filled))
+                owed = not removes
+                untold = printer.said(UNTOLD, {**filled, "retire": RETIRE})
+                told(untold if left or owed else UNTOLD_REMOVED.format(**filled))
         if left:
             told(printer.said(LEFT, {"names": ", ".join(left), "retire": RETIRE}))
             whole = set(map(str.casefold, left)) <= set(map(str.casefold, over.refused()))
             return Ended(EXITS["machine_refused" if whole else "failed"], tuple(said))
+        if owed:
+            return Ended(EXITS["failed"], tuple(said))
         if not kept.get(TOKENS):
             told(await admin.tokens())
             await asyncio.to_thread(_keep, home, plan.controller, **{TOKENS: True})

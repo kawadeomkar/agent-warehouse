@@ -20,6 +20,7 @@ from ..text import one_line
 from . import retire
 
 if TYPE_CHECKING:
+    from ..fleet import mark as marks
     from ..fleet.opened import Host
     from ..fleet.paths import Home
     from ..runs.attached import Context
@@ -57,6 +58,42 @@ PLAN_CLOSING: Final = (
     " token is still to be made again and the control VM deleted, with its tailnet device."
 )
 NONE_LISTED: Final = "none, as the fleet's pools hold no VM"
+PLAN_ALONE: Final = (
+    "The retire gives the fleet {fleet}, of machines alone, back to this computer from the controller {controller}. To"
+    " this computer: the fleet's secrets, in a hand-back sealed to this computer's key, which waits for a person's"
+    " approval at the controller's page, or at this terminal where its approvals_cli names this computer. Each machine"
+    " named below whose marker names the controller has your login to it proved, then its marker set to none and the"
+    " controller's key taken out. Lost: the controller's devices, passkeys and page sessions, the approvals waiting,"
+    " its GitHub login, its schedule, its audit trail and its jobs' history. Deleted: the controller's tailnet device"
+    " alone. The fleet has no Proxmox host, so no pool's mark or host's token is changed, and nothing of the machine"
+    " the controller runs on is deleted: the retire says last what is left there for you to remove."
+)
+PLAN_LISTED_ALONE: Final = (
+    "The retire of the controller {controller} is past its record: the fleet {fleet}, of machines alone, is this"
+    " computer's, and the controller's key is still to be taken out of {vms}; then its tailnet device is deleted, and"
+    " what is left on its machine said."
+)
+PLAN_CLOSING_ALONE: Final = (
+    "The retire of the controller {controller} has taken its key out of every machine of the fleet {fleet}, of machines"
+    " alone: its tailnet device is still to be deleted, and what is left on its machine said."
+)
+UNMARKED_ALONE: Final = (
+    "The fleet has no Proxmox host, so no pool's mark named the controller {controller}: its record alone did, and"
+    " names none now."
+)
+TOKENS_ALONE: Final = (
+    "No host's token is made again: the fleet has no Proxmox host, so the retired controller held no token of one."
+)
+ON_MACHINE: Final = (
+    "The controller {name} runs on your machine {address}, not on a Proxmox host, so the retire deletes nothing there:"
+    " told it is retired, it admits no job. What control --on made there stays until you remove it: the accounts"
+    " {accounts}, their units, folders and sshd settings, and the key holder's store in {store}, which holds the"
+    " fleet's secrets sealed. No aw run takes them out: reinstall that machine's system to be rid of them."
+)
+UNRECORDED_ALONE: Final = (
+    "No record of the controller's machine is kept here ({record}), so the retire cannot name it: remove the controller"
+    " yourself where it runs, and its device from your tailnet."
+)
 MACHINES: Final = "The fleet's adopted machines, as machines.yml lists them:"
 TWICE_ONE: Final = (
     "error: the fleet's pool on {host} lists two VMs named {name}, in any case, and a retire takes each VM once by its"
@@ -86,6 +123,7 @@ class Made:
     admin: retire.Admin
     over: Here
     close: Callable[[], None]
+    alone: bool = False
 
 
 Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None]], Made]
@@ -293,7 +331,12 @@ class Here:
             mine = [name for name in pending if name.casefold() in here]
             pending = [name for name in pending if name not in mine]
             told.extend(await self._unkeyed(host, mine, keys, done))
-        told.extend(await self._unkeyed(hosts[0], pending, keys, done) if pending else ())
+        if pending and not hosts:
+            for name in pending:
+                await asyncio.to_thread(done, name)
+                told.append(retire.GONE.format(name=name))
+        elif pending:
+            told.extend(await self._unkeyed(hosts[0], pending, keys, done))
         return tuple(told)
 
     async def _finished(
@@ -392,9 +435,79 @@ def _held(
     return bridged.Bridged(found, paths.control_dir(environ), err=sys.stderr, say=say, environ=environ)
 
 
+class Alone:
+    """retire.Admin of a fleet of machines alone (card L95): no pool's mark and no host's token to change, and the
+    controller's machine named with what is left there for the person to remove (ON_MACHINE), never deleted, its
+    tailnet device deleted by its node's ID through api as retire_hosts.Admin deletes it."""
+
+    def __init__(self, home: Home, api: Callable[[], Any]) -> None:
+        self.home, self.api = home, api
+
+    async def unnamed(self, mark: marks.Mark) -> tuple[str, marks.Mark]:
+        from ..fleet import mark as marks
+
+        return UNMARKED_ALONE.format(controller=mark.controller), marks.Mark(mark.fleet, marks.NONE)
+
+    async def tokens(self) -> str:
+        return TOKENS_ALONE
+
+    async def removed(self) -> str:
+        import asyncio
+
+        from . import bootstrap, names, retire_hosts
+        from .client import state
+
+        folder = state.folder(self.home)
+        record = folder / bootstrap.RECORD
+        try:
+            kept = await asyncio.to_thread(bootstrap.recorded, folder)
+        except bootstrap.Refused as refusal:
+            raise retire.Refused(str(refusal)) from None
+        if kept is None:
+            return UNRECORDED_ALONE.format(record=record)
+        if kept["host"]:
+            vm = retire_hosts.HOSTLESS_VM.format(name=kept["name"], vmid=kept["vmid"], host=kept["host"])
+        else:
+            address = str(kept["address"]).partition("/")[0]
+            filled = {"accounts": ", ".join(names.ACCOUNTS), "store": names.KEYS_STATE}
+            vm = ON_MACHINE.format(name=kept["name"], address=address, **filled)
+        return f"{vm} {await asyncio.to_thread(retire_hosts._device, kept, record, self.api)}"
+
+
+def _alone(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
+    """The parties of a fleet of machines alone (card L95): Bridged, Alone, and Here over no host (its administrators
+    none), the vault opened by the listed machines' settings (engine/fleet.py's alone_key) and the tailnet's API by
+    the fleet opened with no Proxmox host (open_machines). retire.Refused where those settings are not read."""
+    from functools import partial
+
+    from ..engine import fleet as fleets
+    from ..engine import release
+    from ..fleet import overrides
+    from . import retire_hosts
+
+    try:
+        values = overrides.resolve(home, overrides.ADOPTED, {}, environ=environ)
+    except (overrides.Refused, ValueError) as error:
+        raise retire.Refused(_sentence(error), EXITS["refused"]) from None
+    key = partial(fleets.alone_key, home, environ, values, terminal=False)
+
+    def api() -> Any:
+        from ..fleet import opened, sealed
+
+        try:
+            return release.api_of(fleets.open_machines(home, (), environ, key=key()))
+        except (opened.Refused, sealed.Refused, ValueError) as error:
+            raise retire.Refused(_sentence(error)) from None
+
+    none = retire_hosts.Admin(home, (), retire_hosts.signing_in(ctx), key, api, say=say)
+    here = Here(ctx, home, plan, (), none, environ, vault_key=key)
+    return Made(_held(home, plan.controller, environ, say), Alone(home, api), here, here.close, alone=True)
+
+
 def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
     """The real parties: Bridged, retire_hosts.Admin over every host of the fleet (bootstrap.places) a take-over did not
-    leave behind (retire.behind), signed in at the run's terminal, and Here. retire.Refused where they are not read."""
+    leave behind (retire.behind), signed in at the run's terminal, and Here; a fleet of machines alone's (_alone).
+    retire.Refused where they are not read."""
     from functools import partial
 
     from ..engine import release
@@ -402,9 +515,11 @@ def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str
     from . import bootstrap, retire_hosts
 
     try:
-        found = bootstrap.places(environ)
+        found = bootstrap.places(environ, alone=True)
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         raise retire.Refused(_sentence(error), EXITS["refused"]) from None
+    if not found:
+        return _alone(ctx, home, plan, environ, say)
     left = retire.behind(home, plan.controller)
     every = tuple(each for each in found if each.host not in left)
     here: list[Here] = []
@@ -475,7 +590,7 @@ async def _retired(
             adopted = await made.over.adopted()
             plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
             made.over.plan = plan
-        say(_planned(plan))
+        say(_planned(plan, made.alone))
         if adopted:
             say("\n".join((MACHINES, *(each.said for each in adopted))))
         typed = await ask.ask(ctx, ASKED.format(fleet=plan.fleet, controller=plan.controller), "")
@@ -483,7 +598,7 @@ async def _retired(
             said = DECLINED.format(fleet=plan.fleet)
             ctx.decline(said)
             return EXITS["refused"]
-        ended = await retire.retired(home, plan, made.held, made.admin, made.over, say=say)
+        ended = await retire.retired(home, plan, made.held, made.admin, made.over, say=say, removes=not made.alone)
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status
@@ -492,11 +607,16 @@ async def _retired(
     return ended.status
 
 
-def _planned(plan: retire.Plan) -> str:
-    """What the plan says at its stage: what moves to this computer, what is lost and what is deleted (FRESH)."""
+def _planned(plan: retire.Plan, alone: bool = False) -> str:
+    """What the plan says at its stage: what moves to this computer, what is lost and what is deleted (FRESH); a
+    fleet of machines alone's in its own words (card L95)."""
     vms = ", ".join(plan.vms) or NONE_LISTED
     filled = {"fleet": plan.fleet, "controller": plan.controller, "vms": vms}
-    shown = {retire.FRESH: PLAN, retire.LISTED: PLAN_LISTED, retire.CLOSING: PLAN_CLOSING}[plan.stage]
+    shown = (
+        {retire.FRESH: PLAN_ALONE, retire.LISTED: PLAN_LISTED_ALONE, retire.CLOSING: PLAN_CLOSING_ALONE}
+        if alone
+        else {retire.FRESH: PLAN, retire.LISTED: PLAN_LISTED, retire.CLOSING: PLAN_CLOSING}
+    )[plan.stage]
     return printer.said(shown, filled)
 
 
