@@ -430,11 +430,14 @@ async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) ->
 
 
 async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> None:
-    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), the
-    digest of what the import opened kept once imported (ruling 694)."""
+    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), with
+    any take-over's word voided, since the controller answers (review 744's M1); the digest of what the import opened
+    kept once imported (ruling 694)."""
     import asyncio
 
-    await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True})
+    from ..engine.rekey import TAKING
+
+    await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True, TAKING: False})
     imported = await over.imported(await held.handed_back())
     say(imported.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: imported.digest})
