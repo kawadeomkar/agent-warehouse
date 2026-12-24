@@ -182,7 +182,6 @@ class Here:
         self.ctx, self.home, self.plan, self.places, self.admin = ctx, home, plan, tuple(places), admin
         self.again, self.vault_key = again, vault_key
         self.left_whole: list[str] = []
-        self.passed: list[str] = []
         self.environ = dict(environ)
         self.stack = contextlib.ExitStack()
         self.hosts: list[Host] = []
@@ -270,7 +269,7 @@ class Here:
             names.extend(await asyncio.to_thread(_listed, host, self.again))
         return tuple(names)
 
-    def _listed_machines(self) -> tuple[str, ...]:
+    def _own_machines(self) -> tuple[str, ...]:
         from ..fleet import machines as listed_machines
         from . import retire_machines
 
@@ -279,18 +278,61 @@ class Here:
         except listed_machines.Refused as refused:
             raise retire.Refused(_sentence(refused)) from None
 
+    def _joined_text(self) -> str:
+        """The controller's machines.yml the import kept in retire.json (retire.JOINED), "" where none."""
+        text = retire._kept(self.home, self.plan.controller).get(retire.JOINED)
+        return text if isinstance(text, str) else ""
+
+    def _joined(self) -> tuple[str, ...]:
+        """The machines only the imported export's machines.yml lists (review 729's M2); retire.Refused,
+        JOINED_UNREAD, where it is not read."""
+        from ..fleet import machines as listed_machines
+        from . import retire_machines
+
+        try:
+            return retire_machines.joined_names(self.home, self._joined_text())
+        except listed_machines.Refused as refused:
+            filled = {"why": one_line(str(refused), 300).removeprefix("error: ").rstrip("."), "retire": self.again}
+            raise retire.Refused(printer.said(retire_machines.JOINED_UNREAD, filled)) from None
+
+    def _listed_machines(self) -> tuple[str, ...]:
+        return (*self._own_machines(), *self._joined())
+
     async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]:
         """Each machine machines.yml lists judged before the yes by its marker, read as the person with no vault
-        (retire_machines.judged, the take-over's words where taking); those left kept for step 8 to read (passed)."""
+        (retire_machines.judged, the take-over's words where taking)."""
         import asyncio
 
         from . import retire_machines
 
-        names = await asyncio.to_thread(self._listed_machines)
+        names = await asyncio.to_thread(self._own_machines)
         async with retire_machines.reached(self.ctx, self.home, names, self.environ, None) as found:
+            return await retire_machines.judged(found, self.plan.fleet, self.plan.controller, taking=taking)
+
+    async def joined(self, taking: bool = False) -> retire.Joined:
+        """Each machine only the imported export's machines.yml lists, adopted at another computer of the fleet, judged
+        after the import as adopted judges machines.yml's (review 729's M2). retire.Refused, UNJOINED, nothing recorded,
+        where one is not reached."""
+        import asyncio
+
+        from . import retire_machines
+
+        names = await asyncio.to_thread(self._joined)
+        if not names:
+            return retire.Joined()
+        text = await asyncio.to_thread(self._joined_text)
+        async with retire_machines.reached(self.ctx, self.home, names, self.environ, None, text) as found:
             judged = await retire_machines.judged(found, self.plan.fleet, self.plan.controller, taking=taking)
-        self.passed[:] = [each.name for each in judged if not each.on_list]
-        return judged
+        unreached = [each for each in judged if each.way == retire_machines.UNREACHED]
+        if unreached:
+            one = len(unreached) == 1
+            why = "; ".join(f"{each.name}: {each.why}" for each in unreached)
+            filled = {"names": ", ".join(each.name for each in unreached), "why": why, "retire": self.again}
+            filled |= {"them": "it" if one else "them", "their": "its" if one else "their"}
+            raise retire.Refused(printer.said(retire_machines.UNJOINED, filled))
+        listed = tuple(each.name for each in judged if each.on_list)
+        passed = tuple(each.name for each in judged if not each.on_list)
+        return retire.Joined((retire_machines.JOINED, *(each.said for each in judged)), listed, passed)
 
     def _key(self) -> Secret | None:
         """The vault's key once imported; retire.Refused where it is not opened (review 729's L2)."""
@@ -324,13 +366,14 @@ class Here:
         from . import retire_machines
 
         adopted, pending = retire_machines.among(vms, await asyncio.to_thread(self._listed_machines))
-        told = list(await self._finished(adopted, keys, done) if adopted or self.passed else ())
+        passed = await asyncio.to_thread(self._passed)
+        told = list(await self._finished(adopted, keys, done) if adopted or passed else ())
         was = await asyncio.to_thread(self._machines_kept)
         for name in [name for name in pending if name.casefold() in was]:
             await asyncio.to_thread(done, name)
             told.append(retire_machines.GONE.format(name=name))
         pending = [name for name in pending if name.casefold() not in was]
-        hosts = await self._opened()
+        hosts = await self._opened() if pending else []
         for host in hosts:
             here = {name.casefold() for name in await asyncio.to_thread(_listed, host, self.again)}
             mine = [name for name in pending if name.casefold() in here]
@@ -348,7 +391,7 @@ class Here:
         self, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
     ) -> tuple[str, ...]:
         """Step 8 for the adopted machines names (retire_machines.finished), those left whole kept for refused, and the
-        machines the plan left (passed) read once."""
+        machines the plan left (_passed) read, each dropped once read (review 737's M1)."""
         import asyncio
 
         from . import retire_machines
@@ -356,16 +399,34 @@ class Here:
         key = await asyncio.to_thread(self._key)
         readers = await asyncio.to_thread(self._readers)
         named = {"fleet": self.plan.fleet, "controller": self.plan.controller, "key": keys[0], "done": done}
-        passed = [*self.passed]
-        self.passed.clear()
         mine = {name.casefold() for name in names}
-        async with retire_machines.reached(self.ctx, self.home, [*names, *passed], self.environ, key) as reached:
+        passed = [name for name in await asyncio.to_thread(self._passed) if name.casefold() not in mine]
+        text = await asyncio.to_thread(self._joined_text)
+        async with retire_machines.reached(self.ctx, self.home, [*names, *passed], self.environ, key, text) as reached:
             listed = list(filter(lambda each: each.name.casefold() in mine, reached))
             left = list(filter(lambda each: each.name.casefold() not in mine, reached))
             stopping = self.ctx.stopping.is_set
-            found = await retire_machines.finished(listed, **named, readers=readers, stopping=stopping, passed=left)
+            more = {"readers": readers, "stopping": stopping, "passed": left, "seen": self._seen}
+            found = await retire_machines.finished(listed, **named, **more)
         self.left_whole[:] = found.refused
         return found.said
+
+    def _passed(self) -> list[str]:
+        """The machines the plan left that retire.json keeps (retire.PASSED, review 737's M1) and a machines.yml still
+        lists; one listed no more is dropped unread."""
+        kept = retire._kept(self.home, self.plan.controller).get(retire.PASSED)
+        names = [each for each in kept if isinstance(each, str)] if isinstance(kept, list) else []
+        listed = {each.casefold() for each in self._listed_machines()} if names else set()
+        for name in [name for name in names if name.casefold() not in listed]:
+            self._seen(name)
+        return [name for name in names if name.casefold() in listed]
+
+    def _seen(self, name: str) -> None:
+        """name, a machine the plan left, dropped from retire.json's PASSED once read."""
+        kept = retire._kept(self.home, self.plan.controller).get(retire.PASSED)
+        if isinstance(kept, list):
+            left = [each for each in kept if isinstance(each, str) and each.casefold() != name.casefold()]
+            retire._keep(self.home, self.plan.controller, **{retire.PASSED: left})
 
     def _machines_kept(self) -> set[str]:
         """The machines the record's list took (retire.ADOPTED in retire.json), each in any case."""
@@ -601,7 +662,9 @@ async def _retired(
             plan = dataclasses.replace(plan, vms=await made.over.planned())
             made.over.plan = plan
             adopted = await made.over.adopted()
-            plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
+            machines = tuple(each.name for each in adopted if each.on_list)
+            passed = tuple(each.name for each in adopted if not each.on_list)
+            plan = dataclasses.replace(plan, machines=machines, passed=passed)
             made.over.plan = plan
         on = not made.alone and await asyncio.to_thread(_on_machine, home)
         hosted_on = f" {ON_PLAN.format(controller=plan.controller)}" if on else ""

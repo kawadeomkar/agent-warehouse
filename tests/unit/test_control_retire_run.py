@@ -652,7 +652,7 @@ def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
     boxes = {"m": Box("m", [PERSON, product, *reads], data)}
 
     @contextlib.asynccontextmanager
-    async def reached(_ctx, _home, names, _environ, _key):
+    async def reached(_ctx, _home, names, _environ, _key, _joined=""):
         yield [boxes[name] for name in names]
 
     monkeypatch.setattr(retire_machines, "reached", reached)
@@ -767,7 +767,7 @@ def _alone(monkeypatch) -> tuple[World, dict[str, Any], list[tuple[object, ...]]
     keyed: list[object] = []
 
     @contextlib.asynccontextmanager
-    async def reached(_ctx, _home, names, _environ, key):
+    async def reached(_ctx, _home, names, _environ, key, _joined=""):
         keyed.append(key)
         yield [boxes[name] for name in names]
 

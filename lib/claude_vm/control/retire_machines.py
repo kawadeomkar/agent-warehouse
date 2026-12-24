@@ -57,9 +57,22 @@ TAKING: Final = {
     ),
     LEFT: (
         "{name}: its marker says {seen}, no machine of the controller {controller}'s: the take-over changes nothing on"
-        " it."
+        " it, and {retire} after it says where a line of that controller's key still stands on it."
     ),
 }
+JOINED: Final = (
+    "The adopted machines the controller's machines.yml lists and yours does not, adopted at another computer of the"
+    " fleet:"
+)
+UNJOINED: Final = (
+    "error: the controller's machines.yml lists {names}, which yours does not, and this computer cannot reach {them}"
+    " now ({why}): nothing was recorded; list {them} in machines.yml here as the controller's copy does, with {their}"
+    " host key filed here, and run {retire} again"
+)
+JOINED_UNREAD: Final = (
+    "error: the controller's machines.yml the export carries is not read ({why}): nothing was recorded, and {retire}"
+    " run again reads it again"
+)
 NOT_REACHED: Final = (
     "{name} was not reached ({why}): it stays on the retire's list, open to the retired controller until a run finishes"
     " it, and {retire} run again finishes it."
@@ -152,9 +165,9 @@ UNOPENED: Final = "error: the machines machines.yml lists are not read ({why}): 
 class Machine(Protocol):
     """One adopted machine as this computer reaches it, by the person's key at the owner's account, each act as that
     account and, where it asks, its sudo: the key lines listed by a login of its own (J17), its marker read (J5) and
-    compared and written (L20), lines taken out (J17), and the automation account's keys made the
-    person's and its sessions of some keys ended (L20d), where the product's automation account is there (made); else
-    the owner's account's sessions of one key ended (close, card L96)."""
+    compared and written (L20), lines taken out (J17), the automation account's key lines read through that sudo
+    (listed_auto), its keys made the person's and its sessions of some keys ended (L20d), where the product's automation
+    account is there (made); and the owner's account's sessions of some keys ended (close, card L96)."""
 
     @property
     def name(self) -> str: ...
@@ -162,6 +175,8 @@ class Machine(Protocol):
     async def made(self) -> bool: ...
 
     async def listed(self) -> keylines.Listed | keylines.NotReached: ...
+
+    async def listed_auto(self) -> keylines.Listed | keylines.NotReached: ...
 
     async def read(self) -> marker.Read: ...
 
@@ -186,12 +201,13 @@ class Machine(Protocol):
 
 @dataclasses.dataclass(frozen=True)
 class Judged:
-    """One machine before the yes: its name, its way (WAYS: on the retire's list, on it unreached, or left), and what
-    the plan says of it."""
+    """One machine before the yes: its name, its way (WAYS: on the retire's list, on it unreached, or left), what the
+    plan says of it, and why it was not reached, "" where it was."""
 
     name: str
     way: str
     said: str
+    why: str = ""
 
     @property
     def on_list(self) -> bool:
@@ -237,7 +253,7 @@ async def judged(
             way = LISTED
         else:
             way, values = LEFT, {**values, "seen": seen(read)}
-        found.append(Judged(each.name, way, _filled(planned[way], **values)))
+        found.append(Judged(each.name, way, _filled(planned[way], **values), str(values.get("why", ""))))
     return tuple(found)
 
 
@@ -285,22 +301,35 @@ def _at(listed: keylines.Listed, prints: Collection[str]) -> list[str]:
 async def _standing(
     each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
 ) -> tuple[list[str], str]:
-    """Where a line of the retired controller's key (_ours') stands in each's files, read as the owner's account with
-    nothing changed: the file:line of each, or why they were not read."""
+    """Where a line of the retired controller's key (_ours') stands in each's files, read with nothing changed: the
+    file:line of each on the owner's account, then on the automation account where passwd shows it there (review 737's
+    M1); and why those of one were not read, "" where both were."""
     listed = await each.listed()
     if isinstance(listed, keylines.NotReached):
         return [], one_line(listed.why, 300).rstrip(".")
     taking, read, _ = _ours(listed, fleet, controller, key, readers)
-    return _at(listed, taking | set(read.fingerprints)), ""
+    lines = _at(listed, taking | set(read.fingerprints))
+    if not await each.made():
+        return lines, ""
+    auto = await each.listed_auto()
+    if isinstance(auto, keylines.NotReached):
+        return lines, f"{account.ACCOUNT}'s: {one_line(auto.why, 300).rstrip('.')}"
+    taking, read, _ = _ours(auto, fleet, controller, key, readers)
+    return [*lines, *(f"{at} ({account.ACCOUNT})" for at in _at(auto, taking | set(read.fingerprints)))], ""
+
+
+def _stands(name: str, controller: str, standing: tuple[list[str], str], sentence: str = STANDING) -> str:
+    """sentence filled with where a line of the retired controller's key stands on name, then why lines were not read
+    (UNLISTED); "" where neither."""
+    lines, why = standing
+    stands = sentence.format(name=name, controller=controller, lines=", ".join(lines)) if lines else ""
+    return " ".join(filter(None, (stands, UNLISTED.format(name=name, controller=controller, why=why) if why else "")))
 
 
 def _passed(each: Machine, controller: str, standing: tuple[list[str], str]) -> str:
     """What is said after the record of a machine the plan left (its marker another's): where a line of the retired
-    controller's key stands on it, or that its lines were not read; "" where none stands."""
-    lines, why = standing
-    if why:
-        return UNLISTED.format(name=each.name, controller=controller, why=why)
-    return LEFT_STANDING.format(name=each.name, controller=controller, lines=", ".join(lines)) if lines else ""
+    controller's key stands on it, and that lines were not read; "" where none stands."""
+    return _stands(each.name, controller, standing, LEFT_STANDING)
 
 
 def _unremoved(name: str, why: str) -> str:
@@ -404,9 +433,7 @@ async def _one(
         else:
             filled = {"name": name, "seen": seen(read), "fleet": fleet, "controller": controller}
             first, other = _filled(ANOTHER, **filled), True
-        lines, why = await _standing(each, fleet, controller, key, readers)
-        stands = STANDING.format(lines=", ".join(lines)) if lines else ""
-        stands = UNLISTED.format(name=name, controller=controller, why=why) if why else stands
+        stands = _stands(name, controller, await _standing(each, fleet, controller, key, readers))
         return " ".join(filter(None, (first, stands))), False, other
     taken = await _taken(each, fleet, controller, key, readers)
     if isinstance(taken, str):
@@ -462,12 +489,13 @@ async def finished(
     readers: Collection[str] = (),
     stopping: Callable[[], bool] = lambda: False,
     passed: Sequence[Machine] = (),
+    seen: Callable[[str], None] = lambda _: None,
 ) -> Finished:
     """Step 8 for each machine, in turn (_one): done(name) once it is finished, so it leaves the retire's list; the
     read job's lines of controller and readers (the record's retired controllers) taken out with the key's. A machine
     not reached, a marker not written or a line left keeps its place, said; one whose marker another party wrote is
     left whole and named among refused. Then each of passed, the machines the plan left, read alone, a line of the key
-    standing there said (review 729's M1). Refused, machines.RETIRE_STOPPED, once stopping (review 729's L9)."""
+    there said, then seen(name) (review 737's M1). Refused, machines.RETIRE_STOPPED, once stopping (review 729's L9)."""
     import asyncio
 
     from . import machines as vms
@@ -487,6 +515,7 @@ async def finished(
         if stopping():
             raise Refused(vms.RETIRE_STOPPED)
         said.append(_passed(each, controller, await _standing(each, fleet, controller, key, readers)))
+        await asyncio.to_thread(seen, each.name)
     return Finished(tuple(filter(None, said)), tuple(refused))
 
 
@@ -496,6 +525,26 @@ def listed_names(home: Home) -> tuple[str, ...]:
     from ..fleet import machines as listed_machines
 
     return tuple(each.name for each in listed_machines.load(home, vms=()))
+
+
+def _handed(home: Home, text: str) -> Home:
+    """home whose machines.yml reads as text, the export's (bootstrap._wider's way)."""
+    from ..fleet import overrides
+    from ..fleet import paths as fleet_paths
+
+    return dataclasses.replace(home, handed=fleet_paths.Handed(text, "", "", lambda host: overrides.read(home, host)))
+
+
+def joined_names(home: Home, text: str) -> tuple[str, ...]:
+    """The machines text, the imported export's machines.yml (retire.JOINED), lists that home's does not, by name in
+    text's order: none where text is "" (review 729's M2). machines.Refused (fleet/machines.py's) where either is."""
+    from ..fleet import machines as listed_machines
+
+    if not text:
+        return ()
+    own = {each.casefold() for each in listed_names(home)}
+    found = listed_machines.load(_handed(home, text), vms=())
+    return tuple(each.name for each in found if each.name.casefold() not in own)
 
 
 def among(names: Collection[str], listed: Collection[str]) -> tuple[list[str], list[str]]:
@@ -529,6 +578,13 @@ class Reached:
         on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
         try:
             return await keylines.list(self.job, self.target, **on)
+        except keylines.Refused as refused:
+            return keylines.NotReached(one_line(str(refused), 300))
+
+    async def listed_auto(self) -> keylines.Listed | keylines.NotReached:
+        on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
+        try:
+            return await keylines.list(self.job, self.target, person=account.ACCOUNT, **on)
         except keylines.Refused as refused:
             return keylines.NotReached(one_line(str(refused), 300))
 
@@ -577,15 +633,23 @@ class Reached:
         return await account.sessions(self.job, self.target, fingerprints, **on)
 
 
+def _split(home: Home, names: Sequence[str], joined: str) -> tuple[list[str], list[str]]:
+    """names split: those this computer's machines.yml lists, and those only joined (the export's) lists."""
+    theirs = {each.casefold() for each in joined_names(home, joined)}
+    return [one for one in names if one.casefold() not in theirs], [one for one in names if one.casefold() in theirs]
+
+
 @asynccontextmanager
 async def reached(
-    ctx: Context, home: Home, names: Sequence[str], environ: Mapping[str, str], key: Secret | None
+    ctx: Context, home: Home, names: Sequence[str], environ: Mapping[str, str], key: Secret | None, joined: str = ""
 ) -> AsyncGenerator[list[Reached]]:
-    """Each machine of names machines.yml lists, as this computer reaches it at the owner's account by the person's
-    key on a login of its own (init_machines' way: the fleet opened with no Proxmox host), the vault opened by key where
-    given (after the import), else read only where its key is there (a client's); the automation account's keys, the
-    listed vm_ssh_public_keys. retire.Refused, UNOPENED, where they are not read."""
+    """Each machine of names machines.yml lists, or only joined does (the export's: review 729's M2), as this computer
+    reaches it at the owner's account by the person's key on a login of its own (init_machines' way: the fleet opened
+    with no Proxmox host), the vault opened by key where given (after the import), else read only where its key is
+    there (a client's); the automation account's keys, the listed vm_ssh_public_keys. retire.Refused, UNOPENED, where
+    they are not read."""
     import asyncio
+    from functools import partial
 
     from ..engine import configure, init_machines
     from ..engine import fleet as fleets
@@ -602,10 +666,13 @@ async def reached(
         raise Refused(UNOPENED.format(why=one_line(str(error), 300).removeprefix("error: ").rstrip("."))) from None
     with host:
         try:
-            found = await asyncio.to_thread(fleets.requested, host, list(names), change=False, addresses=False)
+            mine, others = _split(home, names, joined)
+            asked = partial(fleets.requested, host, mine, change=False, addresses=False)
+            targets = list((await asyncio.to_thread(asked)).targets) if mine else []
+            targets += fleets.listed(_handed(home, joined), others) if others else ()
             route = await roads.settle(ctx, host, vms=False)
-            at = await route.targets(list(found.targets))
-            keys = [configure.listed_settings(host, each)["vm_ssh_public_keys"].value or () for each in found.targets]
+            at = await route.targets(targets)
+            keys = [configure.listed_settings(host, each)["vm_ssh_public_keys"].value or () for each in targets]
         except (fleets.Refused, roads.Refused, overrides.Refused, paths.Refused, ValueError) as error:
             why = getattr(error, "sentence", "") or str(error)
             raise Refused(UNOPENED.format(why=one_line(why, 300).removeprefix("error: ").rstrip("."))) from None
@@ -621,6 +688,6 @@ async def reached(
                 password,
                 _strings(listed),
             )
-            for target, one, listed in zip(found.targets, at, keys, strict=True)
+            for target, one, listed in zip(targets, at, keys, strict=True)
         ]
         yield made

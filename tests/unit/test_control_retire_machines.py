@@ -110,6 +110,7 @@ class Box:
     refused: account.Outcome | None = None
     strays: list[int] = dataclasses.field(default_factory=list)
     unlisted: bool = False
+    auto_unread: bool = False
     auto_made: bool = False
     on: bool = True
     auto_lands: bool = False
@@ -141,15 +142,12 @@ class Box:
     async def listed(self) -> keylines.Listed | keylines.NotReached:
         if not self.on or self.unlisted:
             return keylines.NotReached("ssh: connect to host: Connection timed out")
-        found = []
-        for number, each in enumerate(self.lines, 1):
-            key = keys.parsed(each)
-            if key is not None:
-                form, fleet, controller = _form(each)
-                own = key.fingerprint == OWN.fingerprint
-                found.append(keylines.KeyLine(WORD, number, key.fingerprint, form, fleet, controller, own))
-        files = (keylines.File(WORD, "read", account=True),)
-        return keylines.Listed(files, tuple(found), keylines.SSHD, (), self.command)
+        return _listing(self.lines, self.command)
+
+    async def listed_auto(self) -> keylines.Listed | keylines.NotReached:
+        if self.auto_unread:
+            return keylines.NotReached("sudo: a password is required")
+        return _listing(self.auto or [])
 
     async def read(self) -> marker.Read:
         if not self.on:
@@ -210,6 +208,17 @@ class Box:
         self.owned -= set(fingerprints)
         self.step("close")
         return account.Ended(ended)
+
+
+def _listing(lines: Sequence[str], command: bool = False) -> keylines.Listed:
+    """lines as keylines-list lists one account's file of them."""
+    found = []
+    for number, each in enumerate(lines, 1):
+        key = keys.parsed(each)
+        if key is not None:
+            own = key.fingerprint == OWN.fingerprint
+            found.append(keylines.KeyLine(WORD, number, key.fingerprint, *_form(each), own))
+    return keylines.Listed((keylines.File(WORD, "read", account=True),), tuple(found), keylines.SSHD, (), command)
 
 
 def _box(name: str, **given) -> Box:
@@ -471,7 +480,7 @@ def _seam(monkeypatch, world: World, boxes: dict[str, Box]) -> None:
         )
 
     @contextlib.asynccontextmanager
-    async def reached(_ctx, _home, names, _environ, _key):
+    async def reached(_ctx, _home, names, _environ, _key, _joined=""):
         yield [boxes[name] for name in names]
 
     monkeypatch.setattr(machines, "listed", lambda _host, _again: tuple(world.vms))
@@ -485,7 +494,8 @@ def _retired(world: World, here: Mixed) -> retire.Ended:
     plan = retire.planned(world.home, lambda: tuple(world.vms))
     if plan.stage == retire.FRESH:
         judged = asyncio.run(here.adopted())
-        plan = dataclasses.replace(plan, machines=tuple(each.name for each in judged if each.on_list))
+        machines, passed = ([each.name for each in judged if each.on_list is on] for on in (True, False))
+        plan = dataclasses.replace(plan, machines=tuple(machines), passed=tuple(passed))
     here.plan = plan
     return asyncio.run(retire.retired(world.home, plan, Ctl(world), Admin(world), here, say=lambda _: None))
 
@@ -690,6 +700,234 @@ def test_a_take_over_s_record_lists_the_machines_and_control_retire_finishes_the
     assert ended.status == EXITS["done"] and records.read(world.home) == _retiring(), ended
     assert marker.parse(boxes["m"].data) == marker.Fields(FLEET, marker.NONE) and not boxes["m"].holding()
     assert boxes["n"].acts == [] and any("was not told it is retired" in line for line in ended.said)
+
+
+# ---------------------------------------------------------------- a joined computer's, and the plan's left ----
+
+
+JOINED_LIST = (
+    "m:\n  address: 192.0.2.10\n  user: dev\nj:\n  address: 192.0.2.12\n  user: dev\n  port: 2222\n"
+    "k:\n  address: 192.0.2.13\n  user: dev\n"
+)
+
+
+def _exported(target: Path, to: object, folder: dict[str, bytes], passphrase: str = "") -> Path:
+    """A controller's export at target as its export job writes it (job/backup.py's archive), sealed to to: its store
+    holding a fleet token, its identity wrapped for to (a hand-back) or behind passphrase's slot (the scheduled export a
+    take-over imports), and folder, the fleet's folder by member name."""
+    from test_control_retire_admin import TOKEN
+
+    from claude_vm.control.job import backup as exporting
+    from claude_vm.control.keys import store
+    from claude_vm.fleet import export
+
+    (target.parent / f"{target.name}.store").mkdir()
+    slots = {store.PASSPHRASE: Secret(passphrase)} if passphrase else {}
+    kept = store.Store.create(target.parent / f"{target.name}.store", slots)
+    kept.put("token@pve", Secret(TOKEN))
+    public = str(to.to_public())  # type: ignore[attr-defined]
+    wrap = None if passphrase else kept.wrapped(public)
+    plain = exporting.archive(export.packed(b"s"), kept.exported(), {}, 0.0, {}, wrap, folder)
+    target.write_bytes(exporting.sealed(plain, (public,)))
+    return target
+
+
+class Joining(Mixed):
+    """Mixed whose import is the real one (client/handback.py) of export, a hand-back or, by passphrase, a take-over's
+    export."""
+
+    def __init__(self, world: World, boxes: dict[str, Box], export: Path, passphrase: str = "") -> None:
+        super().__init__(world, boxes)
+        self.export, self.passphrase = export, passphrase
+
+    async def imported(self, export: Path) -> retire.Imported:
+        from claude_vm.control.client import handback
+
+        given = {"passphrase": Secret(self.passphrase)} if self.passphrase else {}
+        return handback.imported(self.world.home, CONTROLLER, self.export, os.environ, **given)
+
+
+def _joined(tmp_path: Path, monkeypatch, **j: object) -> tuple[World, dict[str, Box], object]:
+    """A computer joined to the fleet whose machines.yml lists m alone, where the controller's lists m, j (adopted at
+    another computer, its marker naming the controller) and k (another fleet's marker, the retired key's line on the
+    owner's account); its key to the controller's saves."""
+    from test_control_retire_admin import _saves_key
+
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    boxes = _boxes(_box("m"), _box("j", **j), _box("k", data=_marked("k", CONTROLLER, OTHER)))
+    _seam(monkeypatch, world, boxes)
+    monkeypatch.setattr(retire_machines, "listed_names", lambda _home: ("m",))
+    return world, boxes, _saves_key(world.home)
+
+
+def test_a_joined_computer_s_retire_refuses_a_machine_only_the_export_lists_it_cannot_reach_then_finishes_it(
+    tmp_path, aw_home, engine_guard, monkeypatch
+) -> None:
+    """Review 729's M2, through a real hand-back carrying the controller's machines.yml: j, which only it lists, not
+    reached, refuses the retire before the record, nothing changed on any machine; reached, it is judged after the
+    import, said, put on the one record beside m and finished as m is, and k, left by its marker, is read after the
+    record and the retired key's line standing there said."""
+    from claude_vm.fleet import machines as listed_machines
+
+    aw_home.mkdir()
+    world, boxes, key = _joined(tmp_path, monkeypatch, on=False)
+    folder = {records.FILE: records.path(world.home).read_bytes(), listed_machines.FILE: JOINED_LIST.encode()}
+    export = _exported(tmp_path / "handed.age", key, folder)
+    first = _retired(world, Joining(world, boxes, export))
+    assert first.status == EXITS["failed"] and records.read(world.home) == _controlled(), first.said
+    assert first.said[-1].startswith("error: the controller's machines.yml lists j, which yours does not"), first.said
+    assert "cannot reach it now (j: ssh: connect to host" in first.said[-1], first.said[-1]
+    assert all(box.acts == [] for box in boxes.values()), [box.acts for box in boxes.values()]
+    boxes["j"].on = True
+    again = _retired(world, Joining(world, boxes, export))
+    out = "\n".join(again.said)
+    assert again.status == EXITS["done"] and records.read(world.home) == _retiring(), out
+    assert retire_machines.JOINED in out and "j: its marker names the controller" in out, out
+    assert "k: its marker says fleet" in out and "with 2 VM(s) and 2 adopted machine(s)" in out, out
+    assert "j: taken back from the controller" in out and not boxes["j"].holding(), out
+    assert marker.parse(boxes["j"].data) == marker.Fields(FLEET, marker.NONE)
+    assert "k: the retire changed nothing on it" in out and "stands on it at .ssh/authorized_keys:2" in out, out
+    assert boxes["k"].acts == [] and boxes["m"].acts.count("swap") == 1
+
+
+def test_a_joined_computer_s_take_over_lists_a_machine_only_the_export_lists_and_control_retire_finishes_it(
+    tmp_path, aw_home, engine_guard, monkeypatch
+) -> None:
+    """Through a real scheduled export opened by the passphrase: the take-over judges j, which only the export's
+    machines.yml lists, lists it on its record beside m, names both as machines control --retire takes back, never VMs
+    to key; control --retire past the record finishes j and reads k, the plan's left, after the take-over (review
+    737's P1)."""
+    from test_control_take_over import GIVEN, PASSPHRASE, Dead, Taking, _scrypt
+
+    from claude_vm.fleet import machines as listed_machines
+
+    aw_home.mkdir()
+    _scrypt(monkeypatch)
+    world, boxes, key = _joined(tmp_path, monkeypatch)
+    folder = {records.FILE: records.path(world.home).read_bytes(), listed_machines.FILE: JOINED_LIST.encode()}
+    here = Joining(world, boxes, _exported(tmp_path / "last.age", key, folder, PASSPHRASE), PASSPHRASE)
+
+    class Adopting(Taking):
+        async def taken_in(self, export: Path, passphrase: Secret, again: object) -> retire.Imported:
+            return await here.imported(export)
+
+        async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]:
+            return await here.adopted(taking)
+
+        async def joined(self, taking: bool = False) -> retire.Joined:
+            return await here.joined(taking)
+
+    taking = Adopting(world)
+    made = take_over.Made(Admin(world), taking, taking.rekeyed, lambda: None)  # type: ignore[arg-type]
+    said: list[str] = []
+    plan = take_over.planned(world.home)
+    status = asyncio.run(take_over.taken(world.home, plan, made, GIVEN, PERSON, say=said.append))
+    out = "\n".join(said)
+    assert status == EXITS["done"] and records.read(world.home) == _retiring("a", "b", "m", "j"), out
+    assert "j: its marker names the controller" in out and "it goes on the record's list as it is" in out, out
+    assert "rekey a b" in world.calls and boxes["j"].acts == [] and "adopted machines m, j on its list" in out, out
+    again = take_over.again_planned(world.home, take_over.planned(world.home))
+    assert again[0].endswith("key on a, b goes on.") and again[1].startswith("The adopted machines m, j stay"), again
+    plan = retire.planned(world.home, lambda: ())
+    here.plan = plan
+    ended = asyncio.run(retire.retired(world.home, plan, Dead(world), Admin(world), here, say=lambda _: None))
+    assert ended.status == EXITS["done"] and records.read(world.home) == _retiring(), ended.said
+    assert marker.parse(boxes["j"].data) == marker.Fields(FLEET, marker.NONE) and not boxes["j"].holding()
+    assert any(line.startswith("k: the retire changed nothing on it") for line in ended.said), ended.said
+
+
+def test_a_machine_only_the_export_lists_is_reached_at_the_export_s_entry(tmp_path, monkeypatch) -> None:
+    """retire_machines.reached takes a machine only joined (the export's machines.yml) lists from that entry, its
+    address, user and port, and this computer's own through requested from machines.yml, in names' order."""
+    from claude_vm.engine import configure, init_machines, routes
+    from claude_vm.engine import fleet as fleets
+
+    home = _home(tmp_path, _controlled())
+    (paths.fleet_dir(home) / "machines.yml").write_text("m:\n  address: 192.0.2.10\n  user: dev\n")
+
+    class Host(contextlib.nullcontext):
+        environ: dict[str, str] = {}
+
+    @dataclasses.dataclass(frozen=True)
+    class At:
+        name: str
+        address: str
+        port: int
+        alone: bool = False
+
+    class Route:
+        async def targets(self, given):
+            return tuple(At(each.name, f"{each.user}@{each.address}", each.port) for each in given)
+
+    async def settle(*_: object, **__: object) -> Route:
+        return Route()
+
+    monkeypatch.setattr(fleets, "open_machines", lambda *_, **__: Host())
+    monkeypatch.setattr(fleets, "requested", lambda _, names, **__: SimpleNamespace(targets=fleets.listed(home, names)))
+    monkeypatch.setattr(routes, "settle", settle)
+    keyed = {"vm_ssh_public_keys": SimpleNamespace(value=[PERSON])}
+    monkeypatch.setattr(configure, "listed_settings", lambda *_: keyed)
+    monkeypatch.setattr(init_machines, "password_of", lambda *_: None)
+
+    async def found() -> list[tuple[str, str, int, tuple[str, ...]]]:
+        ctx = SimpleNamespace(job=None)
+        reaching = retire_machines.reached(ctx, home, ["m", "j"], {}, None, JOINED_LIST)  # type: ignore[arg-type]
+        async with reaching as reached:
+            return [(each.name, each.target.address, each.target.port, each.keys) for each in reached]
+
+    assert asyncio.run(found()) == [("m", "dev@192.0.2.10", 22, (PERSON,)), ("j", "dev@192.0.2.12", 2222, (PERSON,))]
+
+
+def test_the_machines_the_plan_left_are_read_in_whichever_run_s_step_8_on_both_accounts(tmp_path, monkeypatch) -> None:
+    """Review 737's M1: the machines the plan left are kept in retire.json beside the record's machines and read in the
+    step 8 of the run that reaches it, here the run again after a stop between the record and step 8 (P2), with no VM
+    and no machine on the record's list: a line of the retired key on the owner's account and on aw-auto, where passwd
+    shows it (P4), said; aw-auto's lines unread, said; nothing changed on any."""
+    world = World(_home(tmp_path, _controlled()), vms={}, sshkeys={})
+    _client(world.home)
+    boxes = _boxes(
+        _box("other", data=_marked("other", CONTROLLER, OTHER)),
+        _box("auto", lines=[PERSON], data=_marked("auto", CONTROLLER, OTHER), auto=[PERSON, PRODUCT]),
+        _box("hidden", lines=[PERSON], data=None, auto=[PRODUCT], auto_unread=True),
+    )
+    _seam(monkeypatch, world, boxes)
+    written = retire._recorded
+
+    def killed(home, plan) -> records.FleetRecord:
+        written(home, plan)
+        raise Killed("record")
+
+    monkeypatch.setattr(retire, "_recorded", killed)
+    with pytest.raises(Killed):
+        _retired(world, Mixed(world, boxes))
+    kept = retire._kept(world.home, CONTROLLER)
+    assert kept[retire.PASSED] == ["other", "auto", "hidden"] and records.read(world.home) == _retiring(), kept
+    monkeypatch.setattr(retire, "_recorded", written)
+    ended = _retired(world, Mixed(world, boxes))
+    said = {line.split(":")[0]: line for line in ended.said}
+    assert ended.status == EXITS["done"], ended.said
+    assert said["other"].startswith("other: the retire changed nothing"), said
+    assert said["other"].endswith("at .ssh/authorized_keys:2: take it out by hand."), said["other"]
+    assert f"stands on it at .ssh/authorized_keys:2 ({account.ACCOUNT}): take it out" in said["auto"], said["auto"]
+    unread = f"hidden: its key lines were not read ({account.ACCOUNT}'s: sudo: a password is required)"
+    assert said["hidden"].startswith(unread) and all(box.acts == [] for box in boxes.values()), said
+
+
+def test_a_machine_the_plan_left_is_read_once_and_dropped_from_retire_json(tmp_path, monkeypatch) -> None:
+    """A run whose step 8 read other, the plan's left, drops it from retire.json, so the run again that finishes n, off
+    at the first, says nothing of other again (review 737's M1: dropping each once read)."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    boxes = _boxes(_box("n", on=False), _box("other", data=_marked("other", CONTROLLER, OTHER)))
+    _seam(monkeypatch, world, boxes)
+    first = _retired(world, Mixed(world, boxes))
+    assert first.status == EXITS["failed"] and retire._kept(world.home, CONTROLLER)[retire.PASSED] == [], first.said
+    assert any(line.startswith("other: the retire changed nothing") for line in first.said), first.said
+    boxes["n"].on = True
+    again = _retired(world, Mixed(world, boxes))
+    assert again.status == EXITS["done"] and records.read(world.home) == _retiring(), again.said
+    assert not any(line.startswith("other") for line in again.said), again.said
 
 
 # ---------------------------------------------------------------- through the helper ----
