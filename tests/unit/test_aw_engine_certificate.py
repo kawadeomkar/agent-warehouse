@@ -528,7 +528,7 @@ def test_a_fingerprint_given_that_is_not_the_one_root_ssh_reads_keeps_nothing(ho
     ca, node = trust.pem_fingerprint(pki["ca"]), trust.pem_fingerprint(pki["node"])
     assert refused.said == (
         f"--certificate {wrong} is not its CA, read over root SSH (SHA-256 {ca}), nor what https://127.0.0.1:{port}"
-        f" presents (SHA-256 {node}), which verifies against it: nothing was kept, and nothing sent with the token"
+        f" presents (SHA-256 {node}): nothing was kept, and nothing sent with the token"
     )
     ca_anchor = hosts.Anchor(pki["ca"], "ca", "")
     assert _kept(_worked(_host(port), ca.lower(), _read(pki["ca"], pki["node"]))).anchor == ca_anchor
@@ -548,8 +548,7 @@ def test_a_fingerprint_given_where_the_kept_anchor_verifies_is_compared_with_the
     refused = _refused(_worked(as_ca, wrong, read))
     assert refused.said == (
         f"--certificate {wrong} is not its CA, the anchor kept in {path} (SHA-256 {ca}), nor what https://127.0.0.1:"
-        f"{port} presents (SHA-256 {node}), which verifies against it: nothing was changed, and nothing sent with the"
-        " token"
+        f"{port} presents (SHA-256 {node}): nothing was changed, and nothing sent with the token"
     )
     kept = _kept(_worked(as_ca, ca.lower(), read))
     assert kept.changed is False and kept.anchor == hosts.Anchor(pki["ca"], "ca", "")
@@ -636,16 +635,38 @@ def test_a_certificate_that_changed_is_never_put_in_place_unasked(home, serve, t
     assert f"(SHA-256 {old}), and the certificate it presents is SHA-256 {presented}" in refused.said
 
 
-def test_a_certificate_that_changed_is_put_in_place_for_its_fingerprint_given(home, serve, tmp_path) -> None:
+def test_a_certificate_that_changed_is_put_in_place_for_its_fingerprint_given(
+    home, serve, tmp_path, monkeypatch
+) -> None:
     first, second = proxmox_pki(tmp_path / "first", key_usage=True), proxmox_pki(tmp_path / "second", key_usage=True)
     port = serve(second)
     old, new = trust.pem_fingerprint(first["ca"]), trust.pem_fingerprint(second["ca"])
-    kept = _kept(_worked(_host(port, anchor=first["ca"], trust_kind="ca"), new, _read(second["ca"], second["node"])))
+    node = trust.pem_fingerprint(second["node"])
+    as_first = _host(port, anchor=first["ca"], trust_kind="ca")
+    kept = _kept(_worked(as_first, new, _read(second["ca"], second["node"])))
+    assert kept.anchor == hosts.Anchor(second["ca"], "ca", "") and kept.changed
+    replaced = (
+        f"Proxmox's certificate no longer verified against fleet/hosts/lab/proxmox-trust.pem (SHA-256 {old}), and its"
+        f" CA, read over root SSH (SHA-256 {new}) was kept in its place"
+    )
+    assert kept.said == f"{replaced}: every run checks it"
+    # The node's own fingerprint puts the new CA in place too, unasked, and the line says so (review 732, L1).
+    kept = _kept(_worked(as_first, node, _read(second["ca"], second["node"])))
     assert kept.anchor == hosts.Anchor(second["ca"], "ca", "") and kept.changed
     assert kept.said == (
-        f"Proxmox's certificate no longer verified against fleet/hosts/lab/proxmox-trust.pem (SHA-256 {old}), and its"
-        f" CA, read over root SSH (SHA-256 {new}) was kept in its place: every run checks it"
+        f"{replaced}, since --certificate is what https://127.0.0.1:{port} presents (SHA-256 {node}), which verifies"
+        " against it: every run checks it"
     )
+    # A second read that checks nothing never stands for the handshake that verified (review 732, L2): what it shows,
+    # first's node, is refused, since what verifies against the CA in one handshake is second's.
+    stranger = trust.pem_fingerprint(first["node"])
+
+    async def shown(url: str) -> dict:
+        return {"pem": first["node"], "fingerprint": stranger, "why": ""}
+
+    monkeypatch.setattr(certificate, "_shown", shown)
+    refused = _refused(_worked(_host(port), stranger, _read(second["ca"], second["node"])))
+    assert refused.said.startswith(f"--certificate {stranger} is not its CA, read over root SSH (SHA-256 {new})")
 
 
 def test_a_certificate_that_changed_is_put_in_place_on_a_yes_that_showed_both_fingerprints(
@@ -777,8 +798,10 @@ def test_nothing_in_engine_builds_a_tls_context_but_through_pin() -> None:
     from_pin = {
         node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute) and ast.unparse(node.value) == "pin"
     }
-    # kept makes every connection; Pin is the type of the one a Kept carries (review 20, E3.md 6), never made here.
-    assert from_pin == {"kept", "Pin"}
+    # kept makes every connection; Pin is the type of the one a Kept carries (review 20, E3.md 6), never made here; and
+    # transport is the one way a Pin's connection is made, through which _node_given holds a fingerprint to the CA in
+    # the handshake that verifies it, with no credential (card L94, review 732 L2).
+    assert from_pin == {"kept", "Pin", "transport"}
     assert not [node for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "pin.Pin"]
 
 

@@ -376,7 +376,9 @@ nothing, a refusal marked `impostor`. Where root SSH does not answer, is not tri
 the host vouches for what the address presents: its fingerprint is shown, and it is kept, as the node's own, only on the
 person's yes or where it is `--certificate`'s; with nobody there (`ask` None) and none given, a refusal that names
 `--certificate`. An anchor that no longer verifies is put in place of the one kept only on a yes that shows both
-fingerprints, or where the new one was given. No sentence says to check less. What is kept is made through
+fingerprints, or where the new one was given, or, for a new CA, where the node's own fingerprint was given, unasked
+and said so. The node's fingerprint is held in the one handshake that verifies it against the CA (`_node_given`: a GET
+with no credential through `pin.kept` of the CA held to that fingerprint), never read apart from it. No sentence says to check less. What is kept is made through
 `pve/pin.py`'s `kept` once before it is returned, the one way a context is made here; the probes' contexts are
 `trust.py`'s, and its probe that checks no name (`check_hostname=False`), which carries no credential, is handed only an
 anchor held to a fingerprint, the certificate the address presents, or, inside `proxmox_trust_presented`, the host's CA
@@ -523,7 +525,9 @@ the fix after a colon; it exits 1 exactly where it said a `!!` line, and `aw ini
 the same lock, takes no value but `--host` (it refuses `--set` too), and writes nothing. The host is opened as every
 workflow opens it (`fleet/opened.py`'s `connect`, lenient as `settings` and `vault` are, from the fleet's files alone,
 but a further host's (below): never a `--set` value of the run, which a plain `init`'s checks say first in a `note`
-line, read by none and written by none, with the line that writes one), through the anchor `init` kept, so no check runs before
+line, read by none and written by none, naming those `init`'s own steps before them took (`TAKEN_BEFORE`: the
+certificate's `tls_ca_file`, the access script's node, pool and audit scope), with the line that writes one, its
+`--host` where the fleet has several), through the anchor `init` kept, so no check runs before
 the certificate is settled. In this order: the API answers, is Proxmox VE 9 or later and takes the token; the pool is
 there and its mark names this fleet with `controller=none` (`fleet/mark.py`'s sentence for any other); the node, settled
 where the host's own `settings.yml` sets none (the one node online, else the node root SSH's `hostname -s` names); the
