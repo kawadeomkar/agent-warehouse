@@ -218,6 +218,8 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
     )
     owed = _home(tmp_path / "owed", dataclasses.replace(_controlled(), handing_over=over))
     assert retire.planned(owed, listed).stage == retire.FRESH, "card L99a: machines owed to it shut no retire"
+    written = retire._recorded(owed, retire.planned(owed, listed))
+    assert written.handing_over is None and written.retiring == records.Retiring(CONTROLLER, ("alpha", "beta"))
     assert retire.planned(_home(tmp_path / "listed", _retiring("beta")), listed).stage == retire.LISTED
     closing = _home(tmp_path / "closing", _retiring())
     _client(closing)
@@ -228,10 +230,12 @@ def test_a_fresh_retire_whose_fleet_files_leave_vm_ssh_public_keys_at_its_defaul
     tmp_path,
 ) -> None:
     """Review 697's M1 (its probe P5): the setting's default is this computer's ~/.ssh/id_ed25519.pub, which the key
-    job at the controller cannot read, so where the fleet's settings.yml (the one file that may set it) sets no
+    job at the controller cannot read, so where neither the fleet's settings.yml nor the controller's settings set
     vm_ssh_public_keys a fresh retire is refused, exit 1, before the VMs are listed, naming the line that lists the
     person's keys, even with that file here; so is one that lists none, or the fleet key alone under a person's
-    comment; a fleet settings.yml it cannot read is refused in the reader's words; set, it plans."""
+    comment; a fleet settings.yml it cannot read is refused in the reader's words; set, it plans. L43's sitting: a fleet
+    of machines alone (no host's folder) has no VM to key and plans; the controller's own value, set at its approval as
+    the refusal says, plans; one not read is refused naming the take-over."""
     user = tmp_path / "user"
     (user / ".ssh").mkdir(parents=True)
     (user / ".ssh" / "id_ed25519.pub").write_text(_line(9, "me@desk") + "\n")
@@ -249,8 +253,18 @@ def test_a_fresh_retire_whose_fleet_files_leave_vm_ssh_public_keys_at_its_defaul
         return stopped.value.sentence
 
     home = _home(tmp_path / "home", _controlled(), keys=False)
+    assert retire.planned(home, listed, environ=environ).vms == ("alpha",) and asked == ["listed"]
+    asked.clear()
+    (paths.fleet_dir(home) / "hosts" / "pve").mkdir(parents=True)
     line = Line("settings", {"name": "vm_ssh_public_keys", "value": PLACEHOLDER}, host_flag="")
     assert refused(home) == printer.said(retire.KEYLESS, {"line": line})
+    theirs = {"vm_ssh_public_keys": [_line(9, "me@desk")]}
+    assert retire.planned(home, listed, environ=environ, held=lambda _: theirs).vms == ("alpha",)
+    asked.clear()
+    with pytest.raises(retire.Refused) as stopped:
+        retire.planned(home, listed, environ=environ, held=lambda _: "ssh: connect to host ctl: No route to host")
+    assert "(ssh: connect to host ctl: No route to host)" in stopped.value.sentence and asked == []
+    assert "--take-over" in stopped.value.sentence and "control sync" in stopped.value.sentence, stopped.value.sentence
     settings = paths.fleet_dir(home) / "settings.yml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text("vm_ssh_public_keys: [\n")

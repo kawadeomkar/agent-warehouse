@@ -195,7 +195,10 @@ An account named `aw-auto` the product did not make is refused by name, and left
 
 It spares this computer your password, never you. Where a controller that holds its keys is lost, the account is taken
 over through your own account `user` and its sudo, your password asked where sudo asks for one; where `user` has no
-sudo, only the machine's console is left. Keep `user` an account with sudo.
+sudo, only the machine's console is left. Keep `user` an account with sudo. The way back from a dead controller is to
+take the fleet over from the last export `aw control sync` collected, with `aw init --import <export> --take-over`,
+then to retire it with `aw control --retire`, which takes its key out of each machine
+([Leaving a control VM](control-vm.md#leaving-a-control-vm)).
 
 ## The marker
 

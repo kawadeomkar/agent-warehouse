@@ -125,12 +125,13 @@ def _parties(monkeypatch, world: World, over: Over, typed: list[str]) -> list[st
 
 
 def test_a_retire_says_its_plan_has_the_fleet_s_id_typed_and_runs_from_a_client_then_from_a_record_at_none(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capfd
 ) -> None:
     """At a client the record names the controller: the plan names the VMs each host's administrator lists, what is
     lost and deleted, and the approval; an answer that is not the fleet's ID declines, exit 1, nothing asked of any
     machine. Typed, the retire runs; b not reached at step 8 ends it at 2, past its record. At the record at none
-    (LISTED) it says what is left, asks again, and finishes: exit 0, the client folder gone."""
+    (LISTED) it says what is left, asks again, and finishes: exit 0, the client folder gone. L43's sitting: the plan and
+    the report that ends a failed run are printed at the terminal, not in the run's log alone."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     over = Planned(world)
@@ -144,9 +145,12 @@ def test_a_retire_says_its_plan_has_the_fleet_s_id_typed_and_runs_from_a_client_
     _ended()
     for part in ("a, b", "approvals_cli", "Lost:", "Deleted:", FLEET, CONTROLLER):
         assert part in said[0], part
+    assert said[0] in capfd.readouterr().out
     over.unreached = {"b"}
     left = remote.client(world.home, found, VERBS["control"], None, {"retire": True}, environ=dict(os.environ))
     assert left == EXITS["failed"] and records.read(world.home) == _retiring("b"), said
+    printed = capfd.readouterr()
+    assert said[-1] in printed.out + printed.err, (said[-1], printed)
     assert world.calls[1:3] == ["planned", "export"] and "tokens" not in world.calls
     _ended()
     over.unreached = set()
@@ -156,6 +160,32 @@ def test_a_retire_says_its_plan_has_the_fleet_s_id_typed_and_runs_from_a_client_
     assert done == EXITS["done"] and world.calls[-1] == "standalone" and not state.folder(world.home).exists()
     assert retire_run.PLAN_LISTED.format(controller=CONTROLLER, fleet=FLEET, vms="b") in out, out
     assert asked == [retire_run.ASKED.format(fleet=FLEET, controller=CONTROLLER)] * 3
+
+
+def test_the_controller_s_own_keys_are_read_for_the_retire_or_why_not_said(tmp_path, monkeypatch) -> None:
+    """L43's sitting: where the fleet's settings.yml lists no key of the person's, the retire reads the controller's own
+    settings as aw settings reads them at its client; no client folder here, or a controller that does not answer, is
+    why, said."""
+    from claude_vm.control.client import settings
+
+    home = _home(tmp_path, _controlled())
+    environ = dict(os.environ)
+    assert "holds no client folder" in str(retire_run._their_settings(home, environ, CONTROLLER))
+    _client(home)
+
+    def answered(_controller, _dir, command, _connect, _err, given) -> object:
+        assert command.values == {"name": "vm_ssh_public_keys"} and given == {}, (command, given)
+        return {"settings": {"vm_ssh_public_keys": [PERSON]}}
+
+    def lost(_controller, _dir, _command, _connect, err, _given) -> object:
+        print("error: the controller could not be reached (No route to host).", file=err)
+        return EXITS["failed"]
+
+    monkeypatch.setattr(settings, "_answered", answered)
+    assert retire_run._their_settings(home, environ, CONTROLLER) == {"vm_ssh_public_keys": [PERSON]}
+    monkeypatch.setattr(settings, "_answered", lost)
+    why = retire_run._their_settings(home, environ, CONTROLLER)
+    assert why == "the controller could not be reached (No route to host)", why
 
 
 def test_the_command_refuses_before_its_run_and_without_a_terminal(tmp_path, monkeypatch, capfd) -> None:

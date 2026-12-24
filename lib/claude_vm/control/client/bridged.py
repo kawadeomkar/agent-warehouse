@@ -14,7 +14,7 @@ from claude_vm.control import names, retire
 from claude_vm.control.client import hold, saves, state, transport
 from claude_vm.control.service import retiring
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS
+from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 from claude_vm.secret import Secret
 from claude_vm.text import one_line
 
@@ -30,12 +30,18 @@ UNROOTED: Final = (
 TOLD: Final = "The controller {controller} was told it is retired: it starts no job again, and its hold stands."
 UNREACHED: Final = (
     "error: the controller {controller} could not be reached ({why}): nothing of the record or the pool's mark was"
-    " changed; {retire} run again asks it again"
+    " changed; {retire} run again asks it again, and where the controller is dead, {take_over} with the last export"
+    " {sync} collected takes the fleet back instead"
 )
 UNHANDED: Final = (
     "error: the controller {controller} did not hand its store back ({why}): nothing of the record or the pool's mark"
-    " was changed; {retire} run again asks it again"
+    " was changed; {retire} run again asks it again, and where the controller is dead, {take_over} with the last"
+    " export {sync} collected takes the fleet back instead"
 )
+DEAD: Final = {
+    "take_over": Line("init", {"import_": PLACEHOLDER, "take_over": True}, host_flag=""),
+    "sync": Line("control", {"word": "sync"}, host_flag=""),
+}
 UNSAID_HANDBACK: Final = "its hand-back job {job} ended {state}: {why}"
 NO_HANDBACK: Final = "its hand-back job {job} ended with no hand-back of it waiting"
 UNKEYED: Final = (
@@ -234,7 +240,7 @@ class Bridged:
 
     def _said(self, words: str, why: object, status: int = EXITS["failed"], **more: object) -> retire.Refused:
         said = one_line(str(why), 400).removeprefix("error: ").rstrip(".")
-        named = {"controller": self.controller.controller, "retire": retire.RETIRE, "why": said, **more}
+        named = {"controller": self.controller.controller, "retire": retire.RETIRE, "why": said, **DEAD, **more}
         return retire.Refused(printer.said(words, named), status)
 
     def _sessioned[T](self, act: Callable[[transport.Session], T]) -> T:
