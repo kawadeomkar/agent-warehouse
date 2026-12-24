@@ -14,10 +14,11 @@
 # the release an update refused, its own install's file written, and changing nothing run again; over the same SSH,
 # after the tailnet's step from the computer's own node over a tailnet stood in, the hand-over's store, tailnet,
 # computer, name, passkeys and approvers (a computer's and a phone's, through the page's guard and WebAuthn), saves, the
-# import of a fleet made and exported against a fake Proxmox in the container, the service's own status read run on
-# that fleet under its unit as installed, and the last step, each stopped or refused and run again, the LAN's SSH
-# closed after it and the tailnet's open; aw control itself run whole at a pseudo-terminal on that fleet, against the
-# control VM as a new one but for its release (step 4 finds 0.0.3-scenario running and changes nothing), the
+# import of a fleet made and exported against a fake Proxmox in the container, the service's own status read run on that
+# fleet under its unit as installed, a VM deployed there as a computer's device asks it through the bridge, made at the
+# fake and reached by the fleet key, then destroyed, and the last step, each stopped or refused and run again, the LAN's
+# SSH closed after it and the tailnet's open; aw control itself run whole at a pseudo-terminal on that fleet, against
+# the control VM as a new one but for its release (step 4 finds 0.0.3-scenario running and changes nothing), the
 # computer's fleet record and the pool's mark naming the controller after it; and a rebuild.
 - name: Verify the control VM
   hosts: localhost

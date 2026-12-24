@@ -796,9 +796,9 @@ def test_the_row_and_its_calls() -> None:
     )
     making = {"address", "gateway", "nameserver", "name", "no_tpm", "replan", "export", "on"}
     hidden = {option.field: option.until for option in check.options_of(row) if option.until is not None}
-    assert hidden == {"retire": "L25", "on": "L20i"}, "review 628's M2: --on is out of help until its run in containers"
+    assert hidden == {}, "review 628's M2: --on is in help once its run in containers passes (L20i), --retire (L25c)"
     assert {option.field for option in check.options_of(row) if option.until is None} == {
-        *(making - {"on"}),
+        *making,
         "add_device",
         "approve",
         "join",
@@ -807,6 +807,9 @@ def test_the_row_and_its_calls() -> None:
         "replace",
         "approval",
         "rebuild",
+        "retire",
+        "give_up",
+        "lift",
     }
     assert set(later.MAKING) == making
     functions = {
@@ -862,7 +865,6 @@ def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_
     for values, said in (
         ({"address": "192.0.2.20/24", "gateway": "192.0.2.1"}, later.MADE.format(controller="c")),
         ({"no_tpm": True, "word": "unlock"}, later.MADE.format(controller="c")),
-        ({"retire": True}, later.RETIRING),
     ):
         status = later.asked(controller, Path("/nonexistent"), values, connect=connect, opened=connect, read=connect)
         assert (status, capsys.readouterr().err.strip(), asked) == (1, said, [])
@@ -896,11 +898,14 @@ def test_any_verb_at_a_client_first_removes_a_bootstrap_key_a_hand_over_left_and
     assert err[0].startswith(f"error: the bootstrap key a hand-over left in {folder} could not be removed (")
 
 
-def test_with_no_terminal_control_asks_nothing_and_retire_is_not_built(capsys) -> None:
+def test_with_no_terminal_control_asks_nothing_and_retire_goes_to_its_run(capsys, monkeypatch) -> None:
+    from claude_vm.control import retire_run
+
     status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1")
     assert (status, capsys.readouterr().err.strip()) == (1, control.NO_TERMINAL)
-    status = control.control(None, retire=True)
-    assert (status, capsys.readouterr().err.strip()) == (1, control.UNBUILT)
+    routed: list[object] = []
+    monkeypatch.setattr(retire_run, "control", lambda run, home, values, environ: routed.append(values) or 7)
+    assert control.control(None, retire=True) == 7 and routed == [{"retire": True}]
 
 
 def _released(root: Path) -> Path:
@@ -1497,7 +1502,7 @@ class _Adopted:
             self.lines.append(f"{self.key.type} {self.key.data} agent-warehouse")  # type: ignore[attr-defined]
         return keylines.Added(".ssh/authorized_keys", state, keylines.SSHD)
 
-    async def undo(self) -> str:
+    async def undo(self, added: object) -> str:
         from claude_vm.control import adopted
 
         self.lines = [each for each in self.lines if each not in self.keyed()]
@@ -1554,7 +1559,7 @@ def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
         machine = by_identity[str(params[prove.MACHINE])]
         asked.append((kind, machine.name))
         if kind == names.SCAN_MACHINE:
-            return ({"kind": prove.SCANNED, prove.KEYS: [MACHINE_HOST]},)
+            return ({"kind": prove.SCANNED, "data": {prove.KEYS: [MACHINE_HOST]}},)
         if machine.stops:
             runs[-1].stopping.set()  # type: ignore[attr-defined]
         return "Permission denied (publickey)." if machine.shut or not machine.keyed() else ()
@@ -1823,6 +1828,56 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
     assert found is not None and found.handing_over == over
 
 
+def test_a_joined_computer_sends_machines_yml_only_where_it_changed_since_the_controller_took_it(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L44d: a computer joined to the controller keeps no bootstrap record, so the digest of what the controller
+    took last is kept in LISTING (taken), through a held or a lost send, and machines.yml sent only where it
+    differs."""
+    from claude_vm.control.client import transport
+
+    home, named = _home(tmp_path), record.new_id()
+    listing = paths.fleet_dir(home) / fleet_machines.FILE
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    whole = "pi:\n  address: 192.0.2.40\n  user: me\nnas:\n  address: 192.0.2.60\n  user: me\n  port: 2222\n"
+    listing.write_text(whole + "  repos: [a, b]\n  automation: true\n")
+    folder = client_state.folder(home)
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(client_state, "read", lambda at, controller: controller)
+    sent: list[str] = []
+
+    class Session:
+        def call(self, method: str, params: dict[str, object]) -> object:
+            sent.append(str(params["text"]))
+            return {"digest": hashlib.sha256(str(params["text"]).encode()).hexdigest(), "listed": True}
+
+        def end(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    class Lost(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            raise transport.Lost("the controller did not answer")
+
+    environ = {"HOME": str(tmp_path)}
+    assert control.recorded(folder) is None
+    assert control._relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
+    assert control._relisted(home, named, environ, connect=lambda *_: Lost()) == "" and len(sent) == 1
+    file = listing.read_text()
+    assert sent == [file] and json.loads((folder / control.LISTING).read_text())["sent"] == file
+    digest = hashlib.sha256(file.encode()).hexdigest()
+    assert json.loads((folder / control.LISTING).read_text())[control.LISTING_TAKEN] == digest
+    listing.write_text(file + "box:\n  address: 192.0.2.70\n  user: me\n")
+    with pytest.raises(control.Refused, match="did not answer"):
+        control._relisted(home, named, environ, connect=lambda *_: Lost())
+    assert json.loads((folder / control.LISTING).read_text())[control.LISTING_TAKEN] == digest
+    assert control._relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
+    assert sent == [file, listing.read_text()]
+    assert control._relisted(home, named, environ, connect=lambda *_: Lost()) == ""
+
+
 def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootstrap_s(tmp_path, monkeypatch, capsys):
     """Review 671's M1: control at a client whose record hands adopted machines over goes to adopted_again bare or with
     the bootstrap's own options alone; a later word, --retire, --replace or --approve goes on as it would."""
@@ -1833,6 +1888,9 @@ def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootst
     held = types.SimpleNamespace(controller=named, handing_over=record.HandingOver(named, ("pi",)))
     again: list[object] = []
     monkeypatch.setattr(control, "adopted_again", lambda run, where, found, environ: again.append(found) or 0)
+    from claude_vm.control import retire_run
+
+    monkeypatch.setattr(retire_run, "control", lambda *_: 1)
     making = {"address": "192.0.2.9/24", "name": "ctl", "no_tpm": True, "retire": False}
     for values in ({}, making, {"retire": True}, {"word": "sync"}, {"replace": "phone"}, {"approve": True}):
         status = remote.client(home, held, VERBS["control"], None, values, environ={})  # type: ignore[arg-type]
@@ -1898,7 +1956,8 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     the control VM's address, the fleet's record handing the fleet over before it is sent and naming the controller
     once it answers, this computer's bootstrap key then removed; a run again once it was sent asks nothing and sends it
     alone, at the name controller.json keeps, a refusal of the bootstrap key there taken as the key removed by an
-    earlier run, the controller named and the key removed (review 602's P8)."""
+    earlier run, the controller named and the key removed (review 602's P8); sudo's want of a password there taken as
+    the rule removed by an earlier run that stopped before the key (review 721's L1, card L83)."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-last"}
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
@@ -1912,6 +1971,10 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     steps = {"hand": [DENIED]}
     sent_again = _control(host, pki, tmp_path / "sent", monkeypatch, {}, engine_guard, steps=steps, **given)
     out_sent, err_sent = capsys.readouterr()
+    record_ruled = _before_the_last_step(tmp_path / "first", tmp_path / "ruled")
+    sudo = {"hand": [{"raw": {"out": None, "err": "sudo: a password is required\n", "status": 1}}]}
+    ruled = _control(host, pki, tmp_path / "ruled", monkeypatch, {}, engine_guard, steps=sudo, **given)
+    out_ruled, err_ruled = capsys.readouterr()
     assert status == 0 and HANDED_OVER["said"] in first and _fleet(tmp_path / "first") == (named, None)
     assert f"{HANDED_OVER['said']} {control.FORGOTTEN}" in first and _halves(kept) == []
     assert json.loads(kept.read_text())[control.TAILNET] == {"node": JOINED["node"], "name": JOINED["name"]}
@@ -1924,6 +1987,8 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     assert control.KEY_GONE in out_sent and _own(out_sent).startswith("The control VM control-last (VMID ")
     assert "by an earlier run of control" in out_sent and _halves(record_sent) == []
     assert handing == (record.NONE, named) and _fleet(tmp_path / "sent") == (named, None)
+    assert ruled[0] == 0 and control.RULE_GONE in out_ruled and "by an earlier run of control" in out_ruled, err_ruled
+    assert _fleet(tmp_path / "ruled") == (named, None) and _halves(record_ruled) == []
 
 
 def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refused_alike_is_no_key_gone(

@@ -7,6 +7,7 @@ platforms:
     groups: [claude_vms]
     image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
     pre_build_image: true
+    keep_volumes: false
     command: ""
     privileged: true
     cgroupns_mode: host

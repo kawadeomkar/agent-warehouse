@@ -18,6 +18,7 @@ from claude_vm.text import one_line
 if TYPE_CHECKING:
     from claude_vm.fleet.paths import Home
     from claude_vm.pve.access import Administrator
+    from claude_vm.schema.words import Line
     from claude_vm.secret import Secret
 
 UNNAMED: Final = "The pool's mark names no control VM now: {pools}."
@@ -155,6 +156,15 @@ def _none(comment: str, mark: marks.Mark) -> marks.Mark:
 SignIn = Callable[[Any], Awaitable[Any]]
 
 
+class Unanswered(retire.Refused):
+    """LOGIN_LOST where the host did not answer (engine/init.py's Unanswered), which a take-over may leave behind (card
+    L25d): the host and why."""
+
+    def __init__(self, sentence: str, host: str, why: str) -> None:
+        super().__init__(sentence)
+        self.host, self.why = host, why
+
+
 def signing_in(ctx: Any) -> SignIn:
     """The sign-in Admin asks each host's administrator by: init_api.signed_in at the run's terminal."""
 
@@ -170,8 +180,8 @@ def signing_in(ctx: Any) -> SignIn:
 class Admin:
     """retire.Admin over places, each host of the fleet as control/bootstrap.py's _place reads it, the current host's
     first: each host's administrator signed in by sign_in (init_api.signed_in at the run's terminal) once for the run,
-    the vault's key from key, the tailnet's API from api (engine/release.py's api_of) and the waits of the run's stop;
-    close() ends every login."""
+    the vault's key from key, the tailnet's API from api (engine/release.py's api_of) and the waits of the run's stop,
+    each refusal naming again as the run that goes on (the take-over's, card L25d); close() ends every login."""
 
     def __init__(
         self,
@@ -183,10 +193,12 @@ class Admin:
         *,
         waits: Any = None,
         say: Callable[[str], None] = lambda _: None,
+        again: Line = retire.RETIRE,
     ) -> None:
         from claude_vm.control import bootstrap
 
         self.home, self.places, self.sign_in, self.key, self.api = home, tuple(places), sign_in, key, api
+        self.again = again
         self.waits = waits if waits is not None else bootstrap._Waits()
         self.say = say
         self.logins: dict[str, Any] = {}
@@ -212,7 +224,7 @@ class Admin:
         from claude_vm.pve.answers import ProxmoxError
         from claude_vm.vendors.transport import TransportError
 
-        filled = {"host": place.host, "step": step, "retire": retire.RETIRE}
+        filled = {"host": place.host, "step": step, "retire": self.again}
         login = self.logins.pop(place.host, None)
         if login is not None:
             try:
@@ -231,7 +243,10 @@ class Admin:
                 login = await self.sign_in(place)
             except engine_init.Refused as refusal:
                 why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
-                raise retire.Refused(printer.said(LOGIN_LOST, {**filled, "why": why})) from None
+                said = printer.said(LOGIN_LOST, {**filled, "why": why})
+                if isinstance(refusal, engine_init.Unanswered):
+                    raise Unanswered(said, place.host, why) from None
+                raise retire.Refused(said) from None
             if login is None:
                 raise retire.Refused(printer.said(UNSIGNED, filled))
         self.logins[place.host] = login
@@ -239,12 +254,16 @@ class Admin:
             missing = await asyncio.to_thread(bootstrap.lacking, login.admin, *calls)
         except (ProxmoxError, TransportError) as error:
             why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
-            raise retire.Refused(printer.said(STOPPED, {"why": why, "retire": retire.RETIRE})) from None
+            raise retire.Refused(printer.said(STOPPED, {"why": why, "retire": self.again})) from None
         if missing:
             named = ", ".join(sorted(calls[0]))
             lacked = {**filled, "who": login.who, "privileges": ", ".join(missing), "calls": named}
             raise retire.Refused(printer.said(LACKING, lacked))
         return login.admin
+
+    async def client(self, place: Any, step: str) -> Administrator:
+        """place's administrator signed in for the run (_admin), for a read of its pool's VMs (card L25c)."""
+        return await self._admin(place, step, ({"pool_marked"},))
 
     async def unnamed(self, mark: marks.Mark) -> tuple[str, marks.Mark]:
         """retire.Admin's unnamed: every host signed in, then unnamed over their pools."""
@@ -274,12 +293,12 @@ class Admin:
                 raise sealed.Refused(f"{sealed.path(self.home)} is not there, or its key does not open it")
         except (sealed.Refused, OSError, ValueError) as error:
             why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
-            raise retire.Refused(printer.said(UNVAULTED, {"why": why, "retire": retire.RETIRE})) from None
+            raise retire.Refused(printer.said(UNVAULTED, {"why": why, "retire": self.again})) from None
         said: list[str] = []
         for place in self.places:
             admin = await self._admin(place, TOKENS_STEP, ({"token_again", "unaudited"},))
             user, name = place.fields.token_user, place.fields.token_id
-            filled = {"host": place.host, "token": f"{user}!{name}", "retire": retire.RETIRE}
+            filled = {"host": place.host, "token": f"{user}!{name}", "retire": self.again}
             try:
                 secret = await asyncio.to_thread(outside.token_again, admin, user, name)
             except (outside.Taken, ProxmoxError, TransportError) as error:
@@ -332,7 +351,7 @@ class Admin:
                 raise retire.Refused(str(refusal)) from None
             except (ProxmoxError, TransportError) as error:
                 why = one_line(str(error), 300).rstrip(".")
-                raise retire.Refused(printer.said(STOPPED, {"why": why, "retire": retire.RETIRE})) from None
+                raise retire.Refused(printer.said(STOPPED, {"why": why, "retire": self.again})) from None
         return f"{vm} {await asyncio.to_thread(_device, kept, record, self.api)}"
 
 

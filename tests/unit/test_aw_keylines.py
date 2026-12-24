@@ -125,8 +125,10 @@ def _left(folder: Path) -> list[str]:
     return sorted(each.name for each in folder.iterdir())
 
 
-def _removed(home: Path, *seeds: int, word: str = WORD, keep: frozenset[str] = frozenset()) -> dict:
-    return verb.removed(word, str(home), ACCOUNT, frozenset(_fp(seed) for seed in seeds), keep)
+def _removed(
+    home: Path, *seeds: int, word: str = WORD, keep: frozenset[str] = frozenset(), newline: bool = False
+) -> dict:
+    return verb.removed(word, str(home), ACCOUNT, frozenset(_fp(seed) for seed in seeds), keep, newline)
 
 
 # ---------------------------------------------------------------- a line, read as sshd reads it ----
@@ -302,9 +304,37 @@ ADDS = {
 def test_add_puts_the_line_on_once_and_takes_a_copy_commented_out_as_the_owner_s_no(tmp_path, case) -> None:
     before, after, state = ADDS[case]
     home, path = _home(tmp_path, before.encode(), mode=0o644)
-    assert _added(home) == {"file": WORD, "state": state}
+    given = {"newline": True} if state == "added" and before and not before.endswith("\n") else {}
+    assert _added(home) == {"file": WORD, "state": state, **given}
     assert path.read_text() == (before if after is None else after)
     assert stat.S_IMODE(path.stat().st_mode) == 0o644 and _left(path.parent) == ["authorized_keys"]
+
+
+UNDONE = {
+    "a last line with no newline": f"# the owner's\n{P}",
+    "a last line with its newline": f"# the owner's\n{P}\n",
+    "a last line ending in a CR alone": f"{P}\r",
+}
+
+
+def test_the_add_taken_out_again_leaves_the_file_byte_for_byte_newline_or_none(tmp_path) -> None:
+    """Card L89 (M-4's C5): the add's line taken out by a removal told the newline the add gave (newline) leaves the
+    file byte for byte; a line put on after the add's keeps that newline, which it needs; one not told keeps it."""
+    for number, (case, before) in enumerate(UNDONE.items()):
+        home, path = _home(tmp_path / str(number), before.encode())
+        added = _added(home)
+        assert added == {"file": WORD, "state": "added", **({} if before.endswith("\n") else {"newline": True})}
+        removed = _removed(home, CTL, newline=bool(added.get("newline")))
+        assert removed == {"file": WORD, "state": "removed", "removed": 1}, case
+        assert path.read_bytes() == before.encode(), case
+    home, path = _home(tmp_path / "after", P.encode())
+    assert _added(home)["newline"] is True
+    path.write_bytes(path.read_bytes() + f"{_key(OTHER)}\n".encode())
+    assert _removed(home, CTL, newline=True)["state"] == "removed"
+    assert path.read_bytes() == f"{P}\n{_key(OTHER)}\n".encode()
+    home, path = _home(tmp_path / "untold", P.encode())
+    _added(home)
+    assert _removed(home, CTL)["state"] == "removed" and path.read_bytes() == f"{P}\n".encode()
 
 
 def test_add_makes_a_missing_file_finds_a_line_in_any_file_and_refuses_what_remove_refuses(tmp_path, monkeypatch):
@@ -572,6 +602,8 @@ def test_where_takes_each_verb_s_shape_and_nothing_else() -> None:
     assert verb.where("files", {"account": ACCOUNT, "connection": GIVEN}) == (ACCOUNT, verb.SSHD, *none[:3], GIVEN)
     assert verb.where("list", files) == (ACCOUNT, verb.SSHD, [WORD], frozenset(), frozenset(), None)
     assert verb.where("remove", {**files, **remove}) == (ACCOUNT, verb.SSHD, [WORD], {_fp(CTL)}, frozenset(), None)
+    told = {**files, **remove, "newline": WORD}
+    assert verb.where("remove", told) == (ACCOUNT, verb.SSHD, [WORD], {_fp(CTL)}, frozenset(), None)
     assert verb.spec_for(ACCOUNT, None) == f"user={ACCOUNT},host=127.0.0.1,addr=127.0.0.1"
     assert verb.spec_for(ACCOUNT, GIVEN) == f"user={ACCOUNT},host=192.0.2.7,addr=192.0.2.7,laddr=2001:db8::3,lport=2222"
     for name, asked in (
@@ -590,6 +622,8 @@ def test_where_takes_each_verb_s_shape_and_nothing_else() -> None:
         ("list", {"account": ACCOUNT, "files": [WORD], "sshd": "/t/sshd"}),
         ("list", [ACCOUNT]),
         ("remove", files),
+        ("remove", {**files, **remove, "newline": ".ssh/authorized_keys2"}),
+        ("list", {**files, "newline": WORD}),
         ("remove", {**files, "remove": ["SHA256:short"], "keep": []}),
         ("remove", {**files, "remove": [_fp(CTL)], "keep": None}),
         ("probe", files),
@@ -698,6 +732,9 @@ def test_the_add_s_answer_is_held_to_its_shape_and_an_id_that_is_none_refused() 
     for line, found in (
         ({"file": WORD, "state": "added"}, keylines.Added(WORD, "added", keylines.SSHD)),
         ({"file": WORD, "state": "held"}, keylines.Added(WORD, "held", keylines.SSHD)),
+        ({"file": WORD, "state": "added", "newline": True}, keylines.Added(WORD, "added", keylines.SSHD, newline=True)),
+        ({"file": WORD, "state": "added", "newline": False}, bad),
+        ({"file": WORD, "state": "held", "newline": True}, bad),
         ({"file": WORD, "state": "declined"}, keylines.File(WORD, "declined")),
         ({"file": WORD, "state": "refused", "why": "fifo"}, keylines.File(WORD, "refused", "fifo")),
         ({"file": WORD, "state": "failed", "error": "ENOSPC"}, keylines.File(WORD, "failed", "ENOSPC")),
@@ -857,12 +894,18 @@ def test_the_engine_asks_the_verb_to_keep_this_computer_s_keys(monkeypatch, job)
     answers = {"files": [{"file": WORD, "state": "removed", "removed": 1}, {"file": ".ssh/third", "state": "absent"}]}
     monkeypatch.setattr(remote, "helper", lambda *given, asked=None, **named: _sent(sent, given[2], asked, answers))
     removed = asyncio.run(
-        keylines.remove(job, alpha, given=keylines.Given((_fp(CTL),)), listed=listed, name="a", env={})
+        keylines.remove(job, alpha, given=keylines.Given((_fp(CTL),)), listed=listed, name="a", env={}, newline=WORD)
     )
     assert removed == keylines.Removed(
         (keylines.File(WORD, "removed", count=1), keylines.File(".ssh/third", "absent")), keylines.DEFAULTED, True
     )
     assert [verb for verb, _ in sent] == [keylines.REMOVE] and sent[0][1]["files"] == [WORD, ".ssh/third"], sent
+    # Card L89: the file the add gave a newline is named to the verb, never one it does not read.
+    assert sent[0][1]["newline"] == WORD
+    sent.clear()
+    given = keylines.Given((_fp(CTL),))
+    asyncio.run(keylines.remove(job, alpha, given=given, listed=listed, name="a", env={}, newline=".ssh/other"))
+    assert "newline" not in sent[0][1], sent
 
 
 def test_only_is_refused_on_the_person_s_account_and_its_answer_held_to_its_shape(monkeypatch, job) -> None:
@@ -949,14 +992,18 @@ def test_holding_fails_where_ssh_g_or_the_machine_gives_no_answer_or_a_file_coul
 
 def test_only_configure_gives_a_fingerprint_as_given_and_only_the_command_line_s() -> None:
     """Review 497, L7: Given passes a fingerprint without a typed name, so only engine/configure.py makes one, from
-    Plan.remove_key, the fingerprint the person typed on deploy's command line."""
+    Plan.remove_key, the fingerprint the person typed on deploy's command line; and the retire's step 8 (card L25c),
+    from the lines that VM's own listing shows naming the fleet and the retired controller (machines.by_record)."""
     made = []
     for path in sorted((REPO / "lib" / "claude_vm").rglob("*.py")):
         text = path.read_text()
         for node in ast.walk(ast.parse(text)) if "keylines" in text else ():
             if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "Given":
                 made.append((path.relative_to(REPO).as_posix(), ast.unparse(node)))
-    assert made == [("lib/claude_vm/engine/configure.py", "keylines.Given((self.plan.remove_key,))")], made
+    assert made == [
+        ("lib/claude_vm/control/machines.py", "keylines.Given(recorded)"),
+        ("lib/claude_vm/engine/configure.py", "keylines.Given((self.plan.remove_key,))"),
+    ], made
 
 
 def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:

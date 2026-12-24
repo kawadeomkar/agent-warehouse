@@ -276,15 +276,19 @@ says that "only a person" means a person at a terminal: what is asked at a termi
 approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot
 give, and the MCP tool never types.
 
-A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not ready
-yet, and help leaves it out. In a fleet with Proxmox hosts it signs in as each host's administrator before its plan, as
-`aw control` does, makes no VM there, only each host's read-only token for the status reads, and at its last step hands
-each host's pool and VMs over to the controller on your machine. It refuses, before it asks anything, a machine whose Tailscale is already signed in or
-whose address no one interface holds. On that machine it would change the controller's own accounts, folders, packages
-and units; Tailscale's and GitHub CLI's apt sources, each added only where the machine has none of its own for it;
-sshd's settings for its two accounts alone, whose keys answer only from the tailnet and the network you reach it on;
-and Tailscale, which it signs in. Your interfaces, your firewall, your apt's upgrade settings, your other services and
-sshd's password settings for every other account stay as they were.
+A controller can run on a machine of your own, always on, in place of a control VM: `aw control --on <machine>`, where
+`<machine>` is a name your `~/.ssh/config` resolves (`aw control --on ctl`, its account one with `sudo`). Its run asks
+what a control VM's asks, the export's passphrase, the key holder's, the Tailscale auth key, the passkey at the link it
+shows and the recovery key written down, and your `sudo` password on that machine once, and hands every machine of
+`machines.yml` over to the controller; one it cannot reach, off say, stays to hand over, and `aw control --on <machine>`
+run again finishes it, asking nothing. In a fleet with Proxmox hosts it signs in as each host's administrator before its
+plan, as `aw control` does, makes no VM there, only each host's read-only token for the status reads, and at its last
+step hands each host's pool and VMs over to the controller on your machine. It refuses, before it asks anything, a
+machine whose Tailscale is already signed in or whose address no one interface holds. On that machine it changes the
+controller's own accounts, folders, packages and units; Tailscale's and GitHub CLI's apt sources, each added only where
+the machine has none of its own for it; sshd's settings for its two accounts alone, whose keys answer only from the
+tailnet and the network you reach it on; and Tailscale, which it signs in. Your interfaces, your firewall, your apt's
+upgrade settings, your other services and sshd's password settings for every other account stay as they were.
 
 ## Approvals at a control VM
 
@@ -403,6 +407,7 @@ and the size measured under twenty whole deploys with the key holder unsealed me
 | The passphrase is forgotten | The key holder's store opens nowhere, the export's copy included; the machines and their Claude logins are untouched | Make the fleet's secrets again: new tokens, the GitHub App and the Tailscale client again, a new fleet key on each VM |
 | The control VM hangs | The page and every command asked of it are gone; the fleet's token cannot restart a VM outside the pool | The administrator restarts it in Proxmox. Keep the scheduled exports collected here for the day it cannot be: never make a second control VM beside one that runs |
 | The control VM is lost or broken for good | The controller answers nothing; the machines run on | Stop it, remove its device from the tailnet, then, at the computer that made the controller, `aw control --rebuild <export>`, with the export `aw control sync` collected and the store's passphrase: refused while the old one still answers or its VM runs, and the old VM is set not to start at boot (remove it yourself); a fleet of several hosts is rebuilt whole, each host's administrator signed in to and its pool's mark named, the old VM looked for on its own host; where it is on a host the rebuild does not reach, it is not checked, and the plan asks you to keep it down there: delete it, or never start it again. A host that does not answer, lost for good, is left behind once you type its name at the question: nothing is made or named there; once the controller answers, take it out of the fleet there. A host added since the controller was handed the fleet needs its token in the vault, or the rebuild is refused before anything is asked; one whose API or certificate changed under its name refuses the rebuild until it has the ones it had. Every device then comes back as it was at the export and is answered for its review alone: at the page revoke each device you revoked since and remove each passkey you removed (the computer that rebuilt it cannot be revoked until the review ends), then run `aw control reviewed` at that computer, and sign in to GitHub at the page again. The fleet the controller held comes back from the export too, not from this computer: its listed machines, the VMs it took and its hosts' keys as they were when the export was taken, so its jobs run as before; a host added since the hand-over goes with this computer's files of it, and one whose files this computer cannot read is left behind and said; the next `aw control` sends this computer's `machines.yml` where it differs from the export's; an export taken before the controller was handed the fleet is refused. On every other computer of the fleet, copy that computer's `state/controller/known_hosts` over its own, and its agents', for the new host key |
+| The control VM is dead, and no new one is wanted | The controller answers nothing, so `aw control --retire` cannot hand the fleet back; whatever it changed since its last export is lost, with its devices, passkeys, approvals, audit trail and jobs' history | At the computer that made the controller, `aw init --import <export> --take-over`, with the last export `aw control sync` collected and the store's passphrase: refused while the controller answers, or where whether it does is not known. It shows each host's address and pinned certificate and where the control VM is, and asks you to type the control VM's ID: type it only where the control VM is dead, or its machine's owner stopped it for good, and never start it again. It then asks you to sign in to each host as its administrator, in turn; a host that does not answer, gone for good, is left behind once you type its name: nothing is asked of it again, its pool's mark and token stay as they are, and you take it out of the fleet with `aw host <name> --remove`. Where the control VM is on a host it reaches, the take-over is refused while that VM runs and sets it not to start at boot; on any other host, the ID you type is the only check, so stop it there first. It then fills the vault from the export, writes the record with no control VM, rewrites every pool's mark and makes each host's token again; at each host it names the VMs it puts your key on through Proxmox, and you type their names, each that runs restarting once. Where a VM is not keyed, it names that host's own `aw init --rekey <names> --host <host>`; run the take-over again to go on from where it stopped. Once each VM has booted, `aw control --retire` takes the dead control VM's key out, deletes it and makes this computer standalone |
 | A control VM not made by `aw control` answers at its address with another host key | `aw control` stops before it reaches the VM, and nothing is changed | Where you made it again yourself, remove that address's line alone from `state/controller/known_hosts`, as the refusal names it (`ssh-keygen -R <address> -f <that file>`), and run `aw control` again. Never remove the file: its other lines are how this computer reaches the controller, and every later command is refused without it. A control VM that `aw control` clones again itself is pinned afresh |
 | The control VM's name changes | Every passkey dies with the name | Free the old name in the tailnet before a control VM takes it again; else enrol each passkey again |
 
@@ -411,16 +416,18 @@ never locked out of the fleet.
 
 ## Leaving a control VM
 
-`aw control --retire` gives the fleet back to this computer and removes the control VM. Its steps are built, but the
-command is still refused until its command line is. Making a control VM again from its scheduled export is not
-refused: `aw control --rebuild`, in "Locked out, and the ways back" above, makes one, which keeps the computer that
-rebuilt it for the retire's hand-back.
-Until the retire's is, keep apart from this computer, with the recovery key, the export `aw control` wrote before its
-hand-over, which holds the fleet as it was then, and the scheduled exports `aw control sync` collects, which hold the
-control VM's own stores.
+`aw control --retire` gives the fleet back to this computer and removes the control VM, in one command. Run it at
+the computer that made the control VM, or the one that rebuilt it with `aw control --rebuild` (in "Locked out, and the
+ways back" above), which keeps that computer for the retire's hand-back. It first signs in as each host's administrator to list the
+fleet's VMs, then says its plan: what comes to this computer, each VM whose keys it gives back, what is lost with the
+control VM (its devices, passkeys, approvals, audit trail and jobs' history) and what is deleted. Then it asks you to
+type the fleet's ID; anything else stops it there, with nothing changed: the hosts were only read. The hand-back
+waits for a person's approval at the controller's page, or at this terminal where `approvals_cli` names this computer.
+Keep apart from this computer, with the recovery key, the export `aw control` wrote before its hand-over and the
+scheduled exports `aw control sync` collects, until the retire has run.
 
-When it runs, it goes in this order, each step kept as done, so that a retire stopped anywhere goes on from there when
-you run it again:
+It goes in this order, each step kept as done, so that a retire stopped anywhere goes on from there when you run it
+again (it then says what is left, and asks for the fleet's ID again):
 
 1. The control VM hands the fleet back: an export sealed to this computer's key to its saves, holding the fleet's
    secrets and the host key of every VM it made. Its secrets become the fleet's vault's: one the control VM took out
@@ -435,8 +442,12 @@ you run it again:
    VM made after the hand-over is proved too; one it cannot log in to stops the retire before anything changes.
 3. The control VM is held and its jobs drained; then the fleet's record, and every host's pool mark, say the fleet
    has no control VM.
-4. The control VM's key is taken out of every VM. A VM that is not reached stays on the retire's list, said, until a
-   run again reaches it, and nothing below runs before the list is empty.
+4. The control VM's key is taken out of every VM, and with it each key whose every line there has no options and a
+   comment naming this fleet and the control VM, found by the record's IDs. A key that also has a line of another
+   form, which may be yours, keeps all its lines, said with where they are. A line with options, such as the read
+   line a probe key is given, and the hop key's line on a host, are not among them: their writers take them out. A
+   VM that is not reached stays on the retire's list, said, until a run again reaches it, and nothing below runs
+   before the list is empty.
 5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
    login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
    status reads' token deleted, so that nothing the control VM held opens anything.
@@ -445,3 +456,12 @@ you run it again:
    your tailnet's admin console.
 7. This computer forgets the control VM: its folder of the controller's address, keys and record goes. If you
    registered the agents' server with an agent device, `aw mcp` registers it again without one.
+
+Until the fleet's record says it has no control VM (step 3), `aw control --retire --give-up` gives the retire up: the
+controller's hold is lifted, and it runs as before. Once the hand-back has released the controller's store to this
+computer, the give-up holds it instead for a re-key, starting no job but an export: run `aw control rekey`, which reads
+the controller's passphrase hidden, and approve the re-key at the page; the retire is then given up. A controller
+rebuilt from an export after the release holds a new store key already, so its rebuilding computer's give-up alone
+lifts the hold. Where the computer that holds the controller cannot go on (lost, or revoked),
+`aw control --lift <computer>`, or Lift the hold on the page's Controller screen, lifts it at a person's approval,
+without that computer's word; it is refused while a re-key is owed, and the page offers it only while it can be asked.

@@ -279,13 +279,15 @@ def test_release_s_rows_say_one_adopted_machine_never_a_vm() -> None:
 
 
 def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card(monkeypatch) -> None:
-    # Two options are later cards' now, control's --retire (L25's) and --on (L20i's, review 628's M2). One marked so
-    # is left out of help and the reference, and the parser and the check take it all the same.
+    # No option is a later card's now: control's --on (L20i's, review 628's M2) is in help since its run in
+    # containers, and --retire since its command line (L25c). One marked so is left out of help and the reference, and
+    # the parser and the check take it all the same.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {("control", "retire"): "L25", ("control", "on"): "L20i"}
-    assert not re.search(r"--on\b", helps.of("control")) and not re.search(r"`--on\b", reference.commands())
+    assert later == {}
+    for long in ("on", "retire"):
+        assert re.search(rf"--{long}\b", helps.of("control")) and re.search(rf"`--{long}\b", reference.commands())
     for long in ("version", "newer", "rollback", "without", "from", "lock"):
         assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long
     verb = VERBS["install"]
@@ -316,6 +318,18 @@ USAGE_WORDS = {
     "control": ["[<word>]"],
     "mcp": [],
 }
+
+
+def test_the_sentences_of_until_name_the_options_marked_now() -> None:
+    # Review 722's L1: Option's docstring and the schema's page name the options marked until a later card, those alone
+    # (--on's mark went with card L20i's run in containers, --retire's with L25c's command line), or say none is.
+    marked = sorted(f"--{option.long}" for verb in VERBS.values() for option in verb.options if option.until)
+    page = (REPO / "docs" / "architecture" / "engine" / "2-schema.md").read_text()
+    for text in (Option.__doc__ or "", page):
+        said = " ".join(text.split())
+        sentence = re.search(r"\((?:`?control`?'s ([^;]*?) (?:is|are)|no option is) marked now;", said)
+        assert sentence is not None, text
+        assert sorted(re.findall(r"--[a-z-]+", sentence[1] or "")) == marked, sentence
 
 
 def test_a_usage_line_needs_a_word_only_where_its_verb_needs_one() -> None:

@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+from claude_vm.schema import printer
+
 if TYPE_CHECKING:
     from claude_vm.control import restore
     from claude_vm.control.client import state, transport
@@ -127,6 +129,23 @@ class Old:
 
 
 @dataclass(frozen=True)
+class Words:
+    """What standing and unbooted say where the old control VM runs, is not read or is not written, each filled with
+    its vmid, node, host and why and with filled: the rebuild's, or a take-over's (card L25d)."""
+
+    runs: str = OLD_RUNS
+    unread: str = OLD_UNREAD
+    unwritten: str = OLD_UNWRITTEN
+    filled: Mapping[str, object] = field(default_factory=dict)
+
+    def said(self, sentence: str, **values: object) -> str:
+        return printer.said(sentence, {**self.filled, **values})
+
+
+REBUILDS: Final = Words()
+
+
+@dataclass(frozen=True)
 class Standing:
     """A VM at the old control VM's VMID: its node, whether it starts at boot, its config's digest, and whether its
     notes carry the old VM's mark (stopped where they do)."""
@@ -220,7 +239,7 @@ def answering(
         if UNREACHED.fullmatch(lost.why):
             return False
         named = {"controller": controller.controller, "address": controller.address}
-        raise Refused(UNASKED.format(**named, why=lost.why)) from None
+        raise Refused(UNASKED.format(**named, why=lost.why)) from lost
     except transport.Skewed:
         return True
     session.end()
@@ -308,10 +327,10 @@ def asked(controller: str, file: object, found: restore.Restored) -> str:
     return ASKED.format(controller=controller, file=file, made=made, seq=found.seq, broken=broken)
 
 
-def standing(admins: Mapping[str, Administrator], old: Old) -> Standing | None:
+def standing(admins: Mapping[str, Administrator], old: Old, words: Words = REBUILDS) -> Standing | None:
     """The VM at the old control VM's VMID as its own host has it, read by that host's administrator of admins (by host
-    name): None where there is none or admins hold no such host, unmarked where its notes lack the mark; Refused where
-    it does not stand stopped, or is not read (card L24d)."""
+    name): None where there is none or admins hold no such host, unmarked where its notes lack the mark; Refused, in
+    words, where it does not stand stopped, or is not read (card L24d)."""
     from claude_vm.pve import outside
     from claude_vm.pve.answers import ProxmoxError
     from claude_vm.vendors.transport import TransportError
@@ -328,9 +347,9 @@ def standing(admins: Mapping[str, Administrator], old: Old) -> Standing | None:
             return Standing(listed[0].node, config.values.get("onboot") == "1", config.digest, marked=False)
         current = admin.current(listed[0].node, old.vmid)
     except (ProxmoxError, TransportError) as error:
-        raise Refused(OLD_UNREAD.format(vmid=old.vmid, host=old.host, why=error)) from None
+        raise Refused(words.said(words.unread, vmid=old.vmid, host=old.host, why=error)) from None
     if current.status != "stopped":
-        raise Refused(OLD_RUNS.format(vmid=old.vmid, node=listed[0].node, host=old.host))
+        raise Refused(words.said(words.runs, vmid=old.vmid, node=listed[0].node, host=old.host))
     return Standing(listed[0].node, config.values.get("onboot") == "1", config.digest)
 
 
@@ -339,10 +358,10 @@ def _vms(admin: Administrator, vmid: int) -> list[Resource]:
     return [entry for entry in admin.resources("vm") if entry.vmid == vmid and entry.type == "qemu"]
 
 
-def unbooted(admins: Mapping[str, Administrator], old: Old, found: Standing | None) -> None:
+def unbooted(admins: Mapping[str, Administrator], old: Old, found: Standing | None, words: Words = REBUILDS) -> None:
     """The old control VM found stopped still by its own host's administrator of admins, then set not to start at boot
-    (onboot 0), its one change; nothing where found is None or unmarked; Refused where it runs now or cannot be read or
-    written."""
+    (onboot 0), its one change; nothing where found is None or unmarked; Refused, in words, where it runs now or cannot
+    be read or written."""
     from claude_vm.pve import outside
     from claude_vm.pve.answers import ProxmoxError
     from claude_vm.vendors.transport import TransportError
@@ -353,14 +372,14 @@ def unbooted(admins: Mapping[str, Administrator], old: Old, found: Standing | No
     try:
         current = admin.current(found.node, old.vmid)
     except (ProxmoxError, TransportError) as error:
-        raise Refused(OLD_UNREAD.format(vmid=old.vmid, host=old.host, why=error)) from None
+        raise Refused(words.said(words.unread, vmid=old.vmid, host=old.host, why=error)) from None
     if current.status != "stopped":
-        raise Refused(OLD_RUNS.format(vmid=old.vmid, node=found.node, host=old.host))
+        raise Refused(words.said(words.runs, vmid=old.vmid, node=found.node, host=old.host))
     if found.onboot:
         try:
             outside.configure(admin, found.node, old.vmid, {"onboot": "0"}, found.digest)
         except (ProxmoxError, TransportError) as error:
-            raise Refused(OLD_UNWRITTEN.format(vmid=old.vmid, host=old.host, why=error)) from None
+            raise Refused(words.said(words.unwritten, vmid=old.vmid, host=old.host, why=error)) from None
 
 
 def old_said(old: Old, found: Standing | None, hosts: Collection[str]) -> str:

@@ -10,6 +10,7 @@ import functools
 import re
 import secrets
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -41,6 +42,7 @@ CONTROL: Final = "control"
 MCP: Final = "mcp"
 CODE: Final = "code"
 CANCEL: Final = "cancel"
+LOGS: Final = "logs"
 AGENTS_CODE: Final = (
     "error: code is refused to an agents' server at a client of the controller {controller}: it opens a person's"
     " editor with the editor device enrolled at this computer, which an agent device is not. Nothing was run"
@@ -128,9 +130,10 @@ def client(
     environ: Mapping[str, str],
 ) -> int:
     """The verb run at the client of the controller record names, as its state folder in where says to reach it, a
-    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer, and
-    control with no option but the bootstrap's (MAKING) where the record still hands adopted machines over
-    (handing_adopted)."""
+    bootstrap key a hand-over left there removed first; control's --join, --rebuild, --retire and rekey run here, on
+    this computer (retire_run.py, card L25c), and control with no option but the bootstrap's (MAKING) where the record
+    still hands adopted machines over (handing_adopted); logs and cancel of a run of this computer's own here (own_job),
+    and a deploy --detach that adopts here started detached (card L44d)."""
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
@@ -140,6 +143,21 @@ def client(
 
         return bootstrap.control(run, **values)
     control.unbootstrapped(state.folder(where), record.controller, sys.stderr)
+    if verb.name in (LOGS, CANCEL) and own_job(where, values.get(JOB)):
+        from claude_vm.runs import listing, stop
+
+        job = cast("str", values.get(JOB))
+        if verb.name == CANCEL:
+            return stop.cancel(run, job=job)
+        return listing.logs(run, job=job, follow=values.get("follow") is True, save=values.get("save") is True)
+    if verb.name == CONTROL and (values.get("retire") is True or values.get("give_up") is True):
+        from claude_vm.control import retire_run
+
+        return retire_run.control(run, where, values, environ)
+    if verb.name == CONTROL and values.get(control.WORD) == control.REKEY:
+        from claude_vm.control import retire_run
+
+        return retire_run.rekey(run, where, environ)
     if verb.name == CONTROL and handing_adopted(record) and all(name in control.MAKING for name in _named(values)):
         from claude_vm.control import bootstrap
 
@@ -179,6 +197,11 @@ def client(
             if agents_device(controller)
             else functools.partial(repair.offer, where, controller, paths.control_dir(environ), run, environ)
         )
+        if run.detach and not run.detached_run and adopting.adopts(where, controller, values):
+            from claude_vm.cli import dispatch
+            from claude_vm.runs import detached, listing
+
+            return detached.start(dispatch.started(listing.PROGRAM_ROOT), verb.name, run, values, environ)
         here = adopting.run(where, record, controller, run, values, environ)
         if here is not None:
             status, rest = here
@@ -187,7 +210,26 @@ def client(
             there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse, repair=offer)
             return _worse(status, there)
         return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, repair=offer)
-    return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+    status = asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+    if verb.name == LOGS and values.get(JOB) is None:
+        from claude_vm.control.client import logs
+
+        logs.own(where)
+    return status
+
+
+def own_job(where: Home, job: object) -> bool:
+    """Whether job names a run of this computer's own (a deploy's adoption, a release: card L44d), which logs and
+    cancel read here, never at the controller."""
+    from claude_vm.fleet import paths
+    from claude_vm.runs import job as jobs
+
+    if not isinstance(job, str):
+        return False
+    try:
+        return jobs.find(paths.jobs_dir(where), job) is not None
+    except OSError:
+        return False
 
 
 def relisted(
@@ -214,6 +256,16 @@ def relisted(
     if sent:
         print(sent, file=sys.stderr)
     return None
+
+
+def _sleeping(stopping: threading.Event) -> Callable[[float], None]:
+    """An approval's wait between its reads that ends as a Ctrl-C once stopping is set."""
+
+    def sleep(seconds: float) -> None:
+        if stopping.wait(seconds):
+            raise KeyboardInterrupt
+
+    return sleep
 
 
 def _worse(here: int, there: int) -> int:
@@ -248,11 +300,13 @@ def asked(
     err: IO[str] | None = None,
     browse: control.Browse | None = None,
     repair: Repair | None = None,
+    stopping: threading.Event | None = None,
 ) -> int:
     """verb asked of controller, each line said on out or err: the exit status the same run has at a computer. A
-    request that waits for an approval says it, its page opened by browse, and is followed once approved. Given repair
-    (a computer's deploy, card L82), it is asked as one that can be offered its template's repair (OFFER_CAN): one
-    offered (verbs.REPAIR) runs repair and is asked again with its answer, or ends with its exit status."""
+    request that waits for an approval says it, its page opened by browse, and is followed once approved, its wait
+    ended as a Ctrl-C's once stopping is set (a detached run's cancel). Given repair (a computer's deploy, card L82),
+    it is asked as one that can be offered its template's repair (OFFER_CAN): one offered (verbs.REPAIR) runs repair
+    and is asked again with its answer, or ends with its exit status."""
     out, err = out or sys.stdout, err or sys.stderr
     command = Line(verb.name, host_flag="")
     plain = {name: value for name, value in values.items() if value is not None}
@@ -348,8 +402,11 @@ def asked(
                 ):
                     raise
                 print(control.waits(approval, answered.facts.get("link"), controller.controller, browse), file=err)
-                job, session = _approved(approval, made[-1], reopen)
-            if run.detach:
+                if stopping is None:
+                    job, session = _approved(approval, made[-1], reopen)
+                else:
+                    job, session = _approved(approval, made[-1], reopen, sleep=_sleeping(stopping))
+            if run.detach or run.detached_run:
                 stopped = _stop(session, job, controller, err, err) if cancel else None
                 named = {"id": job, "controller": controller.controller, "follow": _again(job)}
                 print(printer.said(DETACHED, named), file=out)

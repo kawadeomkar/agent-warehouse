@@ -81,12 +81,12 @@ class Option:
     an agent's tool. metavar names what its value is, in lower case, as placeholder writes it (host, for --host <host>;
     name=value, for --set <name>=<value>), None for a flag and a count. until is None, or the card that builds what the
     option does: help and the command reference leave the option out until then, and the parser and the check take it
-    all the same, its verb refusing it (control's --retire and --on are marked now; install's options of the installed
-    program were, until H15). value_words and example are what its value may be in words and an example of one, the
-    option's own in place of its pattern's, which help and a refusal say after its help (patterns.py's form), where the
-    pattern is shared with values of another kind (init --bridge's vmbr1, not a storage's name): None for the pattern's.
-    Its pattern holds the example, which is said only where the pattern shows one, and the words are never wider than
-    the pattern's text."""
+    all the same, its verb refusing it (no option is marked now; control's --on was until L20i, its --retire until L25c,
+    and install's options of the installed program until H15). value_words and example are what its value may be in
+    words and an example of one, the option's own in place of its pattern's, which help and a refusal say after its help
+    (patterns.py's form), where the pattern is shared with values of another kind (init --bridge's vmbr1, not a
+    storage's name): None for the pattern's. Its pattern holds the example, which is said only where the pattern shows
+    one, and the words are never wider than the pattern's text."""
 
     long: str | None
     short: str | None
@@ -499,6 +499,13 @@ _VERBS: tuple[Verb, ...] = (
             _flag(
                 "list",
                 "Print what --import's file holds, its fleet's ID with its hosts and machines, and write nothing",
+                refused(IMPORT_REFUSED),
+            ),
+            _flag(
+                "take-over",
+                "With --import, take the fleet back from a dead control VM's last export, opened with the store's "
+                "passphrase, once you type the control VM's ID: no control VM in the record and the pools' marks, "
+                "each host's token made again, and this computer's key on each VM",
                 refused(IMPORT_REFUSED),
             ),
             _value(
@@ -1061,7 +1068,8 @@ _VERBS: tuple[Verb, ...] = (
             " review of every device its rebuild owes ended, once each device its page lists is yours; app: the"
             " fleet's GitHub App made at GitHub's page, which a page this computer serves posts its manifest to; take:"
             " at the computer that handed the fleet over, each VM it handed proved with the fleet key and left with"
-            " that key alone, then this computer's vault removed",
+            " that key alone, then this computer's vault removed; rekey: the controller's store re-keyed with its"
+            " passphrase, typed hidden here, once a person approves it, after a retire given up past its hand-back",
             refused(NO_TOOL_CONTROL),
         ),
         options=(
@@ -1125,7 +1133,6 @@ _VERBS: tuple[Verb, ...] = (
                 "Put the controller on that machine, always on, in place of a control VM: never a machine of the "
                 "fleet's or its Proxmox host",
                 refused(NO_TOOL_CONTROL),
-                until="L20i",
                 example="ctl.example.net",
             ),
             _value(
@@ -1183,9 +1190,23 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag(
                 "retire",
-                "Give the fleet back to this computer and remove the control VM",
+                "Give the fleet back to this computer and remove the control VM, once you type the fleet's ID and a "
+                "person approves the hand-back; run again, it goes on from where it stopped",
                 refused(NO_TOOL_CONTROL),
-                "L25",
+            ),
+            _flag(
+                "give-up",
+                "With --retire: give the retire under way up before its record, the controller's hold lifted, or kept "
+                "for the re-key its hand-back owes (control rekey)",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "lift",
+                "device_name",
+                "computer",
+                "Lift the controller's hold for the retire of the computer named, without its word, once a person "
+                "approves it (refused while a re-key is owed)",
+                refused(NO_TOOL_CONTROL),
             ),
         ),
         rules=(),

@@ -97,7 +97,8 @@ class Relayed:
         ended = await self._ran(names.SCAN_MACHINE, {prove.MACHINE: runner.listed_identity(name)})
         if isinstance(ended, str):
             return adopted.Unseen(ended)
-        keys = [each.get(prove.KEYS) for each in ended if each.get("kind") == prove.SCANNED]
+        data = [each.get("data") for each in ended if each.get("kind") == prove.SCANNED]
+        keys = [held.get(prove.KEYS) for held in data if isinstance(held, Mapping)]
         found = tuple(str(key) for listed in keys if isinstance(listed, list) for key in listed)
         self.seen[name] = found
         return found

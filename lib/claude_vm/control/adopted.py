@@ -115,8 +115,8 @@ DECLINED_HERE: Final = (
     " left: nothing of the hand-over was changed on it, and {deploy} run again leaves it alike while that copy stands."
 )
 UNPROVED_HERE: Final = (
-    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; {deploy} run again"
-    " hands it over."
+    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; it stays on the"
+    " controller's copy of machines.yml, unproved, and {deploy} run again hands it over."
 )
 DIFFERS_HERE: Final = (
     "{name}: its marker changed since it was read (root sees {now}), so it was not written: {undone}; {deploy} run"
@@ -184,7 +184,7 @@ class Reach(Protocol):
 
     async def add(self) -> keylines.Added | keylines.File | keylines.NotReached: ...
 
-    async def undo(self) -> str: ...
+    async def undo(self, added: keylines.Added) -> str: ...
 
     async def swap(
         self,
@@ -438,7 +438,7 @@ async def _machine(
     state = STATES[added.state]
     proof = await controller.proved(name)
     if not proof.proved:
-        undone = KEPT if checking else await reach.undo()
+        undone = KEPT if checking else await reach.undo(added)
         return _Outcome(name, failed, told(UNPROVED, UNPROVED_HERE, why=one_line(proof.why, 300), undone=undone), False)
     if checking:
         checked = CHECKED.format(name=name, controller=controller.id, state=state, file=added.file)
@@ -452,7 +452,7 @@ async def _machine(
         elif isinstance(now, marker.Fields) and now.controller == controller.id:
             undone = NAMED_NOW
         else:
-            undone = await reach.undo()
+            undone = await reach.undo(added)
         return _Outcome(
             name, left, told(DIFFERS, DIFFERS_HERE, now=marker.described(swapped.now), undone=undone), False
         )
@@ -651,7 +651,7 @@ class Over:
             become_exe=SUDO,
         )
 
-    async def undo(self) -> str:
+    async def undo(self, added: keylines.Added) -> str:
         env, password = self.env, self.password
         listed = await keylines.list(self.job, self.target, env=env, password=password, python=PYTHON, become_exe=SUDO)
         if isinstance(listed, keylines.NotReached):
@@ -672,6 +672,7 @@ class Over:
                 password=password,
                 python=PYTHON,
                 become_exe=SUDO,
+                newline=added.file if added.newline else "",
             )
         except keylines.Refused as refused:
             return NOT_UNDONE.format(why=one_line(str(refused), 300))

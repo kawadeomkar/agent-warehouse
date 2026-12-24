@@ -149,6 +149,7 @@ RECIPES = {
             Stage("account"),
             Stage("job"),
             Stage("controller"),
+            Stage("on"),
             Stage("molecule"),
         ],
         window=3,

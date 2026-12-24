@@ -9,6 +9,7 @@ platforms:
     groups: [controllers]
     image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
     pre_build_image: true
+    keep_volumes: false
     # a cgroup namespace of its own, as a control VM's, its cgroup2 mounted over the image's volume there: under the
     # host's, a job's group starts with the container's scope and the key holder refuses its grant (X30; driver.py's
     # job case redeems one)

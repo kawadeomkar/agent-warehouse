@@ -472,7 +472,7 @@ def test_a_client_is_kept_from_a_core_before_it_reads_a_secret_in_a_put_and_in_c
     )
     unlock = {control.WORD: control.UNLOCK}
     unlocked = control.asked(_controller(tmp_path), tmp_path, unlock, opened=lambda *_: session, read=read, err=err)
-    assert (got, unlocked, seen) == (EXITS["done"], EXITS["refused"], [["_put"], ["_put", "_unlock"]])
+    assert (got, unlocked, seen) == (EXITS["done"], EXITS["refused"], [["_put"], ["_put", "passphrase"]])
     failed = vaultkey.NO_CORE.format(why="a test's own")
 
     def no_core() -> None:

@@ -386,6 +386,16 @@ def exported_secrets(data: bytes, identity: Identity) -> dict[str, Secret]:
     return {entry: _opened(identity, entry, kept) for entry, kept in exported_document(data)[1].items()}
 
 
+def exported_identity(data: bytes, secret: Secret) -> Identity | None:
+    """The store's identity data's passphrase slot opens to with secret, data a store's document as Store.exported
+    gives it, or None where secret opens none: the take-over's import at the computer (card L25d). Unreadable where data
+    is no such document or holds no passphrase slot; Refused unlock.busy as opened is."""
+    wrapped = exported_document(data)[0].get(PASSPHRASE)
+    if wrapped is None:
+        raise Unreadable("the key holder's store holds no passphrase slot")
+    return _unwrapped(wrapped, secret)
+
+
 def _parsed(data: bytes, exported: bool = False) -> tuple[str | None, dict[str, str], dict[str, Kept]]:
     if len(data) > MOST:
         raise Unreadable(f"the key holder's store is over {MOST} bytes")

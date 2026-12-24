@@ -13,6 +13,8 @@ checksum mismatch) refuses that VM alone and the run goes on; a VM whose keys ho
 cloud-init drive does not hold it (Proxmox's cloudinit read), and left once it does; a restart Proxmox fails, a write
 with no answer, a Ctrl-C during a write and a VM whose state was unread are each said and fail the run; the automation
 account's next step said; a machine machines.yml lists refuses the run by name, --host kept in the line it gives.
+In this process against the fake, alpha and gamma on a take-over's retire's list (card L25d): every other changing read
+of them refused naming control --retire, and the key put on both all the same, alpha restarted and gamma left stopped.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import json
 import os
 import struct
 import subprocess
@@ -38,6 +41,7 @@ from claude_vm import proxmox
 from claude_vm.engine import fleet, rekey
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import record as records
 from claude_vm.guest.keys import fingerprint_of
 from claude_vm.hosts.model import Request
 from claude_vm.pve import pin
@@ -227,6 +231,33 @@ def test_at_a_terminal_the_names_typed_put_the_key_on_a_running_and_a_stopped_vm
     puts = [entry["params"] for entry in fake.calls() if entry["method"] == "PUT"]
     assert all(set(params) == {"sshkeys", "digest"} for params in puts), puts
     assert KEY in fake.keys(ALPHA).splitlines() and KEY in fake.keys(GAMMA).splitlines()
+    assert (fake.status(ALPHA), fake.status(GAMMA)) == ("running", "stopped")
+
+
+def test_a_vm_on_a_take_over_s_list_takes_the_key_running_and_stopped_and_a_retire_s_list_refuses_it(
+    fake, monkeypatch
+) -> None:
+    """Card L25d and review 726's L6: a retire's list refuses init --rekey as every changing run, naming it for a
+    take-over; once retire.json keeps the list a take-over's (rekey.taken_over), the key goes on both VMs."""
+    where = paths.home(REPO)
+    found = records.read(where)
+    assert found is not None
+    gone = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+    named = (records.Controller(gone, " ".join(OTHER.split()[:2]), records.RETIRED),)
+    listing = records.Retiring(gone, ("alpha", "gamma"))
+    taken = records.FleetRecord(records.CONTROLLED, found.fleet, records.KNOWN, controllers=named, retiring=listing)
+    records.write(where, taken)
+    with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
+        with pytest.raises(fleet.Refused, match="alpha: this computer's retire .* control --retire run again"):
+            fleet.requested(host, ("alpha",), change=True, addresses=False)
+        with pytest.raises(fleet.Refused, match="where a take-over made the list, aw init --rekey alpha,gamma"):
+            rekey.planned(host, ["alpha", "gamma"], KEY)
+    paths.retire_record(where).parent.mkdir(parents=True, exist_ok=True)
+    paths.retire_record(where).write_text(json.dumps({"controller": gone, rekey.TAKING: True}))
+    status, said = _put(monkeypatch, ["alpha", "gamma"], "alpha,gamma")
+    assert status == EXITS["done"], said
+    assert KEY in fake.keys(ALPHA).splitlines() and KEY in fake.keys(GAMMA).splitlines()
+    assert ("POST", f"/api2/json/nodes/pve/qemu/{ALPHA}/status/reboot") in fake.writes()
     assert (fake.status(ALPHA), fake.status(GAMMA)) == ("running", "stopped")
 
 
