@@ -1,7 +1,8 @@
 """The controller's page's own calls: the devices, their passkeys, the machines each editor device holds and the names
 the agents' cap counts; the audit trail's sign-ins and changes; the jobs open now; and three acts on the approvals'
 list, each run at its approval: a passkey removed, the machines an editor device holds set, which L8's writer puts in
-the jump's key file, and a name the agents' cap counts freed (docs/architecture/engine/11-control.md §16.11)."""
+the jump's key file, and a name the agents' cap counts freed; and a listed machine's release a computer made, recorded
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import restore
 from claude_vm.control.service import api, approvals, controller, jobs, keyfiles, passkeys, saves
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.page import guard
@@ -28,6 +30,8 @@ REMOVE: Final = "passkey.remove"
 TRAIL: Final = "audit.list"
 RUNNING: Final = "job.list"
 FREE: Final = jobs.FREE
+REVIEWED: Final = "devices.reviewed"
+RELEASED: Final = "machine.released"
 TRAIL_MOST: Final = 50
 DAY: Final = 86400
 RUNNING_MOST: Final = 20
@@ -60,6 +64,8 @@ SHOWN: Final = (
     REMOVE,
     FREE,
     saves.UNKEEP,
+    REVIEWED,
+    RELEASED,
 )
 HOLDING: Final = MappingProxyType(
     {
@@ -75,6 +81,26 @@ FREEING: Final = MappingProxyType(
         jobs.RUNNING: api.Error(api.LIVE, "an agent's create of that name still runs: it counts until it ends"),
     }
 )
+NONE_OWED: Final = "review.none"
+ELSEWHERE: Final = "review.elsewhere"
+REVIEWING: Final = MappingProxyType(
+    {
+        NONE_OWED: api.Error(api.LIVE, "no review of the devices is owed"),
+        ELSEWHERE: api.Error(api.LIVE, "the review is ended only by the computer that rebuilt the controller"),
+    }
+)
+UNIDENTIFIED: Final = "machine.identity"
+UNFILED: Final = "machine.unfiled"
+RELEASING: Final = MappingProxyType(
+    {
+        UNIDENTIFIED: api.Error(api.LIVE, "that identity is not the listed machine's of that name"),
+        UNFILED: api.Error(
+            api.LIVE,
+            "the key holder did not answer, or did not give its agent the fleet key again, so the release was not "
+            "recorded",
+        ),
+    }
+)
 REMOVING: Final = MappingProxyType(
     {
         "passkey.unknown": api.Error(api.LIVE, "no passkey of that ID, of a device not revoked, that is not removed"),
@@ -85,10 +111,43 @@ REMOVING: Final = MappingProxyType(
 Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 Counted = Callable[[], Awaitable[Mapping[str, object]]]
 Freeing = Callable[[Mapping[str, object], "sqlite3.Connection"], str | None]
+Unfile = Callable[[str], Awaitable[bool]]
 
 
 def _now() -> int:
     return int(time.time())
+
+
+def _machine(value: str) -> bool:
+    from claude_vm.fleet import machines
+
+    return not machines.name_refusal(value)
+
+
+def released(act: Act, unfile: Unfile | None) -> api.Operation:
+    """machine.released (card L44): a listed machine a computer released, by its name and identity, its host key taken
+    out at the key holder (unfile, where given), then recorded; the same again answers the same. Admitted to a
+    computer's bridge alone (admission.py), no passkey asked: the release was the person's own sudo."""
+    from claude_vm.ssh import runner
+
+    async def recorded(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        machine, identity = str(given["machine"]), str(given["identity"])
+        if runner.listed_identity(machine) != identity:
+            raise api.Refused(UNIDENTIFIED)
+        try:
+            if unfile is not None:
+                await unfile(identity)
+        except Exception:
+            await act(caller, RELEASED, UNFILED, f"machine:{machine}")
+            raise api.Refused(UNFILED) from None
+        await act(caller, RELEASED, ADMITTED, f"machine:{machine}")
+        return {"machine": machine, "identity": identity, "released": True}
+
+    own = {
+        "machine": api.Own("value", _machine, True),
+        "identity": api.Own("value", runner.LISTED_IDENTITY.fullmatch, True),
+    }
+    return api.Operation(RELEASED, None, recorded, RELEASING, own)
 
 
 def names(value: str) -> tuple[str, ...] | None:
@@ -103,7 +162,8 @@ def names(value: str) -> tuple[str, ...] | None:
 class Controls:
     """The page's calls on store: approving's act gates the acts, act writes an act's row after its approval's
     transaction, write is L8's writer, both key files whole from the store, and address its machines' addresses;
-    counted reads the agents' cap and freeing frees a name it counts (jobs.Jobs's), where given."""
+    counted reads the agents' cap and freeing frees a name it counts (jobs.Jobs's), and unfile takes a released
+    machine's host key out at the key holder, where given."""
 
     def __init__(
         self,
@@ -115,10 +175,12 @@ class Controls:
         clock: Callable[[], int] = _now,
         counted: Counted | None = None,
         freeing: Freeing | None = None,
+        unfile: Unfile | None = None,
     ) -> None:
         self.store = store
         self.counted = counted
         self.freeing = freeing
+        self.unfile = unfile
         self.approving = approving
         self.act = act
         self.write = write
@@ -127,7 +189,8 @@ class Controls:
 
     def operations(self) -> tuple[api.Operation, ...]:
         """device.list, audit.list and job.list, the page's reads; device.machines, passkey.remove and, with freeing,
-        agents.free, acts the approval runs."""
+        agents.free, acts the approval runs; devices.reviewed, the review a rebuild owes ended by the computer that
+        rebuilt it (card L24b); machine.released, a computer's release recorded (card L44)."""
         device = {"device": api.Own("value", keyfiles.DEVICE.fullmatch, True)}
         held = {**device, "machines": api.Own("value", lambda value: names(value) is not None, True)}
         removed = {"passkey": api.Own("value", PASSKEY.fullmatch, True)}
@@ -141,17 +204,20 @@ class Controls:
             api.Operation(RUNNING, None, self._running),
             self.approving.act(MACHINES, approvals.Act(_holding, self._held), held, HOLDING),
             self.approving.act(REMOVE, approvals.Act(self._removable, self._removed), removed, REMOVING),
+            api.Operation(REVIEWED, None, self._reviewed, REVIEWING),
+            released(self.act, self.unfile),
             *(self.approving.act(FREE, act, named, FREEING) for act in freeing),
         )
 
     async def _devices(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         devices, held, keys = await self.store.read(_listed)
+        review = await self.store.read(restore.reviewing) is not None
         shown = [
             {**one, **({"machines": list(held.get(str(one["name"]), ()))} if one["kind"] == "editor" else {})}
             for one in devices
         ]
         counted = {} if self.counted is None else {"agents": await self.counted()}
-        return {"device": caller.device, "devices": shown, "passkeys": keys, **counted}
+        return {"device": caller.device, "devices": shown, "passkeys": keys, "review": review, **counted}
 
     async def _trail(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         trail = await self.store.read(functools.partial(_trail, self.clock() - DAY))
@@ -186,10 +252,27 @@ class Controls:
         connection.execute("UPDATE passkeys SET revoked_at = ? WHERE id = ?", (self.clock(), passkey))
         return None
 
+    async def _reviewed(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        refused = await self.store.write(functools.partial(_ended, caller.device))
+        if refused is not None:
+            raise api.Refused(refused)
+        await self.act(caller, REVIEWED, ADMITTED, None)
+        return {"reviewed": True}
+
     async def _removed(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         passkey = str(given["passkey"])
         await self.act(caller, REMOVE, ADMITTED, approvals.subject(bytes.fromhex(passkey)))
         return {"passkey": passkey, "removed": True}
+
+
+def _ended(device: str | None, connection: sqlite3.Connection) -> str | None:
+    owed = restore.reviewing(connection)
+    if owed is None:
+        return NONE_OWED
+    if owed != device:
+        return ELSEWHERE
+    connection.execute("DELETE FROM settings WHERE name = ?", (restore.REVIEW,))
+    return None
 
 
 def _holding(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:

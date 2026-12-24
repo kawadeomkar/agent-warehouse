@@ -95,6 +95,7 @@ OFFERED: Final = MappingProxyType(
 )
 
 Machines = Callable[["Context"], Awaitable[Sequence["Machine"]]]
+Reached = Callable[["Context", str, "str | None"], Awaitable["Machine"]]
 Scopes = Callable[["Context"], Awaitable[Sequence[str]]]
 Opted = Callable[["Context"], Awaitable[bool]]
 
@@ -112,26 +113,72 @@ async def unwired(ctx: Context) -> Sequence[Machine]:
     raise Failed("no running machine is reached from a job yet, so nothing is refreshed that could not be delivered")
 
 
-async def unscoped(ctx: Context) -> Sequence[str]:
-    """No scope read: what the job's table is given until the fleet's github_login_scopes reaches a job."""
-    raise Failed("the fleet's github_login_scopes does not reach a job yet, so the controller signs in to nothing")
+async def fleet_scopes(ctx: Context) -> Sequence[str]:
+    """The fleet's github_login_scopes, from the fleet's layer the job was handed (Context.settings)."""
+    found = ctx.settings().get("github_login_scopes")
+    return [str(one) for one in found] if isinstance(found, list) else []
 
 
-async def unopted(ctx: Context) -> bool:
-    """No opt-in read: what the job's table is given until the fleet's github_app reaches a job."""
-    raise Failed("the fleet's github_app does not reach a job yet, so no machine's GitHub token is chosen")
+async def opted_in(ctx: Context) -> bool:
+    """Whether the fleet's github_app is on, from the fleet's layer the job was handed (Context.settings)."""
+    return ctx.settings().get("github_app") is True
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What a renewal reads of the controller's fleet beyond its layer, as the service reads it at the job's start and
+    hands it in the job's inputs (FACTS): each running machine by its name and identity."""
+
+    running: tuple[tuple[str, str], ...] = ()
+
+    def said(self) -> dict[str, object]:
+        return {"running": [{"name": name, "identity": identity} for name, identity in self.running]}
+
+
+FACTS: Final = "renewal"
+UNREAD: Final = Facts()
+UNFACTED: Final = "the service handed the renewal no facts of the fleet in their form"
+ELSEWHERE: Final = "the machine reached is not the one the fleet names running"
+
+
+def facts(ctx: Context) -> Facts:
+    """The fleet's facts the service handed the renewal in its inputs; Failed where they are out of their form."""
+    said = ctx.input(FACTS)
+    running = said.get("running") if isinstance(said, dict) else None
+    each = running if isinstance(running, list) else [None]
+    listed = [(one.get("name"), one.get("identity")) if isinstance(one, dict) else (None, None) for one in each]
+    pairs = [(name, identity) for name, identity in listed if isinstance(name, str) and isinstance(identity, str)]
+    if len(pairs) != len(each):
+        raise Failed(UNFACTED)
+    return Facts(tuple(pairs))
+
+
+def running(machine: Reached) -> Machines:
+    """The running machines the service handed the renewal, each reached by machine by its identity and name; Failed
+    where one reached is another."""
+
+    async def reached(ctx: Context) -> Sequence[Machine]:
+        made: list[Machine] = []
+        for name, identity in facts(ctx).running:
+            on = await machine(ctx, identity, name)
+            if on.machine != identity:
+                raise Failed(ELSEWHERE)
+            made.append(on)
+        return made
+
+    return reached
 
 
 @dataclass(frozen=True)
 class Renew:
     """The kind's work: gh by its path, the running machines a delivery reaches, each a layer-2 context riding the
-    job's control directory, the fleet's github_login_scopes and its github_app, and how long gh's token and the
-    device flow may take."""
+    job's control directory, the fleet's github_login_scopes and its github_app, each by default as the service handed
+    them (Facts), and how long gh's token and the device flow may take."""
 
     gh: str = GH
     machines: Machines = unwired
-    scopes: Scopes = unscoped
-    opted: Opted = unopted
+    scopes: Scopes = fleet_scopes
+    opted: Opted = opted_in
     wait: float = WAIT
     flow: float = FLOW
 
@@ -515,6 +562,3 @@ def _removed(home: Path) -> None:
     for part in PARENTS:
         with contextlib.suppress(OSError):
             os.rmdir(home / part)
-
-
-renew: Final = Renew()

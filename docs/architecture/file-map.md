@@ -213,7 +213,9 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   the checkout; mcp.py, aw mcp's handler: the agents' server registered with
                                   Claude Code, every value an argument; claims.py, a run's line on each VM it
                                   changes, written, met by machine_claims and cleared; adoption.py, a listed
-                                  machine's one decision before any change: its marker by how the run was asked
+                                  machine's one decision before any change: its marker by how the run was asked;
+                                  runlocks.py, the run locks a run holds on the machines it changes, each taken at its
+                                  decision and held to the run's end (L20e)
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
                                   Proxmox, the one class that sends the token, and its reads and writes; answers.py,
                                   each answer's frozen record and its parsing function; pin.py, the connection the token
@@ -294,7 +296,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   sends to either (L14);
                                   marker.py, a machine's adoption marker: its lines, and its read, write and
                                   remove by the helper's verbs in helper/marker.py and helper/marker_read.py, its
-                                  read; keylines.py, an account's key
+                                  read; runlock.py, the add-on's run lock on a machine held for a run (L20a);
+                                  keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
                                   verbs in helper/keylines.py and helper/keylines_read.py, its reading half;
                                   bundle.py, the helper of helper/ (below) as one script for a machine's standard
@@ -306,9 +309,11 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
 lib/claude_vm/guest/helper/       the helper's files, programs for a machine that the engine never imports (§16.10):
                                   main.py, its dispatcher, and its verbs present.py, held.py (the probe as the
                                   reader's key runs it, its input held), clones.py, export.py,
-                                  signin.py, marker.py and keylines.py; keylines_read.py, the key lines' reading
+                                  signin.py, marker.py, keylines.py and runlock.py (the add-on's run lock);
+                                  keylines_read.py, the key lines' reading
                                   half, which the keylines verbs and status's probe carry; marker_read.py, the
-                                  marker's read, which the marker verbs and status's probe carry;
+                                  marker's read, which the marker verbs and status's probe carry; walk.py, the
+                                  walk from / to a folder of root's, which the marker's verbs and run-hold carry;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
                                   beside it run by their own main (§7.6): claude_sessions_info, git_checkouts_info
                                   (reads, here and on the VM), claude_sessions_copy (the VM's copies, their four
@@ -351,7 +356,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   after its stop that writes its exit record, and the kinds of work, github.py the
                                   renewal of the owner's GitHub login and its delivery; github_app.py, the GitHub App's
                                   token minted for one machine's repositories (L29); github_manifest.py, the App made by
-                                  GitHub's manifest flow, its ID and key kept (L29b); status_read.py, the status read
+                                  GitHub's manifest flow, a start and a complete, its ID and key kept (L29b, L49); status_read.py, the status read
                                   job: its work, row, lock, grant and documents (L14), and the operation status, which
                                   answers a client from them (L21b); images.py, the golden image built and collected by
                                   jobs of their own on the scheduler's rows; verbs.py, the base's deploy and destroy run
@@ -361,7 +366,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   the kick unit's one call; client/, the command line as the controller's client (L21):
                                   remote.py, a verb asked and followed; transport.py, the one ssh connection a call;
                                   follow.py, a job followed; state.py, the controller's folder; status.py, status drawn
-                                  from the controller's documents (L21b)
+                                  from the controller's documents (L21b); app.py, the GitHub App's page on this
+                                  computer's loopback, its redirect handed to the complete (L49); released.py, a
+                                  listed machine released at this computer, then the controller told (L44)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
@@ -394,7 +401,8 @@ molecule/
                                   list does not name kept by a converge;
                                   last, an image's system layer and the generalise play by image_build.py
   marker/                         the new engine's adoption marker as root in a container: driver.py, the helper's
-                                  marker verbs run there through docker exec, and race.py, readers racing two writers
+                                  marker verbs run there through docker exec, race.py, readers racing two writers,
+                                  and swap_race.py, two roots racing on the compare-and-write and a killed write
   keeper/                         the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
                                   that boots systemd: driver.py, the helper's signin verbs and keeper.py's writer run
                                   there through docker exec against the engine's stand-in claude

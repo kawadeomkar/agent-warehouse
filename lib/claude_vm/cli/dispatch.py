@@ -89,6 +89,7 @@ CLIENT = "control.client.remote:client"
 AT_THE_COMPUTER = {
     "init": "it makes the fleet and its hosts, in the command's own process at a computer in both modes",
     "install": "it is the client's own half of an upgrade",
+    "release": "the person's computer releases a listed machine itself, then tells the controller (card L44)",
 }
 # §16.9
 NO_FLEET = {"help": "it reads the table alone"}

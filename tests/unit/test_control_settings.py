@@ -99,7 +99,7 @@ async def test_the_controller_keeps_a_setting_and_a_listed_one_runs_at_its_appro
     assert waits["error"]["data"]["code"] == approvals.REQUIRED
     assert (before, unchanged, after) == (7, 7, 2)
     assert ran["result"] == {"approval": approval, "name": "agents_vm_cap", "value": 2, "set": True}
-    assert reset["result"]["set"] is False and shown["result"] == {"settings": {"agents_vm_cap": 2}}
+    assert reset["result"]["set"] is False and shown["result"] == {"settings": {"agents_vm_cap": 2}, "stale": {}}
     assert trail == [
         ("vm_cores", None, "set"),
         (None, approval, approvals.REQUIRED),
@@ -287,6 +287,14 @@ def test_a_client_shows_the_controller_s_settings_in_the_base_s_forms(tmp_path: 
     got, out, _ = _asked(tmp_path, {"name": "proxmox_node"}, session)
     assert got == EXITS["done"] and "each host's own" in " ".join(out.split()) and "--value" not in out
     assert [method for method, _ in session.calls] == ["settings"] * 3
+    stale = _Session(settings=[{"settings": {"vm_cores": 6}, "stale": {"vm_cores": ["deploy"]}}] * 2)
+    got, out, _ = _asked(tmp_path, {"name": "vm_cores"}, stale)
+    assert got == EXITS["done"] and "the last job of deploy ran with another value" in " ".join(out.split())
+    got, out, _ = _asked(tmp_path, {"name": "vm_cores", "json": True}, stale)
+    assert got == EXITS["done"] and '"stale": [' in out and '"deploy"' in out
+    raw = _Session(settings=[{"settings": {"vm_cores": 6}, "stale": {"vm_cores": ["de\x1b[2Jploy\n" + "x" * 99]}}])
+    got, out, _ = _asked(tmp_path, {"name": "vm_cores", "json": True}, raw)
+    assert got == EXITS["done"] and "\\u001b" not in out and "x" * 63 not in out and "x" * 50 in out
 
 
 def test_a_client_asks_a_listed_change_through_its_approval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

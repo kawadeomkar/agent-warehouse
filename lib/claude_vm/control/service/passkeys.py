@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import restore
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, approvals, jobs
 from claude_vm.control.service.audit import ADMITTED
@@ -67,9 +68,11 @@ LINKS: Final = MappingProxyType(
         "node.taken": api.Error(api.LIVE, "that node is another device's"),
     }
 )
+REVIEWER: Final = "device.reviewer"
 REVOKES: Final = MappingProxyType(
     {
         "device.unknown": api.Error(api.LIVE, "no device of that name that is not revoked"),
+        REVIEWER: api.Error(api.LIVE, "the computer that rebuilt the controller ends its review: revoke it after"),
         "device.last": api.Error(api.LIVE, "the last device whose passkey approves: enrol another before"),
         UNWRITTEN: api.Error(
             api.LIVE, "the device is revoked and its sessions ended, but its key files or the key holder were not told"
@@ -356,6 +359,8 @@ class Passkeys:
         row = connection.execute("SELECT id FROM devices WHERE name = ? AND revoked_at IS NULL", (name,)).fetchone()
         if row is None:
             return "device.unknown"
+        if restore.reviewing(connection) == name:
+            return REVIEWER
         signing = {owner for (owner,) in connection.execute(SIGNING)}
         if signing == {row[0]}:
             return "device.last"

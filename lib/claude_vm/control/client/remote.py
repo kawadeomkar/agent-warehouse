@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
 collected (client/saves.py); cancel as job.cancel; logs <job> --follow as job.follow; status, control, settings, vault,
-host, mcp and the logs' list as their client modules ask them; release and any other verb refused. An agents' server's
-run asks as the agent device it names (state.AGENT_DEVICE) or is refused, opens no page and waits on no approval."""
+host, mcp and the logs' list as their client modules ask them; any other verb refused (release: client/released.py).
+An agents' server's run asks as its agent device (state.AGENT_DEVICE) or is refused, and opens or waits on no page."""
 
 from __future__ import annotations
 
@@ -109,11 +109,15 @@ def client(
     environ: Mapping[str, str],
 ) -> int:
     """The verb run at the client of the controller record names, as its state folder in where says to reach it, a
-    bootstrap key a hand-over left there removed first."""
+    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer."""
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
         return control.joined(state.folder(where), record.controller, values=values)
+    if verb.name == CONTROL and values.get("rebuild") not in (None, ""):
+        from claude_vm.control import bootstrap
+
+        return bootstrap.control(run, **values)
     control.unbootstrapped(state.folder(where), record.controller, sys.stderr)
     try:
         controller = state.switch(where, record, environ.get(state.AGENT_DEVICE))

@@ -28,6 +28,7 @@ from secrets import token_urlsafe
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
+from claude_vm import checks
 from claude_vm.control import names
 from claude_vm.control.keys import store
 from claude_vm.control.keys.store import PASSPHRASE, Store
@@ -66,6 +67,9 @@ SLOT_REMOVE: Final = "slot.remove"
 REKEY: Final = "rekey"
 AGENT_LOAD: Final = "agent.load"
 KEYS_MAKE: Final = "keys.make"
+HOST_FILE: Final = "host.file"
+HOST_UNFILE: Final = "host.unfile"
+HOST_RELEASED: Final = "host.released"
 START: Final = "start"
 
 KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
@@ -74,7 +78,7 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
             {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
-            | {AGENT_LOAD}
+            | {AGENT_LOAD, HOST_RELEASED}
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
@@ -88,7 +92,7 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
         Kind.EDITOR: frozenset(),
     }
 )
-GRANTED: Final = frozenset({GET, PUT, INPUT_TAKE, SIGN, EXPORT})
+GRANTED: Final = frozenset({GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE})
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
 WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
@@ -114,9 +118,12 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         REKEY: frozenset({"secret"}),
         AGENT_LOAD: frozenset(),
         KEYS_MAKE: frozenset(),
+        HOST_FILE: frozenset({"host", "key"}),
+        HOST_UNFILE: frozenset({"host"}),
+        HOST_RELEASED: frozenset({"host"}),
     }
 )
-MADE_KEYS: Final = (store.FLEET_KEY, store.PROBE_KEY)
+MADE_KEYS: Final = (store.FLEET_KEY, store.PROBE_KEY, store.HOP_KEY)
 DEVICE_MEMBERS: Final = frozenset({"device", "kind", "revoked"})
 KEY_CHANNELS: Final = frozenset({"input"})
 
@@ -176,6 +183,8 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "agent.unloaded": Error(LIVE, "OpenSSH's agent did not take the fleet key"),
         "agent.kept": Error(LIVE, "the store is sealed, but OpenSSH's agent may still hold the fleet key"),
         "unlock.unloaded": Error(LIVE, "the store is unsealed, but OpenSSH's agent did not take the fleet key"),
+        "host.differs": Error(LIVE, "another key is filed for that host, and a host's key is never replaced"),
+        "host.elsewhere": Error(LIVE, "that key is filed for another host, and a key is filed for one host alone"),
     }
 )
 
@@ -183,8 +192,9 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
 @dataclass(frozen=True)
 class Allowed:
     """What a grant of a kind may have: the names it may get, put and sign with, a host's own name only for the
-    grant's target unless every_host, whether it may take the store's ciphertext, and whether its job's ssh may sign
-    with the fleet key through the relay."""
+    grant's target unless every_host, whether it may take the store's ciphertext, whether its job's ssh may sign
+    with the fleet key through the relay, and whether it may file a VM's host key for the fleet key (host.file) and
+    take a VM's out (host.unfile)."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -192,6 +202,8 @@ class Allowed:
     export: bool = False
     every_host: bool = False
     agent: bool = False
+    file: bool = False
+    unfile: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -202,7 +214,7 @@ HOSTED: Final = frozenset(
 )
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
-        names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
+        names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY, store.HOP_KEY}), every_host=True),
         names.CHECK_API_KEY: Allowed(frozenset()),
         names.START_SIGNIN: Allowed(frozenset(), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset(), agent=True),
@@ -222,15 +234,17 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.MINT_GITHUB: Allowed(
             frozenset({store.GITHUB_APP_ID}), sign=frozenset({store.GITHUB_APP_KEY}), agent=True
         ),
-        names.MAKE_GITHUB_APP: Allowed(
-            frozenset({store.GITHUB_APP_ID}), put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY})
+        names.MAKE_GITHUB_APP: Allowed(frozenset({store.GITHUB_APP_ID}), put=frozenset({store.GITHUB_APP_STARTED})),
+        names.COMPLETE_GITHUB_APP: Allowed(
+            frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_STARTED}),
+            put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY, store.GITHUB_APP_STARTED}),
         ),
-        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True),
+        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
-        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True),
+        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True, file=True, unfile=True),
         names.DESTROY: Allowed(
-            frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True
+            frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
         ),
     }
 )
@@ -427,6 +441,9 @@ class Holder:
             REKEY: self._rekey,
             AGENT_LOAD: self._agent_load,
             KEYS_MAKE: self._keys_make,
+            HOST_FILE: self._host_file,
+            HOST_UNFILE: self._host_unfile,
+            HOST_RELEASED: self._host_released,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -1012,6 +1029,86 @@ class Holder:
             public = _publics(held)
         return {"made": made, "public": public}
 
+    async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file, and the
+        agent given the key again for every host filed, this one now or before: whether it was filed now."""
+        import asyncio
+
+        from claude_vm.control.keys import relay
+        from claude_vm.ssh import hostkeys
+
+        grant, host, key = self._grant(peer), given["host"], given["key"]
+        if not grant.allowed.file:
+            raise Refused("grant.refused")
+        if self.agent is None:
+            raise Refused("agent.unloaded")
+        with self._opened() as log:
+            async with self._serial():
+                if self._made().sealed:
+                    raise Refused("store.sealed")
+                try:
+                    filed = await asyncio.to_thread(relay.file, self.agent.known_hosts, host, key)
+                except relay.Differs:
+                    raise Refused("host.differs") from None
+                except relay.Elsewhere:
+                    raise Refused("host.elsewhere") from None
+                except ValueError:
+                    raise Refused("arguments") from None
+                if not await self._loaded(HOST_FILE):
+                    raise Refused("agent.unloaded")
+            self.log(grant, HOST_FILE, host, into=log, key=hostkeys.parse(key).fingerprint, filed=filed)
+        return {"filed": filed}
+
+    async def _host_unfile(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """given's host, a VM's identity alone (checks.HOST_KEY_ALIAS_RE, never a listed machine's: host.released),
+        taken out of the hosts filed for the fleet key (relay.unfile), where the grant's kind may take one out, and the
+        agent given the key again for those left: whether it was filed."""
+        import asyncio
+
+        from claude_vm.control.keys import relay
+
+        grant, host = self._grant(peer), given["host"]
+        if not grant.allowed.unfile:
+            raise Refused("grant.refused")
+        if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
+            raise Refused("arguments")
+        if self.agent is None:
+            raise Refused("agent.unloaded")
+        with self._opened() as log:
+            async with self._serial():
+                if self._made().sealed:
+                    raise Refused("store.sealed")
+                try:
+                    unfiled = await asyncio.to_thread(relay.unfile, self.agent.known_hosts, host)
+                except ValueError:
+                    raise Refused("arguments") from None
+                if not await self._loaded(HOST_UNFILE):
+                    raise Refused("agent.unloaded")
+            self.log(grant, HOST_UNFILE, host, into=log, unfiled=unfiled)
+        return {"unfiled": unfiled}
+
+    async def _host_released(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """A listed machine's identity alone (runner.LISTED_IDENTITY) taken out of the hosts filed for the fleet key,
+        the service's once a client released it (card L44), sealed or not, the agent given the key again for those
+        left, filed or not, so a retry loads it where a reload failed: whether it was filed. With no agent, none is."""
+        import asyncio
+
+        from claude_vm.control.keys import relay
+        from claude_vm.ssh import runner
+
+        host = given["host"]
+        if not runner.LISTED_IDENTITY.fullmatch(host):
+            raise Refused("arguments")
+        if self.agent is None:
+            return {"unfiled": False}
+        with self._opened() as log:
+            async with self._serial():
+                unfiled = await asyncio.to_thread(relay.unfile, self.agent.known_hosts, host)
+                if not await self._loaded(HOST_RELEASED):
+                    raise Refused("agent.unloaded")
+            self.log(None, HOST_RELEASED, host, into=log, unfiled=unfiled, role=peer.role)
+        return {"unfiled": unfiled}
+
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         import asyncio
 
@@ -1068,7 +1165,9 @@ def _fleet_s(entry: str) -> None:
 
 def _named(method: str, params: object) -> str | None:
     members = api._members(params)
-    name = None if members is None else members.get("name")
+    name = None if members is None else members.get("host" if method in (HOST_FILE, HOST_UNFILE) else "name")
+    if method in (HOST_FILE, HOST_UNFILE):
+        return name if isinstance(name, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(name) else None
     if not isinstance(name, str):
         return None
     if method == INPUT_TAKE:
@@ -1109,7 +1208,7 @@ def _keys_made(held: store.Store, written: list[tuple[str, int | None]]) -> list
 
 def _publics(held: store.Store) -> dict[str, str]:
     """Each of MADE_KEYS' public line."""
-    return {entry: _public(held.get(entry)[0]) for entry in MADE_KEYS}
+    return {entry: store.public(held.get(entry)[0]) for entry in MADE_KEYS}
 
 
 def _ed25519() -> str:
@@ -1121,11 +1220,3 @@ def _ed25519() -> str:
         serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
     )
     return kept.decode("ascii")
-
-
-def _public(key: Secret) -> str:
-    from cryptography.hazmat.primitives import serialization
-
-    private = serialization.load_ssh_private_key(key.reveal().encode(), password=None)
-    said = private.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
-    return said.decode("ascii")

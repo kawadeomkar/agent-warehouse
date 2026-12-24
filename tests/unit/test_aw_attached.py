@@ -58,6 +58,7 @@ from claude_vm import proc
 from claude_vm.fleet import paths
 from claude_vm.runs import attached, children, rundir
 from claude_vm.runs import job as jobs
+from claude_vm.schema.words import EXITS
 
 LIB = REPO / "lib"
 
@@ -840,6 +841,18 @@ async def body(ctx):
         say(said)
         await asyncio.gather(*(process.wait() for process in started))
         return 130 if ctx.cancelled.is_set() else 0
+    if way == "lost-lock":
+        # A run lock lost while an Ansible child's task is under way (card L20e): the run stops itself, as a Ctrl-C.
+        argv = [sys.executable, "-I", "-c", FINISHES, str(folder / "finishes")]
+        process = await children.start(ctx.job, argv, children.SESSION, dict(os.environ), DEVNULL, PIPE, DEVNULL,
+                                       children.ANSIBLE)  # fmt: skip
+        await asyncio.wait_for(process.stdout.readline(), 60)
+        said["finishes"] = process.pid
+        say(said)
+        ctx.stop("the run lock on alpha was lost: its session ended")
+        ctx.stop("a second stop takes nothing")
+        await process.wait()
+        return 0
     for name, code in (("ends", ENDS), ("ignores", IGNORES)):
         said[name] = await ready(ctx, code, name)
     process = await stand_in(ctx, holds, "holds", DEVNULL)
@@ -2540,6 +2553,21 @@ def test_a_first_stop_says_who_stopped_the_run_from_where_and_what_ends_it_now(j
             rundir.remove(job)
     finally:
         jobs.drop(job)
+
+
+def test_a_run_that_stops_itself_does_as_a_first_ctrl_c_and_fails_with_why(home, jobs_dir, tmp_path) -> None:
+    """Card L20e (§16.10): Context.stop, a run lock lost, is the ladder's first Ctrl-C - the Ansible child has its
+    SIGINT and finishes the task under way, X75's known gap - and the run fails, its exit failed's, never cancelled; its
+    record's stop the run's own, a second stop taking nothing."""
+    why = "the run lock on alpha was lost: its session ended"
+    with _run(home, tmp_path, jobs_dir, "lost-lock", 5) as (process, said):
+        process.wait(timeout=60)
+    err = (tmp_path / "err").read_text()
+    assert process.returncode == EXITS["failed"], err
+    assert (tmp_path / "finishes.ended").is_file(), "the task under way finished after the stop"
+    assert _ended_as(jobs_dir, said) == ("failed", EXITS["failed"], why)
+    assert _record(jobs_dir, said)["stop"]["by"] == attached.BY_RUN
+    assert f"aw: {why}\naw: stopping: " in err and "a second stop" not in err, err
 
 
 def test_a_stop_a_cancel_recorded_is_said_as_the_cancel_s(jobs_dir, monkeypatch) -> None:

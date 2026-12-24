@@ -85,6 +85,7 @@ ACTED: Final = {
     controls.MACHINES: "Set the machines {device} holds?",
     controls.FREE: "Free the name {name} from the agents' cap?",
     credentials.REPLACE: "Replace the secret {name}?",
+    names.MAKE_GITHUB_APP: "Replace the GitHub App?",
 }
 DIGEST_SHOWN: Final = 16
 
@@ -122,9 +123,10 @@ class Delete:
 
 @dataclass(frozen=True)
 class Asked:
-    """An approval as its page draws it: its ID, a title (an act's by the act), the asking device and its kind's words,
-    the machines, the aw line of a verb's own job, its arguments listed, what a destroy does to the sessions and the
-    releases, the digest whole and shortened, its end, whether the person types the names, and the names compared."""
+    """An approval as its page draws it: its ID, a title (by ACTED: an act's, or the App's), the asking device and its
+    kind's words, the machines, the aw line of a verb's own job, its arguments listed, what a destroy does to the
+    sessions and the releases, the digest whole and shortened, its end, whether the person types the names, and the
+    names compared."""
 
     approval: str
     title: str

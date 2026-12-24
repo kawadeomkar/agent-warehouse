@@ -173,6 +173,7 @@ LIMITED = "aw: the run's limit of {limit} (run_detached_limit) came: it is stopp
 # Who stopped a run, in its record's stop.
 BY_TERMINAL = "terminal"
 BY_CANCEL = "cancel"
+BY_RUN = "run"
 # §16.8
 FROM_OUTSIDE = "ended by {signal} from outside (the session it was started in ended, or a kill)"
 # §16.8
@@ -311,6 +312,17 @@ class Context:
     def live(self, kind: str | None = None) -> list[children.Child]:
         """The children the run started that still run, of that kind or of every kind (runs/children.py)."""
         return children.live(self.job, kind)
+
+    def stop(self, why: str) -> None:
+        """The run stopped by itself as the ladder's first Ctrl-C stops it (a run lock lost, §16.10): why said first,
+        and its end failed with why, never cancelled, which is a person's. Nothing where a stop came first."""
+        if not isinstance(why, str):
+            raise TypeError(f"a run stopped by itself says why in a str, not a {type(why).__name__}")
+        ladder = self._ladder
+        if self.cancelled.is_set() or ladder.cut is not None or ladder.task is None or ladder.task.done():
+            return
+        ladder.stopped = why
+        ladder.stop()
 
     def shielding(self) -> bool:
         """Whether a shield (shield) is up now: a stop from outside the run waits for it, up to its grace."""
@@ -598,6 +610,7 @@ class _Ladder:
         self.interrupts = 0
         # Why the person's answer ended the run, where the body said so (Context.decline).
         self.declined: str | None = None
+        self.stopped: str | None = None
         self.done: int | None = None
         # The signal that ended the run at once while its body ran: SIGINT for a second Ctrl-C, or one of OUTSIDE.
         self.cut: int | None = None
@@ -788,7 +801,7 @@ class _Ladder:
     def _record_stop(self) -> dict[str, Any] | None:
         """The stop in the job's record, so it reads `cancelling` through the grace; a stop already recorded (a
         cancel's) is kept. The record's stop, None where it could not be recorded."""
-        stop = jobs.a_stop(BY_TERMINAL)
+        stop = jobs.a_stop(BY_RUN if self.stopped is not None else BY_TERMINAL)
         try:
             record = self.job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
         except Exception as error:
@@ -829,6 +842,9 @@ class _Ladder:
         self._interrupt(self._due())
         # At a question the line begins on a line of its own, below what the person was typing.
         at = "\n" if self.reading else ""
+        if self.stopped is not None:
+            _say(at + printer.said(SAID, {"said": plain_text(self.stopped)}))
+            at = ""
         _say(at + self.stopping_line(stop))
         self.deadline = self.loop.time() + STOP_GRACE
         self.loop.call_at(self.deadline, self._own, self.grace_over, "end of the grace")
@@ -1058,6 +1074,8 @@ class _Ladder:
         which the process dies of, is what the record says over the Ctrl-C; a stop a cancel recorded is said as the
         cancel's (BY_A_CANCEL), and a detached run's signal from outside as one (FROM_OUTSIDE)."""
         found = self._outcome()
+        if self.stopped is not None and found[0] == "cancelled" and found[2] == BY_CTRL_C:
+            return "failed", EXITS["failed"], self.stopped, None
         if self.dies_of is not None and found[0] == "cancelled" and found[2] in (BY_CTRL_C, BY_CTRL_C_TWICE):
             found = "cancelled", 128 + self.dies_of, signal.Signals(self.dies_of).name, None
         if found[0] == "cancelled" and found[2] in BY_A_CANCEL and self._a_cancel_s():
@@ -1109,11 +1127,11 @@ class _Ladder:
                 _say(f"aw: the run's directory could not be removed whole (job {self.job.id})")
         except (OSError, ValueError, RuntimeError) as error:
             _say(f"aw: the run's directory was left (job {self.job.id}): {plain_text(str(error))}")
-        if outcome == "cancelled" or self.limited:
+        if outcome == "cancelled" or self.limited or self.stopped is not None:
             # A second Ctrl-C, a SIGTERM or a SIGHUP raises Abandoned wherever the loop's thread is, so a machine's own
             # handler may never have run: each machine begun and not ended is ended stopped at the stage it reached,
             # and none that has an end is given a second (a runner's, runs/fleet_run.py, is the one the record keeps).
-            # So is each at a detached run's limit, which fails it.
+            # So is each at a detached run's limit, and each of a run that stopped by itself, which fails it.
             for machine in self.job.unended():
                 try:
                     self.job.emit("end", machine, UNENDED, outcome=outcome)

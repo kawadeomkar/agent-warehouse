@@ -1,8 +1,8 @@
 """control's later words at a controller's client (§16.11): unlock hands the passphrase, read hidden, to the key
-holder through the bridge's input channel; sync collects every save waiting (client/saves.py); --update and --reboot
-ask the service for the updater's two requests; --add-device asks for a single-use link, then makes and enrols an
-agent's or an editor's key here, each of the three waiting for a person's approval; --join, on a new computer, spends a
-computer's link to make this computer's client folder; --approval reads one approval this device asked for, once."""
+holder through the bridge's input channel; sync collects every save waiting (client/saves.py); reviewed ends a
+rebuild's review; app makes the GitHub App, or with --replace replaces it (client/app.py); --update, --reboot and
+--add-device each wait for a person's approval; --join spends a computer's link to make this computer's client folder;
+--approval reads one approval this device asked for, once."""
 
 from __future__ import annotations
 
@@ -28,10 +28,18 @@ UPDATE: Final = "update"
 REBOOT: Final = "reboot"
 APPROVAL: Final = "approval"
 APPROVE: Final = "approve"
+REPLACE: Final = "replace"
 FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT, APPROVAL)
 JOIN: Final = "join"
 UNLOCK: Final = "unlock"
 SYNC: Final = "sync"
+REVIEWED: Final = "reviewed"
+APP: Final = "app"
+ENDED_REVIEW: Final = "devices.reviewed"
+REVIEW_ENDED: Final = (
+    "The controller {controller} answers every device again: the review its rebuild owed is ended. A device revoked or"
+    " a passkey removed since stays so."
+)
 UNBOOTSTRAPPED: Final = (
     "The bootstrap key a hand-over left in {folder} is removed: the fleet's record names the controller {controller}."
 )
@@ -96,7 +104,7 @@ SPENT_SAID: Final = (
     " to another release as {operation} started, so nothing was started. Ask for the request again."
 )
 # §16.11
-MAKING: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "export")
+MAKING: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "export", "on")
 MADE: Final = (
     "error: this fleet's controller {controller} is made already, and control makes a control VM only at a computer"
     " whose fleet names none: nothing was asked"
@@ -288,6 +296,11 @@ def asked(
     if any(values.get(name) not in (None, False, "") for name in MAKING):
         print(MADE.format(**named), file=err)
         return EXITS["refused"]
+    if values.get(REPLACE) and values.get(WORD) != APP:
+        from claude_vm.control.client import app
+
+        print(app.REPLACE_ALONE, file=err)
+        return EXITS["refused"]
     given = [name for name in FIELDS if values.get(name) not in (None, False, "")]
     if len(given) != 1:
         print(ONE.format(**named), file=err)
@@ -297,6 +310,14 @@ def asked(
         return EXITS["refused"]
     if given == [WORD] and values[WORD] == SYNC:
         return _synced(controller, control_dir, err)
+    if given == [WORD] and values[WORD] == REVIEWED:
+        return _reviewed(controller, control_dir, connect or transport.connect, out, err)
+    if given == [WORD] and values[WORD] == APP:
+        from claude_vm.control.client import app
+
+        replace, connected = values.get(REPLACE) is True, connect or transport.connect
+        made = {"out": out, "err": err, "browse": browse, "sleep": sleep, "clock": clock}
+        return app.asked(controller, control_dir, replace, connect=connected, opened=opened or _input, **made)
     if given == [WORD]:
         return _unlock(controller, control_dir, opened or _input, read or _hidden, out, err)
     if given == [APPROVAL]:
@@ -467,6 +488,30 @@ def _unlock(
         return EXITS["cancelled"]
     session.close()
     print(UNLOCKED.format(**named), file=out)
+    return EXITS["done"]
+
+
+def _reviewed(controller: state.Controller, control_dir: Path, connect: Connect, out: IO[str], err: IO[str]) -> int:
+    """devices.reviewed asked once, by this computer's own key: the review a rebuild owes ended (§16.11)."""
+    named = {"controller": controller.controller}
+    try:
+        session = connect(controller, control_dir)
+    except transport.Skewed as skewed:
+        print(skewed, file=err)
+        return EXITS["refused"]
+    except transport.Lost as lost:
+        print(transport.UNREACHABLE.format(address=controller.address, why=lost.why, **named), file=err)
+        return EXITS["refused"]
+    try:
+        session.call(ENDED_REVIEW, {})
+    except transport.Answered as answered:
+        session.end()
+        return _refused(answered, named, err)
+    except transport.Lost as lost:
+        print(LOST.format(why=lost.why, **named), file=err)
+        return EXITS["failed"]
+    session.close()
+    print(REVIEW_ENDED.format(**named), file=out)
     return EXITS["done"]
 
 

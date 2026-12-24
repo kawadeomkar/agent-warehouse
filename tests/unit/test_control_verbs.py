@@ -546,16 +546,17 @@ def test_a_deploy_job_naming_a_listed_machine_the_computer_would_take_refuses_it
 
 
 def test_a_deploy_job_s_walk_is_asked_to_write_no_machine_s_marker(monkeypatch: pytest.MonkeyPatch) -> None:
-    marking: list[bool] = []
+    # Card L20e: and with no terminal, so the walk's adopting takes each machine's run lock without waiting for it.
+    marking: list[tuple[bool, bool]] = []
 
     async def walked(run: object, host: object, asked: deploy.Asked) -> int:
-        marking.append(asked.marking)
+        marking.append((asked.marking, asked.terminal))
         return EXITS["done"]
 
     monkeypatch.setattr(deploy, "walk", walked)
     ctx = Ctx({"names": ["alpha"]})
     assert asyncio.run(verbs.Deploy(_opening(_host(), Run("/marking-job")))(ctx)) == "succeeded"
-    assert marking == [False] and deploy.Asked.marking is True
+    assert marking == [(False, False)] and deploy.Asked.marking is True
 
 
 def test_the_job_s_events_are_numbered_one_writer_at_a_time_whichever_thread_writes(tmp_path: Path) -> None:
@@ -767,7 +768,8 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
 ) -> None:
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
-    assert allowed == service.Allowed(frozenset(row.name for row in secrets.ROWS) - api_rows, agent=True)
+    rows = frozenset(row.name for row in secrets.ROWS) - api_rows
+    assert allowed == service.Allowed(rows, agent=True, file=True, unfile=True)
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
     peer = await _redeemed(holder, "job-1", names.DEPLOY)

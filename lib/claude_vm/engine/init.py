@@ -168,6 +168,7 @@ PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The names init writes for a host where none is given are the engine's own, engine/access.py's, their one home (card
 # E1; ruling B1, rule 1): access.USER, access.TOKEN and access.POOL. The first host's name is pve.
 FIRST_HOST = "pve"
+POOL_S = "the pool's mark's"
 # Where the token's secret is given when no file is: the environment, never the command line; the most of a file of
 # it read, more than a secret is.
 SECRET_VARIABLE = "AGENT_WAREHOUSE_TOKEN_SECRET"
@@ -350,6 +351,10 @@ class Refused(Exception):
     def __init__(self, sentence: str) -> None:
         super().__init__(sentence)
         self.sentence = sentence if sentence.startswith("error: ") else f"error: {sentence}"
+
+
+class Unanswered(Refused):
+    """init refuses because the host did not answer: no connection to it was made, or none in time (card L24d)."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2880,16 +2885,16 @@ def _write(
     return wrote
 
 
-def mark_copied(home: paths.Home, marked: mark.Mark) -> list[str]:
+def mark_copied(home: paths.Home, marked: mark.Mark, whence: str = POOL_S) -> list[str]:
     """The pool's mark copied into home's fleet.json (mode.copy_mark), its caller holding the fleet's lock, written only
-    where it changes the record: what was written. Nothing where there is no fleet.json yet; mode.Refused as copy_mark
-    says it, record's refusals as it raises them (§16.9)."""
+    where it changes the record: what was written, the controller said as whence's. Nothing where there is no
+    fleet.json yet; mode.Refused as copy_mark says it, record's refusals as it raises them (§16.9)."""
     held = record.read(home)
     copy = None if held is None else mode.copy_mark(held, marked)
     if copy is None or copy == held:
         return []
     record.write(home, copy)
-    return [f"{_written(home, record.path(home))} (its controller, {copy.controller}, the pool's mark's)"]
+    return [f"{_written(home, record.path(home))} (its controller, {copy.controller}, {whence})"]
 
 
 def _report(

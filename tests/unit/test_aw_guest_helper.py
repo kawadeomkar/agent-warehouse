@@ -107,7 +107,8 @@ LOADED = (
 VERBS_SAID = (
     "the verbs are base-read, claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, "
     "clones, export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
-    "keylines-files, keylines-list, keylines-remove, marker-read, marker-remove, marker-write, present, probe, "
+    "keylines-files, keylines-list, keylines-remove, marker-drop, marker-look, marker-read, marker-remove, "
+    "marker-swap, marker-write, present, probe, run-hold, "
     "signin-complete, signin-end, signin-start, signin-watch"
 )
 # ruff's rules that would write the helper's folder past FLOOR, which lib/**'s py313 would otherwise apply there.

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from harness import placed
 
 from claude_vm.control import names
 from claude_vm.control.job import status_read
@@ -44,7 +45,6 @@ from claude_vm.control.service.page import session
 
 ME = os.getuid()
 NAME = "control.stand-in.ts.net"
-HIGH = 240
 
 
 @contextlib.contextmanager
@@ -74,32 +74,35 @@ def test_the_service_takes_its_two_sockets_from_systemd_by_name_and_nothing_else
         api_socket, page_socket = _listening(folder / "a"), _listening(folder / "p")
         dgram = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         (folder / "plain").write_text("")
-        with api_socket, page_socket, dgram, (folder / "plain").open() as plain:
-            for offset, made in enumerate((page_socket, api_socket, dgram, plain)):
-                os.dup2(made.fileno(), HIGH + offset)
+        with (
+            api_socket,
+            page_socket,
+            dgram,
+            (folder / "plain").open() as plain,
+            placed(made.fileno() for made in (page_socket, api_socket, dgram, plain)) as high,
+        ):
             said = {}
             for why, environ in refused.items():
                 with pytest.raises(main.Refused) as raised:
-                    main.take(environ, pid, HIGH)
+                    main.take(environ, pid, high)
                 said[why] = str(raised.value)
             right = {"LISTEN_PID": str(pid), "LISTEN_FDS": "2"}
             odd = {}
-            for first in (HIGH + 1, HIGH + 2, HIGH + 3):
+            for first in (high + 1, high + 2, high + 3):
                 with pytest.raises(main.Refused) as raised:
                     main.take({**right, "LISTEN_FDNAMES": both}, pid, first)
-                odd[first - HIGH] = str(raised.value)
+                odd[first - high] = str(raised.value)
             taken = main.take(
-                {**right, "LISTEN_FDNAMES": f"{names.PAGE_SOCKET_UNIT}:{names.API_SOCKET_UNIT}"}, pid, HIGH
+                {**right, "LISTEN_FDNAMES": f"{names.PAGE_SOCKET_UNIT}:{names.API_SOCKET_UNIT}"}, pid, high
             )
-            assert {name: handed.getsockname() for name, handed in taken.items()} == {
-                names.PAGE_SOCKET_UNIT: str(folder / "p"),
-                names.API_SOCKET_UNIT: str(folder / "a"),
-            }
-            assert not any(os.get_inheritable(handed.fileno()) for handed in taken.values())
+            # Detached before any assert: a socket object left to the collector would close its number again later.
+            seen = {name: (handed.getsockname(), os.get_inheritable(handed.fileno())) for name, handed in taken.items()}
             for handed in taken.values():
-                handed.close()
-            os.close(HIGH + 2)
-            os.close(HIGH + 3)
+                handed.detach()
+            assert seen == {
+                names.PAGE_SOCKET_UNIT: (str(folder / "p"), False),
+                names.API_SOCKET_UNIT: (str(folder / "a"), False),
+            }
     assert said == {
         **dict.fromkeys(["another pid", "a count unlike the names", "none"], "systemd handed the service no sockets."),
         **dict.fromkeys(
@@ -350,6 +353,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds += ["push.subscribe", "store.sweep"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET, controller.FIRST]
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
+    kinds += [controls.REVIEWED, controls.RELEASED]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host"]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()

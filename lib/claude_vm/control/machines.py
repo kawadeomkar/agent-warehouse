@@ -1,7 +1,8 @@
-"""control's hand-over of the fleet's VMs on its one host (card L19, §16.11): every VM of the pool the fleet owns
-listed (engine/fleet.py's members and refusal), each running and of a name the record can list, then, one at a time,
-the fleet's key put on the account a run logs in as beside the person's, over this computer's SSH, and the VM's
-cloud-init keys in Proxmox (sshkeys) set to the fleet's key as the administrator. Each step reads before it acts."""
+"""control's hand-over of the fleet's VMs on every host (cards L19 and L19b, §16.11): every VM of each host's pool the
+fleet owns listed (engine/fleet.py's members and refusal), each running and of a name the record can list, then, one at
+a time, the fleet's key put on the account a run logs in as beside the person's, over this computer's SSH, and the VM's
+cloud-init keys in Proxmox (sshkeys) set to the fleet's key as its host's administrator. Each step reads before it
+acts."""
 
 from __future__ import annotations
 
@@ -36,7 +37,10 @@ STILL: Final = (
 )
 STAYS: Final = "what was made stays, and control run again goes on"
 UNROUTED: Final = "error: {why}: no VM was handed over, what was made stays, and control run again goes on"
-GONE: Final = "{name} is no VM of the pool {pool} now, so it is taken off the hand-over's list."
+GONE: Final = (
+    "{name} is no VM of the fleet's pools now (the pool {pool} on the host {host} read last), so it is taken off the"
+    " hand-over's list."
+)
 UNADDRESSED: Final = (
     "error: {name} has no address, as it is stopped or its guest agent does not answer: start it and run control"
     " again; it keeps your key, and the hand-over's list keeps it"
@@ -97,9 +101,29 @@ def owned(host: Host, tail: str = STAYS, handed: Collection[str] = ()) -> tuple[
     return ours
 
 
-def listed(host: Host, tail: str = STAYS, handed: Collection[str] = ()) -> tuple[str, ...]:
-    """The names of owned(host, tail, handed), in the pool's order."""
-    return tuple(each.name for each in owned(host, tail, handed))
+def every(
+    hosts: Sequence[Host], tail: str = STAYS, handed: Collection[str] = ()
+) -> tuple[tuple[fleet.Target, ...], ...]:
+    """owned(host, tail, handed) for each of the fleet's hosts, in their order: Refused, saying TWICE, where two VMs of
+    them, on one host or two, share a name, which the record's list holds once."""
+    found = tuple(owned(host, tail, handed) for host in hosts)
+    seen: set[str] = set()
+    for each in (target for one in found for target in one):
+        if each.name.casefold() in seen:
+            raise Refused(TWICE.format(name=each.name, tail=tail))
+        seen.add(each.name.casefold())
+    return found
+
+
+def split(found: Sequence[Sequence[fleet.Target]], names: Sequence[str]) -> tuple[tuple[str, ...], ...]:
+    """names, a list of VMs to hand over, split by the host each is on as found (every's) gives them: a name on no host
+    goes with the first, whose read says it is gone."""
+    on = [{each.name.casefold() for each in one} for one in found]
+    anywhere = set().union(*on)
+    return tuple(
+        tuple(name for name in names if name.casefold() in mine or (at == 0 and name.casefold() not in anywhere))
+        for at, mine in enumerate(on)
+    )
 
 
 def missing(found: Sequence[fleet.Target], handed: Collection[str], left: Sequence[str]) -> tuple[str, ...]:
@@ -129,7 +153,7 @@ async def _one(
     try:
         found = await asyncio.to_thread(fleet.requested, host, (name,), change=True)
     except fleet.Missing:
-        return GONE.format(name=name, pool=host.pool), ""
+        return GONE.format(name=name, pool=host.pool, host=host.name), ""
     except fleet.Refused as refused:
         raise Refused(UNKEYED.format(name=name, why=one_line(str(refused), 300).removeprefix("error: "))) from None
     [target] = found.targets

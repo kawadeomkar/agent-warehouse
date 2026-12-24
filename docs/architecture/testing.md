@@ -53,7 +53,14 @@ spent five seconds on it. An HTTP server a test makes in its own process, and th
 17.5 s a server on it on macOS's runner. `test_aw_guards.py` refuses the standard library's classes that bind so
 (`http.server.HTTPServer` and its subclasses) and its functions that make one (`wsgiref`'s `make_server`) where a
 module of `tests/unit/` names one or imports one by name, through a plain name a module is kept in too; a name built at
-run time, or a module handed on any other way, no scan sees.
+run time, or a module handed on any other way, no scan sees. A test never puts a descriptor at a number it picked, nor
+closes or wraps one: it copies descriptors to free numbers with `harness.placed`, which fails the test whose block closed
+a copy and closes none of them then, since a pytest worker holds numbers for its other tests, a job's lock among them,
+which every later spawn of the worker reads (`children._refuse_locks`), so that a closed one fails each with "Bad file
+descriptor". `test_aw_guards.py` refuses `os.dup2`, `os.closerange`, and an `os.close`, `socket.socket(fileno=...)`,
+`os.fdopen` or `open` of an integer written down, a sum with one, or a name bound to one in its function or module,
+but where `BY_HAND` names the test with why. And no test leaves a job's or a run's lock held in its process: an autouse
+fixture of `tests/unit/conftest.py`, `no_lock_left`, closes and forgets each one a test left and fails the test.
 A run a test gives up on - a timeout, a Ctrl-C, a failure on the way -
 is ended whole (`harness._end`): its process group, and every process found under it before any is signalled
 (`lib/claude_vm/proc.py`), each stopped first and the table read again for what was forked meanwhile, since ansible-core's task worker detaches into a session of its own
@@ -698,6 +705,15 @@ block device and root's 0600 marker unreadable to the account; and `molecule/mar
 `marker.py` and its reading half `marker_read.py` copied in, two writers replacing the marker as fast as they can while
 the account reads it by `marker_read.py`'s read, aw status's probe's too, no read
 seeing anything but one marker whole or the name replaced between its look and its open, and no temporary file left.
+Root's half of `tests/unit/test_aw_marker_swap.py` follows (card L20): `marker-look`, `marker-swap` and `marker-drop`
+on the walk from the container's own `/`, each read as `seen_outcome` and `swapped_outcome` read one: a swap over no
+marker making the folder and the marker root's under a umask of 0077, root's token the account's read's, a swap or a
+drop with a stale token refused with the token now there, a link at the name kept by a drop and replaced by a swap, and
+a `/var/lib` others may write, a folder another account owns, a link and a file in the folder's place each refused by
+all three verbs with nothing written; then `molecule/marker/swap_race.py`, two processes as root released at one
+moment to swap with the one token both read, 300 times over a marker and 300 times with no folder, exactly one
+changing the marker and the other refused with the winner's token each time (X75's B2 and B5), and a plain write
+killed by SIGKILL before its rename, whose temporary file the next swap sweeps while a live writer's is kept (C1).
 It runs on the one image of every scenario; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's or Debian 12's.
 
 The `keeper` scenario runs no play on its container either: `molecule/keeper/driver.py`, run here with Molecule's

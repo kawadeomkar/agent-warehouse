@@ -1190,7 +1190,7 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     assert len(_given(ast.parse(programs[EXPORTS]))) == 1, "export.py's _recipient parses a person's key in one call"
     assert len(_saved(ast.parse(programs[SAVES]))) == 1, "guest/export.py's _recipients parses a save's keys once"
     holding = len(_holding(ast.parse(programs[HOLDS])))
-    assert holding == 5, "keys/store.py's recipient: made at a create and a rekey, checked at an unlock, parsed twice"
+    assert holding == 6, "keys/store.py's recipient: made at a create, a rekey and an import, checked, parsed twice"
     minting = len(_minting(ast.parse(programs[MINTS])))
     assert minting == 3, "client/saves.py's _public_of makes a save's key's recipient, called by minted and ensured"
 
