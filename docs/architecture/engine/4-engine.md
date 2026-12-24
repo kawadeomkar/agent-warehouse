@@ -902,8 +902,8 @@ machine's typed name, and the controller adopts nothing: every cell but an exact
 `refused`, naming the adoption at a computer enrolled there, since no command of the controller's writes a marker
 (N-23 section 13, point 11). The `PartyDecision` adds who carries the answer out, by the kind of party alone (`actor`:
 `self` for a computer, the controller's ID for a client and the controller; a client changes nothing itself, and its
-adopt is the hand-over of that one machine, L20's or L44's, never a rewrite of the marker alone), and the token of the
-read it was made on (`token_of`: `absent`, `sha256:<digest>` of the bytes read, for a marker's fields and for
+adopt is the hand-over of that one machine (cards L20b and L44b), never a rewrite of the marker alone), and the token of
+the read it was made on (`token_of`: `absent`, `sha256:<digest>` of the bytes read, for a marker's fields and for
 `Unreadable(content)` alike, or `unreadable:<reason>` where no byte was read), which L20's compare-and-write sends, so
 that a marker changed after its question never matches it; `any` only for a typed name's adoption after
 `Unreadable(permission)` or `Unreadable(not-root-only)`, which root sees otherwise. A way out that runs `control` again
@@ -1866,7 +1866,9 @@ Docker and containerd running among them, the apt sources with their keys, the s
 `/usr/local/bin`'s files, the docker group, the settings `claude_settings` manages and `~/.claude/CLAUDE.md`,
 `~/.gitconfig`, `~/.ansible/tmp`, the checkouts, and `/var/lib/agent-warehouse/`, which keeps `tailscale-installed`).
 Its reports are matter `release`. Its tool,
-behind `destroy`'s two gates, is 16.3's. `tests/unit/test_aw_release_machine.py` holds it.
+behind `destroy`'s two gates, is 16.3's. `tests/unit/test_aw_release_machine.py` holds it. Its handler is the add-on's
+`control/client/released.py`, which hands `run` a `told` for after a release: nothing at a computer, and at a client the
+record's lists and the controller told ([§16.11](11-control.md), card L44); the engine imports none of it.
 
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
 of 2.x's code play (gone with K24) in plain code, over the pure decisions unchanged - the editor's plan as data

@@ -79,14 +79,14 @@ class Option:
     the name the handler receives it by: the long option in lowercase with _ for -, with _ after a word Python keeps
     for itself (for_). help is its sentence, None for the one hidden word, which no person types. agent is its fate for
     an agent's tool. metavar names what its value is, in lower case, as placeholder writes it (host, for --host <host>;
-    name=value, for --set <name>=<value>), None for a flag and a count. until is None, or the card that builds what
-    the option does: help and the command reference leave the option out until then, and the parser and the check take
-    it all the same, its verb refusing it (none is marked now: install's options of the installed program were, until
-    H15). value_words and example are what its value may be in words and an example of one, the option's
-    own in place of its pattern's, which help and a refusal say after its help (patterns.py's form), where the pattern
-    is shared with values of another kind (init --bridge's vmbr1, not a storage's name): None for the pattern's. Its
-    pattern holds the example, which is said only where the pattern shows one, and the words are never wider than the
-    pattern's text."""
+    name=value, for --set <name>=<value>), None for a flag and a count. until is None, or the card that builds what the
+    option does: help and the command reference leave the option out until then, and the parser and the check take it
+    all the same, its verb refusing it (control's --retire and --on are marked now; install's options of the installed
+    program were, until H15). value_words and example are what its value may be in words and an example of one, the
+    option's own in place of its pattern's, which help and a refusal say after its help (patterns.py's form), where the
+    pattern is shared with values of another kind (init --bridge's vmbr1, not a storage's name): None for the pattern's.
+    Its pattern holds the example, which is said only where the pattern shows one, and the words are never wider than
+    the pattern's text."""
 
     long: str | None
     short: str | None
@@ -236,6 +236,7 @@ NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
 # §16.11
+NO_TOOL_TELL = "it tells a client's controller of a release, which an agent's tool never runs at a client"
 NO_TOOL_CONTROL = (
     "it makes the control VM with an administrator's credential asked hidden at the person's terminal, and the"
     " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
@@ -936,11 +937,17 @@ _VERBS: tuple[Verb, ...] = (
                 value_words=_MACHINE,
                 example="alpha",
             ),
+            _flag(
+                "tell",
+                "Tell the controller of a release made here that it was not told of, reaching no machine: where the "
+                "fleet's record names one and lists the machine as handed over or retiring no longer",
+                refused(NO_TOOL_TELL),
+            ),
             SET,
             VERBOSE,
         ),
         rules=("release.1", "release.2"),
-        handler="engine.release:run",
+        handler="control.client.released:run",
         card="J13",
         locks="machines",
         changes=True,
@@ -1050,7 +1057,9 @@ _VERBS: tuple[Verb, ...] = (
             "control_word",
             "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every"
             " session a destroy saved on the controller collected into this computer's destroy_sessions_dir, and each"
-            " scheduled export into its control_export_dir",
+            " scheduled export into its control_export_dir; reviewed: at the computer that rebuilt the controller, the"
+            " review of every device its rebuild owes ended, once each device its page lists is yours; app: the"
+            " fleet's GitHub App made at GitHub's page, which a page this computer serves posts its manifest to",
             refused(NO_TOOL_CONTROL),
         ),
         options=(
@@ -1102,6 +1111,16 @@ _VERBS: tuple[Verb, ...] = (
                 example="~/fleet.age",
             ),
             _value(
+                "on",
+                "machine_address",
+                "machine",
+                "Put the controller on that machine, always on, in place of a control VM: never a machine of the "
+                "fleet's or its Proxmox host",
+                refused(NO_TOOL_CONTROL),
+                until="L20g",
+                example="ctl.example.net",
+            ),
+            _value(
                 "add-device",
                 "device_kind",
                 "kind",
@@ -1131,12 +1150,28 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_CONTROL),
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+            _flag(
+                "replace",
+                "With app: replace the GitHub App the controller keeps, one deleted at GitHub or whose key is lost, "
+                "once a person approves it as a secret's replace",
+                refused(NO_TOOL_CONTROL),
+            ),
             _value(
                 "approval",
                 "approval_id",
                 "approval",
                 "Read an approval this device asked for, by its ID: whether it waits, and its job once approved",
                 refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "rebuild",
+                "secret_file",
+                "file",
+                "Make the controller again on a new control VM from its export, read with this computer's key, once "
+                "the old one answers no more: its devices are reviewed at its page, and GitHub's sign-in is asked "
+                "again",
+                refused(NO_TOOL_CONTROL),
+                example="~/controller.age",
             ),
             _flag(
                 "retire",

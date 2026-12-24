@@ -762,13 +762,15 @@ FLEET = (
     "def _fleet(name, alter_argv=True):\n"
     "    if name != SERVICE:\n"
     "        return _run(name, alter_argv)\n"
-    "    from claude_vm.control.service import approvals, main\n\n"
+    "    from claude_vm.control.service import approvals, main, opened\n\n"
     "    class Fleet(main.Unopened):\n"
     "        async def hosts(self):\n"
     f"            return ({HOST!r},)\n\n"
     "        async def approving(self):\n"
     "            return approvals.Fleet(False, frozenset())\n\n"
-    "    main.Unopened = Fleet\n"
+    "    async def at(*_given, **_named):\n"
+    "        return Fleet()\n\n"
+    "    opened.at = at\n"
     "    sys.exit(main.main())\n\n\n"
     "runpy._run_module_as_main = _fleet\n"
 )
@@ -831,9 +833,10 @@ def _restarted(container: str) -> str:
 
 def job(container: str, failed: list[str]) -> dict[str, object]:
     """L17c, X30's B0: a computer's device asks the service for a deploy through the bridge, the service under its
-    unit as the role installs it (no drop-in, RestrictSUIDSGID= whole), its fleet alone stood in by a hook of the
-    release's site-packages, as no card opens it yet (L18c, L19); the job is admitted, its folder made, its unit started
-    and its grant redeemed, and it ends failed with its exit record, no host being opened for a run from a job."""
+    unit as the role installs it (no drop-in, RestrictSUIDSGID= whole), its fleet alone stood in (opened.at) by a hook
+    of the release's site-packages, as the scenario's controller holds no fleet's record (L19c writes it); the job is
+    admitted, its folder made, its unit started and its grant redeemed, and it ends failed with its exit record, no
+    host being opened for a run from a job."""
     python = install.python(RELEASE)
     public = " ".join(docker(container, "cat", f"{KEY}.pub").split()[:2])
     site = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")

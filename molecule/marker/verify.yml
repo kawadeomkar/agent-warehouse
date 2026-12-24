@@ -2,8 +2,12 @@
 # Root's half of the marker's cases, each run by driver.py on the container, which exits 0 only where every one held:
 # the folder made root:root 0755 and the marker root:root 0644 under a umask of 0077, read back as another account;
 # a link at the name replaced and its target left as it was; a FIFO replaced; a directory refused; a remove of a link
-# refused; a character and a block device, and root's 0600 marker, unreadable to the account; and race.py's readers
-# racing two writers, never seeing half a marker, and no temporary file left.
+# refused; a character and a block device, and root's 0600 marker, unreadable to the account; race.py's readers
+# racing two writers, never seeing half a marker, and no temporary file left; marker-look, marker-swap and marker-drop
+# on the real walk from /, each only over the token it was asked to expect, a link at the name kept by a drop and
+# replaced by a swap, and a /var/lib others may write, a folder another account's, a link or a file refused; and
+# swap_race.py's two roots swapping with one token, one changing the marker and the other refused with what it wrote,
+# over a marker and with no folder, and a writer killed before its rename, its temporary file swept by the next swap.
 - name: Verify the marker's verbs as root
   hosts: localhost
   gather_facts: false

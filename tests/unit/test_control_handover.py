@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from claude_vm.control import handover, names
-from claude_vm.control.keys import slots, store
+from claude_vm.control.keys import service, slots, store
 from claude_vm.control.keys.service import Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service.api import Refused
@@ -104,16 +104,14 @@ async def test_the_store_is_made_its_keys_made_there_its_tokens_put_and_a_run_ag
     assert answer["ok"] is True and answer["made"] is True and answer["slot"] is None
     assert calls == ["status", "slot.add", "keys.make", "secret.put", "secret.put"]
     held = holder.store
-    assert held is not None and set(held.kept) == {store.FLEET_KEY, store.PROBE_KEY, *SECRETS}
+    assert held is not None and set(held.kept) == {*service.MADE_KEYS, *SECRETS}
     public = answer["public"]
-    assert set(public) == {store.FLEET_KEY, store.PROBE_KEY} and all(
-        line.startswith("ssh-ed25519 ") for line in public.values()
-    )
+    assert set(public) == set(service.MADE_KEYS) and all(line.startswith("ssh-ed25519 ") for line in public.values())
     assert held.get("token@lab")[0].reveal() == HOST_UUID
     again, calls = await _stored(holder, _request(), tmp_path)
     assert calls == ["status", "unlock", "keys.make", "secret.put", "secret.put"]
     assert (again["made"], again["public"]) == (False, public)
-    assert held.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1, "audit_token@lab": 2, "token@lab": 2}
+    assert held.names() == {**dict.fromkeys(service.MADE_KEYS, 1), "audit_token@lab": 2, "token@lab": 2}
     # The key holder restarted: its store sealed, opened again by the passphrase, its keys never made again.
     restarted = Holder({}, tmp_path / "keys")
     assert restarted.store is not None and restarted.store.sealed
@@ -755,7 +753,7 @@ def test_the_program_gives_each_new_step_its_request(monkeypatch, capsys) -> Non
         monkeypatch.setattr(handover, name, lambda request, step=step: given.append((step, request)) or {"ok": True})
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"device": "laptop"}')))
         assert handover.main([step]) == 0 and json.loads(capsys.readouterr().out) == {"ok": True}
-    assert given == [(step, {"device": "laptop"}) for step in handover.STEPS[3:]]
+    assert given == [(step, {"device": "laptop"}) for step in handover.STEPS[3:-1]]
 
 
 NAMED = {"name": "control.tail0123.ts.net", "agents": "agents0", "address": "192.0.2.30"}

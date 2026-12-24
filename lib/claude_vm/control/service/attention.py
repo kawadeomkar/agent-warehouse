@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control import names
+from claude_vm.control import names, restore
 from claude_vm.control.job import backup, images
 from claude_vm.control.names import Role
 from claude_vm.control.service import approvals, schedule
@@ -36,6 +36,7 @@ UNREAD: Final = "seal.unread"
 COPIED: Final = "passkey.copied"
 BROKEN: Final = "audit.broken"
 LARGE: Final = "store.large"
+REVIEW: Final = "devices.review"
 JOBS: Final = "jobs"
 CONTROLLER: Final = "controller"
 STATUS: Final = "status"
@@ -46,6 +47,12 @@ BROKEN_SAID: Final = (
     " holds the trail as it is"
 )
 LARGE_SAID: Final = "the service's store is {size} MiB, and an export carries {most} MiB of it: past that none is made"
+REVIEW_SAID: Final = (
+    "the controller was rebuilt from an export: every device came back as it was then, so each is answered for the"
+    " review alone (the page's Devices, a revoke, a passkey's removal) until the computer that rebuilt it ends it with"
+    " {reviewed}"
+)
+REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 SEALED_SAID: Final = (
     "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
 )
@@ -158,14 +165,17 @@ def stored(
     ended: Sequence[tuple[str, str, str]],
     copied: Sequence[tuple[str, str]] = (),
     size: int = 0,
+    review: bool = False,
 ) -> list[Item]:
     """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended, one
     that ended failed or lost, with the command that shows its log, each passkey of copied, by its audit subject and
-    its device, one not revoked whose counter did not rise, and the store's size, in bytes, once it is half the bound
-    an export carries (fleet/export.py's MOST_STORE) or more."""
+    its device, one not revoked whose counter did not rise, the store's size, in bytes, once it is half the bound an
+    export carries (fleet/export.py's MOST_STORE) or more, and the review of every device an import owes (card L24b)."""
     from claude_vm.fleet import export
 
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
+    said = printer.said(REVIEW_SAID, {"reviewed": REVIEWED})
+    items += [Item(REVIEW, CONTROLLER, line("problem", said))] if review else []
     if 2 * size >= export.MOST_STORE:
         said = LARGE_SAID.format(size=size >> 20, most=export.MOST_STORE >> 20)
         items.append(Item(LARGE, CONTROLLER, line("problem", said)))
@@ -245,12 +255,12 @@ class Attention:
 
     async def items(self) -> list[Item]:
         """Every item now, ranked by level as status ranks them, each with its dismissal where it has one."""
-        newest, ended, copied, marks, built, exported, size = await self.store.read(_known)
+        newest, ended, copied, marks, built, exported, size, review = await self.store.read(_known)
         sealed = await self._sealed()
         said = await self.documents.read(newest[0]) if newest is not None else {}
         repaired = [item for job in built for item in repairs(await self.said(job))] if self.said is not None else []
         breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
-        listed = [*stored(sealed, ended, copied, size), *documented(said), *repaired, *breaks]
+        listed = [*stored(sealed, ended, copied, size, review is not None), *documented(said), *repaired, *breaks]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
 
@@ -303,6 +313,7 @@ def _known(
     list[str],
     str | None,
     int,
+    str | None,
 ]:
     rows = schedule.named(connection)
     every = connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall()
@@ -316,7 +327,8 @@ def _known(
     exported = connection.execute(_EXPORTED, (names.EXPORT_BACKUP, schedule.SUCCEEDED)).fetchone()
     count = connection.execute("PRAGMA page_count").fetchone()[0]
     size = int(count) * int(connection.execute("PRAGMA page_size").fetchone()[0])
-    return newest_read(connection), ended, copied, found, built, None if exported is None else str(exported[0]), size
+    exported_id = None if exported is None else str(exported[0])
+    return newest_read(connection), ended, copied, found, built, exported_id, size, restore.reviewing(connection)
 
 
 def _rowed(request: object, rows: frozenset[str]) -> bool:

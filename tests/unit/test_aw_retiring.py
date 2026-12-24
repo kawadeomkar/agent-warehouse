@@ -326,7 +326,10 @@ def _taking(made, job, engine_guard, monkeypatch, tmp_path, markers, listed, *, 
             ours = dataclasses.replace(_retired(fleet_id, *listed), stores=opened.fleet.stores)
             plan = deploy.Asked(None, tuple(machines), create.Plan(), configure.Plan(), machines=tuple(machines),
                                 terminal=True)  # fmt: skip
-            return await deploy.adopting(ctx, dataclasses.replace(opened, fleet=ours), plan)
+            started = await deploy.adopting(ctx, dataclasses.replace(opened, fleet=ours), plan)
+            if started is not None:
+                await started.held.ended()
+            return started
 
     started = asyncio.run(body())
     files_now = {name: (keys.read_text(), keys2.read_text()) for name, (keys, keys2) in kept.items()}

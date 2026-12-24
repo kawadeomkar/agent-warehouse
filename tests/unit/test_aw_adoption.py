@@ -11,7 +11,8 @@ whose fleet names no control VM.
 - The scans, every name a function reads resolved through its module's imports, a callable handed to a thread counted
   as called: a workflow of engine/ that holds a listed machine past J3's refusal, or writes a marker, calls decide
   before its first change; and no function that reaches a marker's read, itself or through a helper, reaches a write of
-  fleet.json through what it calls after it, in any module. Each names the roads it does not follow.
+  fleet.json through what it calls after it, in any module, but the adopted machines' hand-over (card L20b, its
+  functions named in HANDING_OVER). Each names the roads it does not follow.
 All in this process: the function is pure, and the reader's verb runs as the test's own account.
 """
 
@@ -1099,15 +1100,35 @@ READS = {
     "claude_vm.engine.adoption.relation_of",
     "claude_vm.engine.adoption.state_of",
     "claude_vm.engine.adoption.status_line",
+    # A function handed a machine's Reach, or the plan of the reads made through Reaches, holds a marker's read: the
+    # scan follows no method of an object it is handed (card L20b).
+    "claude_vm.control.adopted.Reach",
+    "claude_vm.control.adopted.Plan",
+}
+# The one road from a marker's read to a write of fleet.json (§16.11, M-4's order): the hand-over writes the record's
+# list of machines still to hand over from its plan, takes a machine off it once this computer's compare-and-write
+# named the controller in its marker or the owner said no, names the controller by J18's copy last, or drops a list
+# left empty. Each call of the three that reaches such a write is pinned with what it hands (review 617's M3), so a
+# marker's value handed to one fails until the pin is changed.
+HANDING_OVER = {
+    "claude_vm.control.adopted._machine": [
+        "asyncio.to_thread(bootstrap._off, home, controller.id, name)",
+        "asyncio.to_thread(bootstrap._off, home, controller.id, name)",
+    ],
+    "claude_vm.control.adopted.handed": [
+        "_machine(home, plan.fleet, controller, reach, read, marker.token(read), checking=checking)",
+        "asyncio.to_thread(bootstrap._dropped, home, plan.controller)",
+        "asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, f'{key.type} {key.data}')",
+        "asyncio.to_thread(init.mark_copied, home, marks.Mark(plan.fleet, plan.controller), whence)",
+    ],
+    "claude_vm.control.adopted.one": [
+        "_machine(home, record.fleet, controller, reach, read, decision.token, listed=listed, said=seen)",
+    ],
 }
 
 
-def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
-    """The modules that write fleet.json (a function that reads record.py's write or raised); each function that reaches
-    a marker's read, the reader's answer or a decision, itself or through a helper, and then reaches such a write
-    through what it calls after that (or in the same loop); and each module that writes it and imports marker.py or
-    adoption.py or is reached by adoption's imports. Not followed: getattr by a literal name, a module-level alias, a
-    callable kept on an object, a method of another object or of a base class, a write around record.py."""
+def _graph(sources: dict[str, tuple[str, bool]]) -> tuple[dict[str, _Module], dict, dict, dict[str, set[str]]]:
+    """The modules, each function's uses (_uses), each function and its module's name, each class's functions."""
     modules = _modules(sources)
     uses: dict[str, list[tuple[ast.AST, str]]] = {}
     index: dict[str, tuple[Function, str]] = {}
@@ -1118,6 +1139,36 @@ def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
             index[name] = (function, where.name)
             if cls:
                 classes.setdefault(f"{where.name}.{cls}", set()).add(name)
+    return modules, uses, index, classes
+
+
+def _pinned(sources: dict[str, tuple[str, bool]], names: Iterable[str]) -> dict[str, list[str]]:
+    """Each call of each function of names that reaches a write of fleet.json, itself or through what it calls (the
+    callable handed to a thread counted as called, as _effective counts it), as its source, sorted."""
+    _, uses, index, classes = _graph(sources)
+    calls = {name: {each for _, used in read for each in (used, *classes.get(used, ()))} for name, read in uses.items()}
+    writing = {name for name, read in uses.items() if {each for _, each in read} & FLEET_JSON} | FLEET_JSON
+    while more := {name for name, called in calls.items() if called & writing} - writing:
+        writing |= more
+    found = {}
+    for name in names:
+        named = {id(node): used for node, used in uses[name]}
+        function = index[name][0]
+        found[name] = sorted(
+            ast.unparse(call)
+            for call in ast.walk(function)
+            if isinstance(call, ast.Call) and {head := _effective(call, named)[0], *classes.get(head, ())} & writing
+        )
+    return found
+
+
+def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
+    """The modules that write fleet.json (a function that reads record.py's write or raised); each function that reaches
+    a marker's read, the reader's answer or a decision, itself or through a helper, and then reaches such a write
+    through what it calls after that (or in the same loop); and each module that writes it and imports marker.py or
+    adoption.py or is reached by adoption's imports. Not followed: getattr by a literal name, a module-level alias, a
+    callable kept on an object, a method of another object or of a base class, a write around record.py."""
+    modules, uses, index, classes = _graph(sources)
 
     def callees(names: Iterable[str]) -> set[str]:
         return {each for one in names for each in (one, *classes.get(one, ()))} & set(index)
@@ -1163,8 +1214,10 @@ def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
 
 
 def test_no_code_path_from_a_marker_s_read_reaches_a_write_of_fleet_json() -> None:
-    writes, found = _scan(_sources())
-    assert found == []
+    sources = _sources()
+    writes, found = _scan(sources)
+    assert found == sorted(HANDING_OVER)
+    assert _pinned(sources, HANDING_OVER) == HANDING_OVER
     assert {"claude_vm.engine.init", "claude_vm.cli.dispatch"} <= writes
 
 
@@ -1219,7 +1272,7 @@ def test_a_decision_that_copies_a_marker_s_values_into_fleet_json_is_caught_by_t
         f"{ROAD}_r2b_helper": (helper, False),
         f"{ROAD}_written_first": (first, False),
     }
-    assert _scan({**sources, **mutants})[1] == [
+    assert [each for each in _scan({**sources, **mutants})[1] if each not in HANDING_OVER] == [
         "claude_vm.engine.adoption",
         "claude_vm.engine.init",
         f"{ROAD}_r2a_join.join",

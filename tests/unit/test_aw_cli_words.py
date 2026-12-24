@@ -137,6 +137,7 @@ NAMED_TEXT = {
     ("init", "export"): "the file init --export writes the fleet's export to, which it says back once written (D14)",
     ("init", "import_"): "the export init --import reads, which it says back where it cannot be read (D15)",
     ("control", "export"): "the file a hand-over writes the fleet's export to first, which it says back (card L19a)",
+    ("control", "rebuild"): "the controller's export a rebuild reads, which it says back (card L24b)",
 }
 # Patterns that take a line of any text.
 FREE_PATTERNS = {"text", "assignment", "secret_file"}
@@ -305,7 +306,9 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--approve": "agent_approve",
         "--update": "release",
         "--approval": "approval_id",
+        "--rebuild": "secret_file",
         "--export": "secret_file",
+        "--on": "machine_address",
     },
     "mcp": {
         "--approve": "agent_approve",
@@ -386,7 +389,9 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--approve": None,
         "--update": "v3.0.0",
         "--approval": "3f9a0c1e7b2d4a583f9a0c1e7b2d4a58",
+        "--rebuild": "~/controller.age",
         "--export": "~/fleet.age",
+        "--on": "ctl.example.net",
     },
     "mcp": {
         "--approve": None,
@@ -439,6 +444,8 @@ def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_
         ("control", "--nameserver"),
         ("control", "--name"),
         ("control", "--export"),
+        ("control", "--rebuild"),
+        ("control", "--on"),
         ("init", "--token-id"),
         ("init", "--bridge"),
         ("init", "--pool"),
@@ -643,6 +650,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "rollback": words.INSTALLED_REFUSED,
         "without": words.INSTALLED_REFUSED,
         "from": words.FROM_REFUSED,
+        "tell": words.NO_TOOL_TELL,
     }
     for name, verb in VERBS.items():
         if not isinstance(verb.tools, tuple):

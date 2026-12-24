@@ -151,6 +151,30 @@ more: the next deploy asks again.
 Once adopted, a machine is run as a VM is, by name: `aw deploy pi`, `aw deploy pi --tags claude_code`,
 `aw login pi`, each asking nothing of the marker.
 
+## Its run lock
+
+Two runs never change one machine at once. A deploy, a login or a release takes the machine's run lock before its
+first change there and holds it until the run ends: a lock in `/run/agent-warehouse/run.lock`, held by a session of
+the run's own and given up when the run ends, or by the machine itself once half a minute passes with no word from
+the run. Where another run holds it, a run at your terminal waits, and says so:
+
+```text
+pi: waiting for its run lock, which fleet <the fleet's ID>'s run <its ID> (since 14:02:11 UTC) holds.
+```
+
+A run with no terminal, an agent's or a control VM's job, does not wait: it changes nothing on that machine, says which
+run holds the lock and the command to run again once that run ends. A run that names several machines takes their locks
+in one order, whatever order you typed them in: by each machine's own host key, the same in every fleet that reaches it,
+so two runs never wait on each other, of one fleet or of two. A machine whose key is not filed yet comes last, by its
+name, an order within one fleet alone; should two runs still wait on each other, each says whose run it waits for, and
+Ctrl-C ends the wait. Once it holds the lock a run reads the marker again, and where it changed meanwhile, or cannot be
+read, it leaves the machine and asks you to run the command again. Should the lock be lost while the run holds it (its
+connection to the machine dropped, say), the run says `the run lock on pi was lost` with why, stops as a first Ctrl-C
+stops it and fails; a step already under way on the machine may still finish there, and a release begins no further step
+and leaves the marker where it is. A release removes the marker only where it is still the one the release read. At its
+end a run reads each machine's marker once more, and says so where another fleet's now names it. `aw code` takes no
+lock: it writes only your own work there, never what a lock guards.
+
 ## Its alias, and `aw code`
 
 A machine's configure ends by writing its SSH alias in the managed SSH config, as a VM's is: its address and port,
@@ -186,6 +210,13 @@ sysctl, the files under `/etc` and `/usr/local/bin`, Claude Code, `~/.gitconfig`
 A machine that does not answer is said, and only its alias is removed. Another fleet's marker, or one that cannot be
 read, is released only by its name typed at a terminal. After a release `aw deploy pi` asks the first adoption's `y`
 again; take the machine out of `machines.yml` to leave it out of the fleet.
+
+With a control VM, your computer releases the machine itself, with your own sudo, as above; then it tells the control
+VM, which records the release and stops trusting the machine's host key. Where the control VM was not told, the run says
+so and ends 2: the machine stays released, and `aw release pi --tell` tells it, reaching no machine and reading no
+`machines.yml`, so it works too once the machine no longer answers or you took it out of `machines.yml`. It is refused
+while the fleet's record still lists pi as handed over or retiring (the list was not written: the run said so, and
+`aw release pi` again takes it off).
 
 ## A mixed fleet
 

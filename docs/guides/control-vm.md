@@ -44,6 +44,15 @@ On an adopted machine ([Machines of your own](machines.md)) rows 5, 14 and 23 ho
 holds no key for reads there by default, the lock binds the product's own clients alone, and the fleet's key logs in
 to the owner's own account.
 
+The GitHub App of row 7 is made by GitHub's own manifest flow, with `aw control app` at a computer of the control VM,
+and no job of the control VM waits on you while you make it: a short job says the App's manifest and ends; the word
+prints a page on this computer's own loopback whose one button posts the manifest to GitHub; once you have made the App
+there, GitHub sends your browser back to that page, which hands what GitHub brought to a second short job, which keeps
+the App's ID and key in the key holder alone, and the word ends saying the App's install page. Make the App within an
+hour of the first job, while that page is open, or start again. An App kept is never made over: one deleted at GitHub,
+or whose key is lost, is replaced by `aw control app --replace`, which waits for the approval a secret's replace takes
+(your passkey on the approval's page, or none from the one computer `approvals_cli` names typed).
+
 What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
 passphrase, and a recovery key written down.
 
@@ -63,10 +72,10 @@ Five programs, each under an account of its own, and root's updater. What each h
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
 machines force to the read: it changes nothing, and holds both only while it runs. A job does not wait for you: an
 approval is given before its job starts, and a Claude sign-in's attempt waits in the service for your code, which goes
-to the key holder, and a job of its own finishes it. Two jobs still wait for you, each holding its lock while it does:
-GitHub's first sign-in, for up to about 15 minutes while you enter its code at GitHub's page, and the GitHub App's
-setup, for up to 15 minutes until your browser comes back from GitHub. Making each two jobs, one that starts it and one
-that finishes it, is not built yet.
+to the key holder, and a job of its own finishes it; the GitHub App's setup is two short jobs in the same way (above).
+One job still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while
+you enter its code at GitHub's page. Making it two jobs, one that starts it and one that finishes it, is not built
+yet.
 
 ## Making one
 
@@ -96,19 +105,22 @@ and says where the export is. An export that cannot be written stops the run bef
 
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
-terminal has reached the last step. A fleet of more than one host is refused before anything is made: `aw control`
-hands over a fleet of one host, and its VMs, so far.
+terminal has reached the last step. A fleet of several hosts is handed over whole: the control VM is made on the
+current host, and you sign in as each other host's administrator too, at the start and again at the last step, which
+names the control VM in every host's pool mark.
 
 ## The hand-over
 
 The last step hands the fleet over. Before it is sent, the fleet's record (`fleet.json`) says the fleet is being
 handed over to the control VM. On the control VM, the key the bootstrap logged in with is taken off and its account
 closed (expired); the control VM's updater does both again at each start where a run was cut short between them. Once
-the control VM answers, the pool's mark on Proxmox names it, then the record names it as the fleet's controller, and
-only then is the bootstrap key removed on this computer. A last step whose login Proxmox refuses, or that you leave,
+the control VM answers, each host's pool mark on Proxmox names it, then the record names it as the fleet's
+controller, and only then is the bootstrap key removed on this computer. A last step whose login Proxmox refuses, or that you leave,
 keeps what was made and says so. A run cut short before the record is run again and finishes; one cut short between
-the mark and the record leaves every other command at this computer refused, saying that `aw control` run again
-finishes the hand-over;
+the mark and the record leaves every other command at this computer refused at each host whose mark names the control
+VM, saying that `aw control` run again finishes the hand-over (a host whose mark it had not reached yet still takes
+commands, and the run again hands over the VMs they made); the run again finishes over the hosts it began with, and
+refuses, naming it, a host added or removed in between;
 one cut short between the record and the key's removal leaves the key behind, which the next `aw` command asked of the
 control VM removes, saying so (not `aw init`, `aw install` or `aw control --join`, which stay at this computer).
 
@@ -146,14 +158,37 @@ off the list a VM no longer in the pool, and names the control VM only once a la
 of the fleet handed over.
 
 Your key stays on every VM: a later step of `aw control` takes it off, once the control VM has proved the fleet's key
-on each, and this version does not. Machines of your own ([Machines of your own](machines.md)) are not handed over by
-`aw control` yet.
+on each, and this version does not.
+
+### Machines of your own, and what the plan says plainly
+
+Machines of your own ([Machines of your own](machines.md)) are not handed over by `aw control` yet: each keeps its
+marker of the fleet with no controller. Where the fleet lists any, the plan names them and says plainly what that
+leaves: they are held by their markers, which their own root can write, so a root that writes the fleet's fields on one
+gets it changed with no yes, and a marker rolled back lets a computer that never learnt of the controller in; and until
+each is handed over (a later version), a computer of the fleet's that never learnt of the controller still changes it,
+and nothing that computer holds can tell it so. Its record is brought up by copying the fleet's folder to it from a
+computer that has it, or by an `aw init` there that reads the pool's mark, which copies the controller in. Never run `aw
+control` there: it refuses, before it asks anything, where the pool's mark names a controller its record does not.
+
+Every plan also says never to start a second copy of the controller beside one that runs, from a backup or another
+control VM on Proxmox (no marker tells two copies apart, so each machine would have two drivers); a lost control VM is
+rebuilt from its export once it is stopped (`aw control --rebuild`, below), whose plan says so in its own words. And it
+says that "only a person" means a person at a terminal: what is asked at a terminal (a typed name, a yes, and an
+approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot
+give, and the MCP tool never types.
+
+A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not built
+yet, and help leaves it out: it is refused, nothing asked or changed. It is refused first where any of the control VM's
+options is given with it (`--rebuild` too), then by name, where the machine is one machines.yml lists (its name or its
+address), one of the fleet's Proxmox hosts (its name or its address) or this computer (`localhost`, a loopback address
+or its own host name): a controller never goes on a machine of the fleet it drives, and never on a host itself.
 
 ## Approvals at a control VM
 
 Some requests wait for your passkey: deleting a VM, any credential, adding or revoking a device, a setting the
 controller lists, an update or a reboot of the control VM, a change to the whole fleet with no names given, the start
-of a stopped VM, and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
+of a VM that is not running (as the controller's last status read found it), and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
 to it. Each makes one approval, which names what it does and every machine it touches; the page asks your passkey for
 it, and its job starts only once the approval verifies. An agent's device asks as any device does and never gives one.
 
@@ -256,6 +291,7 @@ and the size measured under twenty whole deploys with the key holder unsealed me
 | The phone that holds a passkey is lost | Nobody approves at the page from it | The second passkey, this computer's, which the making of the control VM required; failing both, the administrator's console on the control VM |
 | The passphrase is forgotten | The key holder's store opens nowhere, the export's copy included; the machines and their Claude logins are untouched | Make the fleet's secrets again: new tokens, the GitHub App and the Tailscale client again, a new fleet key on each VM |
 | The control VM hangs | The page and every command asked of it are gone; the fleet's token cannot restart a VM outside the pool | The administrator restarts it in Proxmox. Keep the scheduled exports collected here for the day it cannot be: never make a second control VM beside one that runs |
+| The control VM is lost or broken for good | The controller answers nothing; the machines run on | Stop it, remove its device from the tailnet, then, at the computer that made the controller, `aw control --rebuild <export>`, with the export `aw control sync` collected and the store's passphrase: refused while the old one still answers or its VM runs, and the old VM is set not to start at boot (remove it yourself); a fleet of several hosts is rebuilt whole, each host's administrator signed in to and its pool's mark named, the old VM looked for on its own host; where it is on a host the rebuild does not reach, it is not checked, and the plan asks you to keep it down there: delete it, or never start it again. A host that does not answer, lost for good, is left behind once you type its name at the question: nothing is made or named there; once the controller answers, take it out of the fleet there. A host added since the controller was handed the fleet needs its token in the vault, or the rebuild is refused before anything is asked; one whose API or certificate changed under its name refuses the rebuild until it has the ones it had. Every device then comes back as it was at the export and is answered for its review alone: at the page revoke each device you revoked since and remove each passkey you removed (the computer that rebuilt it cannot be revoked until the review ends), then run `aw control reviewed` at that computer, and sign in to GitHub at the page again. On every other computer of the fleet, copy that computer's `state/controller/known_hosts` over its own, and its agents', for the new host key |
 | The control VM's name changes | Every passkey dies with the name | Free the old name in the tailnet before a control VM takes it again; else enrol each passkey again |
 
 You can be locked out of the page; while the Proxmox administrator's login exists, outside the product, you are

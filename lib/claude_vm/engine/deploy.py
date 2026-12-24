@@ -37,6 +37,7 @@ from . import (
     login,
     report,
     routes,
+    runlocks,
     template,
 )
 
@@ -528,6 +529,7 @@ class Adopting:
     decisions: tuple[adoption.PartyDecision, ...]
     failed: int
     route: routes.Route
+    held: runlocks.Held
 
 
 def _asked(asked: Asked) -> adoption.Asked:
@@ -537,16 +539,12 @@ def _asked(asked: Asked) -> adoption.Asked:
 
 
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
-    """Each listed machine the run names read for its marker and decided (adoption.decide_party) before anything
-    changes on any, one with no key filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone
-    (_first), whose key a question shows and a yes files; layer 1's base read first; at a terminal no as Enter's answer,
-    or the name's (_typed); a y, --adopt or the name writes its marker, not beside a short --tags, nor an unfinished
-    one, nor where not asked.marking (WHOLE_FIRST, UNFINISHED, MARKED_AT_THE_COMPUTER); one unreached is skipped."""
+    """Each listed machine the run names, walked in its run locks' one order (runlocks.ordered), read for its marker,
+    decided (adoption.decide_party) and its run lock taken (runlocks.Held) before anything changes; one with no key
+    filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first); layer 1's base read first; at a
+    terminal no as Enter's answer, or the name's (_typed); a y, --adopt or the name writes its marker, not beside a
+    short --tags, nor an unfinished one, nor unmarking; one unreached skipped. Its decisions in the order named."""
     import asyncio
-    import datetime
-
-    from ..guest import remote
-    from ..runs import ask
 
     if not asked.machines:
         return None
@@ -556,13 +554,45 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
         report.say(ctx, None, "vm", why, "")
     route = await routes.settle(ctx, host, vms=len(asked.machines) < len(asked.chosen))
     reached = await route.targets(found.targets)
-    env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
-    party = adoption.party_of(host.fleet)
     reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
     how: dict[str, adoption.Asked] = {}
-    decisions: list[adoption.PartyDecision] = []
+    held = runlocks.Held(ctx, host)
+    each: dict[str, list[adoption.PartyDecision]] = {}
     failed = 0
-    for target, at in zip(found.targets, reached, strict=True):
+    try:
+        for target, at in await asyncio.to_thread(runlocks.ordered, zip(found.targets, reached, strict=True)):
+            walked = (route, [target], [at])
+            failed += await _adopted(ctx, host, asked, walked, held, reads, how, each.setdefault(target.identity, []))
+    except BaseException:
+        await held.ended()
+        raise
+    decisions = [one for target in found.targets for one in each[target.identity]]
+    reads = {target.name: reads[target.name] for target in found.targets if target.name in reads}
+    return Adopting(adoption.Decided(host.fleet, reads, how), tuple(decisions), failed, route, held)
+
+
+async def _adopted(
+    ctx: Context,
+    host: fleet.Host,
+    asked: Asked,
+    walked: tuple[routes.Route, Sequence[fleet.Target], Sequence[runner.Target]],
+    held: runlocks.Held,
+    reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable],
+    how: dict[str, adoption.Asked],
+    decisions: list[adoption.PartyDecision],
+) -> int:
+    """adopting's walk of each machine (walked: the run's route, the targets and how each is reached), filling reads,
+    how and decisions, each to be changed under its run lock (held): how many failed."""
+    import datetime
+
+    from ..guest import remote
+    from ..runs import ask
+
+    env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
+    party = adoption.party_of(host.fleet)
+    route, targets, reached = walked
+    failed = 0
+    for target, at in zip(targets, reached, strict=True):
         again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
         reaching = await _first(route, at, asked)
         if reaching is None:
@@ -655,6 +685,14 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             ctx.emit("end", target.identity, text, outcome="failed")
             decisions.append(_overruled(decision, text))
             continue
+        if decision.outcome is not adoption.Outcome.REFUSE:
+            deploying = Line("deploy", {"names": [target.name]}, host_flag="")
+            busy = await held.take(target.identity, target.name, at, read, wait=asked.terminal, line=deploying)
+            if busy is not None:
+                report.say(ctx, target.identity, "vm", busy, "")
+                ctx.emit("end", target.identity, busy, outcome="failed")
+                decisions.append(_overruled(decision, busy))
+                continue
         if decision.sentence and decision.outcome is not ADOPTED:
             report.say(ctx, target.identity, "vm", decision.sentence, again)
         if decision.outcome is ADOPTED:
@@ -675,7 +713,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             ctx.emit("end", target.identity, decision.sentence, outcome="failed")
         reads[target.name], how[target.name] = read, given
         decisions.append(decision)
-    return Adopting(adoption.Decided(host.fleet, reads, how), tuple(decisions), failed, route)
+    return failed
 
 
 def _overruled(decision: adoption.PartyDecision, sentence: str) -> adoption.PartyDecision:
@@ -1070,10 +1108,22 @@ def _stopped(ctx: Context, machine: str, text: str) -> None:
 
 
 async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
-    """The links asked.stage runs (LINKS) on host, opened for the run, a listed machine's adopting first: the exit
-    status, the worse of the links' and the machines' (adoption.run_exit)."""
+    """The links asked.stage runs (LINKS) on host, opened for the run, a listed machine's adopting first, each machine
+    it changes under its run lock to the run's end (runlocks.Held.ended): the exit status, the worse of the links' and
+    the machines' (adoption.run_exit), failed where a run lock was lost."""
     if asked.stage == template.STAGE:
         return await _template(ctx, host, asked.terminal)
+    held: list[runlocks.Held] = []
+    try:
+        status = await _walked(ctx, host, asked, held)
+    finally:
+        for each in held:
+            await each.ended()
+    return EXITS["failed"] if any(each.lost for each in held) else status
+
+
+async def _walked(ctx: Context, host: fleet.Host, asked: Asked, held: list[runlocks.Held]) -> int:
+    """walk's links, the run locks adopting took put in held."""
     started: Adopting | None = None
     try:
         if asked.check:
@@ -1088,6 +1138,7 @@ async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
             return EXITS["cancelled"] if ctx.cancelled.is_set() else EXITS["done"]
         started = await adopting(ctx, host, asked) if asked.stage != ALIASES else None
         if started is not None:
+            held.append(started.held)
             asked = dataclasses.replace(asked, decided=started.decided)
             going = adoption.kept(started.decided, [_Named(name) for name in asked.machines])
             if not going and len(asked.machines) == len(asked.chosen):

@@ -61,6 +61,12 @@ NOT_HERE: dict[str, str] = {
     " the control VM alone (L13)",
     "lib/claude_vm/control/service/starter.py": "which unit runs a job, and its exit record and last event once that"
     " unit is gone, in the job's folder on the control VM alone (L13)",
+    "lib/claude_vm/control/handover.py": "an export's key holder's store, its mark and the service's store taken"
+    " back, by root on the control VM alone (L24b)",
+    "lib/claude_vm/control/keys/relay.py": "a VM's host key filed in the key holder's known-hosts file, on the control"
+    " VM alone (L46b)",
+    "lib/claude_vm/control/job/status_read.py": "the hop's public key and the hops' host keys in the read job's"
+    " home, in its unit on the control VM alone (L46b)",
 }
 # The launcher at the checkout's top, which is shell: MADE_BY reads it, WRITES does not.
 LAUNCHER = REPO / "aw"

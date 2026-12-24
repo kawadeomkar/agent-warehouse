@@ -233,8 +233,9 @@ READS = ("status", "cli/status.py", "cli/status_pool.py", "cli/status_inputs.py"
          "engine/init_machines.py")  # fmt: skip
 # record.py's writers, which no read calls.
 WRITERS = frozenset({"write", "raised"})
-# The commands that change the fleet's mode or bring a record in, each of which copies it.
-CHANGES = ("engine/init.py", "engine/init_import.py")
+# The commands that change the fleet's mode or bring a record in, and the adopted machines' hand-over (card L20b),
+# which names the controller in the record by the copy alone: each copies it.
+CHANGES = ("control/adopted.py", "engine/init.py", "engine/init_import.py")
 DEFINES = ("fleet/mode.py",)
 
 
@@ -254,13 +255,19 @@ def _copies(source: str) -> set[str]:
 
 
 def _calls(source: str) -> set[str]:
-    """Each name of COPIES the source calls, by its name or as an attribute."""
+    """Each name of COPIES the source calls, by its name or as an attribute, or hands to asyncio.to_thread (the
+    hand-over's, card L20b)."""
     found = set()
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            found.add(node.func.id)
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            found.add(node.func.attr)
+        if not isinstance(node, ast.Call):
+            continue
+        threaded = isinstance(node.func, ast.Attribute) and node.func.attr == "to_thread"
+        called = [node.func, *(node.args[:1] if threaded else ())]
+        for each in called:
+            if isinstance(each, ast.Name):
+                found.add(each.id)
+            elif isinstance(each, ast.Attribute):
+                found.add(each.attr)
     return found & COPIES
 
 
@@ -292,6 +299,7 @@ def _module(path: Path) -> str:
         ("mode.copy_mark(held, found)", {"copy_mark"}, {"copy_mark"}, set()),
         ("from claude_vm.fleet.mode import copy_mark as copied", {"copy_mark"}, set(), set()),
         ("mark_copied(home, found)", {"mark_copied"}, {"mark_copied"}, set()),
+        ("asyncio.to_thread(init.mark_copied, home, found)", {"mark_copied"}, {"mark_copied"}, set()),
         ("getattr(mark, 'copy_into')(held, found)", {"copy_into"}, set(), set()),
         ("record.write(home, copy)", set(), set(), {"write"}),
         ("from claude_vm.fleet import record as records\nrecords.raised(home)", set(), set(), {"raised"}),

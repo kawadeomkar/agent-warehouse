@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control.client import status as told
 from claude_vm.control.service import api, approvals, controls, health, saves
 from claude_vm.control.service.audit import ADMITTED
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.page.app import Page
 
 PATH: Final = "/control"
+REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 FIELD_MOST: Final = 120
 DISK_LOW: Final = 2 << 30
 DAY: Final = 86400
@@ -71,6 +74,13 @@ FREE_NOTE: Final = (
 )
 LEFT_SAID: Final = "Parts left out of the key files now: {count}; the service's log says which"
 UNWRITTEN_SAID: Final = "{done}; its key file not yet written"
+REVIEW_NOTE: Final = (
+    "This controller was rebuilt from an export, so every device it lists came back as it was then, one revoked since"
+    " among them, and each passkey with it. Revoke each device that is not yours, and remove each passkey that is not;"
+    " then end the review at the computer that rebuilt it with {reviewed}. That computer is not revoked until it has"
+    " ended the review, which it alone ends. Until then every device, this page"
+    " too, is answered for this review alone."
+)
 APPROVE_NOTE: Final = (
     "Each change on this page asks your passkey, which signs that one operation. It is checked by the same service on"
     " the control VM that serves this page."
@@ -93,6 +103,7 @@ OPERATIONS: Final = {
     "passkey.remove": ("A passkey's removal", "Passkey removed"),
     "agents.free": ("A name's freeing from the agents' cap", "Name freed from the agents' cap"),
     "saves.unkeep": ("A recovery key's removal", "Recovery key removed"),
+    "devices.reviewed": ("The devices' review after a rebuild", "Every device reviewed"),
     "controller.reboot": ("A restart", "Restart asked of the updater"),
     "controller.update": ("An update", "Update asked of the updater"),
 }
@@ -185,6 +196,7 @@ class Control:
     jobs: tuple[Job, ...]
     agents: Agents = Agents("", (), ())
     recoveries: tuple[Recovery, ...] = ()
+    review: bool = False
 
 
 def _text(value: object, most: int = FIELD_MOST) -> str:
@@ -329,7 +341,8 @@ def control(
     jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
     agents = _agents(listed.get("agents") if isinstance(listed, Mapping) else None)
     kept = tuple(_recovery(one, now) for one in _listed(answers.get(saves.KEPT, {}), "recoveries"))
-    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents, kept)
+    review = isinstance(listed, Mapping) and listed.get("review") is True
+    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents, kept, review)
 
 
 def _agents(said: object) -> Agents:
@@ -354,6 +367,14 @@ def _count(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
+async def _read(page: Page, caller: api.Caller, method: str) -> Mapping[str, object]:
+    """method's answer as dispatch gives it to caller, or, where a review owed holds caller from it, the review's
+    error, unasked, so that no refusal is written (§16.11)."""
+    if caller.review is not None and method not in caller.review:
+        return {"error": page.api.error(api.REVIEW)}
+    return await page.api.dispatch(api.Request(method, {}), caller)
+
+
 def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Route]:
     """/control, served only to a session's caller, each part read through the API's dispatch as that caller."""
     from starlette.responses import RedirectResponse
@@ -365,10 +386,11 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
-        answers = {method: await page.api.dispatch(api.Request(method, {}), caller) for method in reads}
+        answers = {method: await _read(page, caller, method) for method in reads}
         drawn = control(page.name.partition(".")[0], answers, clock())
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
+        context |= {"review_note": printer.said(REVIEW_NOTE, {"reviewed": REVIEWED})}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}
         context |= {"recovery_note": RECOVERY_NOTE}
         return request.app.state.templates.TemplateResponse(request, "control.html", context)

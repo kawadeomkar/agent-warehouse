@@ -295,7 +295,7 @@ rule of [CLAUDE.md](CLAUDE.md) with its test; a finding that breaks one is in sc
 - an approval is verified by one check, on the passkey's assertion as it arrived and the approval as it was stored, or,
   where you turned on `approvals_cli typed:<device>`, by that computer's terminal (below);
 - a job changes only the machines it names, each under a lock of its own;
-- no job waits on a person, but the two below that still do;
+- no job waits on a person, but the one below that still does;
 - the status read job changes nothing and holds its two credentials only for its run;
 - no administrator's credential reaches the control VM.
 
@@ -323,9 +323,8 @@ Its trade-offs, which reports that only restate are not treated as vulnerabiliti
   lost, or the passphrase forgotten, the way back is the administrator's console on the control VM, or new
   secrets for the whole fleet ([Locked out](docs/guides/control-vm.md#locked-out-and-the-ways-back)).
 - **Not built yet:**
-  - two jobs still wait on a person, each holding its lock: GitHub's first sign-in, up to about 15 minutes at
-    GitHub's page, and the GitHub App's setup, up to 15 minutes for the browser to come back; each is to be split into
-    a job that starts it and one that completes it;
+  - one job still waits on a person, holding its lock: GitHub's first sign-in, up to about 15 minutes at GitHub's
+    page; it is to be split into a job that starts it and one that completes it, as the GitHub App's setup is;
   - `aw control --retire`, and a control VM made again from its export;
   - one lock for a Claude sign-in and a deploy of the same VM;
   - a deploy job is granted every secret of the fleet's store, the VMs' `sudo` password among them, not only its own

@@ -1,7 +1,7 @@
 """aw settings at a controller (§16.11): SHOWN, the fleet's settings the controller keeps in its store, each a name of
-a fleet-wide row and its value; SET, one changed or reset, behind the approval the list names for it (approvals.LIST),
-and an agent's only where the agents' server lets an agent change it. Each change and each refusal of SET's own is
-audited, naming the setting, never its value, in the transaction that refuses it (api.Audited).
+a fleet-wide row and its value, and stale; SET, one changed or reset, behind the approval the list names for it, and an
+agent's only where the agents' server lets it. Each change and each refusal of SET's own is audited, naming the setting,
+never its value (api.Audited). kept is them as the fleet's layer reads them; handed and last, each kind's last job's;
 cap reads agents_vm_cap from them."""
 
 from __future__ import annotations
@@ -39,6 +39,8 @@ NO_DEVICE: Final = "setting.device"
 NOT_ADMITTED: Final = "method.not_admitted"
 CHANGED: Final = "set"
 RESET: Final = "reset"
+_NONE: Final = object()
+Layered = Callable[[Mapping[str, object]], Awaitable[Mapping[str, object]]]
 SHAPES: Final = re.compile(
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|tskey-[A-Za-z0-9-]{10,}|sk-ant-[A-Za-z0-9_-]{20,}"
 )
@@ -68,11 +70,13 @@ REFUSALS: Final[Mapping[str, api.Error]] = {
 }
 
 
-def operations(opened: Store, approving: approvals.Approvals) -> tuple[api.Operation, api.Operation]:
-    """SHOWN, every setting the controller keeps; SET, one changed (value, typed as the row takes it) or reset. The
-    rules rest on the check before the list is asked, the agents' with the caller's device; the spend's (no caller) and
-    the write's hold them again where the arguments reach them some other way. Each tool its MCP tool's at the API."""
-    shown = api.Operation(SHOWN, "settings", functools.partial(_shown, opened), tool=SHOWN_TOOL)
+def operations(
+    opened: Store, approving: approvals.Approvals, layered: Layered | None = None
+) -> tuple[api.Operation, api.Operation]:
+    """SHOWN, every setting the controller keeps and its stale, against the fleet's layer layered gives (none opened:
+    alone); SET, one changed or reset. The rules rest on the check before the list is asked, the agents' with the
+    caller's device; the spend's and the write's hold them again. Each tool its MCP tool's at the API."""
+    shown = api.Operation(SHOWN, "settings", functools.partial(_shown, opened, layered or alone), tool=SHOWN_TOOL)
     run = functools.partial(_set, opened, approving.audit)
     act = approvals.Act(_spent, run, approvals.Reason.SETTING, named=True)
     asked = approving.act(SET, act, {}, REFUSALS, verb="settings")
@@ -102,9 +106,64 @@ async def whole(opened: Store, name: str, otherwise: Callable[[], Awaitable[int]
     return found if within and isinstance(found, int) else await otherwise()
 
 
-async def _shown(opened: Store, given: Mapping[str, object], caller: api.Caller) -> object:
+def kept(connection: sqlite3.Connection) -> dict[str, object]:
+    """The rows kept that the fleet's layer reads (control/layer.py), by name: each settings.set would take now."""
+    found: dict[str, object] = {}
+    for name, value in connection.execute("SELECT name, value FROM settings ORDER BY name").fetchall():
+        if _check({"name": name, "reset": True}) is None:
+            try:
+                found[name] = json.loads(value)
+            except ValueError:
+                continue
+    return found
+
+
+def handed(kind: str, fleet: Mapping[str, object], at: int, connection: sqlite3.Connection) -> None:
+    """fleet, the fleet-wide values of the layer a job of kind was handed at at, kept as that kind's last."""
+    query = (
+        "INSERT INTO settings_handed (kind, fleet, handed_at) VALUES (?, ?, ?)"
+        " ON CONFLICT (kind) DO UPDATE SET fleet = excluded.fleet, handed_at = excluded.handed_at"
+    )
+    connection.execute(query, (kind, json.dumps(dict(fleet), sort_keys=True), at))
+
+
+def last(connection: sqlite3.Connection) -> dict[str, dict[str, object]]:
+    """Each kind's last, the fleet-wide values its last job was handed (handed), by the kind."""
+    rows = connection.execute("SELECT kind, fleet FROM settings_handed ORDER BY kind").fetchall()
+    return {kind: json.loads(fleet) for kind, fleet in rows}
+
+
+def stale(held: Mapping[str, object], handed: Mapping[str, Mapping[str, object]]) -> dict[str, list[str]]:
+    """Each row the table may hold (settings.set takes it) whose value in held, the fleet-wide values the layer gives
+    now, is another than a kind's last of handed gave (none on either side counted), with those kinds."""
+    named = {*held, *(name for each in handed.values() for name in each)}
+    found = {
+        name: [kind for kind in sorted(handed) if handed[kind].get(name, _NONE) != held.get(name, _NONE)]
+        for name in sorted(named)
+        if _check({"name": name, "reset": True}) is None
+    }
+    return {name: kinds for name, kinds in found.items() if kinds}
+
+
+async def alone(kept: Mapping[str, object]) -> Mapping[str, object]:
+    """The layer of no fleet opened, kept alone (control/layer.py): what show reads where it is given no fleet."""
+    from claude_vm.control import layer
+
+    return layer.of(None, kept)
+
+
+async def _shown(opened: Store, layered: Layered, given: Mapping[str, object], caller: api.Caller) -> object:
+    from claude_vm.control import layer
+
     rows = await opened.read(lambda connection: connection.execute("SELECT name, value FROM settings").fetchall())
-    return {"settings": {name: json.loads(value) for name, value in sorted(rows) if row_of(name) is not None}}
+    shown = {name: json.loads(value) for name, value in sorted(rows) if row_of(name) is not None}
+    held, handed = await opened.read(lambda connection: (kept(connection), last(connection)))
+    try:
+        fleet = (await layered(held))[layer.FLEET]
+    except layer.Unread:
+        fleet = None
+    said = stale(fleet, handed) if isinstance(fleet, Mapping) else {}
+    return {"settings": shown, "stale": said}
 
 
 def _held(name: str, connection: sqlite3.Connection) -> object:

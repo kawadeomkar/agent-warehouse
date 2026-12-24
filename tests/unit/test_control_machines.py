@@ -126,10 +126,10 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             access.login(fake.base, pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD)) as admin,
         ):
             with pytest.raises(machines.Refused) as refused:
-                machines.listed(host)
+                machines.every([host])
             assert str(refused.value) == machines.STILL.format(names="gamma", tail=machines.STAYS)
             stopped = {each.identity for each in fleet.members(host) if each.name == "gamma"}
-            assert machines.listed(host, handed=stopped) == ("alpha", "beta", "gamma")
+            assert [each.name for each in machines.owned(host, handed=stopped)] == ["alpha", "beta", "gamma"]
             ids = {"fleet_id": FLEET_ID, "controller": CONTROLLER}
             with pytest.raises(machines.Refused) as refused:
                 asyncio.run(machines.handed(ctx, host, admin, ("alpha", "beta"), key, done=stop_after_alpha, **ids))
@@ -184,8 +184,24 @@ def test_the_listing_refuses_an_unread_member_a_name_the_record_cannot_hold_and_
     monkeypatch.setattr(fleet, "members", lambda _host: found)
     monkeypatch.setattr(fleet, "refusal", lambda _target: "")
     with pytest.raises(machines.Refused) as refused:
-        machines.listed(SimpleNamespace())
+        machines.every([SimpleNamespace()])
     assert str(refused.value).startswith(said)
+
+
+def test_every_host_s_vms_are_one_list_split_by_host_and_a_name_on_two_hosts_refused(monkeypatch) -> None:
+    """Card L19b: every lists each host's VMs in the hosts' order, refusing TWICE a name two hosts each have (the
+    record's list holds names); split gives each host its own of a list, a name on no host to the first."""
+    on = {"pve": (_target("alpha"),), "pve-two": (_target("delta"), _target("epsilon"))}
+    monkeypatch.setattr(fleet, "members", lambda host: on[host.name])
+    monkeypatch.setattr(fleet, "refusal", lambda _target: "")
+    hosts = [SimpleNamespace(name="pve"), SimpleNamespace(name="pve-two")]
+    found = machines.every(hosts)
+    assert [[each.name for each in one] for one in found] == [["alpha"], ["delta", "epsilon"]]
+    assert machines.split(found, ("epsilon", "ghost", "alpha")) == (("ghost", "alpha"), ("epsilon",))
+    on["pve-two"] = (_target("ALPHA"),)
+    with pytest.raises(machines.Refused) as refused:
+        machines.every(hosts)
+    assert str(refused.value) == machines.TWICE.format(name="ALPHA", tail=machines.STAYS)
 
 
 def test_what_is_missing_is_each_vm_neither_listed_nor_handed_over_by_its_identity() -> None:

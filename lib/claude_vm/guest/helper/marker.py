@@ -1,14 +1,17 @@
-"""The helper's verbs marker-read, marker-write and marker-remove, the adoption marker read by its own name as the
-account (marker_read.py's read), written and removed as root through a temporary file and a rename, and base-read,
-what layer 1's raw base check reads of the machine (docs/architecture/engine/10-guest.md §16.10). Each prints one JSON
-line and is its exit status: DONE, IN_THE_WAY, FAILED or BAD; LATE, with no line, once DEADLINE has passed. Python
-3.10 and the standard library alone."""
+"""The helper's marker verbs: marker-read, -write and -remove, the marker read by its name as the account, written and
+removed as root through a temporary file and a rename under the folder's lock; the add-on's marker-look, -swap and
+-drop, root's token of it, its compare-and-write and compare-and-remove under the same lock; base-read
+(docs/architecture/engine/10-guest.md §16.10). Each prints one JSON line and is its exit status, DONE, DIFFERS,
+IN_THE_WAY, FAILED or BAD, or LATE with no line once DEADLINE has passed. Python 3.10 and the standard library alone."""
 
 from __future__ import annotations
 
 import errno
+import fcntl
+import hashlib
 import json
 import os
+import re
 import signal
 import stat
 import struct
@@ -22,20 +25,33 @@ from ansible.module_utils.marker_read import (  # pyrefly: ignore[missing-import
     NAME,
     OTHER,
     READING,
+    REASONS,
     contents,
     read,
+    refusal,
+)
+from ansible.module_utils.walk import (  # pyrefly: ignore[missing-import]
+    FOLDER_MODE,
+    LINKED_FOLDER,
+    OPENING,
+    UNSAFE,
+    WALK_KINDS,
+    walked,
 )
 
 DEADLINE = 5.0
-DONE, IN_THE_WAY, FAILED, BAD, LATE = 0, 4, 5, 6, 9
+DONE, DIFFERS, IN_THE_WAY, FAILED, BAD, LATE = 0, 3, 4, 5, 6, 9
 WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-FOLDER_KINDS = {errno.ELOOP: "link", errno.ENOTDIR: "not-a-directory"}
 PRINTABLE = frozenset(b"\n" + bytes(range(0x20, 0x7F)))
 MARKER_MODE = 0o644
-FOLDER_MODE = 0o755
 STAND_IN = ("root", "owner")
 ROOT = ("/", (0, 0))
+EXPECT = "expect"
+ABSENT, DIGEST, UNREADABLE = "absent", "sha256:", "unreadable:"
+TOKEN_REASONS = frozenset({*REASONS, "not-a-directory", UNSAFE, LINKED_FOLDER})
+LOOKS = 3
+# §16.10
+LITTER = re.compile(r"\.adopted\.([0-9]{1,10})\.[0-9a-f]{16}\Z")
 # §16.10
 PENDING: list[tuple[int, str]] = []
 
@@ -61,8 +77,8 @@ def _folder(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, d
     except FileNotFoundError:
         return (FAILED, {"error": "ENOENT"}) if make else (DONE, {"changed": False})
     except OSError as error:
-        if error.errno in FOLDER_KINDS:
-            return IN_THE_WAY, {"error": "link" if os.path.islink(path) else FOLDER_KINDS[error.errno]}
+        if error.errno in WALK_KINDS:
+            return IN_THE_WAY, {"error": "link" if os.path.islink(path) else WALK_KINDS[error.errno]}
         return FAILED, {"error": _named(error)}
     if made:
         try:
@@ -96,12 +112,23 @@ def _same(folder: int, content: bytes, owner: tuple[int, int]) -> bool:
 
 def write(content: bytes, root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[str, object]]:
     """content made the marker under root, whole, owner's at MARKER_MODE, through a temporary file renamed over the
-    name, never through a link: the status and the line to answer."""
+    name, never through a link, under the folder's lock, so a swap's comparison and change are never split by it
+    (review 616's L1): the status and the line to answer."""
     if not content.endswith(b"\n") or len(content) > MOST or not set(content) <= PRINTABLE:
         return BAD, {"error": "bad-request"}
     folder = _folder(root, owner, make=True)
+    if not isinstance(folder, tuple):
+        folder = _held(folder)
     if isinstance(folder, tuple):
         return folder
+    try:
+        return _put(folder, content, owner)
+    finally:
+        os.close(folder)
+
+
+def _put(folder: int, content: bytes, owner: tuple[int, int]) -> tuple[int, dict[str, object]]:
+    """content made the marker in the opened folder, as write says: the status and the line to answer."""
     temporary = None
     try:
         try:
@@ -127,7 +154,7 @@ def write(content: bytes, root: str = "/", owner: tuple[int, int] = (0, 0)) -> t
         os.rename(temporary, NAME, src_dir_fd=folder, dst_dir_fd=folder)
         temporary = None
         PENDING.clear()
-        os.fsync(folder)
+        _synced(folder)
         return DONE, {"changed": True}
     except OSError as error:
         return FAILED, {"error": _named(error)}
@@ -138,12 +165,14 @@ def write(content: bytes, root: str = "/", owner: tuple[int, int] = (0, 0)) -> t
             except OSError:
                 pass
         PENDING.clear()
-        os.close(folder)
 
 
 def remove(root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[str, object]]:
-    """The marker under root unlinked where it is a regular file, and nothing else: the status and the line."""
+    """The marker under root unlinked where it is a regular file, and nothing else, under the folder's lock as write
+    takes it: the status and the line."""
     folder = _folder(root, owner, make=False)
+    if not isinstance(folder, tuple):
+        folder = _held(folder)
     if isinstance(folder, tuple):
         return folder
     try:
@@ -154,7 +183,173 @@ def remove(root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[
         if not stat.S_ISREG(seen.st_mode):
             return IN_THE_WAY, {"error": KINDS.get(stat.S_IFMT(seen.st_mode), OTHER)}
         os.unlink(NAME, dir_fd=folder)
+        _synced(folder)
+        return DONE, {"changed": True}
+    except OSError as error:
+        return FAILED, {"error": _named(error)}
+    finally:
+        os.close(folder)
+
+
+def _synced(folder: int) -> None:
+    """folder's entries made durable where its fsync can: the change it follows is made whatever it says."""
+    try:
         os.fsync(folder)
+    except OSError:
+        pass
+
+
+def _walked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]] | None:
+    """The marker's folder, walked to from root (walk.walked)."""
+    return walked(root, owner, FOLDER, make)
+
+
+def _held(folder: int) -> int | tuple[int, dict[str, object]]:
+    """folder under its flock, held until the descriptor closes; or, closed, what to answer."""
+    try:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+    except OSError as error:
+        os.close(folder)
+        return FAILED, {"error": _named(error)}
+    return folder
+
+
+def _locked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]] | None:
+    """_walked's folder under its flock, held until the descriptor closes, or what _walked gives."""
+    folder = _walked(root, owner, make)
+    if folder is None or isinstance(folder, tuple):
+        return folder
+    return _held(folder)
+
+
+def _token(folder: int, owner: tuple[int, int]) -> str:
+    """What stands at the marker's name in folder, as root sees it: ABSENT, sha256:<digest> of its bytes, or
+    unreadable:<why>, the name looked at again where an honest replace lands between the look and the open."""
+    for _ in range(LOOKS):
+        try:
+            seen = os.stat(NAME, dir_fd=folder, follow_symlinks=False)
+        except FileNotFoundError:
+            return ABSENT
+        except PermissionError:
+            return UNREADABLE + "permission"
+        except OSError:
+            return UNREADABLE + "io-error"
+        why = refusal(seen.st_mode, seen.st_uid, seen.st_size, owner[0])
+        if why:
+            return UNREADABLE + why
+        try:
+            descriptor = os.open(NAME, READING, dir_fd=folder)
+        except FileNotFoundError:
+            continue
+        except PermissionError:
+            return UNREADABLE + "permission"
+        except OSError as error:
+            if error.errno in (errno.ELOOP, errno.ENXIO):
+                continue
+            return UNREADABLE + "io-error"
+        try:
+            now = os.fstat(descriptor)
+            if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
+                continue
+            why = refusal(now.st_mode, now.st_uid, now.st_size, owner[0])
+            data = b"" if why else contents(descriptor)
+        except OSError:
+            return UNREADABLE + "io-error"
+        finally:
+            os.close(descriptor)
+        if why or len(data) > MOST:
+            return UNREADABLE + (why or "too-big")
+        return DIGEST + hashlib.sha256(data).hexdigest()
+    return UNREADABLE + "changed"
+
+
+def _swept(folder: int) -> None:
+    """Each temporary file of a marker's write in folder whose writer's process is gone, unlinked."""
+    for name in os.listdir(folder):
+        found = LITTER.fullmatch(name)
+        if found is None or int(found.group(1)) in (0, os.getpid()):
+            continue
+        try:
+            os.kill(int(found.group(1)), 0)
+            continue
+        except ProcessLookupError:
+            pass
+        except (OSError, OverflowError):
+            continue
+        try:
+            if stat.S_ISREG(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode):
+                os.unlink(name, dir_fd=folder)
+        except OSError:
+            pass
+
+
+def valid(expect: object) -> bool:
+    """Whether expect is a token: ABSENT, sha256:<64 hex digits>, or unreadable:<one of TOKEN_REASONS>."""
+    if not isinstance(expect, str):
+        return False
+    if expect.startswith(DIGEST):
+        digest = expect[len(DIGEST) :]
+        return len(digest) == 64 and set(digest) <= set("0123456789abcdef")
+    return expect == ABSENT or (expect.startswith(UNREADABLE) and expect[len(UNREADABLE) :] in TOKEN_REASONS)
+
+
+def look(root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[str, object]]:
+    """What stands at the marker's name as root sees it, its token, read through _walked under the folder's lock; a
+    folder in the way on the walk is unreadable:<why>."""
+    folder = _locked(root, owner, make=False)
+    if folder is None:
+        return DONE, {"now": ABSENT}
+    if isinstance(folder, tuple):
+        status, line = folder
+        return (DONE, {"now": UNREADABLE + str(line["error"])}) if status == IN_THE_WAY else folder
+    try:
+        return DONE, {"now": _token(folder, owner)}
+    finally:
+        os.close(folder)
+
+
+def swap(
+    content: bytes, expect: object, root: str = "/", owner: tuple[int, int] = (0, 0)
+) -> tuple[int, dict[str, object]]:
+    """content made the marker as write makes it, only where what stands there now is expect, compared and changed
+    under the folder's lock, a dead writer's temporary file swept first: DIFFERS with the token now there otherwise."""
+    if not content.endswith(b"\n") or len(content) > MOST or not set(content) <= PRINTABLE or not valid(expect):
+        return BAD, {"error": "bad-request"}
+    folder = _locked(root, owner, make=True)
+    if folder is None or isinstance(folder, tuple):
+        return folder or (FAILED, {"error": "ENOENT"})
+    try:
+        _swept(folder)
+        now = _token(folder, owner)
+        return (DIFFERS, {"error": "differs", "now": now}) if now != expect else _put(folder, content, owner)
+    except OSError as error:
+        return FAILED, {"error": _named(error)}
+    finally:
+        os.close(folder)
+
+
+def drop(expect: object, root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[str, object]]:
+    """The marker unlinked as remove does, only where what stands there now is expect, under the folder's lock:
+    DIFFERS with the token now there otherwise."""
+    if not valid(expect):
+        return BAD, {"error": "bad-request"}
+    folder = _locked(root, owner, make=False)
+    if folder is None:
+        return (DONE, {"changed": False}) if expect == ABSENT else (DIFFERS, {"error": "differs", "now": ABSENT})
+    if isinstance(folder, tuple):
+        return folder
+    try:
+        _swept(folder)
+        now = _token(folder, owner)
+        if now != expect:
+            return DIFFERS, {"error": "differs", "now": now}
+        if now == ABSENT:
+            return DONE, {"changed": False}
+        seen = os.stat(NAME, dir_fd=folder, follow_symlinks=False)
+        if not stat.S_ISREG(seen.st_mode):
+            return IN_THE_WAY, {"error": KINDS.get(stat.S_IFMT(seen.st_mode), OTHER)}
+        os.unlink(NAME, dir_fd=folder)
+        _synced(folder)
         return DONE, {"changed": True}
     except OSError as error:
         return FAILED, {"error": _named(error)}
@@ -217,12 +412,19 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object) -> int:
-    """verb, read, write, remove or base, run under DEADLINE, asked {} (or a test's STAND_IN); write's content its
-    standard input: its exit status, after its one line."""
+    """verb, read, write, remove, look, swap, drop or base, run under DEADLINE, asked {} (or a test's STAND_IN), swap's
+    and drop's with the token they expect; write's and swap's content their standard input: its exit status, after its
+    one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
+    expect: object = None
+    if verb in ("swap", "drop") and isinstance(asked, dict) and EXPECT in asked:
+        asked = dict(asked)
+        expect = asked.pop(EXPECT)
+    elif verb in ("swap", "drop"):
+        asked = None
     found = where(asked)
-    if found is None or verb not in ("read", "write", "remove", "base"):
+    if found is None or verb not in ("read", "write", "remove", "look", "swap", "drop", "base"):
         return _answered(BAD, {"error": "bad-request"})
     root, owner = found
     if verb == "read":
@@ -231,4 +433,9 @@ def main(verb: str, asked: object) -> int:
         return _answered(DONE, base(root))
     if verb == "remove":
         return _answered(*remove(root, owner))
-    return _answered(*write(sys.stdin.buffer.read(MOST + 1), root, owner))
+    if verb == "look":
+        return _answered(*look(root, owner))
+    if verb == "drop":
+        return _answered(*drop(expect, root, owner))
+    content = sys.stdin.buffer.read(MOST + 1)
+    return _answered(*(swap(content, expect, root, owner) if verb == "swap" else write(content, root, owner)))

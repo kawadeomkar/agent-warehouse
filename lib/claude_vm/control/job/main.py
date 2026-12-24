@@ -23,7 +23,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.job import (
     apikey,
     backup,
@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     import asyncio
 
     from claude_vm.control.keys.client import Keys
+    from claude_vm.fleet import overrides
     from claude_vm.guest.layer2.step import Context as Step
 
 FIRST: Final = 3
@@ -191,6 +192,21 @@ class Context:
         """Whether an agent's device asked for the job (the service's AGENT in its inputs)."""
         return self._job.agent
 
+    def values(self, host: str | None = None, machine: str | None = None) -> Mapping[str, overrides.Value]:
+        """Every setting's value for a run against host (and machine), with its layer, from the fleet's layer and the
+        controller's own rows the service handed the job (control/layer.py); Refused where it handed no layer or either
+        cannot be read."""
+        if self._job.layer is None:
+            raise Refused("The service handed the job no fleet's settings.")
+        try:
+            return layer.resolved(self._job.layer, host, machine, controller=self._job.controller)
+        except layer.Unread as unread:
+            raise Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
+
+    def settings(self, host: str | None = None, machine: str | None = None) -> dict[str, object]:
+        """values' values alone."""
+        return {name: value.value for name, value in self.values(host, machine).items()}
+
     @property
     def home(self) -> str:
         """The job's own folder, made its alone before the work: every child's HOME."""
@@ -224,6 +240,18 @@ class Context:
         """A JWT for issuer the key holder signs by the key name, which never leaves it; struck from every event."""
         said = await self._job.granted().ask("sign.jwt", {"name": name, "issuer": issuer.reveal()})
         return self._job.held(said.get("jwt"))
+
+    async def file(self, host: str, key: str) -> bool:
+        """key, a VM's public host key, filed under host, its identity, for the fleet key the job's ssh signs with
+        through the relay, where the grant's kind may file one: whether it was filed now, not before."""
+        said = await self._job.granted().ask("host.file", {"host": host, "key": key})
+        return said.get("filed") is True
+
+    async def unfile(self, host: str) -> bool:
+        """host, a VM's identity, taken out of the hosts the fleet key signs for through the relay, where the grant's
+        kind may take one out: whether it was filed."""
+        said = await self._job.granted().ask("host.unfile", {"host": host})
+        return said.get("unfiled") is True
 
     async def take(self, name: str) -> Secret:
         """An input put for this job, taken once."""
@@ -296,6 +324,10 @@ class Context:
         if not isinstance(document, str):
             raise Refused("The key holder answered no store.")
         return document
+
+    def input(self, name: str) -> object:
+        """The entry name of the job's inputs, as the service wrote them (jobs.Jobs.launch); None where none."""
+        return self._job.inputs.get(name)
 
     def handed(self, most: int) -> bytes:
         """What the service handed the job in its folder (HANDED_IN): a plain file the service's, never a link, of most
@@ -402,6 +434,9 @@ class Job:
         self.approved: tuple[str, ...] = ()
         self.machines: tuple[Approved, ...] = ()
         self.agent = False
+        self.layer: Mapping[str, object] | None = None
+        self.controller: Mapping[str, object] = {}
+        self.inputs: Mapping[str, object] = {}
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
@@ -491,12 +526,15 @@ class Job:
         method, arguments = inputs.get("method"), inputs.get("arguments")
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
-        self.id, self.method, self.arguments = job, method, arguments
+        self.id, self.method, self.arguments, self.inputs = job, method, arguments, inputs
         machines = inputs.get("machines")
         listed = machines if isinstance(machines, list) else []
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
         self.machines = _whole(listed)
         self.agent = inputs.get(AGENT) is True
+        layered, own = inputs.get(layer.INPUT), inputs.get(layer.OWN)
+        self.layer = layered if isinstance(layered, dict) else None
+        self.controller = own if isinstance(own, dict) else {}
 
     def _result(self) -> int:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -916,14 +954,10 @@ def _private(path: str) -> None:
 class Reach(Protocol):
     """One reach for every kind of job that reaches a machine or a host (§16.11): a machine by its identity, refused
     where name is given and is not that machine's, as a layer-2 step context for the job and a base run of its own; the
-    running machines; the fleet's github_login_scopes and github_app; the hosts a job of the images opens, its own
-    (host) or every one (None); and the host a verb's run opens."""
+    fleet's github_app; the hosts a job of the images opens, its own (host) or every one (None); and the host a verb's
+    run opens."""
 
     async def machine(self, ctx: Context, identity: str, name: str | None = None) -> Step: ...
-
-    async def running(self, ctx: Context) -> Sequence[Step]: ...
-
-    async def scopes(self, ctx: Context) -> Sequence[str]: ...
 
     async def opted(self, ctx: Context) -> bool: ...
 
@@ -948,9 +982,10 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
         return MappingProxyType(
             {
                 **signin.works(unreached),
-                names.RENEW_GITHUB: github.renew,
+                names.RENEW_GITHUB: github.Renew(machines=github.running(unreached)),
                 names.MINT_GITHUB: github_app.mint,
-                names.MAKE_GITHUB_APP: github_manifest.make,
+                names.MAKE_GITHUB_APP: github_manifest.start,
+                names.COMPLETE_GITHUB_APP: github_manifest.complete,
                 names.READ_STATUS: status_read.work(),
                 names.CHECK_API_KEY: apikey.work,
                 names.BUILD_IMAGES: images.Build(),
@@ -967,9 +1002,10 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
     return MappingProxyType(
         {
             **signin.works(reach.machine),
-            names.RENEW_GITHUB: github.Renew(machines=reach.running, scopes=reach.scopes, opted=reach.opted),
+            names.RENEW_GITHUB: github.Renew(machines=github.running(reach.machine)),
             names.MINT_GITHUB: github_app.Mint(machine=named, opted=reach.opted),
-            names.MAKE_GITHUB_APP: github_manifest.make,
+            names.MAKE_GITHUB_APP: github_manifest.start,
+            names.COMPLETE_GITHUB_APP: github_manifest.complete,
             names.READ_STATUS: status_read.work(),
             names.CHECK_API_KEY: apikey.work,
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),

@@ -147,6 +147,7 @@ TOOLS = (
     "tailscale",
     "claude",
     "sudo",
+    "sudo-for-lock",
     "python3",
     "timeout",
     "sshd",
@@ -329,6 +330,8 @@ SUDO = r"""
 import hashlib, json, os, shutil, sys
 
 machine, args = sys.argv[1], sys.argv[2:]
+# The log its calls go to: sudo.log, or the one sudo-for-lock names, which no command it runs is handed.
+LOG = os.environ.pop("AW_SUDO_LOG", "sudo.log")
 with open(os.path.join(machine, "machine.json")) as made:
     record = json.load(made)
 asks, account = record["sudo"], record["account"]
@@ -347,7 +350,7 @@ USAGE = "usage: sudo [-nS] [-p prompt] [-u user] command"
 
 
 def log(entry):
-    with open(os.path.join(machine, "sudo.log"), "a") as out:
+    with open(os.path.join(machine, LOG), "a") as out:
         out.write(json.dumps(entry) + "\n")
 
 
@@ -1218,6 +1221,9 @@ def _programs(root: Path) -> Path:
         "python3": f'#!/bin/sh\nexec "{sys.executable}" "$@"\n',
         # The machine's directory, from the path the link in its bin/ was run by, which the kernel hands the shell.
         "sudo": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "sudo.py"}" "$(dirname "$(dirname "$0")")" "$@"\n',
+        # The same sudo for a run lock's take (card L20e), its calls in lock-sudo.log: sudo.log counts the marker's.
+        "sudo-for-lock": f'#!/bin/sh\nAW_SUDO_LOG=lock-sudo.log exec "{sys.executable}" -I "{folder / "sudo.py"}" '
+        '"$(dirname "$(dirname "$0")")" "$@"\n',
         # The command's LC_CTYPE handed over as it was, which Python's locale coercion would otherwise set for it.
         "timeout": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "timeout.py"}" "${{LC_CTYPE-{UNSET}}}" "$@"\n',
         "bash": f'#!/bin/sh\nBASH_ENV="{folder / "login.bash"}"\nexport BASH_ENV\n'

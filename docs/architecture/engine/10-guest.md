@@ -265,14 +265,108 @@ base check reads of a VM (`playbooks/system.yml`): the `ID` and `ID_LIKE` words 
 `/usr/lib/os-release` that is there, `uname`'s machine and the bits of its Python's userland, one line; `marker.base`
 holds each word to its pattern and `base_refusal` says, worded for a machine, why configure can never run there: no
 Ubuntu or Debian family (Raspberry Pi OS 64-bit is `ID=debian`), a machine but `x86_64` and `aarch64`, layer 1's two
-(a stand-in machine on a Mac says `arm64`, which the tests' kit gives as `aarch64`), or a userland that is not 64-bit. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
-the add-on's (card L20); the decision made from the outcomes is card J6's. `tests/unit/test_aw_marker.py` holds it on
-F30's stand-in machines and in its own process; the `marker` scenario holds root's half
+(a stand-in machine on a Mac says `arm64`, which the tests' kit gives as `aarch64`), or a userland that is not 64-bit. The add-on's three
+verbs of the same file (card L20) change the marker where two parties may write it, a person's computer and a
+controller: `marker-look`, `marker-swap` and `marker-drop`, each as root. Each walks from `/` a folder at a time - `var`,
+`lib` and `agent-warehouse`, each opened relative to the last with `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC` and each,
+`/` too, root's with no group or other write bit - refusing a link (`linked-folder`, a word apart from a link at the
+marker's name, `link`), a file (`not-a-directory`) or a folder another may write (`unsafe-path`) on the way with 4; `marker-swap` makes the last folder as `marker-write` does, an
+`EEXIST` at its `mkdir` taken as another writer's folder and opened with the same checks (experiment X75's B3 to B5).
+It then takes an `flock` on the marker's folder, held for the comparison and the change, and says what stands at the
+name as a token (`token`, the one J6a's `token_of` gives a decision): `absent`, `sha256:<digest>` of the bytes read
+(a marker's, or bytes that do not parse), or `unreadable:<why>` - the read's reasons, or the walk's - the name looked
+at three times in all where an honest replace lands between its `lstat` and its open. `marker-look` answers
+that token (a folder in the way is `unreadable:<why>`); `marker-swap` writes its standard input as `marker-write` does
+and `marker-drop` unlinks a regular file, each only where the token now equals the one it was asked to expect, the
+token of the read whose outcome the person or the run was shown, and otherwise changes nothing and exits 3 with the
+token now there (`Differs`): without the lock two writers that read one token both passed in every trial (X75's B1).
+Under the lock each first unlinks a temporary file of a marker's write of the exact shape `.adopted.<pid>.<hex>` whose
+process is gone, which a SIGKILL before the rename leaves for good and no reader opens (X75's C1). On this computer
+`swap` and `drop` take the read shown and refuse before anything is sent a token that is not that read's;
+`any`, the one token that names nothing, is taken only after `Unreadable(permission)` or `Unreadable(not-root-only)`,
+reads the account could not make that root may see otherwise: `marker-look` is asked first, the run says what root
+sees (`said`, in `described`'s words) before the write, and the write expects that token. The decision made from the
+outcomes is card J6's. Every write of the add-on's is to go through these: the hand-over's at the person's computer
+swaps, with the token of the plan's own read (card L20b, `control/adopted.py`, the one module of `control/` that swaps a
+marker, [§16.11](11-control.md)); configure's `_finished`, deploy's adopt and `aw release` write and remove the marker
+by `marker-write` and `marker-remove`, with no token to compare, at a computer and at a client alike (card L44 runs a
+client's release at the person's computer and routes none of them; a client's adopt is card L44b's), and since card L20e
+each takes the folder's lock too, so that a plain write waits out a swap's comparison and change and never lands between
+them (review 616's L1). A release's removal is guarded by its run lock instead: the take reads the marker again under
+the lock and refuses a changed one, and the removal reads it once more and removes only the one the release read (the
+run lock, below). Once a change is made, a failed `fsync` of the folder after it still answers that it was made.
+`tests/unit/test_aw_marker.py` and `tests/unit/test_aw_marker_swap.py` hold it on F30's stand-in machines and in their
+own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
+**A machine's run lock** (card L20a, the add-on's; taken by every run since card L20e). A run that changes an adopted
+machine for minutes holds it against another party's take by a second lock, never the marker folder's (one lock for both
+made a run's own marker write wait on itself, experiment X75's A5): `run-hold`, the helper's verb in
+`lib/claude_vm/guest/helper/runlock.py`, walks from `/` to `/run/agent-warehouse` by the marker's own walk
+(`helper/walk.py`, which both carry: a linked folder `linked-folder`, the folder gone at a reboot), opens `run.lock`
+there - a regular file root's alone that no group or other may write, never through a link (`link`) - and takes an
+`flock` on it as root: at once, or where asked to wait once it is free, its holder said first (`{"waiting": ...}`). One
+that does not wait is refused with 3 and whose run holds it (`{"error": "held", "by": ...}`), from the `{"fleet", "run",
+"since"}` the holder writes into the file. Held, it says `{"held": ...}` and keeps the lock while a line comes on its
+standard input's descriptor, read below the bootstrap's buffer (so nothing is sent after the script until its first
+answer), within each lease, giving it up at the input's end or once a lease passes with none (7), its holder cleared
+either way: sshd's defaults let a frozen computer's session stand for hours (X75's A7), a lease freed it in 8 s (A7c).
+On this computer `lib/claude_vm/guest/runlock.py`'s `take` runs it over a session of its own, held (`remote.py`'s
+`held`: `sudo -n`, a login shell's lines before the bootstrap's dropped; or the run's password sent once by `helper`'s
+own second session, `_admitted`, so that a wrong one costs one failure, sudo ended at its asking again) and gives a
+`Lease`, which sends a line every third of the lease (30 s), calls `lost` where its session ends before `release`, and
+frees the lock at once where the session dies (A6). Its first answer is waited for `SECONDS`, and a take that gives no
+Lease, cancelled too, ends its session; what the machine says of whose run is held to run-hold's words. A take that
+waited compares the marker again under the lock: its compare-and-write expects the token of its read before the wait
+(A3, E2). `tests/unit/test_aw_run_lock.py` holds it in its own process and on F30's stand-in machines, and
+`test_aw_marker_swap.py`'s table holds the walk for both verbs.
+
+Card L20e has every run that changes a listed machine take it, by `lib/claude_vm/engine/runlocks.py`'s `Held`, at its
+decision to change that machine and before its first change, and hold it to the run's end: deploy's `adopting` for
+each machine it neither refuses nor leaves (a controller's DEPLOY job runs the same walk, with no terminal), login's
+start for each machine it signs in (`deciding`), and `aw release` before the machine's first step (and before the
+controllers' key lines it takes out alone where a run with no terminal refuses the rest); at a client the release runs
+at the person's computer under the same take (card L44). A run takes its machines' locks in one order
+(`runlocks.ordered`, which deploy's `adopting` and login's `_decided` walk): by the machine's own host key, filed in the
+product's known-hosts file, which every fleet that reaches the machine reads alike, so two runs that name the same
+machines in two orders, of one fleet or of two, never each hold one the other waits for; a machine with no key filed yet
+(a first use at a terminal files it during the walk) comes after them by its name in this fleet, an order within one
+fleet alone. A take waits only for a person at a terminal (a login attended, too; an agent's run never), saying whose
+run it waits for (`WAITING`: its fleet, its run and since when), so a person can see what holds the lock and press
+Ctrl-C. Every take, waited or not, reads the marker again under the lock before the run writes, and leaves a machine
+whose marker is no longer the one it decided on (`MOVED`, X75's E2): between the decision's read and the take, a short
+run of another fleet's may have written its own and ended. A read again that does not reach the machine leaves it too,
+said as such (`UNREAD`). One that does not wait leaves a machine another run holds (`BUSY`, naming that run by `whose`
+and the line to run again), and one whose take was not reached (`UNTAKEN`: its sudo refused, the machine gone) changes
+nothing there either; both are a machine refused (3) in every verb. A lock lost while held (its session ended, or its
+lease passed) is said (`LOST`, `the run lock on <name> was lost: <why>`) and stops the run as its first Ctrl-C does
+(`attached.Context.stop`): what it started has the stop's grace, and the run ends `failed` with that why, never
+`cancelled`, which is a person's. That stop is not at once, and that is X75's known gap, held by
+`tests/unit/test_aw_attached.py` and `tests/unit/test_aw_run_lock_wired.py` and not closed: a step already sent - an
+Ansible task under way, a marker write - can finish on the machine between the loss and the stop; and this computer
+hears of a loss only when the lock's session ends, which ssh's keepalive gives up on after 45 s (`ServerAliveInterval`
+15, `ServerAliveCountMax` 3) where the machine frees the lock after a lease, 30 s, with no beat (a sleep, a network that
+left the session half-open), so for up to a quarter of a minute whole steps can begin under a lock another run may hold.
+A release stops between its steps: once the run is stopped it begins no further step (`_stepped`), says each it never
+began `skipped`, never removes the marker (the lock's new holder may have written its own) and takes out no key line
+(`HALTED`, with the line to run again); the machine ends `failed` where its lock was lost and `cancelled` at a person's
+Ctrl-C. Its removal reads the marker again just before it and removes only the one the release read, its own
+(`UNMARK_CHANGED` keeps another's), which narrows that lag for the marker to the moment between that read and the
+removal, since no compare-and-remove carries a release's token yet. `aw code` takes no lock: what it writes on a listed
+machine (its own directory, the session notes and copies, a clone) is the person's work there, never the marker, the
+units or the accounts a lock guards. At the run's end, before each lock is given up, each machine's marker is read once
+more where the run was not stopped, and a marker that names another fleet now is said (`TAKEN_DURING`): a check, X75's
+second comparison, that changes nothing. The hand-over takes each machine's lock with no wait at its `lock` seam
+([§16.11](11-control.md)). A destroy takes none: it refuses every machine `machines.yml` lists, so it never changes one
+(`tests/unit/test_control_destroy.py` holds that it never calls `take`). `tests/unit/test_aw_run_lock_wired.py` holds a
+job and a run at a terminal taking turns, the read again under the lock, the order, a take not reached, the end's check,
+login's take, each verb's lock given up at a cancel and a lost lock; `test_aw_release_machine.py` release's take, before
+its first change, and its stop at a lost lock.
+
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
-in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20) and a
-take by typed name, `release`, the retire and the take-over remove (cards J13a, J16, L26): each through
+in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20b,
+[§16.11](11-control.md)) and a take by typed name, `release`, the retire and the take-over remove (cards J13a, J16,
+L26): each through
 `lib/claude_vm/guest/keylines.py` and four verbs of the helper, `lib/claude_vm/guest/helper/keylines.py`, sent by
 `remote.py`'s `helper` alone under a wall clock of 20 seconds a call (`LIMITS`), each answering one JSON line and
 ending itself after 5 seconds with 9 and no line, as the marker's verbs do. Which files: every file sshd reads for the

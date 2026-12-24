@@ -231,7 +231,12 @@ PATTERNS: dict[str, Pattern] = {
         "a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them",
         ("v3.0.0", "3.0.0-rc.1"),
     ),
-    "control_word": Pattern("(unlock|sync)?", "unlock or sync", ("unlock", "sync"), shown=False),
+    "control_word": Pattern(
+        "(unlock|sync|reviewed|app)?",
+        "unlock, sync, reviewed or app",
+        ("unlock", "sync", "reviewed", "app"),
+        shown=False,
+    ),
     "device_kind": Pattern(
         "(passkey|phone|computer|agent|editor)?",
         "one of passkey, phone, computer, agent, editor",

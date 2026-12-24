@@ -40,6 +40,7 @@ SECRET_SHAPED: Final = (
     " age key), which no setting keeps; it was not printed, but your shell's history may keep it"
 )
 EACH_HOST_SAID: Final = "each host's own, which the controller {controller} keeps no value of"
+STALE_SAID: Final = "{where}; the last job of {kinds} ran with another value"
 NOW: Final = "{name} is now {value}, on the controller {controller}."
 RESET: Final = "{name} is at its default now, on the controller {controller}."
 APPROVED: Final = " (approval {approval})"
@@ -88,13 +89,14 @@ def asked(
     held = _held(controller, control_dir, command, connect or transport.connect, err)
     if isinstance(held, int):
         return held
-    return _shown(controller, held, given, out, err)
+    return _shown(controller, *held, given, out, err)
 
 
 def _held(
     controller: state.Controller, control_dir: Path, command: Line, connect: Connect, err: IO[str]
-) -> Mapping[str, object] | int:
-    """The settings the controller keeps, or the exit status its asking ended with, said on err."""
+) -> tuple[Mapping[str, object], Mapping[str, list[str]]] | int:
+    """The settings the controller keeps and its stale (service/settings.py's), or the exit status its asking ended
+    with, said on err."""
     try:
         session = connect(controller, control_dir)
     except (KeyboardInterrupt, transport.Skewed, transport.Lost) as cause:
@@ -118,19 +120,32 @@ def _held(
     if not isinstance(found, dict):
         print(printer.said(UNREAD, {"controller": controller.controller, "command": command}), file=err)
         return EXITS["failed"]
-    return found
+    from claude_vm.text import one_line
+
+    stale = answer.get("stale") if isinstance(answer, dict) else None
+    listed = stale.items() if isinstance(stale, dict) else ()
+    held = {str(name): kinds for name, kinds in listed if isinstance(kinds, list)}
+    return found, {name: [one_line(kind, 64) for kind in kinds] for name, kinds in held.items()}
 
 
 class Controlled(settings_verb.Read):
     """A read whose fleet-wide values are the controller's, this computer's own its client.yml's; no vault opened."""
 
-    def __init__(self, home: paths.Home, environ: Mapping[str, str], held: Mapping[str, object], controller: str):
+    def __init__(
+        self,
+        home: paths.Home,
+        environ: Mapping[str, str],
+        held: Mapping[str, object],
+        controller: str,
+        stale: Mapping[str, list[str]] | None = None,
+    ):
         named = Path(f"the controller {controller}")
-        fleet = overrides._file(named, json.dumps(dict(held)).encode(), overrides.FLEET, environ)[0]
+        fleet = overrides.mapped(named, dict(held), overrides.FLEET, environ)
         client = overrides.read(home, None, environ=environ).client
         super().__init__(home, None, False, environ, overrides.Layers(fleet, None, client))
         self.where[overrides.FLEET] = str(named)
         self.controller = controller
+        self.stale = {} if stale is None else stale
 
     @override
     def row(self, each: registry.Row) -> dict[str, Any]:
@@ -138,6 +153,10 @@ class Controlled(settings_verb.Read):
         found = super().row(each)
         if each.home == overrides.HOST or (each.home == overrides.FLEET and each.scope == "host"):
             found |= {"set_in": printer.said(EACH_HOST_SAID, {"controller": self.controller}), "change": None}
+        kinds = self.stale.get(each.name)
+        if kinds:
+            where = found.get("set_in")
+            found |= {"stale": kinds, "set_in": STALE_SAID.format(where=where, kinds=", ".join(map(str, kinds)))}
         return found
 
     @override
@@ -146,12 +165,17 @@ class Controlled(settings_verb.Read):
 
 
 def _shown(
-    controller: state.Controller, held: Mapping[str, object], given: Mapping[str, Any], out: IO[str], err: IO[str]
+    controller: state.Controller,
+    held: Mapping[str, object],
+    stale: Mapping[str, list[str]],
+    given: Mapping[str, Any],
+    out: IO[str],
+    err: IO[str],
 ) -> int:
-    """The base read's forms (settings_verb.show), the values Controlled's."""
+    """The base read's forms (settings_verb.show), the values Controlled's, a stale row said so."""
 
     def made(home: paths.Home, host: str | None, many: bool, environ: Mapping[str, str]) -> settings_verb.Read:
-        return Controlled(home, environ, held, controller.controller)
+        return Controlled(home, environ, held, controller.controller, stale)
 
     taken = {key: given[key] for key in ("name", "all", "changed", "json") if key in given}
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

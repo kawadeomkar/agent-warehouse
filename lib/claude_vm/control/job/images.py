@@ -10,7 +10,7 @@ import functools
 import hashlib
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from claude_vm.control import names
 from claude_vm.control.service import api, jobs
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from claude_vm.control.job.main import Context
     from claude_vm.control.service.attention import Item
     from claude_vm.control.service.schedule import Scheduler
+    from claude_vm.engine.routes import Route
     from claude_vm.pve.template import Compared
 
 HOUR: Final = 3600
@@ -41,6 +42,7 @@ NO_ROOT: Final = (
 UNROOTED: Final = "The base template on {host} waits for a computer: the controller holds no root there."
 UNGRANTED: Final = "The base template on {host} waits for a computer: the seed route lacks its grant or storage."
 OFF: Final = "Golden templates are off (proxmox_template_golden): none is built."
+UNFILED: Final = "The build VM {identity}'s host key was not taken out of the key holder's known hosts ({code})."
 UNBUILT: Final = "No golden template is built: {why}"
 UNTENDED: Final = "The images could not be looked after: {why}"
 ANOTHER: Final = "Nothing is done on {other}: this job builds on {host} alone, whose template it holds."
@@ -81,6 +83,34 @@ class Opened:
 
 
 Hosts = Callable[["Context", str | None], Awaitable[Sequence[Opened]]]
+
+
+@dataclasses.dataclass(frozen=True)
+class Filing:
+    """route, an engine/routes.py Route, as a job's: a first use's login that failed with the machine's key taken into
+    its scratch file has that key filed (file, Context.file), its identity kept in filed, and is made again, so the
+    fleet key, held to the hosts filed, signs for it through the relay; all else route's own."""
+
+    route: Any
+    file: Callable[[str, str], Awaitable[bool]]
+    filed: list[str] = dataclasses.field(default_factory=list)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.route, name)
+
+    async def take(self, target: Any, alone: bool = False) -> Any:
+        from claude_vm.ssh import hostkeys
+
+        taken = await self.route.take(target, alone)
+        if taken.ok or not target.first_use or target.known_hosts is None:
+            return taken
+        try:
+            key = hostkeys.taken(target.known_hosts, str(target.identity))
+        except hostkeys.Refused:
+            return taken
+        await self.file(str(target.identity), key.text)
+        self.filed.append(str(target.identity))
+        return await self.route.take(target, alone)
 
 
 async def unwired(ctx: Context, host: str | None) -> Sequence[Opened]:
@@ -233,10 +263,25 @@ async def built(ctx: Context, each: Opened) -> bool:
     if want is None:
         ctx.emit(SAID, host.name, choice.said or f"The golden template {choice.golden_name} is fresh.")
         return True
-    made = await golden.build(each.run, host, each.route, dataclasses.replace(want, vms=()), keys=each.keys)
+    filing = None if each.route is None else Filing(each.route, ctx.file)
+    try:
+        wanted = dataclasses.replace(want, vms=())
+        made = await golden.build(each.run, host, cast("Route | None", filing), wanted, keys=each.keys)
+    finally:
+        await _unfiled(ctx, host.name, () if filing is None else filing.filed)
     for text in made.said:
         ctx.emit(SAID, host.name, text)
     return not made.failed
+
+
+async def _unfiled(ctx: Context, host: str, filed: Sequence[str]) -> None:
+    """Each build VM filed (Filing) taken out of the hosts the fleet key signs for, once its build has ended: deleted,
+    or made the template, which no login reaches; one that is not, said."""
+    for identity in dict.fromkeys(filed):
+        try:
+            await ctx.unfile(identity)
+        except api.Refused as refused:
+            ctx.emit(SAID, host, UNFILED.format(identity=identity, code=refused.code))
 
 
 async def based(ctx: Context, each: Opened) -> Compared | None:

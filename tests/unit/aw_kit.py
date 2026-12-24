@@ -742,6 +742,20 @@ if given["markers"]:
 
     marker.read, marker.write = stood(marker.read, False), stood(marker.write, True)
     marker.remove = stood(marker.remove, True)
+    from claude_vm.guest import runlock
+
+    def lock_stood(real):
+        async def take(job, target, **more):
+            root = Path(given["markers"][target.identity][0])
+            for folder in (root, root / "run"):
+                folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+                folder.chmod(0o755)
+            return await stood(real, False)(job, target, **{**more, "become_exe": "sudo-for-lock"})
+
+        return take
+
+    # Each marker's machine's run lock taken there too, by the folder that stands for its / (card L20e).
+    runlock.take = lock_stood(runlock.take)
     based = stood(marker.base, False)
 
     async def base(job, target, *args, **more):

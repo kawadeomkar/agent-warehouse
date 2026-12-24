@@ -631,8 +631,52 @@ async def _session(
     ended where it asked again first (_end_sudo); standard input closed, and its end read, all by until. password is
     marked taken once that line comes, where it proves sudo took it (proves)."""
     left = until - time.monotonic()
+    admitted = await _admitted(job, target, words, password, secret, limits, until, env, started, runs, proves, left)
+    held = admitted.held
+    try:
+        with contextlib.suppress(runner.Ended):
+            if admitted.let_in:
+                await held.feed(sent)
+        await held.close()
+        result = await held.result()
+    finally:
+        await held.end()
+    return _Session(result, admitted.given, admitted.let_in, admitted.wait, admitted.again, admitted.ended)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Admitted:
+    """A second session before its program is sent anything: the session, still held, and what _Session says of it."""
+
+    held: runner.Held
+    given: bool
+    let_in: bool
+    wait: float
+    again: bool
+    ended: bool
+
+
+async def _admitted(
+    job: Job,
+    target: runner.Target,
+    words: list[str],
+    password: Password,
+    secret: Secret,
+    limits: runner.Limits,
+    until: float,
+    env: Mapping[str, str],
+    started: Callable[[Process], None] | None,
+    runs: Callable[[str], bool],
+    proves: bool,
+    deadline: float | None,
+) -> _Admitted:
+    """_session's first part, its session left open (ended at deadline seconds, or by its caller where None): the
+    password's line alone, then the line runs takes within the time to say anything and REFUSAL_GRACE before until, or
+    sudo ended where it asked again first (_end_sudo)."""
+    left = until - time.monotonic()
     wait = left - REFUSAL_GRACE if limits.silent is None else min(limits.silent, left - REFUSAL_GRACE)
-    held = await runner.hold(job, target, words, env, started, left, dataclasses.replace(limits, seconds=left))
+    bounded = limits if deadline is None else dataclasses.replace(limits, seconds=left)
+    held = await runner.hold(job, target, words, env, started, deadline, bounded)
     given = let_in = again = ended = False
     try:
         with contextlib.suppress(runner.Ended):
@@ -640,18 +684,15 @@ async def _session(
             given = True
             heard = await _let_in(held, wait, runs)
             let_in, again = heard.let_in, heard.again
-            if let_in:
-                if proves:
-                    # sudo took it: calls side by side send it now, without waiting for this one's end.
-                    password._settled(True)
-                await held.feed(sent)
+            if let_in and proves:
+                # sudo took it: calls side by side send it now, without waiting for this one's end.
+                password._settled(True)
             elif again and heard.process is not None:
                 ended = await _end_sudo(job, target, heard.process, env, until - REFUSAL_GRACE, started)
-        await held.close()
-        result = await held.result()
-    finally:
+    except BaseException:
         await held.end()
-    return _Session(result, given, let_in, wait, again, ended)
+        raise
+    return _Admitted(held, given, let_in, wait, again, ended)
 
 
 async def _with_password(
@@ -670,6 +711,12 @@ async def _with_password(
     the verb's input. password is refused where it was sent and that line never came, however the session ended: its
     outcome then says so, once."""
     session = await _session(job, target, words, sent, password, secret, limits, until, env, started, _started)
+    return _decided(session, password, limits, until)
+
+
+def _decided(session: _Session, password: Password, limits: runner.Limits, until: float) -> Outcome:
+    """A second session's outcome, sent the script: password refused where it was sent and the line that says the
+    program runs never came, however the session ended, its outcome then saying so, once; taken otherwise."""
     result = session.result
     outcome = _outcome(result, limits, True, until, password.forms())
     if not session.given:
@@ -838,6 +885,99 @@ async def helper(
     finally:
         if first_send:
             password._settled(None)
+
+
+async def held(
+    job: Job,
+    target: runner.Target,
+    verb: str,
+    *,
+    asked: object,
+    password: Password | None,
+    env: Mapping[str, str],
+    seconds: float,
+    python: str = bundle.PYTHON,
+    become_exe: str = SUDO,
+    started: Callable[[Process], None] | None = None,
+) -> runner.Held | Outcome:
+    """verb run as root on target by the helper's script over a session of its own and held, its standard input open
+    after the script for the caller's lines (card L20a): returned once the bootstrap's line came within seconds, under
+    sudo -n, or where that is refused for want of a password and password gives one, a second session sent it once by
+    helper's _admitted, sudo ended where it asks again. The Outcome where it never ran. Refused (runner's) where asked
+    is not JSON. Each session ended wherever none is returned, cancelled too."""
+    try:
+        script = bundle.script([verb], asked).encode("utf-8")
+    except ValueError as error:
+        raise runner.Refused(str(error)) from None
+    limits = runner.Limits(seconds=seconds, silent=None, lines=LINES)
+    until = time.monotonic() + seconds
+    first = await runner.hold(job, target, command(python, become_exe, verb=verb), env, started, None, limits)
+    try:
+        if await _begun(first, script, until):
+            return first
+        result = await _result(first, until)
+    except BaseException:
+        await first.end()
+        raise
+    forms = () if password is None else password.forms()
+    if not (_wants_a_password(result) and password is not None and password.secret() is not None):
+        return _outcome(result, limits, True, until, forms)
+    try:
+        first_send = await password._turn(until)
+    except TimeoutError:
+        return NotAnswered(f"it took longer than {seconds:g} s", reached=True)
+    try:
+        secret = password.secret()
+        if first_send is None or secret is None:
+            return _outcome(result, limits, True, until, forms)
+        if until - time.monotonic() <= REFUSAL_GRACE:
+            return NotAnswered(f"it took longer than {seconds:g} s", reached=True)
+        words = command(python, become_exe, password=True, verb=verb)
+        admitted = await _admitted(
+            job, target, words, password, secret, limits, until, env, started, _started, True, None
+        )
+        second = admitted.held
+        try:
+            if admitted.let_in:
+                with contextlib.suppress(runner.Ended):
+                    await second.write(script)
+                    return second
+            ended = await _result(second, until)
+        except BaseException:
+            await second.end()
+            raise
+        await second.end()
+        session = _Session(ended, admitted.given, admitted.let_in, admitted.wait, admitted.again, admitted.ended)
+        return _decided(session, password, limits, until)
+    finally:
+        if first_send:
+            password._settled(None)
+
+
+async def _begun(session: runner.Held, script: bytes, until: float) -> bool:
+    """Whether session, sent script, said the bootstrap's line before until (time.monotonic's), each line before it a
+    shell's at login, dropped."""
+    lines = session.lines()
+    assert isinstance(lines, AsyncGenerator)
+    try:
+        await session.write(script)
+        return await _came(lines, until, _started)
+    except (runner.Ended, StopAsyncIteration, TimeoutError):
+        return False
+    finally:
+        await lines.aclose()
+
+
+async def _result(session: runner.Held, until: float) -> runner.Result:
+    """How session ended, its input closed: by itself before until (time.monotonic's), or ended then."""
+    import asyncio
+
+    await session.close()
+    try:
+        return await asyncio.wait_for(session.result(), max(until - time.monotonic(), 0.0))
+    except TimeoutError:
+        await session.end()
+        return await session.result()
 
 
 def root_command(command: Sequence[str], become_exe: str = SUDO, word: str | None = None) -> list[str]:

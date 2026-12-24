@@ -54,12 +54,18 @@ SHUT = "its finally closes a descriptor, which the process's end closes"
 HARMLESS = {
     ("cli/mcp_runs.py", "follow"): (1, 1, "its try catches asyncio.CancelledError alone"),
     ("control/client/saves.py", "_digest"): (1, 0, "its with closes a file, which the frame's end closes too"),
+    ("control/keys/relay.py", "file"): (
+        1,
+        0,
+        "the key holder's, in asyncio.to_thread's thread, whose loop takes SIGTERM and SIGINT by setting stop: none"
+        " raises; " + SHUT,
+    ),
     ("control/keys/slots.py", "Keeper.__call__"): (1, 0, SHUT),
     ("control/service/main.py", "serve"): (1, 0, "run's loop takes SIGTERM and SIGINT by setting stop: none raises"),
     ("control/updater/updater.py", "_drained"): (1, 0, "its try catches Exception alone"),
     ("engine/aliases.py", "forget"): (1, 1, "its try catches Refused and OSError alone"),
     ("engine/create.py", "_waited"): (0, 2, "its try catches ProxmoxError and TransportError alone"),
-    ("engine/deploy.py", "walk"): (0, 1, "its try catches the verbs' Refused and a group, never a raise of its own"),
+    ("engine/deploy.py", "_walked"): (0, 1, "its try catches the verbs' Refused and a group, never a raise of its own"),
     ("engine/fleet.py", "lost_clones"): (1, 1, "its try catches OSError alone"),
     ("engine/fleet.py", "requested"): (4, 4, "its try catches ProxmoxError and TransportError alone"),
     ("engine/init.py", "_further"): (0, 1, "its try catches hosts.Refused alone"),
@@ -87,7 +93,7 @@ HARMLESS = {
     ("guest/helper/keylines.py", "_made"): (1, 0, ALARM),
     ("guest/helper/keylines.py", "_written"): (1, 0, ALARM),
     ("guest/helper/keylines_read.py", "read"): (1, 0, "the machine's helper; " + SHUT),
-    ("guest/helper/marker.py", "write"): (1, 0, ALARM),
+    ("guest/helper/marker.py", "_put"): (1, 0, ALARM),
     ("guest/helper/status_probe.py", "reboot"): (2, 2, MACHINE),
     ("guest/states.py", "document"): (1, 1, "its try catches OSError alone"),
     ("mcp/cancels.py", "tee_stdin.<locals>.pump"): (2, 1, "a thread of its own, where no signal's handler runs"),
