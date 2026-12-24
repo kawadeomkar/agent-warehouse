@@ -71,58 +71,114 @@ TRY_KEY = "^engine(-[0-9]+)?$"
 HALVES = JOBS["runners-1"]["steps"][0]
 
 
-def _half(os_: str, python: str, half: int, tries: int = 1, ran: bool = True, failed: bool = False) -> dict:
-    return {"os": os_, "python": python, "half": half, "tries": tries, "ran": ran, "failed": failed}
+def _half(os_: str, python: str, half: int, tries: int = 1, ran: bool = True, ended: str = "success") -> dict:
+    """A half as the reading writes it: run when a try had a step, no runner when every try was cancelled with none.
+    ended is its tries' ends, as the reading joins them; the one that ran is the last, as the tries make them."""
+    failed = ran and ended.rpartition(", ")[2] != "success"
+    norunner = not ran and ended == "cancelled"
+    return {"os": os_, "python": python, "half": half, "tries": tries, "ran": ran, "failed": failed} | {
+        "norunner": norunner,
+        "ended": ended,
+    }
 
 
-EVERY_HALF_PASSED = [_half(system, "3.13", half) for system in ("macos-26", "ubuntu-latest") for half in (1, 2)]
-NO_RUNNER = "Engine tests (macos-26, Python 3.14, 2/2) got no runner (tries: 3)"
+def _matrix_halves() -> list[tuple[str, str, int]]:
+    """Every half the engine job's matrix makes: its rows crossed, less what it excludes."""
+    matrix = JOBS["engine"]["strategy"]["matrix"]
+    rows = [(os_, python, half) for os_ in matrix["os"] for python in matrix["python"] for half in matrix["half"]]
+    left_out = {(each["os"], each["python"]) for each in matrix["exclude"]}
+    return [row for row in rows if row[:2] not in left_out]
+
+
+EVERY_HALF_PASSED = [_half(*row) for row in _matrix_halves()]
+
+
+def _but(changed: dict) -> list[dict]:
+    """Every half passed but one, changed as given."""
+    key = (changed["os"], changed["python"], changed["half"])
+    return [changed if (each["os"], each["python"], each["half"]) == key else each for each in EVERY_HALF_PASSED]
+
+
+MAC = ("macos-26", "3.14", 2)
+LINUX = ("ubuntu-latest", "3.13", 1)
+SAID_NO_RUNNER = "got no runner (tries: 3): GitHub found no hosted runner for it, and none of its tests ran"
 
 
 @NEEDS_JQ
 @pytest.mark.parametrize(
-    ("results", "halves", "passes", "said"),
+    ("results", "halves", "cancelled", "passes", "said"),
     [
-        ({}, EVERY_HALF_PASSED, True, []),
-        ({"dependency-review": "skipped"}, EVERY_HALF_PASSED, True, []),
-        ({"molecule": "failure"}, EVERY_HALF_PASSED, False, []),
-        ({"lint": "skipped", "system": "cancelled"}, EVERY_HALF_PASSED, False, []),
+        ({}, EVERY_HALF_PASSED, False, True, []),
+        ({"dependency-review": "skipped"}, EVERY_HALF_PASSED, False, True, []),
+        ({"molecule": "failure"}, EVERY_HALF_PASSED, False, False, []),
         # A half with no runner at its first try, run at its second: the engine job's cancel is the try's, not a fault.
         (
             {"engine": "cancelled", "engine-3": "skipped"},
-            [*EVERY_HALF_PASSED, _half("macos-26", "3.14", 2, tries=2)],
+            _but(_half(*MAC, tries=2, ended="cancelled, success")),
+            False,
             True,
             ["Engine tests (macos-26, Python 3.14, 2/2) ran at try 2, after GitHub found no runner for it"],
         ),
-        # No try got it a runner: it fails, said by name, never as a test's failure.
+        # The owner's word of 2026-12-24, "Name it, don't fail": a macOS half no try got a runner for passes, named.
         (
             {"engine": "cancelled", "engine-2": "cancelled", "engine-3": "cancelled"},
-            [*EVERY_HALF_PASSED, _half("macos-26", "3.14", 2, tries=3, ran=False)],
+            _but(_half(*MAC, tries=3, ran=False, ended="cancelled")),
             False,
-            [f"{NO_RUNNER}: GitHub found no hosted runner for it, and none of its tests ran"],
+            True,
+            [f"::warning::Engine tests (macos-26, Python 3.14, 2/2) {SAID_NO_RUNNER}"],
         ),
-        # A half that ran and failed, which its try's result alone would not say once the tries are read by halves.
-        ({"engine": "failure"}, [*EVERY_HALF_PASSED, _half("macos-26", "3.14", 1, failed=True)], False, []),
-        # A reading that found no half (a try renamed past the pattern) passes nothing.
-        ({}, [], False, []),
+        # An Ubuntu half with no runner still fails, named as an error.
+        (
+            {"engine": "cancelled", "engine-2": "cancelled", "engine-3": "cancelled"},
+            _but(_half(*LINUX, tries=3, ran=False, ended="cancelled")),
+            False,
+            False,
+            [f"::error::Engine tests (ubuntu-latest, Python 3.13, 1/2) {SAID_NO_RUNNER}"],
+        ),
+        # In a cancelled run a half no runner took was the run's cancelling, never GitHub's want of a runner.
+        (
+            {"engine": "cancelled", "engine-2": "skipped", "engine-3": "skipped"},
+            _but(_half(*MAC, ran=False, ended="cancelled")),
+            True,
+            False,
+            ["Engine tests (macos-26, Python 3.14, 2/2) was cancelled with the run before a runner took it"],
+        ),
+        # A half that ended with no step but not cancelled did not start: it fails by its end.
+        (
+            {"engine": "failure"},
+            _but(_half(*MAC, ran=False, ended="failure")),
+            False,
+            False,
+            ["::error::Engine tests (macos-26, Python 3.14, 2/2) did not start (failure, tries: 1)"],
+        ),
+        # A half that ran and failed, or was cancelled at its limit, which its try's result alone would not say.
+        ({"engine": "failure"}, _but(_half(*MAC, ended="failure")), False, False, []),
+        ({"engine": "cancelled"}, _but(_half(*LINUX, ended="cancelled")), False, False, []),
+        # A reading that lacks a half the matrix makes (a try renamed past the pattern, a short listing) passes nothing.
+        ({}, EVERY_HALF_PASSED[1:], False, False, []),
     ],
 )
 def test_ci_result_passes_only_when_each_job_succeeded_or_was_skipped_and_each_half_ran_and_passed(
-    tmp_path, results, halves, passes, said
+    tmp_path, results, halves, cancelled, passes, said
 ):
     halves_read, verdict = RESULT["steps"]
     assert halves_read is HALVES
+    # The count the gate holds the reading to is the matrix's, every half it makes.
+    assert verdict["env"]["HALVES"] == len(_matrix_halves()) == len(EVERY_HALF_PASSED)
+    assert verdict["env"]["CANCELLED"] == "${{ cancelled() }}"
     needs = {name: {"result": results.get(name, "success"), "outputs": {}} for name in RESULT["needs"]}
     (tmp_path / "halves.json").write_text(json.dumps(halves))
     summary = tmp_path / "summary.md"
     env = {"NEEDS": json.dumps(needs), "RUNNER_TEMP": str(tmp_path), "GITHUB_STEP_SUMMARY": str(summary)}
+    env |= {"CANCELLED": json.dumps(cancelled), "HALVES": str(verdict["env"]["HALVES"])}
     run, _ = _run(verdict["run"], tmp_path, tmp_path, **env)
     assert (run.returncode == 0) is passes, (results, halves, run.stdout, run.stderr)
     for name in RESULT["needs"]:
         assert f"{name}: {results.get(name, 'success')}" in run.stdout
-    assert summary.read_text().splitlines() == said
-    assert [line for line in run.stdout.splitlines() if line.startswith("::error")] == [
-        f"::error title=No runner::{line}" for line in said if "got no runner" in line
+    # Each line the summary takes, and as a warning or an error those the run's page shows above its jobs.
+    assert summary.read_text().splitlines() == [re.sub(r"^::\w+::", "", line) for line in said]
+    assert [line for line in run.stdout.splitlines() if line.startswith("::")] == [
+        line for line in said if line.startswith("::")
     ]
 
 
@@ -139,8 +195,9 @@ def _job(name: str, conclusion: str, ran: bool = True) -> dict:
 @NEEDS_JQ
 def test_the_reading_of_the_run_s_jobs_lists_the_halves_no_try_ran_and_each_half_s_end(tmp_path):
     # GitHub's jobs as its API lists them, read by the step the tries and CI result share. A half no try got a runner
-    # for (no step run, cancelled) is to be run again; one that ran is not, whatever it did; other jobs, a skipped
-    # one and a try's job that has not ended (waiting with its matrix unread, or asking for a runner) are no try.
+    # for (no step run, cancelled) is to be run again; one that ran is not, whatever it did, a cancel at its limit
+    # included; nor one that ended otherwise with no step, which did not start. Other jobs, a skipped one and a try's
+    # job that has not ended (waiting with its matrix unread, or asking for a runner) are no try.
     first, second, third = (JOBS[name]["name"] for name in TRIES)
     jobs = [
         _job(_try_name(first, "ubuntu-latest", "3.13", 1), "success"),
@@ -148,6 +205,9 @@ def test_the_reading_of_the_run_s_jobs_lists_the_halves_no_try_ran_and_each_half
         _job(_try_name(first, "macos-26", "3.13", 2), "cancelled", ran=False),
         _job(_try_name(first, "macos-26", "3.14", 1), "failure"),
         _job(_try_name(first, "macos-26", "3.14", 2), "cancelled", ran=False),
+        _job(_try_name(first, "ubuntu-latest", "3.13", 2), "cancelled"),
+        # No row of the matrix, so a half of its own: the reading knows halves by their names alone.
+        _job(_try_name(first, "ubuntu-latest", "3.14", 1), "failure", ran=False),
         _job("Unit tests (1/6)", "success"),
         _job("Trials of the runs layer (${{ matrix.os }})", "skipped", ran=False),
     ]
@@ -164,6 +224,8 @@ def test_the_reading_of_the_run_s_jobs_lists_the_halves_no_try_ran_and_each_half
         "Engine tests (macos-26, Python 3.14, 1/2): failed (tries: 1)",
         "Engine tests (macos-26, Python 3.14, 2/2): no runner (tries: 1)",
         "Engine tests (ubuntu-latest, Python 3.13, 1/2): passed (tries: 1)",
+        "Engine tests (ubuntu-latest, Python 3.13, 2/2): failed (tries: 1)",
+        "Engine tests (ubuntu-latest, Python 3.14, 1/2): did not start, failure (tries: 1)",
     ]
     jobs += [
         _job(_try_name(second, "macos-26", "3.13", 2), "success"),
@@ -172,8 +234,10 @@ def test_the_reading_of_the_run_s_jobs_lists_the_halves_no_try_ran_and_each_half
     ]
     after_third = _read_halves(tmp_path, jobs)
     assert after_third["again"] == [{"os": "macos-26", "python": "3.14", "half": 2}]
-    assert after_third["halves"][1] == _half("macos-26", "3.13", 2, tries=2)
-    assert after_third["halves"][3] == _half("macos-26", "3.14", 2, tries=3, ran=False)
+    assert after_third["halves"][1] == _half("macos-26", "3.13", 2, tries=2, ended="cancelled, success")
+    assert after_third["halves"][3] == _half("macos-26", "3.14", 2, tries=3, ran=False, ended="cancelled")
+    assert after_third["halves"][5] == _half("ubuntu-latest", "3.13", 2, ended="cancelled")
+    assert after_third["halves"][6] == _half("ubuntu-latest", "3.14", 1, ran=False, ended="failure")
 
 
 def _read_halves(tmp_path: Path, jobs: list[dict]) -> dict:
@@ -195,7 +259,8 @@ def _read_halves(tmp_path: Path, jobs: list[dict]) -> dict:
 def test_a_half_with_no_runner_is_tried_twice_more_as_the_engine_job_runs_it():
     # Each further try is the engine job for the halves its reader lists: the same runner, limit and steps (the one
     # list, by YAML's anchor), its name the engine's with its try's number, which the reading parses. Each reader reads
-    # the run's jobs once the try before it has ended, with the run's token able to read its jobs and nothing more.
+    # the run's jobs once the try before it has ended, with the run's token given actions: read alone (which reads
+    # every run of the repository's, and writes nothing).
     engine = JOBS["engine"]
     for number, (before, reader, after) in enumerate(zip(TRIES[:-1], READERS, TRIES[1:], strict=True), start=2):
         read, tried = JOBS[reader], JOBS[after]

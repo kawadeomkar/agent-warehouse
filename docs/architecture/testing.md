@@ -12,8 +12,9 @@ with ones that fail the test if they are called.
 - **On Ubuntu and on macOS** ([§12](ci.md)). CI runs the whole suite on Ubuntu in six shards, one of them again on the
   floor's Python, and the engine's tests in two halves on a hosted macOS runner, on the floor's Python and the
   default, and on Ubuntu on the floor's: the one place macOS runs the suite, where a test says by name what macOS does
-  otherwise than Linux. A half GitHub finds no hosted runner for is tried twice more, and one no try ran fails `CI
-  result` by its name, never as a test's failure.
+  otherwise than Linux. A half GitHub finds no hosted runner for is tried twice more; a macOS half no try ran is named
+  in the run's summary and passes `CI result` unrun (the owner's word of 2026-12-24), and an Ubuntu one fails it by its
+  name, never as a test's failure.
 - **The scenarios that remain** (§11.2, §11.3). Molecule converges, in a container standing in for a machine, the
   system layer that `aw` hands to Ansible: the `system` scenario, `playbooks/system.yml` run by its layer-1 child, and
   the role scenarios of the roles it runs, `common`, `vscode_server`, `dev_tools` and `tailscale` (`claude_code` holds
@@ -390,14 +391,19 @@ pytest over `tests/unit/`, file by file:
 - **The CI gate** (`test_ci.py`): `CI result` needs every job of `ci.yml` but the canary, runs `if:
   always()` joined with the area stack's gate, and no job of the gate may `continue-on-error`; its script, run as
   GitHub runs it, passes a success or a skip and fails a failure or a cancel, but for the engine's tries, which it
-  reads by half: each half has run and passed at one try, and a half no try got a runner for fails it, named in the
-  run's summary and as an error, as does a reading that found no half. **The engine's tries**: a half GitHub found no
-  runner for (cancelled with no step run, after about 15 minutes of asking) runs again in `engine-2`, and once more in
+  reads by half, every half the matrix makes (the count it is handed, held to the matrix's): each has run and passed
+  at one try. A macOS half no try got a runner for passes, named in the run's summary and as a warning (the owner's
+  word of 2026-12-24, "Name it, don't fail"); an Ubuntu one fails it, named as an error, as do a half that ran and
+  failed or was cancelled at its limit, one that ended with no step but not cancelled (it did not start), a reading
+  short of a half, and, in a cancelled run, a half no runner took, worded as the run's cancelling. **The engine's
+  tries**: a half GitHub found no runner for (cancelled with no step run, after 15 minutes or more of asking) runs
+  again in `engine-2`, and once more in
   `engine-3`, each the `engine` job for the halves its reader lists - the same runner, limit and steps, one list by
   YAML's anchor, its name the engine's with its try's number - and each reader (`runners-1`, `runners-2`) reads the
   run's jobs through GitHub's API once the try before it has ended, by the one step `CI result` takes too, with the
-  run's token able to read its jobs alone; the step, run on jobs as the API lists them through a stand-in `gh`, lists
-  each half no try ran and says how each ended, and a half that ran is never tried again. The readers and tries run
+  run's token given `actions: read` alone, which reads every run of the repository's and writes nothing; the step,
+  run on jobs as the API lists them through a stand-in `gh`, lists each half whose every try was cancelled with no
+  step and says how each ended, and a half that ran, a cancel at its limit included, is never tried again. The readers and tries run
   under `!cancelled()`: after a half whose job GitHub cancelled for want of a runner, never in a run that was cancelled
   or where the reader listed nothing or failed. Every job's `if:` is the gate
   (`!(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/') && github.event.pull_request.head.repo.full_name == github.repository)`),
