@@ -2262,7 +2262,10 @@ its switch (below), its path then gone, which is the starter busy: admission ref
 alone, so nothing is lost and the attention list names nothing; the refusal says to ask again in a minute and, where it
 lasts, that an update was cut short, which asking for it again ends. A connect refused after the admission (the socket
 stopped between the two) is a busy controller too: the job alive no longer at once, so it settles lost and its locks are
-free for the start asked again. The job makes every write of its own (its record, its events) through that
+free for the start asked again. A job whose own connection breaks before its work began (the socket stopped, or the service gone, between the
+accept and the start; card L15a, found live at L43's sitting) ends failed in `job/main.py`'s `UNSTARTED_SAID`, never
+the bare exception: the controller's connection broke as it does while the controller switches release, nothing ran,
+ask again in a minute; its end event carries `drawn.UNSTARTED`, by which the client adds the line that asks it again. The job makes every write of its own (its record, its events) through that
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
 folder is made the group's; the service's chmod of a job's folder, sticky and 1770 whatever the umask, sets no setgid

@@ -14,6 +14,7 @@ from claude_vm.runs.stages import Declared, Stage, Step
 DECLARED: Final = "run.declared"
 SAID: Final = "run.said"
 SAVED: Final = "job.saved"
+UNSTARTED: Final = "job.unstarted"  # §16.11
 STREAMS: Final = ("stdout", "stderr")
 
 

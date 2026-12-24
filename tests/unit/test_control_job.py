@@ -49,8 +49,8 @@ from test_control_jobs import _restricted
 
 from claude_vm import route
 from claude_vm.control import names
+from claude_vm.control.job import drawn, main, units
 from claude_vm.control.job import exit as after
-from claude_vm.control.job import main, units
 from claude_vm.control.keys.client import Keys
 from claude_vm.control.service import jobs, starter
 from claude_vm.control.service.api import BUSY, Refused
@@ -255,6 +255,46 @@ async def test_a_job_refuses_a_handshake_that_is_not_the_service_s(tmp_path: Pat
                 await job.run()
     assert not (state / JOB / runs.RECORD).exists()
     assert main.main(["--unit"], {}) == 1
+
+
+@pytest.mark.anyio
+async def test_a_job_whose_connection_breaks_before_it_began_ends_in_the_named_sentence_never_the_exception(
+    tmp_path: Path,
+) -> None:
+    """L43's fourth round (L15a's drain, found live): the service's end of a job's connection gone once the job's unit
+    has it and before the job began, as across the updater's drain with the job socket stopped, ends the job failed in
+    UNSTARTED_SAID, drawn.UNSTARTED its end's code, nothing run, never the bare exception (BrokenPipeError); one the
+    service closes after the handshake, before it hands the grant, alike."""
+    ran: list[str] = []
+
+    async def work(context: main.Context) -> str:
+        ran.append(context.method)
+        return "succeeded"
+
+    ends = []
+    for case in ("answer", "grant"):
+        state, runtime = _state(tmp_path / case)
+        service, connection = _handed()
+        job = main.Job(
+            connection, UNIT, invocation=INVOCATION, runtime=runtime, account=os.getuid() + 1, work={KIND: work},
+            environ={},
+        )  # fmt: skip
+        where = _opened(state / JOB)
+        try:
+            if case == "answer":
+                socket.send_fds(service, [main.framed({"id": JOB})], [where])
+                service.close()
+                await job.run()
+            else:
+                running = asyncio.create_task(job.run())
+                _, writer, _, handed = await _asked(service, where)
+                main.close_all(handed)
+                writer.close()
+                await running
+        finally:
+            os.close(where)
+        ends += [(event["text"], event["data"]) for event in _events(state / JOB) if event["kind"] == "end"]
+    assert ends == [(main.UNSTARTED_SAID, {"outcome": "failed", "code": drawn.UNSTARTED})] * 2 and ran == []
 
 
 def test_events_are_numbered_on_read_at_once_and_a_torn_last_line_is_ended_first(tmp_path: Path) -> None:

@@ -101,6 +101,8 @@ CANCEL_LOST: Final = (
 )
 UNKNOWN_STOPPED: Final = "Stopped: {command} was asked of the controller and may run there; its job is not known here"
 UNSAID: Final = "Stopped: what {command} asked of the controller is not known here"
+# §16.11
+ASK_AGAIN: Final = "Nothing ran: ask for it again: {command}"
 CANCELLED: Final = "Stopping job {id} on the controller."
 UNSENT: Final = "Job {id} is set to stop on the controller, but no stop has reached its run yet."
 AGAIN: Final = "Job {id} goes on on the controller. Follow it again: {follow}"
@@ -489,6 +491,8 @@ def asked(
         return EXITS["failed"]
     if saved:
         collected(controller, control_dir, saved, err)
+    if drawer.unstarted and ended.state == "failed":
+        print(printer.said(ASK_AGAIN, {"command": command}), file=err)
     if drawer.exit is not None and ended.state in EXIT_OF and ended.state != "lost":
         return drawer.exit
     return EXIT_OF[ended.state] if ended.state in EXIT_OF else EXITS["failed"]
@@ -806,6 +810,7 @@ class Drawer:
         self.view: object | None = None
         self.job: _Replayed | None = None
         self.exit: int | None = None
+        self.unstarted = False
 
     def draw(self, event: Mapping[str, object]) -> None:
         from claude_vm.runs import job as jobs
@@ -821,6 +826,8 @@ class Drawer:
         given = {str(key): value for key, value in data.items()}
         if self.exit is not None:
             return
+        if kind == "end" and machine is None and given.get("code") == drawn.UNSTARTED:
+            self.unstarted = True
         if kind == drawn.DECLARED and self.view is None:
             self._declared(moment, given)
             return
