@@ -1133,10 +1133,13 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
         loop.add_signal_handler(number, stop.set)
     from claude_vm.control.job import status_read
     from claude_vm.control.service import opened as fleet
+    from claude_vm.control.service import push
 
     async with await _store() as opened:
         read = await fleet.at(opened, status_read.Documents(), environ=environ)
-        made = parts(opened, await _trail(opened), name, release, fleet=read, key=signing(environ))
+        key = signing(environ)
+        pushes = None if key is None else push.sent
+        made = parts(opened, await _trail(opened), name, release, fleet=read, key=key, pushes=pushes)
         try:
             await started(made)
             ready = functools.partial(notify, "READY=1", environ)
@@ -1148,13 +1151,14 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
 
 def signing(environ: Mapping[str, str]) -> ec.EllipticCurvePrivateKey | None:
     """The push's signing key, the unit's credential of names.PUSH_CREDENTIAL_NAME in the folder systemd names in
-    environ; None, said on standard error where it is there but unread, where there is none."""
+    environ; None, said once on standard error, where there is none or it is there but unread."""
     from pathlib import Path
 
     from claude_vm.control.service import push
 
     folder = environ.get("CREDENTIALS_DIRECTORY")
     if not folder or not (Path(folder) / names.PUSH_CREDENTIAL_NAME).exists():
+        print(f"{names.SERVICE}: no push is made: the push's signing key is not there", file=sys.stderr)
         return None
     try:
         return push.loaded((Path(folder) / names.PUSH_CREDENTIAL_NAME).read_bytes())

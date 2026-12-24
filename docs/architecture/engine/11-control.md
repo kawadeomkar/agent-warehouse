@@ -3308,8 +3308,8 @@ are cards still to come: GitHub's and Claude's ways the deploy at a controller (
 the service's notices (below). `setup.tasks`
 works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
 those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
-documents list, and whether the controller sends notifications, which it does only with a signing key and a way to send
-(open point 17, not chosen yet), so that task cannot start until then; a task
+documents list, and whether the controller sends notifications, which it does only with its signing key (below), so
+that task cannot start without one; a task
 that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
 An API key a choice on `/setup` needs is checked first: the page starts a job of `apikey.check`
 (`lib/claude_vm/control/job/apikey.py`, the page's method alone, its grant none of the store's secrets) with no
@@ -3415,26 +3415,43 @@ makes the one request: the message, at most the 3,993 octets every push service 
 and signed by RFC 8292's VAPID, an ES256 token for the endpoint's origin, 12 hours long, its contact the controller's
 own URL, with a TTL of 12 hours, urgency high and the run's ID as its topic and its tag, so a run's notice is replaced
 by none but its own; `tests/unit/test_control_push.py` holds it to those RFCs' own examples byte for byte and decrypts
-each request a stand-in push service records. The signing key is a credential of the service's unit,
-`agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the
-unit's credentials folder; with none no push is made, and one that is there but cannot be read, or is no P-256 private
-key, is said once and no push is made; but on systemd 255's system manager an `ImportCredential=` credential that
-does not decrypt fails the unit's start (243/CREDENTIALS), as the machine slot's does (below), so a push credential
-that stops decrypting would take the service down, and one sealed to the TPM needs `DeviceAllow=/dev/tpmrm0 rw` beside
-the unit's `PrivateDevices=yes`, as the slot's drop-in has: the card that makes the push credential (open point 17)
-holds both. The request leaves the controller by a send function alone, which is open point
-17 (from the VM itself, or by a host's relay), not chosen here, and whose contract is one POST of the request to its URL
-as given, no redirect followed (one would hand the VAPID token to another origin), and the answer's status alone read,
-waited for 30 seconds at most: until it is, the service runs with none, `setup.tasks` says notifications cannot start
-and `/setup` draws no form for them. Where both are given, a save of `/setup`'s notifications with Turn on chosen asks
+each request a stand-in push service records. The service sends each push itself (open point 17, chosen on
+2026-12-24: no second unit, no relay), by `push.sent` over the vendors' one transport (§16.7), verified against the
+vendors' certificates: one POST to the endpoint, its body given whole with its length, no redirect followed (a 3xx is
+`push.Unsent`, said: one would hand the VAPID token, good for 12 hours, to another origin), every step of the call within
+20 seconds, the answer read for its status alone, and the whole send waited for 30 seconds at most. The endpoint is held
+by `push.held` both at `push.subscribe` and at the send: an https URL on port 443 (no port named, no user, no fragment)
+of a known Web Push service's host, `fcm.googleapis.com` (Google's) or a host under `.push.apple.com` (Apple's, whose
+endpoints are `web.push.apple.com` today), `.push.services.mozilla.com` (Mozilla's) or `.notify.windows.com`
+(Microsoft's), each matched on a whole label; at the send a refusal is said in its own words (an endpoint that is not
+https, on a port of its own, naming a user, of no push service this controller sends to) and nothing is connected. So
+the service, which the firewall's table holds only on input, makes outbound HTTPS connections to those hosts alone; its
+unit denies no address family or IP, and none is opened for this. The signing key is a credential of the service's
+unit, `agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads
+from the unit's credentials folder; with none, or one that is there but cannot be read or is no P-256 private key,
+no push is made and it is said once on the service's standard error; `main.run` hands `parts` the sender exactly
+where it read a key, so `Notices.on`, `setup.tasks`' Turn on and the page's public key follow the credential. The
+controller's role makes it (`install.plan`'s `push`, run as root by the release's Python, `python -I -m
+claude_vm.control.service.push`) where `names.PUSH_CREDENTIAL` is not, and never replaces one, since every device's
+subscription is bound to its public half: a new P-256 key, sealed by `systemd-creds encrypt --with-key=host` under its
+name, written beside the credential and renamed onto it, so a run stopped part way leaves none. It rests on the host's
+key file alone, never the TPM, so the service's unit needs no device policy for it (the machine slot's `DeviceAllow=`,
+below), and a `vzdump` of the control VM, which holds its TPM's state and leaves its disk out, holds nothing that opens
+it. A credential that stops decrypting (the host's key file lost) fails the service's start on systemd 255's system
+manager (243/CREDENTIALS), as the machine slot's does: take `names.PUSH_CREDENTIAL` out and run the role again, and each
+device turns notifications on again. The role makes it before the units start, so a service started by this role
+reads it; one already running reads a key made later at its next restart. Where both are given, a save of `/setup`'s
+notifications with Turn on chosen asks
 the system's permission in its tap, subscribes through the page's push manager (`window.pushManager`, WebKit's
 declarative one, or the worker's) with the controller's public key and sends the subscription with `push.subscribe` (the
 page's alone, admission `PAGE`), which keeps one subscription for the caller's device in place of the last, its endpoint
-an https URL of Apple's, Google's or Mozilla's push service with no port or user and its keys a P-256 point and a
-16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. A push the push service
+one `push.held` holds and its keys a P-256 point and a
+16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. Notifications on or off is
+the controller's one answer, not a device's: Not now says no device is told, and a later Turn on tells again every
+device whose subscription is kept (review 604's L5). A push the push service
 answers 404 or 410 takes that device's subscription out, and no other; any other answer but a 2xx (a refused VAPID key's
 403, a 429, a 5xx), a send that fails or one past its 30 seconds is said on the service's standard error with its job
-and the status where there is one, and keeps the subscription. A run's page closes its stream as it is hidden and opens
+and the status or the refusal's words where there are some, and keeps the subscription. A run's page closes its stream as it is hidden and opens
 it again from its cursor as it is shown, so the stream a page holds is the service's word that the run is in view.
 
 The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,

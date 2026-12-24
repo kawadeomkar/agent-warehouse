@@ -50,7 +50,7 @@ from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys.service import STATUS
-from claude_vm.control.service import api, jobs, keyfiles
+from claude_vm.control.service import api, jobs, keyfiles, push
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
 from claude_vm.engine import init_api
@@ -63,6 +63,8 @@ BRIDGE = "agents0"
 OWNER = "owner0"
 # a drop-in sorting before the role's that sets a look-up program, which stops the role at its sshd assert
 LOOK_UP = "/etc/ssh/sshd_config.d/00-scenario-look-up.conf"
+# the push's signing key's credential as the converge and the idempotence stage left it, kept by driver.py stop
+PUSH_KEPT = "/root/scenario-push.sha256"
 # X10's F lists: what sshd -T -C says it applies to each account's connection, the drop-in's head to both
 HEAD = (
     "passwordauthentication no",
@@ -420,11 +422,38 @@ def current(container: str, failed: list[str]) -> None:
             failed.append(f"{unit} runs a process started at {started!r}, before its unit's write at {written}")
 
 
+def pushes(container: str, failed: list[str]) -> None:
+    """Open point 17 (L43's round 5): the push's signing key the role made, root's at 0600, the same after the side
+    effect's two runs as the converge left it, a P-256 key under its name sealed to the host's key, which the service's
+    unit imports and the running service holds and reads, saying no word of a missing key."""
+    if (found := _stat(container, names.PUSH_CREDENTIAL)) != f"{names.ROOT} {names.ROOT} 600":
+        failed.append(f"the push's signing key: {found}")
+    if sh(container, f"sha256sum --quiet -c {PUSH_KEPT} && echo same") != "same":
+        failed.append("a run of the role replaced the push's signing key")
+    named = f"--name={names.PUSH_CREDENTIAL_NAME}"
+    opened = docker(container, "systemd-creds", "decrypt", named, names.PUSH_CREDENTIAL, check=False)
+    try:
+        push.loaded(opened.encode())
+    except push.Unfit as error:
+        failed.append(f"the push's credential holds no P-256 key: {error}")
+    imported = sh(container, f"systemctl show {names.SERVICE_UNIT} -p ImportCredential --value")
+    if names.PUSH_CREDENTIAL_NAME not in imported.split():
+        failed.append(f"{names.SERVICE_UNIT} imports {imported!r}, not the push's signing key")
+    _wait(container, f"systemctl start {names.SERVICE_UNIT} && systemctl is-active {names.SERVICE_UNIT}", "active", 20)
+    held = f"/run/credentials/{names.SERVICE_UNIT}/{names.PUSH_CREDENTIAL_NAME}"
+    if sh(container, f"test -s {held} && echo held") != "held":
+        failed.append(f"the running service holds no push key at {held}")
+    said = sh(container, f"journalctl -u {names.SERVICE_UNIT} -o cat --no-pager | grep -c 'no push is made'")
+    if said != "0":
+        failed.append(f"the service said it makes no push {said} times")
+
+
 def stop(container: str) -> dict[str, object]:
     """Review 523's M1, before the run that stops: the release services each running; sshd holding a drop-in of the
     release before, without the bridge's block; a drop-in sorting first that sets a look-up program, so that the role's
     run naming the owner's interface stops at its sshd assert after writing its files."""
     sh(container, f"systemctl start {' '.join(install.RESTARTED)}")
+    sh(container, f"sha256sum {names.PUSH_CREDENTIAL} > {PUSH_KEPT}")
     text = install.drop_in()
     before = text[: text.index(f"Match User {names.BRIDGE}\n")] + text[text.index(f"Match User {names.JUMP}\n") :]
     docker(container, "sh", "-c", f"cat > {names.SSHD_DROP_IN}", given=before.encode())
@@ -2729,6 +2758,7 @@ def verify(container: str) -> dict[str, object]:
     owned(container, failed)
     running(container, failed)
     current(container, failed)
+    pushes(container, failed)
     sshd(container, failed)
     said = bridge(container, failed)
     said |= {"jump": jump(container, failed)}

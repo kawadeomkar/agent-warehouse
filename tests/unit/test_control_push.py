@@ -4,18 +4,25 @@ A push is one request: its message encrypted as RFC 8291 has it, held byte for b
 RFC 8188's, and signed by RFC 8292's VAPID, which the test checks as that RFC's own example token is checked. The
 service makes one when a run a device started ends while no page of that device's shows it and /setup's notifications
 are on, the store sealed or not, of its own words and the run's ID alone; a stand-in push service records each request
-and the test decrypts it. Open point 17's sending is a stand-in here: nothing reaches a push service.
+and the test decrypts it. push.sent, open point 17's sender, is held against a stand-in push service over HTTPS on
+loopback, its name looked up to it in the test's process: nothing reaches a push service. The signing key's maker runs a
+stand-in systemd-creds.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import http.server
 import json
 import os
+import socket
+import ssl
 import struct
+import sys
+import threading
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -26,11 +33,15 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from pki import proxmox_pki
+from servers import ThreadingServer
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, audit, holder, main, notices, push, setup, store
+from claude_vm.control.service import opened as fleet_opened
 from claude_vm.runs import job as runs
+from claude_vm.vendors import transport
 
 NAME = "control.stand-in.ts.net"
 ENDPOINT = "https://web.push.apple.com/QGuB9cVxH2N0iW5bqOq3"
@@ -235,9 +246,11 @@ class Made:
 
 
 @contextlib.asynccontextmanager
-async def _made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Made]:
-    """The service's parts as main.parts joins them, the push signed by a key of the test's and sent to a stand-in push
-    service, the key holder sealed."""
+async def _made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: Any = ..., pushes: Any = ...
+) -> AsyncIterator[Made]:
+    """The service's parts as main.parts joins them, the push signed by key (a key of the test's where not given) and
+    sent by pushes (a stand-in push service where not given), the key holder sealed."""
 
     async def sealed(self: holder.Holder) -> bool:
         return True
@@ -253,9 +266,10 @@ async def _made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(_devices)
         trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
-        key = ec.generate_private_key(ec.SECP256R1())
+        key = ec.generate_private_key(ec.SECP256R1()) if key is ... else key
+        pushes = service if pushes is ... else pushes
         parts = main.parts(
-            opened, trail, NAME, "3.1.0", units=lambda grants: Gone(), folder=folder, key=key, pushes=service
+            opened, trail, NAME, "3.1.0", units=lambda grants: Gone(), folder=folder, key=key, pushes=pushes
         )
         try:
             yield Made(parts, folder, service)
@@ -360,18 +374,20 @@ async def test_a_404_or_410_takes_out_that_device_s_subscription_alone_any_other
         await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
         await made.ask(notices.SUBSCRIBE, LAPTOP, **made.service.subscription())
         kept: list[list[tuple[str, str]]] = []
-        for at, status in enumerate((403, 429, 500, RuntimeError("no answer"), None, 410, 404)):
+        answers = (403, 429, 500, RuntimeError("no answer"), None, push.Unsent(push.REDIRECT), 410, 404)
+        for at, status in enumerate(answers):
             made.service.status = status
             await made.ask(notices.SUBSCRIBE, **made.service.subscription())
             await made.ended(f"{at}c2b3c4d5e6f7a8b", names.DEPLOY, "phone1", "failed")
             kept.append(await made.parts.store.read(_rows))
-    assert len(made.service.asked) == 7
+    assert len(made.service.asked) == 8
     both, alone = [("laptop1", ENDPOINT), ("phone1", ENDPOINT)], [("laptop1", ENDPOINT)]
-    assert kept == [both] * 5 + [alone] * 2
+    assert kept == [both] * 6 + [alone] * 2
     err = capsys.readouterr().err
-    whys = ("403: Unanswered", "429: Unanswered", "500: Unanswered", "RuntimeError", "TimeoutError")
+    redirect = f"{push.REDIRECT}: Unsent"
+    whys = ("403: Unanswered", "429: Unanswered", "500: Unanswered", "RuntimeError", "TimeoutError", redirect)
     said = [f"{names.SERVICE}: notices: {at}c2b3c4d5e6f7a8b: {why}" for at, why in enumerate(whys)]
-    assert [line for line in said if line not in err] == [] and "5c2b3c4d5e6f7a8b" not in err
+    assert [line for line in said if line not in err] == [] and "6c2b3c4d5e6f7a8b" not in err
 
 
 @pytest.mark.anyio
@@ -386,7 +402,7 @@ async def test_a_device_s_subscription_is_one_of_a_push_service_s_kept_in_place_
             {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:8443")},
             {**good, "endpoint": ENDPOINT.replace("https://", "https://me@")},
             {**good, "endpoint": ENDPOINT.replace("apple.com", "apple.com.example.net")},
-            {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "xweb.push.apple.com")},
+            {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "webpush.apple.com")},
             {**good, "endpoint": "https://evil.fcm.googleapis.com/QGuB9cVxH2N0iW5bqOq3"},
             {**good, "endpoint": "https://web.push.apple.com"},
             {**good, "p256dh": push.b64u(b"\x04" + bytes(64))},
@@ -417,6 +433,7 @@ def test_the_signing_key_is_the_unit_s_credential_read_where_systemd_hands_it(
 ) -> None:
     key = ec.generate_private_key(ec.SECP256R1())
     assert main.signing({}) is None and main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)}) is None
+    assert capsys.readouterr().err.count("no push is made: the push's signing key is not there") == 2
     (tmp_path / names.PUSH_CREDENTIAL_NAME).write_bytes(key.private_bytes(*_PEM))
     found = main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)})
     assert found is not None and push.public(found) == push.public(key) and capsys.readouterr().err == ""
@@ -427,3 +444,212 @@ def test_the_signing_key_is_the_unit_s_credential_read_where_systemd_hands_it(
     assert not unsent.on
     unsent.ended(JOBS["deploy"], "succeeded")
     assert unsent.sending == set()
+
+
+HELD = {
+    ENDPOINT.replace("https", "http"): push.NOT_HTTPS,
+    ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:8443"): push.PORTED,
+    ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:443"): push.PORTED,
+    ENDPOINT.replace("https://", "https://me@"): push.USERED,
+    ENDPOINT.replace("web.push.apple.com", "push.example.net"): push.UNKNOWN,
+    ENDPOINT.replace("apple.com", "apple.com.example.net"): push.UNKNOWN,
+    ENDPOINT.replace("web.push.apple.com", "webpush.apple.com"): push.UNKNOWN,
+    ENDPOINT.replace("web.push.apple.com", "push.apple.com"): push.UNKNOWN,
+    "https://evil.fcm.googleapis.com/fcm/send/x": push.UNKNOWN,
+    "https://wns2.notify.windows.com.evil.example/w/x": push.UNKNOWN,
+    "https://web.push.apple.com": push.UNFORMED,
+    ENDPOINT + "#x": push.UNFORMED,
+    "https://[web.push.apple.com/x": push.UNFORMED,
+}
+SENT_TO = (
+    ENDPOINT,
+    "https://fcm.googleapis.com/fcm/send/dGVzdA:APA91b",
+    "https://updates.push.services.mozilla.com/wpush/v2/gAAAAABk",
+    "https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB",
+)
+
+
+def test_an_endpoint_is_held_to_a_push_service_s_https_on_443_and_each_refusal_says_why() -> None:
+    """Open point 17's allow-list, one function for push.subscribe and the send: Apple's, Mozilla's and Microsoft's
+    hosts matched on a whole label under their domains, Google's whole; a refusal at the send is said by its words, and
+    nothing is connected (the name never looked up)."""
+    assert {endpoint: _refusal(endpoint) for endpoint in HELD} == HELD
+    assert [push.held(endpoint) for endpoint in SENT_TO][0] == ("https://web.push.apple.com", "/QGuB9cVxH2N0iW5bqOq3")
+    assert push.held(SENT_TO[3]) == ("https://wns2-par02p.notify.windows.com", "/w/?token=BQYAAAB")
+    asked = push.Request("http://web.push.apple.com/x", {}, b"")
+    with pytest.raises(push.Unsent, match=push.NOT_HTTPS):
+        asyncio.run(push.sent(asked, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)))
+
+
+def _refusal(endpoint: str) -> str:
+    try:
+        push.held(endpoint)
+    except push.Unsent as error:
+        return str(error)
+    return "held"
+
+
+class _Answering(http.server.BaseHTTPRequestHandler):
+    """The stand-in push service: each POST recorded, then answered as the server's mode says."""
+
+    def do_POST(self) -> None:
+        server = cast(_Serving, self.server)
+        body = self.rfile.read(int(self.headers["content-length"]))
+        server.asked.append((self.path, {name.lower(): value for name, value in self.headers.items()}, body))
+        if server.mode == "silent":
+            server.release.wait(5)
+        self.send_response(301 if server.mode == "moved" else 201)
+        if server.mode == "moved":
+            self.send_header("location", "https://web.push.apple.com/elsewhere")
+        self.send_header("content-length", "0")
+        self.end_headers()
+
+    def log_message(self, *args: object) -> None:
+        return None
+
+
+class _Serving(ThreadingServer):
+    """The stand-in push service's server: what it was asked, how it answers, and the release of a silent answer."""
+
+    asked: list[tuple[str, dict[str, str], bytes]]
+    mode: str
+    release: threading.Event
+
+
+@contextlib.contextmanager
+def _push_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[_Serving, ssl.SSLContext]]:
+    """A push service on loopback that web.push.apple.com is looked up to in this process, with a certificate naming it
+    from a CA of the test's, and the client's context that trusts that CA alone."""
+    pki = proxmox_pki(tmp_path, key_usage=True, dns="web.push.apple.com")
+    server = _Serving(("127.0.0.1", 0), _Answering)
+    served = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    served.load_cert_chain(pki["cert"], pki["key"])
+    server.socket = served.wrap_socket(server.socket, server_side=True)
+    server.asked, server.mode, server.release = [], "created", threading.Event()
+    looked_up = socket.getaddrinfo
+
+    def getaddrinfo(host: object, port: object, *args: object, **kwargs: object) -> object:
+        if host == "web.push.apple.com" and port == 443:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", server.server_address[1]))]
+        return looked_up(cast(Any, host), cast(Any, port), *cast(Any, args), **cast(Any, kwargs))
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_verify_locations(cadata=pki["ca"])
+    try:
+        yield server, context
+    finally:
+        server.release.set()
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_push_is_sent_over_https_to_its_push_service_once_never_redirected_within_its_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """push.sent: RFC 8291's body as one POST over HTTPS, its headers and length, the status alone returned; a 301 is
+    refused, never followed (the stand-in records one request); an answer that never comes ends at the deadline."""
+    standing = PushService()
+    asked = push.request(
+        push.Subscription(ENDPOINT, standing.receiver.public_key().public_bytes(*push.X962), standing.auth),
+        notices.message(NAME, JOBS["deploy"], "succeeded"),
+        ec.generate_private_key(ec.SECP256R1()),
+        f"https://{NAME}",
+        int(time.time()),
+        JOBS["deploy"],
+    )
+    with _push_service(tmp_path, monkeypatch) as (server, context):
+        assert asyncio.run(push.sent(asked, context)) == 201
+        server.mode = "moved"
+        with pytest.raises(push.Unsent, match=push.REDIRECT):
+            asyncio.run(push.sent(asked, context))
+        server.mode = "silent"
+        began = time.monotonic()
+        with pytest.raises(transport.TransportError):
+            asyncio.run(push.sent(asked, context, deadline=0.3))
+        took = time.monotonic() - began
+        recorded = list(server.asked)
+    assert took < 3 and len(recorded) == 3
+    path, headers, body = recorded[0]
+    assert path == "/QGuB9cVxH2N0iW5bqOq3" and body == asked.body and headers["content-length"] == str(len(body))
+    assert {name: headers[name] for name in asked.headers} == dict(asked.headers)
+    assert standing.said(push.Request(ENDPOINT, headers, body)) == notices.message(NAME, JOBS["deploy"], "succeeded")
+
+
+@pytest.mark.anyio
+async def test_the_service_s_run_sends_pushes_exactly_where_its_signing_key_is_there_and_setup_offers_turn_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """main.run hands parts push.sent beside the key it read from the unit's credential, and nothing where there is
+    none, said once; parts made so offer /setup's Turn on with the key's public half, or say it cannot start yet."""
+    given: list[dict[str, object]] = []
+
+    class Made(Exception):
+        pass
+
+    def parts(*args: object, key: object = None, pushes: object = None, **kwargs: object) -> None:
+        given.append({"key": key, "pushes": pushes})
+        raise Made
+
+    async def at(*args: object, **kwargs: object) -> object:
+        return None
+
+    async def opening() -> store.Store:
+        return await store.Store.open(tmp_path / "run.sqlite")
+
+    async def trail(_kept: store.Store) -> None:
+        return None
+
+    monkeypatch.setattr(fleet_opened, "at", at)
+    monkeypatch.setattr(main, "parts", parts)
+    monkeypatch.setattr(main, "_store", opening)
+    monkeypatch.setattr(main, "_trail", trail)
+    credentials = tmp_path / "credentials"
+    credentials.mkdir()
+    key = ec.generate_private_key(ec.SECP256R1())
+    for environ in ({}, {"CREDENTIALS_DIRECTORY": str(credentials)}):
+        with pytest.raises(Made):
+            await main.run(NAME, "3.1.0", {}, environ)
+        (credentials / names.PUSH_CREDENTIAL_NAME).write_bytes(key.private_bytes(*_PEM))
+    assert given[0] == {"key": None, "pushes": None} and given[1]["pushes"] is push.sent
+    assert push.public(cast(Any, given[1]["key"])) == push.public(key)
+    assert capsys.readouterr().err.count("the push's signing key is not there") == 1
+    monkeypatch.undo()
+    offered = []
+    for at, each in enumerate(given):
+        (tmp_path / f"made{at}").mkdir()
+        async with _made(tmp_path / f"made{at}", monkeypatch, **each) as made:
+            tasks = (await made.ask(setup.TASKS))["result"]["tasks"]
+            line = next(one for one in tasks if one["task"] == setup.NOTIFICATIONS)
+            offered.append((line["status"], made.parts.notices.on, made.parts.page.push_key))
+    assert offered == [(str(setup.Status.CANNOT), False, None), (str(setup.Status.NOT_STARTED), True, push.public(key))]
+
+
+STAND_IN_CREDS = """
+import pathlib, sys
+pathlib.Path(sys.argv[0]).with_name("argv").write_text(" ".join(sys.argv[1:]))
+pathlib.Path(sys.argv[-1]).write_bytes(b"sealed:" + sys.stdin.buffer.read())
+sys.exit(1 if "--name=refused" in sys.argv else 0)
+"""
+
+
+def test_the_signing_key_is_made_once_sealed_to_the_host_s_key_under_its_name_never_replaced(tmp_path: Path) -> None:
+    """push.made, the role's step: a new P-256 key handed to systemd-creds on its standard input, sealed to the host's
+    key alone under the credential's name, renamed onto it at 0600; a second run keeps it; a seal that fails part
+    written leaves nothing."""
+    creds = tmp_path / "creds.py"
+    creds.write_text(STAND_IN_CREDS)
+    credential = tmp_path / "credstore" / names.PUSH_CREDENTIAL_NAME
+    argv = (sys.executable, "-I", str(creds))
+    assert push.made(str(credential), argv)
+    sealed = credential.read_bytes()
+    said = (tmp_path / "argv").read_text()
+    assert said == f"encrypt --name={names.PUSH_CREDENTIAL_NAME} --with-key=host - {credential}.made"
+    assert sealed.startswith(b"sealed:") and push.public(push.loaded(sealed.removeprefix(b"sealed:")))
+    assert credential.stat().st_mode & 0o777 == 0o600 and credential.parent.stat().st_mode & 0o777 == 0o700
+    assert not push.made(str(credential), argv) and credential.read_bytes() == sealed
+    refused = tmp_path / "credstore" / "refused"
+    with pytest.raises(Exception, match="returned non-zero"):
+        push.made(str(refused), argv)
+    assert sorted(path.name for path in credential.parent.iterdir()) == [names.PUSH_CREDENTIAL_NAME]

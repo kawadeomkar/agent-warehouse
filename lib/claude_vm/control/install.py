@@ -450,6 +450,7 @@ STARTED: Final = (
 RESTARTED: Final = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
 INPUTS: Final = ("name", "agents", "owner", "listen", "distribution", "codename", "machine", "own")
 REPOSITORY_PACKAGES: Final = ("python3-debian",)
+PUSH_KEY: Final = "claude_vm.control.service.push"
 MACHINE_WIDE: Final = ("nftables", "unattended-upgrades")
 SOURCES: Final = "/etc/apt/sources.list.d"
 KEYS: Final = {
@@ -514,6 +515,7 @@ def plan(
         "tree": list(tree(release)),
         "lib": {"python": python(release), "name": LIB_PATH, "content": f"{release_folder(release)}/lib\n"},
         "signers": {"src": f"{release_folder(release)}/{names.SIGNERS_NAME}", "path": names.SIGNERS},
+        "push": {"path": names.PUSH_CREDENTIAL, "argv": [python(release), "-I", "-m", PUSH_KEY]},
         "files": [*files(agents, owner or None, listen, own), inputs(**given)],
         "units": [
             {"name": unit, "path": f"{SYSTEM_UNITS}/{unit}", "content": text}

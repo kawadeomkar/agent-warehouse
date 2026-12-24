@@ -201,7 +201,14 @@ TASK_LIST: Final = (
         "the Home Screen app.",
         True,
         (),
-        (Field("on", "Notifications", (Choice("on", "Turn on", ""), Choice("off", "Not now", "")), default="on"),),
+        (
+            Field(
+                "on",
+                "Notifications",
+                (Choice("on", "Turn on", ""), Choice("off", "Not now", "No device is told")),
+                default="on",
+            ),
+        ),
     ),
     Task(
         FIRST_VM,
