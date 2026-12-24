@@ -606,14 +606,18 @@ jobs:
       actions: read
     steps:
       - *halves
+      # A status function is read in an if: alone, so the run's cancel is
+      # handed on by the environment.
+      - name: Whether the run was cancelled
+        if: cancelled()
+        run: echo "CANCELLED=true" >> "$GITHUB_ENV"
       - name: Every job of the gate passed or was skipped
         env:
           NEEDS: ${{ toJSON(needs) }}
-          CANCELLED: ${{ cancelled() }}
           HALVES: 6
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          jq --argjson cancelled "$CANCELLED" 'map("Engine tests (\(.os), Python \(.python), \(.half)/2)" as $name
+          jq --argjson cancelled "${CANCELLED:-false}" 'map("Engine tests (\(.os), Python \(.python), \(.half)/2)" as $name
             | if .ran then {ok: (.failed | not), say: (if .tries > 1 and (.failed | not)
                 then "\($name) ran at try \(.tries), after GitHub found no runner for it" else null end)}
               elif $cancelled then {ok: false, say: "\($name) was cancelled with the run before a runner took it"}

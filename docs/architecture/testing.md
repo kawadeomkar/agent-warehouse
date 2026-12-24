@@ -405,7 +405,10 @@ pytest over `tests/unit/`, file by file:
   run on jobs as the API lists them through a stand-in `gh`, lists each half whose every try was cancelled with no
   step and says how each ended, and a half that ran, a cancel at its limit included, is never tried again. The readers and tries run
   under `!cancelled()`: after a half whose job GitHub cancelled for want of a runner, never in a run that was cancelled
-  or where the reader listed nothing or failed. Every job's `if:` is the gate
+  or where the reader listed nothing or failed. In every workflow a status function (`always()`, `success()`,
+  `failure()`, `cancelled()`) is called in an `if:` alone, where GitHub reads one: anywhere else it refuses the whole
+  workflow, so the gate's verdict learns of a cancelled run from a step `if: cancelled()` that sets `CANCELLED` in the
+  job's environment. Every job's `if:` is the gate
   (`!(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/') && github.event.pull_request.head.repo.full_name == github.repository)`),
   joined after its own condition where it has one, and each is read as GitHub reads it for a pull request of the
   repository's own from `stack/` onto `stack/` (no job runs), one from `base-first`, one from `stack/` onto `main`,
