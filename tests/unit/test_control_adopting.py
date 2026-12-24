@@ -56,7 +56,7 @@ from test_control_adopted import (
 )
 
 from claude_vm.control import adopted, bootstrap
-from claude_vm.control.client import adopting, remote
+from claude_vm.control.client import adopting, handing, remote
 from claude_vm.control.client import repair as client_repair
 from claude_vm.engine import adoption, deploy
 from claude_vm.engine import fleet as fleets
@@ -154,6 +154,15 @@ def test_the_controller_s_scan_is_compared_before_the_question_and_each_way_it_d
     fresh = hostkeys.parse(HOST)
     assert asyncio.run(at_client.seen(_target(unheld), overs[3].target, fresh)) == ""
     assert all(box.acts == [] and box.writes == 0 for box in boxes.values())
+
+    class Owed(Ctl):
+        async def scanned(self, name: str):
+            raise handing.Reviewing("error: the review is owed; aw control reviewed ends it.")
+
+    # test: review 745's M1, a deploy at a client while a rebuild's review is owed says the review's sentence
+    at_client.relayed = Owed(boxes)  # type: ignore[assignment]
+    said_owed = asyncio.run(at_client.seen(_target(seen), overs[0].target, None))
+    assert said_owed == "error: the review is owed; aw control reviewed ends it.", said_owed
 
 
 def test_a_new_machine_is_handed_over_its_marker_written_once_and_a_failed_proof_takes_its_line_out(

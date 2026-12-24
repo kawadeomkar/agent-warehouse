@@ -846,11 +846,18 @@ list (`bootstrap._owed`, written with the record naming the controller, after th
 standing, and says so (`REPROVING`, the plan before the yes `on.REPROVED`, and NEXT STEPS); it names each machine only
 the export's `machines.yml` lists (`bootstrap._theirs`, from the restore's folder), which this computer cannot reach,
 with what to do (`THEIRS`: its entry copied here before the review ends, as the next send of this computer's file
-otherwise drops it from the controller's copy; proving such a machine from elsewhere is card L98's). The rebuilt
+otherwise drops it from the controller's copy; the review's end proves it where this computer holds its host key, and
+one it holds none of is named, `UNFILED`, for `aw deploy` at a terminal to file before `aw control` run again; its
+name is said only in a machine name's form, `machines.named`; proving such a machine from where it was adopted is
+card L98's). The rebuilt
 controller's review admits no job, so `aw control reviewed`, once it has ended the review, goes on to prove each as a
 run again of the adopted machines' hand-over (below, `client/remote.py`), one not reached staying on the list for
-`aw control` run again; a run before the review is refused at its first scan or send, nothing changed, with the
-review's sentence that names `aw control reviewed` (`handing.Reviewing`, `transport.told`). A list to the controller
+`aw control` run again, which a second `aw control reviewed`, none owed, names (`client/control.py`'s `UNOWED_LISTED`);
+a run before the review, `aw control` or an `aw deploy` that adopts a listed machine, is refused at its first scan or
+send, nothing changed, with the review's sentence that names `aw control reviewed` (`handing.Reviewing`,
+`transport.told`, `adopting.AtClient.seen`). The rebuild's record keeps the take of the record it replaces, the VMs
+handed and the import (`bootstrap._take_kept`, review 745's L7), so a first hand-over's list emptied after the rebuild
+ends in the VMs' take and the vault's removal as before it. A list to the controller
 the record names shuts no road back: the rebuild run again after a stop, a rebuild of a controller lost again, the
 take-over and the retire each pass it (`rebuilt.controller_of`, `take_over.planned`, `retire.planned`), the retire's and
 the take-over's record dropping it (`retire._recorded`) (card L99a, `tests/unit/test_control_bootstrap.py`). The `restore` step (`handover.py`'s
@@ -1406,7 +1413,8 @@ finished by running it again and at every stop at most one party can change each
 order). `planned` reads where this computer's record stands: a record naming a control VM is a retire to begin (`FRESH`,
 the VMs listed as the hand-over lists them); `controller: none` with the record's retire under way (J16's `retiring`)
 goes on from the mark (`LISTED`); one with no list and the retired controller's client folder still there has the last
-steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still standing beside a control VM
+steps left (`CLOSING`); no record, a hand-over under way to a controller the record does not name (a list to the one
+it names, as a rebuild leaves, is passed and dropped by the record: card L99a), an earlier retire's list still standing beside a control VM
 (`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire whose fleet
 `settings.yml` leaves `vm_ssh_public_keys` at its default (`KEYLESS`, review 697: the default is the computer's own
 `~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that lists the person's keys is named)
@@ -2007,11 +2015,13 @@ against the text the controller took last, the approval's ID and its page's link
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take where the controller
-imported this computer's export (after a rebuild, which imported none, `LISTED_WHOLE` alone). A machine the list holds
+imported this computer's export (a rebuild's record keeping it, `_take_kept`; `LISTED_WHOLE` alone where none was
+imported). A machine the list holds
 already (`adopted.Judged`'s `owed`, set at any run, a first one's or a run again's, as after a rebuild: card L99a)
 stays on it until it is proved, and one whose marker names the controller already goes on it alike, at a first run
 too: its key line is found and the controller's scan and proof made, which files its host key, and only then does it
-come off, so one whose proof fails stays, as `UNPROVED` says; one not reached stays; while the list is not
+come off, so one whose proof fails is on the list until proved, as `UNPROVED` says: it stays there, or goes back on
+it where it was handed already and is checked at a run again (review 745's L1); one not reached stays; while the list is not
 empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`, `LEFT_TO_HAND_ONE` for one machine, as `adopted.py`'s `STILL` and `STILL_ONE`), since its reaches open the
 vault. The
 scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
@@ -2062,8 +2072,8 @@ sentence; for those two the controller's scan must show the host key this comput
 `NOT_READ` where this computer did not reach it) and changed by nobody: the scan proves reach and the host key, never
 the login. A machine this computer does not reach goes on the list only where the record names no controller or lists
 it already (`NOT_RELISTED` else), so a finished hand-over is not reopened. `handed` then writes the record's list
-(J15's `handing_over`: every machine still to hand over, an unreached one among them, never one left or naming the
-controller) with the controller's key (J13a), before the first marker and wherever the record may come to name the
+(J15's `handing_over`: every machine still to hand over, an unreached one among them and a checked one until its proof,
+never one left; card L99a) with the controller's key (J13a), before the first marker and wherever the record may come to name the
 controller (`bootstrap._marked`); then each machine, under its run lock (cards L20a and L20e, `lock`, by default
 `locked`: each `Over`'s take with no wait; a machine another run holds, or whose take was not reached, is left
 untouched and refused (3), naming whose run holds it or why, and a lock lost during a machine's hand-over stops that machine alone where it was, its failure said,

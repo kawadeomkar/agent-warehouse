@@ -212,14 +212,15 @@ def _key_line(path: Path, index: int) -> int | None:
 
 
 def named(home: paths.Home, text: str) -> tuple[str, ...]:
-    """The machines text, a machines.yml's as an export carries it, names, in its order (a name read as no text left
-    out); Refused, by the file and why, where it is not read (card L99a)."""
+    """The machines text, a machines.yml's as an export carries it, names, in its order, each in a machine name's form
+    (name_refusal: one read as no text, or not in that form, left out); Refused, by the file and why, where it is not
+    read (card L99a)."""
     path = paths.fleet_dir(home) / FILE
     try:
         raw, _ = overrides.literals(path, WHAT, text=text)
     except overrides.Refused as error:
         raise Refused(str(error)) from None
-    return tuple(name for name in raw if isinstance(name, str))
+    return tuple(name for name in raw if isinstance(name, str) and not name_refusal(name))
 
 
 def load(home: paths.Home, *, vms: Iterable[str]) -> list[Machine]:

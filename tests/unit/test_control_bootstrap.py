@@ -4498,7 +4498,8 @@ def test_a_rebuild_that_lists_adopted_machines_finishes_on_its_run_again_and_is_
 ) -> None:
     """Card L99a (review 743's H1, probes P1 and P2): a rebuild stopped once its last step has listed the adopted
     machines finishes on its run again, the list standing; the controller lost again while one is owed is rebuilt
-    again, which lists it again, and the take-over and the retire plan past the list, whose record drops it."""
+    again, which lists it again, and the take-over and the retire plan past the list, whose record drops it. Review
+    745's L2: one with no terminal is refused NO_SCREEN, the list standing; L3: one machine is said as one."""
     from claude_vm.control import retire, take_over
 
     _, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
@@ -4525,6 +4526,10 @@ def test_a_rebuild_that_lists_adopted_machines_finishes_on_its_run_again_and_is_
     said = capsys.readouterr()
     listed = (controller, record.HandingOver(controller, ("pi",)))
     assert first == control.EXITS["failed"] and owed(again) == listed, said.err
+    piped = tmp_path / "piped"
+    _copied(again, piped)
+    refused, _ = _control(host, pki, piped, monkeypatch, LOGIN, engine_guard, steps=steps, piped=True, **at)
+    assert (refused, capsys.readouterr().err.strip()) == (control.EXITS["refused"], control.NO_SCREEN)
     _copied(again, third)
     finished, _ = _control(host, pki, third, monkeypatch, LOGIN, engine_guard, steps=steps, **at)
     said = capsys.readouterr()
@@ -4535,6 +4540,8 @@ def test_a_rebuild_that_lists_adopted_machines_finishes_on_its_run_again_and_is_
     rebuilt_again, _ = _control(host, pki, fourth, monkeypatch, LOGIN, engine_guard, steps=steps, **at)
     said = capsys.readouterr()
     assert rebuilt_again == 0 and owed(fourth) == listed, said.err
+    one = control.REVIEWED_PROVES_ONE.format(names="pi")
+    assert one in " ".join(_next_steps(said.out).split()), said.out
     assert control.recorded(fourth / "state" / "controller")["vmid"] != kept["vmid"]
     plan = take_over.planned(_home(fourth))
     assert (plan.controller, plan.vms, plan.stage) == (controller, (), retire.FRESH)
@@ -4553,12 +4560,14 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     rebuilt controller's review admits no job, so the plan says each is proved again, the last step lists each this
     computer's machines.yml lists and names one only the export's does with what to do; control before the review
     names control reviewed, and control reviewed proves each, its key filed, names one it does not reach, a stop
-    leaving the rest listed; a run again finishes, taking nothing; machines.yml is never sent, being the export's."""
+    leaving the rest listed; a run again finishes, taking nothing; machines.yml is never sent, being the export's.
+    Review 745: a second reviewed names control (L4); the review's end sends a narrower file and holds a wider one for
+    its approval (L9); THEIRS names the deploy that files a key (L6); the take runs as the record kept it (L7)."""
     from claude_vm.cli import status_pool
     from claude_vm.control.client import handing, transport
     from claude_vm.control.job import prove
     from claude_vm.control.keys import relay
-    from claude_vm.control.service import api
+    from claude_vm.control.service import api, controls
     from claude_vm.guest import marker
 
     again = tmp_path / "again"
@@ -4581,6 +4590,9 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     filed, over, reached, reviews = tmp_path / "key-holder" / "known_hosts", control.adopted_over, [], []
     filed.parent.mkdir()
     review = transport.Answered(api.REVIEW, "a device is answered only for that review", {})
+    unowed: list[bool] = []
+    sent: list[str] = []
+    held_for: list[bool] = []
 
     async def unasked(*given, **named):
         reached.append(given)
@@ -4599,7 +4611,18 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     class Reviewed:
         def call(self, method: str, params: dict[str, object]) -> object:
             reviews.append(method)
+            if method == later.ENDED_REVIEW and unowed:
+                raise transport.Answered(controls.NONE_OWED, "no review of the devices is owed", {})
+            if method == controls.LISTED:
+                sent.append(str(params["text"]))
+                if held_for:
+                    facts = {later.APPROVAL: "a1", "link": "https://controller.example/a1"}
+                    raise transport.Answered(later.REQUIRED, "a person approves it", facts)
+                return {"digest": hashlib.sha256(str(params["text"]).encode()).hexdigest(), "listed": True}
             return {}
+
+        def end(self) -> None:
+            pass
 
         def close(self) -> None:
             pass
@@ -4635,6 +4658,8 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     left = _next_steps(said.out)
     assert theirs in " ".join(said.out.split()) and theirs in left, said.out
     assert "That run then goes on to prove the adopted machines pi, box, cat again from here." in left, left
+    assert "and aw deploy far at a terminal files its key before aw control run again proves it" in left, left
+    assert "then goes on to prove it where this computer holds its host key, else names it" in left, left
     assert unfiled("box") == status_pool.UNFILED.format(name="box")
     third, fourth, fifth = tmp_path / "third", tmp_path / "fourth", tmp_path / "fifth"
     _copied(again, third)
@@ -4659,14 +4684,44 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     assert "Still to hand over, on this computer's record's list: pi, cat, far. aw control run again" in err, err
     assert control.ADOPTED_STOPPED.format(name="cat") in err
     assert (unfiled("box"), unfiled("pi")) == ("", status_pool.UNFILED.format(name="pi"))
+    second, scanned = tmp_path / "second", len(asked)
+    _copied(fourth, second)
+    unowed.append(True)
+    status, out, err = run(second, word="reviewed")
+    unowed.clear()
+    assert status == control.EXITS["refused"] and reviews == [later.ENDED_REVIEW] * 2 and len(asked) == scanned, err
+    still = later.UNOWED_LISTED.format(names="pi, cat, far", control="aw control")
+    assert "no review of the devices is owed" in err and still in " ".join(err.split()), err
     made["pi"].shut = made["box"].stops = False
     _copied(fourth, fifth)
     status, out, err = run(fifth)
     assert status == 0 and [unfiled(name) for name in whole] == ["", "", "", ""], err
-    assert listed(fifth) is None and reviews == [later.ENDED_REVIEW]
-    assert control.LISTED_WHOLE in out and control.HANDED_WHOLE not in out, out
-    assert taken.UNIMPORTED.split(",")[0] not in out + err and control.LISTED_SENT not in out + err
+    assert listed(fifth) is None and reviews == [later.ENDED_REVIEW] * 2
+    assert control.HANDED_WHOLE in out and control.LISTED_WHOLE not in out, out
+    assert taken.UNIMPORTED.split(",")[0] not in out + err and control.LISTED_SENT not in out + err and sent == []
     assert [made[name].data for name in whole] == [data[name] for name in whole]
+    narrow, wide = tmp_path / "narrow", tmp_path / "wide"
+    for fork, text in ((narrow, HERE_LIST), (wide, EXPORT_LIST + "  repos: [app]\n")):
+        _copied(third, fork)
+        (paths.fleet_dir(_home(fork)) / fleet_machines.FILE).write_text(text)
+    status, out, err = run(narrow, word="reviewed")
+    assert status == 0 and sent == [HERE_LIST] and control.LISTED_SENT in " ".join(out.split()), out + err
+    assert listed(narrow) is None, err
+    held_for.append(True)
+    status, out, err = run(wide, word="reviewed")
+    assert status == control.EXITS["failed"] and sent[1:] == [EXPORT_LIST + "  repos: [app]\n"], out + err
+    assert "which waits for a person's approval (a1): approve it at" in " ".join(err.split()), err
+    assert listed(wide) == listed(third), err
+
+
+def test_a_machine_only_the_export_lists_is_named_only_in_a_machine_name_s_form(tmp_path: Path) -> None:
+    """Review 745's L5 (probe PC): a name of the export's machines.yml outside a machine name's form, control
+    characters among them, is never said by THEIRS; one in that form is, one this computer lists left out."""
+    home = _home(tmp_path)
+    paths.fleet_dir(home).mkdir(parents=True, exist_ok=True)
+    text = '"\\e[2Jfar":\n  address: 192.0.2.49\n  user: me\nnear:\n  address: 192.0.2.48\n  user: me\n'
+    text += "pi:\n  address: 192.0.2.40\n  user: me\n"
+    assert control._theirs(home, {fleet_machines.FILE: text.encode()}, ("PI",)) == ("near",)
 
 
 def client_state_device(folder: Path) -> str:

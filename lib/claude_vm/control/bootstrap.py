@@ -214,6 +214,7 @@ EXPORT_VAULT_CHANGED: Final = "is of the fleet's vault before it changed"
 EXPORT_HOSTS_CHANGED: Final = "is of other hosts than the fleet's now"
 EXPORT_MACHINES_CHANGED: Final = "is of the fleet's machines.yml before it changed"
 IMPORTED_FIELDS: Final = ("imported", "imported_vault", "imported_machines")
+TAKE_KEPT: Final = ("handed", HANDED_NAMES, "imported", "imported_vault", "taken", "gone", "unaccounted")
 TAILNET: Final = "tailnet"
 EXPORT_RETYPED: Final = (
     "error: the export written again needs its passphrase typed twice alike: what was made stays, and control run"
@@ -293,17 +294,21 @@ REPROVING_ONE: Final = (
 THEIRS: Final = (
     "The adopted machines {names} are on the export's machines.yml but not on this computer's (another computer of the"
     " fleet adopted them), so nothing proves them again and the rebuilt controller does not reach them: before you end"
-    " the review, add each one's entry from the export's machines.yml to this computer's, and {reviewed} goes on to"
-    " prove it with the others; else that run sends this computer's machines.yml, which takes them off the"
-    " controller's copy."
+    " the review, add each one's entry from the export's machines.yml to this computer's; {reviewed} then goes on to"
+    " prove each whose host key this computer holds, and names each it holds none of, whose key {deploy} at a"
+    " terminal files before {control} run again proves it; else that run sends this computer's machines.yml, which"
+    " takes them off the controller's copy."
 )
 THEIRS_ONE: Final = (
     "The adopted machine {names} is on the export's machines.yml but not on this computer's (another computer of the"
     " fleet adopted it), so nothing proves it again and the rebuilt controller does not reach it: before you end the"
-    " review, add its entry from the export's machines.yml to this computer's, and {reviewed} goes on to prove it with"
-    " the others; else that run sends this computer's machines.yml, which takes it off the controller's copy."
+    " review, add its entry from the export's machines.yml to this computer's; {reviewed} then goes on to prove it"
+    " where this computer holds its host key, else names it, and {deploy} at a terminal files its key before"
+    " {control} run again proves it; else that run sends this computer's machines.yml, which takes it off the"
+    " controller's copy."
 )
 REVIEWED_PROVES: Final = "That run then goes on to prove the adopted machines {names} again from here."
+REVIEWED_PROVES_ONE: Final = "That run then goes on to prove the adopted machine {names} again from here."
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
 RULE_GONE: Final = (
     "The control VM's sudo refuses the bootstrap account, whose rule the hand-over removed in an earlier run: the"
@@ -888,12 +893,14 @@ def _record(
 ) -> dict[str, Any]:
     """The record of plan at vmid written, with a mark of its own made for its clone's notes and the place of the
     export this run wrote, where it wrote one, or the digest of the export it rebuilds from with the old control VM's
-    VMID and mark (card L24b): the record."""
+    VMID and mark (card L24b) and the take the replaced record kept (_take_kept): the record."""
     import secrets
 
     from .. import store as atomic
 
     said = {"format": FORMAT, **plan.kept, "vmid": vmid, "mark": secrets.token_hex(8)}
+    if rebuild:
+        said |= _take_kept(folder)
     replaced = _replaced_record(folder)
     if replaced.get(KEYED) is True:
         said[KEYED] = True
@@ -1103,17 +1110,19 @@ def _reproving(owed: Sequence[str], theirs: Sequence[str]) -> str:
     said = []
     for many, one, given in ((REPROVING, REPROVING_ONE, owed), (THEIRS, THEIRS_ONE, theirs)):
         if given:
-            filled = {"names": ", ".join(given), "reviewed": reviewed, "control": again}
+            deploy = Line("deploy", {"names": list(given)}, host_flag="")
+            filled = {"names": ", ".join(given), "reviewed": reviewed, "control": again, "deploy": deploy}
             said.append(printer.said(many if len(given) > 1 else one, filled))
     return " ".join(said)
 
 
 def _reviewed_next(filled: Mapping[str, object], owed: Sequence[str], theirs: Sequence[str]) -> str:
     """A rebuild's next step of its review (rebuilt.REVIEWED), with the adopted machines the review's end goes on to
-    prove (REVIEWED_PROVES) and those only the export lists (THEIRS), card L99a."""
+    prove (REVIEWED_PROVES, one as one) and those only the export lists (THEIRS), card L99a."""
     from . import rebuilt
 
-    proves = printer.said(REVIEWED_PROVES, {"names": ", ".join(owed)}) if owed else ""
+    proving = REVIEWED_PROVES if len(owed) > 1 else REVIEWED_PROVES_ONE
+    proves = printer.said(proving, {"names": ", ".join(owed)}) if owed else ""
     told = (printer.said(rebuilt.REVIEWED, filled), proves, _reproving((), theirs))
     return " ".join(part for part in told if part)
 
@@ -1368,6 +1377,13 @@ def _replaced_record(folder: Path) -> dict[str, Any]:
         return {}
     kept = {field: said[field] for field in ("rebuild", "old") if field in said}
     return {**kept, KEYED: True} if said.get(KEYED) is True else kept
+
+
+def _take_kept(folder: Path) -> dict[str, Any]:
+    """What of folder's record a rebuild's record carries, the controller restored as it was (review 745's L7): the VMs
+    handed and their take, and the import by which the take removes the vault (TAKE_KEPT); none of a record unread."""
+    said = recorded(folder) or {}
+    return {field: said[field] for field in TAKE_KEPT if field in said}
 
 
 def _keyed_alone(folder: Path) -> bool:
@@ -2792,9 +2808,9 @@ def _unlisted(where: Any, controller: str, listed: Sequence[str]) -> tuple[str, 
 def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mapping[str, str]) -> int:
     """control at the computer whose record names its controller while it still hands adopted machines over (review
     663's H1): those machines handed over (adopted_over), then, where the list is empty, the VMs' take and the vault
-    removed (client/taken.py, L19c's Q4) where the controller imported this computer's export (none after a rebuild,
-    card L99a). Its exit status; the vault opened by the current host's settings, or by the listed machines' where the
-    fleet has no host's folder (card L71)."""
+    removed (client/taken.py, L19c's Q4) where the controller imported this computer's export (a rebuild's record
+    keeps it: _take_kept). Its exit status; the vault opened by the current host's settings, or by the listed machines'
+    where the fleet has no host's folder (card L71)."""
     import sys
 
     from .. import runs
