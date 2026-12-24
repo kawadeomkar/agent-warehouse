@@ -54,7 +54,7 @@ VAULT_CHANGED_ALONE: Final = (
 )
 UNVAULTED: Final = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault {vault} is gone"
 UNVAULTED_ALONE: Final = "The controller holds the vault it imported: this computer's vault {vault} is gone"
-KEY_GONE: Final = ", and its vault key {key}, which opens nothing kept here."
+KEY_GONE: Final = ", and its vault key {key} is gone too, since it opens nothing kept here."
 KEY_KEPT: Final = "; its vault key {key} stays, since {why}."
 KEY_UNREAD: Final = "; its vault key stays, since where it lies is not read ({why})."
 KEY_SET: Final = "vault_key_file or vault_key_command names it"

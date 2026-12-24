@@ -471,6 +471,8 @@ UNCLIENTED: Final = (
 )
 SSH: Final = "ssh"
 PORT: Final = 22
+HERE_TAILSCALE: Final = ("tailscale",)
+NODE_MOST: Final = 30.0
 SUDO: Final = ("sudo", "-n", "/usr/bin/python3", "-I", "-S", "-c")
 RELEASE_FILE: Final = "release.json"
 SIGNERS: Final = names.SIGNERS_NAME
@@ -1792,6 +1794,47 @@ def device_name(hostname: str | None = None) -> str:
 
     label = (socket.gethostname() if hostname is None else hostname).split(".")[0].lower()
     return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
+
+
+def noded(program: Sequence[str] | None = None, run: Callable[..., Any] | None = None) -> str:
+    """handover.UNNODED_HERE where this computer's own tailnet node is no person's by program's status
+    (service/page/guard.py's own, card L18f), the plan's refusal before anything is made; "" where it is one, or where
+    program (HERE_TAILSCALE) is not here to say, the enrolment's whois then the rule's one judge."""
+    import subprocess
+
+    from . import handover
+    from .service.page import guard
+
+    try:
+        words = [*(HERE_TAILSCALE if program is None else program), "status", "--json"]
+        done = (run or _status)(words, stdin=subprocess.DEVNULL, timeout=NODE_MOST)
+    except FileNotFoundError:
+        return ""
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = f"did not say its state ({type(error).__name__})"
+    else:
+        said = one_line(done.stderr.decode("utf-8", "replace"), 200) or f"exit {done.returncode}"
+        why = guard.own(done.stdout) if done.returncode == 0 else f"did not say its state ({said})"
+    return handover.UNNODED_HERE.format(why=why) if why else ""
+
+
+def _status(words: list[str], *, stdin: int, timeout: float) -> Any:
+    """words run as runs/children.py's read that no run starts, stdin its standard input, and what they said; its tree
+    ended where it outlasts timeout (TimeoutExpired raised) or the wait is stopped."""
+    import subprocess
+
+    from claude_vm import proc
+    from claude_vm.runs import children
+
+    process = children.start_read(words, os.environ, "/", stdin)
+    with process:
+        try:
+            out, err = process.communicate(timeout=timeout)
+        except BaseException:
+            if process.returncode is None:
+                proc.end(process.pid)
+            raise
+    return subprocess.CompletedProcess(words, process.returncode, out, err)
 
 
 def headless(link: str, device: str, computer: str | None = None) -> str:
@@ -3640,6 +3683,8 @@ def control(run: Any, **values: object) -> int:
         filled = {"file": records.path(place.home), "init": Line("init", {}, host_flag="")}
         return _refused(printer.said(UNRECORDED, filled))
     handing = fleet_record.handing_over
+    if handing is None and not rebuilding and (unnoded := noded()):
+        return _refused(unnoded)
     restoring, again_run, freed, rebuild_of = None, False, None, cast("Rebuilding | None", None)
     if rebuilding:
         try:

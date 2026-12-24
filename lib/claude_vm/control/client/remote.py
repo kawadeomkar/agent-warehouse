@@ -213,11 +213,13 @@ def client(
             return detached.start(dispatch.started(listing.PROGRAM_ROOT), verb.name, run, values, environ)
         here = adopting.run(where, record, controller, run, values, environ)
         if here is not None:
-            status, rest = here
+            status, rest, job = here
             if rest is None:
                 return status
             there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse, repair=offer)
-            return _worse(status, there)
+            worse = _worse(status, there)
+            adopting.ended(job, rest.get("names"), there, worse, status)
+            return worse
         return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, repair=offer)
     owing = handing_adopted(record) and not agents_device(controller)
     listed = record.handing_over.machines if owing and record.handing_over is not None else ()

@@ -508,6 +508,9 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     assert lines[-1] == taken.UNVAULTED.format(vault=sealed.path(where)) + taken.KEY_GONE.format(
         key=paths.key_file(where)
     )
+    # test: L43's prep (L19c), the key's clause has its own verb
+    tail = f"and its vault key {paths.key_file(where)} is gone too, since it opens nothing kept here."
+    assert lines[-1].endswith(tail), lines[-1]
     assert not sealed.path(where).exists() and not paths.key_file(where).exists()
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
     assert every and started == [VM, OTHER_VM, OTHER_VM]

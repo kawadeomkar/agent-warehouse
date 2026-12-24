@@ -23,6 +23,7 @@ import hashlib
 import os
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -165,10 +166,10 @@ def test_a_retire_says_its_plan_has_the_fleet_s_id_typed_and_runs_from_a_client_
 def test_the_controller_s_own_keys_are_read_for_the_retire_or_why_not_said(tmp_path, monkeypatch) -> None:
     """L43's sitting: where the fleet's settings.yml lists no key of the person's, the retire reads the controller's own
     settings as aw settings reads them at its client; no client folder here, or a controller that does not answer, is
-    why, said."""
+    why, said, a dead one's after one dial (the transport's ConnectTimeout, 10 s measured), never a reconnect's wait."""
     from claude_vm.control.client import settings
 
-    home = _home(tmp_path, _controlled())
+    home, real = _home(tmp_path, _controlled()), settings._answered
     environ = dict(os.environ)
     assert "holds no client folder" in str(retire_run._their_settings(home, environ, CONTROLLER))
     _client(home)
@@ -186,6 +187,20 @@ def test_the_controller_s_own_keys_are_read_for_the_retire_or_why_not_said(tmp_p
     monkeypatch.setattr(settings, "_answered", lost)
     why = retire_run._their_settings(home, environ, CONTROLLER)
     assert why == "the controller could not be reached (No route to host)", why
+    # test: L43's second round (item 3), a dead controller is dialled once, never through _Acting's RECONNECT
+    from claude_vm.control.client import transport
+
+    monkeypatch.setattr(settings, "_answered", real)
+    dialled: list[object] = []
+
+    def dead(controller, _dir, *_):
+        dialled.append(controller.controller)
+        raise transport.Lost("ssh: connect to host 192.0.2.9 port 22: Connection timed out")
+
+    monkeypatch.setattr(transport, "connect", dead)
+    monkeypatch.setattr(time, "sleep", lambda _: pytest.fail("the read of a dead controller's keys waited"))
+    why = retire_run._their_settings(home, environ, CONTROLLER)
+    assert dialled == [CONTROLLER] and "Connection timed out" in str(why), (dialled, why)
 
 
 def test_the_command_refuses_before_its_run_and_without_a_terminal(tmp_path, monkeypatch, capfd) -> None:

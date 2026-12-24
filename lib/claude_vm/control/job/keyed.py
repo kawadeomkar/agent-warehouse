@@ -196,7 +196,8 @@ async def _put(step: Step, name: str, lines: Sequence[str]) -> str:
         if isinstance(added, keylines.NotReached):
             why = added.why
         elif isinstance(added, keylines.File):
-            why = FILE_SAID[added.state].format(file=added.file, why=added.why)
+            said = FILE_SAID[added.state].format(file=added.file, why=added.why)
+            why = keylines.unadded(added) if added.state == "refused" else said
         else:
             file = added.file
             continue

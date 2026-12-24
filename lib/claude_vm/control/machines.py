@@ -180,6 +180,8 @@ def missing(found: Sequence[fleet.Target], handed: Collection[str], left: Sequen
 
 
 def _file_said(found: keylines.File) -> str:
+    if found.state == "refused":
+        return keylines.unadded(found)
     return FILE_SAID[found.state].format(file=found.file, why=found.why)
 
 
@@ -328,7 +330,7 @@ async def handed(
 def _kept_line(listed: keylines.Listed, account: str) -> str:
     """Why no line of a key this computer's ssh offers stands in a file sshd reads for account, as keylines.only asks
     before it takes a line out; "" where one does."""
-    if listed.source != keylines.SSHD or listed.command:
+    if listed.source != keylines.SSHD or keylines.commanded(listed):
         return UNSHOWN
     if not any(line.own for line in listed.lines):
         unread = f" (and it could not read {'; '.join(listed.unread)})" if listed.unread else ""

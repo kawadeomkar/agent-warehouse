@@ -80,6 +80,12 @@ SEALED_BY_PASSPHRASE: Final = (
 )
 
 
+def sealed_by_passphrase() -> str:
+    """SEALED_BY_PASSPHRASE with its two lines, control's and control sync's."""
+    lines = {"control": Line("control", {}, host_flag=""), "sync": Line("control", {"word": "sync"}, host_flag="")}
+    return printer.said(SEALED_BY_PASSPHRASE, lines)
+
+
 class Unhanded(ValueError):
     """The hand-back cannot be imported: the sentence says why, never a secret."""
 
@@ -115,8 +121,7 @@ def opened(
     from claude_vm.secret import Secret
 
     def asked() -> None:
-        lines = {"control": Line("control", {}, host_flag=""), "sync": Line("control", {"word": "sync"}, host_flag="")}
-        raise Unhanded(printer.said(SEALED_BY_PASSPHRASE, lines))
+        raise Unhanded(sealed_by_passphrase())
 
     try:
         members, _ = export.read_digested(data, [Secret(str(key))], asked)

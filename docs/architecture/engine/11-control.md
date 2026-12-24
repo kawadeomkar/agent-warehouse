@@ -1258,7 +1258,9 @@ first label in lowercase letters and digits, or `computer`, kept), written again
 in `known_hosts` under that ID too, which is what the client's transport checks (`HostKeyAlias`, review 582's item
 5). Then the step runs as root with the address its connection came from (`handover.PEER`, `SSH_CONNECTION`'s first
 word, which sshd sets and the computer cannot, expanded by the account's shell): `tailscale whois` names the node, a
-person's alone (a tagged node, or an address that is no node, is refused), and root's `device.first` on the API's
+person's alone (a tagged node, or an address that is no node, is refused; control's plan refuses a computer whose
+own `tailscale status` is not a person's node before anything is made, `bootstrap.noded` by guard's `own`, card L18f,
+the enrolment's whois then the rule's one judge where no `tailscale` is on its PATH), and root's `device.first` on the API's
 socket writes the computer's row with its key, fingerprint and node and the bridge's key file from the store (review
 553's M1: `enrol.link` writes a keyless device and `device.add` needs an approver, so neither can). `device.first` is
 root's alone (admission's `ROLES`). Where the same row (a computer, that key, that node, not revoked) is there it
@@ -2156,7 +2158,9 @@ untouched and refused (3), naming whose run holds it or why, and a lock lost dur
 and the next goes on): (a) the controller's key line by J17's `keylines.add` (a line the owner edited found by its key and left;
 a copy commented out the owner's no, which leaves the machine, says so, `DECLINED`, and takes it off the list, so the
 hand-over finishes; a run again leaves it alike while the copy stands, as J17's read does not report it before the
-yes); (b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer,
+yes; a machine whose sshd names an `AuthorizedKeysCommand`, which the retire's proof refuses as unshown, is refused
+here too before its proof, its line taken out again, `COMMANDED`, by `keylines.commanded`, the one rule of both: X77a's
+case b); (b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer,
 never the controller, writes the marker naming the controller by L20's `marker.swap` with the token of the plan's own
 read, the days of the marker kept only where it is this fleet's, and only then takes the machine off the list
 (`bootstrap._off`, which drops the hand-over once the record names the controller with none left). A proof that fails

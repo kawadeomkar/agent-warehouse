@@ -1047,6 +1047,10 @@ IMAGE = "3f9a0c1e7b2d4a58" * 4
 CHECKOUT = "/root/scenario-checkout"
 REPOSITORY = "https://releases.scenario.invalid/agent-warehouse.git"
 PAGE_FILE = "/root/scenario-page.py"
+COMPUTER_BIN = "/root/scenario-computer-bin"
+COMPUTER_STATUS = json.dumps(
+    {"BackendState": "Running", "Self": {"ID": COMPUTER_NODE, "UserID": 1}, "User": {"1": {"LoginName": PERSON}}}
+)
 # the computer's own address on the LAN, no tailnet node's: its namespace dials the control VM's LAN address from it
 COMPUTER_LAN = "203.0.113.10"
 BOOTED = "12.34 - Tue, 22 Dec 2026 12:00:00 +0000 - v. 25.1\n"
@@ -2304,7 +2308,11 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     gateway = sh(container, "ip route show default | awk '{print $3}'")
     python = _current_python()
     argv = [python, "-I", f"{CHECKOUT}/tools/aw", "control", "--address", network, "--gateway", gateway, "--no-tpm"]
-    plain = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "TERM": "xterm-256color"}
+    own = f"#!/bin/sh\necho {shlex.quote(COMPUTER_STATUS)}\n"
+    sh(container, f"mkdir -p {COMPUTER_BIN} && printf %s {shlex.quote(own)} > {COMPUTER_BIN}/tailscale")
+    sh(container, f"chmod 0755 {COMPUTER_BIN}/tailscale")
+    shown = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    plain = {"PATH": f"{COMPUTER_BIN}:{shown}", "TERM": "xterm-256color"}
     plain |= {"LANG": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1", "BROWSER": ""}
     page = {"socket": names.PAGE_SOCKET, "name": FULL, "other": NAME, "computer": COMPUTER_IP, "phone": PHONE_IP}
     given = {"argv": argv, "env": {**environ, **plain}, "cwd": homes["HOME"], "python": python, "most": 1500}
