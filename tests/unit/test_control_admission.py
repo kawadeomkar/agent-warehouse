@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from test_control_approvals import BY_COMPUTER
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
@@ -42,7 +43,8 @@ CONTROLS = ["audit.list", "controller.reboot", "device.add", "device.enrol", "de
 CONTROLS += ["agents.free", "job.list", "passkey.remove"]
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
 # its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
-# by a computer, an agent or the page, and completed by a computer or the page alone (card L27). The saves a destroy
+# by a computer, an agent or the page, and completed by a computer or the page alone (card L27); read by all three, and
+# cancelled by a computer or the page alone (card L21e). The saves a destroy
 # sealed are listed and collected by a computer alone (card L23). The GitHub App's making, its start and its complete,
 # is a computer's alone, through the bridge (card L46f).
 TABLE = {
@@ -50,10 +52,11 @@ TABLE = {
     ("job", None): ["fleet.opted", "hello"],
     ("bridge", "computer"): sorted(
         [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
+        + ["signin.cancel", "signin.read"]
         + ["devices.reviewed", "host", "machine.released", "machine.road", "secret.replace", "vault"]
-        + ["credentials.app", "credentials.app.complete", "machine.take", "taken.read"]
+        + ["credentials.app", "credentials.app.complete", "machine.take", "taken.read", "machine.scan", "machine.prove"]
     ),
-    ("bridge", "agent"): sorted([*READS, "host", "signin.start"]),
+    ("bridge", "agent"): sorted([*READS, "host", "signin.read", "signin.start"]),
     ("bridge", "editor"): ["hello"],
     ("service", None): sorted(
         [
@@ -69,7 +72,9 @@ TABLE = {
             "secret.replace",
             "setup.answer",
             "setup.tasks",
+            "signin.cancel",
             "signin.complete",
+            "signin.read",
             "signin.start",
         ]
     ),
@@ -111,8 +116,8 @@ def _put(connection: sqlite3.Connection) -> None:
         key = None if fingerprint is None else f"ssh-ed25519 {name}"
         node = f"n{name}" if kind == "computer" else None
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
-            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by) "
+            f"VALUES (?, ?, ?, ?, ?, 0, ?, {BY_COMPUTER})",
             (name, kind, key, fingerprint, node, revoked),
         )
     sessions = {b"current": ("laptop1", NOW + 60), b"expired": ("laptop1", NOW), b"of-gone": ("gone1", NOW + 60)}

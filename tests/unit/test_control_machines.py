@@ -2,8 +2,9 @@
 Proxmox (tests/molecule/fake_pve_api.py) with a whole fleet folder and F30's stand-in machines: the VMs the fleet owns
 listed, a member with no record left out; each VM given the fleet's key in the product's form beside the person's, on
 its automation account where its record names one and vm_user's otherwise, and its cloud-init keys in Proxmox set to
-the fleet's key alone as the administrator, the account's line first; a stop after a VM, a VM gone from the pool, a
-VM with no address; a run again held; and the listing's refusals in process (card L19, review 611)."""
+that same line alone as the administrator, the account's line first, so that a new cloud-init instance leaves the line
+the fleet's (card L46n); a stop after a VM, a VM gone from the pool, a VM with no address; a run again held; and the
+listing's refusals in process (card L19, review 611)."""
 
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from claude_vm.control import machines
 from claude_vm.engine import fleet
 from claude_vm.fleet import hosts, paths
 from claude_vm.guest import keys
+from claude_vm.guest.helper import keylines_read
 from claude_vm.hosts.model import Request
 from claude_vm.pve import access, outside, pin
 from claude_vm.runs import job as jobs
@@ -50,6 +52,19 @@ def _line(seed: int, comment: str = "") -> str:
 FLEET_KEY, PERSON = _line(64), _line(128, "me@laptop")
 PRODUCT = f"{FLEET_KEY} agent-warehouse:fleet={FLEET_ID}:controller={CONTROLLER}"
 EACH_WORKER = {"worker_fleet"}
+
+
+def _renewed(path: Path, sshkeys: str) -> None:
+    """A new cloud-init instance's write of the keys Proxmox lists to the file at path, as cloud-init does it: each
+    line of a key it lists replaced by its own line of that key, the others kept, a blank line among them, the keys it
+    lists that no line holds added at the end (upstream: cloudinit/ssh_util.py's update_authorized_keys). It keeps a
+    line's spacing, where cloud-init writes every key's line again in single spaces: the test's lines are single-spaced.
+    """
+    given = [each.strip() for each in urllib.parse.unquote(sshkeys).splitlines() if each.strip()]
+    by_key = {each.split()[1]: each for each in given}
+    held = path.read_text().splitlines()
+    kept = [by_key.get(each.split()[1], each) if len(each.split()) > 1 else each for each in held]
+    path.write_text("".join(f"{each}\n" for each in (*kept, *(each for each in given if each not in kept))))
 
 
 def _login(argv: list[str]) -> str:
@@ -83,7 +98,9 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
     """alpha's record names the automation account aw, beta's none; gamma is stopped, so the listing refuses it;
     delta is a member of the pool with no record. A stop after alpha leaves beta as it was; then beta takes the line as
     vm_user, ghost (no VM of the pool) is GONE and gamma, with no address, is refused. Each keeps the person's line,
-    takes the product's line before Proxmox's keys, the person's, become the fleet's alone. A run again is held."""
+    takes the product's line before Proxmox's keys, the person's (alpha's the product's line then the fleet's key bare,
+    review 668's L4), become that line alone, beta's from the person's line and the product's (review 656's L2); a new
+    cloud-init instance then leaves it the fleet's. A run again is held."""
     monkeypatch.setattr(machines, "PYTHON", "python3")
     monkeypatch.setattr(machines, "SUDO", "sudo")
     root = tmp_path / "machines"
@@ -95,7 +112,8 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             made[name] = machine(root, name)
             planted(fake.base, vmid, made[name])
             _record(fake, vmid, name=name, automation=automation)
-            _pve(fake.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=urllib.parse.quote(f"{PERSON}\n", safe=""))
+            given = urllib.parse.quote(f"{PRODUCT}\n{FLEET_KEY}\n" if automation else f"{PERSON}\n{PRODUCT}\n", safe="")
+            _pve(fake.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=given)
             filed(made[name], Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
             (made[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
             (made[name].home / ".ssh" / "authorized_keys").write_text(f"{PERSON}\n")
@@ -135,7 +153,7 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
                 asyncio.run(machines.handed(ctx, host, admin, ("alpha", "beta"), key, done=stop_after_alpha, **ids))
             assert str(refused.value) == machines.STOPPED and [name for name, _ in done] == ["alpha"]
             assert (made["beta"].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n"
-            assert urllib.parse.unquote(fake.config(BETA)["sshkeys"]).strip() == PERSON
+            assert urllib.parse.unquote(fake.config(BETA)["sshkeys"]).strip() == f"{PERSON}\n{PRODUCT}"
             ctx.stopping.clear()
             rest = ("beta", "ghost", "gamma")
             with pytest.raises(machines.Refused) as refused:
@@ -149,8 +167,14 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             for name, account in (("alpha", "aw"), ("beta", "dev")):
                 logins = {_login(each["argv"]) for each in made[name].calls()} - {""}
                 assert logins == {account}, (name, logins)
-            for vmid in (ALPHA, BETA):
-                assert urllib.parse.unquote(fake.config(vmid)["sshkeys"]).strip() == FLEET_KEY
+            for vmid, name, account in ((ALPHA, "alpha", "aw"), (BETA, "beta", "dev")):
+                assert urllib.parse.unquote(fake.config(vmid)["sshkeys"]).strip() == PRODUCT
+                _renewed(made[name].home / ".ssh" / "authorized_keys", fake.config(vmid)["sshkeys"])
+                read = keylines_read.listed(".ssh/authorized_keys", str(made[name].home), account)["lines"]
+                assert isinstance(read, list) and [(each["fleet"], each["controller"]) for each in read] == [
+                    (None, None),
+                    (FLEET_ID, CONTROLLER),
+                ]
             assert fake.config(GAMMA).get("sshkeys") == gamma
             writes = len(fake.writes())
             again = asyncio.run(machines.handed(ctx, host, admin, ("alpha",), key, done=lambda *_: None, **ids))
@@ -159,6 +183,16 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             assert again == (machines.ELSEWHERE.format(keyed=keyed, sources=unsaid),)
             assert len(fake.writes()) == writes
             assert (made["alpha"].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n{PRODUCT}\n"
+
+
+@pytest.mark.parametrize(
+    "line", [FLEET_KEY, f"{PRODUCT}\n{PERSON}", f"{PRODUCT} more", f" {PRODUCT}", PRODUCT.replace(" agent", "\nagent")]
+)
+def test_proxmox_s_keys_are_one_key_s_line_with_its_comment_or_nothing_is_read(line: str) -> None:
+    """Card L46n: machine_keys takes the fleet key's one line with its comment, as the account's; a bare key, a second
+    line or word, or a line spaced otherwise is refused before the configuration is read."""
+    with pytest.raises(ValueError):
+        outside.machine_keys(SimpleNamespace(), SimpleNamespace(), line)
 
 
 def _target(name: str, **fields: object) -> SimpleNamespace:

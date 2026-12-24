@@ -17,7 +17,6 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from claude_vm import checks
 from claude_vm.control import names
 from claude_vm.control.keys import service
 from claude_vm.control.names import Role
@@ -87,8 +86,8 @@ def _read(path: Path) -> bytes:
 
 
 def filed(path: Path) -> tuple[str, ...]:
-    """The hosts filed in the known-hosts file at path (_read), each by its identity (checks.HOST_KEY_ALIAS_RE), in
-    order and once; none where there is no file. A marker's line is no host's."""
+    """The hosts filed in the known-hosts file at path (_read), each by its identity (a VM's or a listed machine's,
+    runner.is_identity), in order and once; none where there is no file. A marker's line is no host's."""
     return _filed(_read(path))
 
 
@@ -97,20 +96,20 @@ def _filed(data: bytes) -> tuple[str, ...]:
     for line in data.decode(errors="replace").splitlines():
         fields = line.split(maxsplit=1)
         if fields and not fields[0].startswith(("#", "@")):
-            found |= {host: None for host in fields[0].split(",") if checks.HOST_KEY_ALIAS_RE.fullmatch(host)}
+            found |= {host: None for host in fields[0].split(",") if _identity(host)}
     return tuple(found)
 
 
 def file(path: Path, host: str, key: str) -> bool:
-    """key, one public host key's line, filed under host, a VM's identity (checks.HOST_KEY_ALIAS_RE), at the end of the
-    known-hosts file at path (_read), made 0600 where there is none: True where its line was added, False where that
-    key is filed already. Differs where another key is filed for host, Elsewhere where key is for another, nothing
+    """key, one public host key's line, filed under host, a VM's identity or a listed machine's (card L20f), at the end
+    of the known-hosts file at path (_read), made 0600 where there is none: True where its line was added, False where
+    that key is filed already. Differs where another key is filed for host, Elsewhere where key is for another, nothing
     written; ValueError for a host or key of no such form (which keeps a host's name out, not the fleet key: §16.11),
     Unloaded where the file would pass KNOWN_HOSTS_MOST."""
     from claude_vm.ssh import hostkeys
 
-    if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
-        raise ValueError("a host is filed by a VM's identity alone")
+    if not _identity(host):
+        raise ValueError("a host is filed by a machine's identity alone")
     given = hostkeys.parse(key)
     data = _read(path)
     kept = hostkeys.keys_in(data, host)
@@ -134,14 +133,21 @@ def file(path: Path, host: str, key: str) -> bool:
 
 
 def kept(path: Path, host: str) -> str | None:
-    """The key filed under host, a VM's identity, in the known-hosts file at path (_read), "<type> <base64>": None
-    where none is. ValueError for a host of no such form."""
+    """The key filed under host, a VM's identity or a listed machine's, in the known-hosts file at path (_read),
+    "<type> <base64>": None where none is. ValueError for a host of no such form."""
     from claude_vm.ssh import hostkeys
 
-    if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
-        raise ValueError("a host is filed by a VM's identity alone")
+    if not _identity(host):
+        raise ValueError("a host is filed by a machine's identity alone")
     found = hostkeys.keys_in(_read(path), host)
     return found[0].text if len(found) == 1 else None
+
+
+def _identity(host: str) -> bool:
+    """Whether host is a VM's identity or a listed machine's (runner.is_identity), never a host's name or address."""
+    from claude_vm.ssh import runner
+
+    return runner.is_identity(host)
 
 
 def unfile(path: Path, host: str) -> bool:
@@ -149,9 +155,7 @@ def unfile(path: Path, host: str) -> bool:
     file written whole in its place at 0600: whether it was filed. ValueError for a host of neither form."""
     import tempfile
 
-    from claude_vm.ssh import runner
-
-    if not (checks.HOST_KEY_ALIAS_RE.fullmatch(host) or runner.LISTED_IDENTITY.fullmatch(host)):
+    if not _identity(host):
         raise ValueError("a host is taken out by a VM's identity or a listed machine's alone")
     named, found = host.encode(), False
     kept: list[bytes] = []

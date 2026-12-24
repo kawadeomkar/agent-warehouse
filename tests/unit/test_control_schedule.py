@@ -17,7 +17,7 @@ import json
 import re
 import sqlite3
 import tempfile
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -677,6 +677,40 @@ async def test_only_the_newest_failure_of_each_row_or_kind_since_its_success_is_
     assert items[0].line["text"] == attention.UNREAD_SAID
 
 
+@pytest.mark.anyio
+async def test_a_key_holder_past_its_start_limit_is_said_with_its_remedy_in_place_of_an_unread_seal(
+    tmp_path: Path,
+) -> None:
+    """X19's fourth bug left the key holder in its start limit, which an unread seal said as no answer alone (card
+    L46p): where systemd says the key holder is past it, the item says so and where its remedy is; it is asked only
+    where the seal is unread, and one that cannot be asked leaves the unread seal's item."""
+    asked: list[bool] = []
+
+    def limit(said: bool | None) -> Callable[[], Awaitable[bool]]:
+        async def limited() -> bool:
+            asked.append(True)
+            if said is None:
+                raise RuntimeError("systemctl show did not answer")
+            return said
+
+        return limited
+
+    async with _service(tmp_path) as service:
+        found = []
+        for failing, said in ((True, True), (True, None), (True, False), (False, True)):
+            service.seal.failing = failing
+            items = await attention.Attention(service.store, Read(), service.seal, limited=limit(said)).items()
+            found.append([(item.kind, item.line["text"]) for item in items])
+    assert found == [
+        [(attention.LIMITED, attention.LIMITED_SAID)],
+        [(attention.UNREAD, attention.UNREAD_SAID)],
+        [(attention.UNREAD, attention.UNREAD_SAID)],
+        [],
+    ]
+    assert len(asked) == 3
+    assert "The machine slot's way out" in attention.LIMITED_SAID and names.KEYS_UNIT in attention.LIMITED_SAID
+
+
 def test_a_document_s_item_is_made_one_line_at_status_s_limits() -> None:
     """Each string of a document's item is made one line of plain text, its text cut where status cuts a field and its
     command where status cuts a line; and an item is known by its host, the same item of two hosts two."""
@@ -775,8 +809,9 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         assert ((await record.record())["firewall"], reports) == (None, [])
         await service.store.write(
             lambda connection: connection.executemany(
-                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
-                [("phone", "agent", "k1", "f1"), ("laptop", "computer", "k2", "f2")],
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+                " VALUES (?, ?, ?, ?, 0, (SELECT id FROM devices WHERE name = 'laptop'))",
+                [("laptop", "computer", "k2", "f2"), ("phone", "agent", "k1", "f1")],
             )
         )
         asked = record.operation().handler

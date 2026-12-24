@@ -37,7 +37,9 @@ from claude_vm.control.service.road import ROAD
 from claude_vm.control.service.saves import COLLECTED, KEEP, KEPT, LIST, NAME, UNKEEP
 from claude_vm.control.service.schedule import KICK
 from claude_vm.control.service.setup import ANSWER, TASKS
+from claude_vm.control.service.signins import CANCEL as STOP
 from claude_vm.control.service.signins import COMPLETE, START
+from claude_vm.control.service.signins import READ as ATTEMPT
 from claude_vm.schema.words import VERBS
 
 if TYPE_CHECKING:
@@ -103,8 +105,9 @@ ROLES: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN},
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP}
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
+            | {names.SCAN_MACHINE, names.PROVE_MACHINE},
             persons=True,
         ),
     }
@@ -115,17 +118,18 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN},
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP}
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
+            | {names.SCAN_MACHINE, names.PROVE_MACHINE},
             persons=True,
         ),
-        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST}), persons=True),
+        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST, ATTEMPT}), persons=True),
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )
 PAGE: Final = Methods(
     frozenset(
-        {HELLO, HEALTH, GET, APPROVE, START, COMPLETE, FOLLOW, CANCEL, REVOKE}
+        {HELLO, HEALTH, GET, APPROVE, START, COMPLETE, ATTEMPT, STOP, FOLLOW, CANCEL, REVOKE}
         | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
         | {TASKS, ANSWER, names.CHECK_API_KEY, SUBSCRIBE}
         | {REPLACE, FREE}

@@ -242,6 +242,7 @@ async def ask(
 
     # The choices as given: the Question makes them a tuple of Choice, refusing a str for the whole of them.
     built = Question(question, default, choices, hidden, enter)  # pyrefly: ignore[bad-argument-type]
+    await asyncio.sleep(0)
     if context.cancelled.is_set():
         raise asyncio.CancelledError("the run is stopping: no question is asked")
     fd = terminal()
@@ -329,7 +330,7 @@ def _said_again(out: IO[str], text: str) -> None:
 async def _answered(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
     """The answer at the terminal, or the default where nothing was answered."""
     if built.hidden:
-        typed = (await _line(context, fd, out, _prompt(built.text), echo=False)).rstrip("\r\n")
+        typed = choose.unpasted((await _line(context, fd, out, _prompt(built.text), echo=False)).rstrip("\r\n"))
         return Secret(typed) if typed else built.default
     if not built.choices:
         typed = trimmed(await _line(context, fd, out, _prompt(built.text), echo=True))

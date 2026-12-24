@@ -60,6 +60,9 @@
 - `says(machine, words)` makes every connection to the machine end before its command runs, ssh saying words of it.
 - `unsigned(machine)` makes every login to the machine, or to a hop with no shared connection live, one its sshd
   answers and the person's agent never signs.
+- `offered(machine, line)` lets a login of its own (ControlPath none) in only where a line of line's key stands in the
+  account's authorized_keys or authorized_keys2, as sshd would; one riding a socket, a master the stand-in keeps live,
+  is asked nothing.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
   `target(machine)` is the machine as B3's runner reaches it, its key checked strictly in the file `filed` writes by
   default, marked as a route marks one (runner.Target.routed_as, with what it was decided from): straight at it, or
@@ -883,6 +886,23 @@ if found == "new" and files:
 if account not in (machine["account"], *machine.get("others", ())):
     log(calls, "refused: another account")
     said(f"{account}@{address}: Permission denied (publickey).", 255)
+# The key this computer logs in with, where the test names one (offered(), the file "offered"): a login of its own
+# (ControlPath none) is let in only where a line of it stands in the account's authorized_keys or authorized_keys2;
+# one that names a socket rides the master a stand-in keeps live, and is asked nothing, as ssh's is not.
+offered = os.path.join(machine["directory"], "offered")
+if socket is None and os.path.exists(offered):
+    with open(offered) as held:
+        body = held.read().strip()
+    words = []
+    for each in ("authorized_keys", "authorized_keys2"):
+        try:
+            with open(os.path.join(machine["home"], ".ssh", each)) as lines:
+                words += lines.read().split()
+        except OSError:
+            pass
+    if body not in words:
+        log(calls, "refused: no line of the key offered")
+        said(f"{account}@{address}: Permission denied (publickey).", 255)
 if os.path.exists(os.path.join(machine["directory"], "unsigned")) and (hop is None or master() != "live"):
     log(calls, "unsigned")
     if (first(options, "loglevel") or "").upper() == "DEBUG1":
@@ -1484,6 +1504,12 @@ def hop(
         made = dataclasses.replace(made, address=LOOPBACK)
     hop_modes(made, login=login, forward=forward)
     return made
+
+
+def offered(made: Machine, line: str) -> None:
+    """made let in by the stand-in ssh, on a login of its own, only where a line of line's key (an authorized_keys
+    line) stands in its account's authorized_keys or authorized_keys2: the key this computer logs in with."""
+    (made.directory / "offered").write_text(line.split()[1] + "\n")
 
 
 def also_takes(root: Path, made: Machine, *accounts: str) -> None:

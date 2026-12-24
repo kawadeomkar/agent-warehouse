@@ -53,6 +53,10 @@ KEY_GONE: Final = ", and its vault key {key}, which opens nothing kept here."
 KEY_KEPT: Final = "; its vault key {key} stays, since {why}."
 KEY_UNREAD: Final = "; its vault key stays, since where it lies is not read ({why})."
 KEY_SET: Final = "vault_key_file or vault_key_command names it"
+LEFT_TO_HAND: Final = (
+    "The adopted machines {names} are still to hand over, so this computer's vault {vault} and its key stay until the"
+    " run that hands the last of them over: {control} goes on from them."
+)
 EXPORT_KEYED: Final = "the export {export} may be opened by it"
 KEYED_EXPORT: Final = "an export init --export --recipient wrote was sealed to it, and opens with it alone"
 UNEXPORTED: Final = "no export of the hand-over's is kept to say it opens nothing"
@@ -75,8 +79,9 @@ def take(
     connect: Callable[[state.Controller, Path], transport.Session] = transport.connect,
     err: IO[str],
 ) -> tuple[bool, list[str]]:
-    """Each VM left taken, in the order handed, then the vault removed where every one is (unvaulted), once the
-    controller imported the export (imported): whether every one is, and the lines that say so. KeyboardInterrupt
+    """Each VM left taken, in the order handed, then the vault removed where every one is (unvaulted) and the record
+    hands no machine over still, once the controller imported the export (imported): whether every one is, and the
+    lines that say so. KeyboardInterrupt
     where a second Ctrl-C stops a job's following."""
     from claude_vm import checks
     from claude_vm.control import bootstrap
@@ -107,19 +112,36 @@ def take(
         return False, [*lines, printer.said(GOES_ON, {"count": left, "take": again})]
     if unaccounted := settled[UNACCOUNTED_FIELD] & set(handed):
         return True, [*lines, UNACCOUNTED_KEPT.format(count=len(unaccounted))]
+    if left_to_hand := _handing(home):
+        from claude_vm.fleet import sealed
+
+        filled = {"names": ", ".join(left_to_hand), "vault": sealed.path(home), "control": Line("control", {})}
+        return True, [*lines, printer.said(LEFT_TO_HAND, filled)]
     return True, [*lines, unvaulted(home, kept, environ)]
+
+
+def _handing(home: Any) -> tuple[str, ...]:
+    """The machines the fleet's record at home still hands over (review 663's H2: the vault stays for them)."""
+    from claude_vm.fleet import record as records
+
+    held = records.read(home)
+    return held.handing_over.machines if held is not None and held.handing_over is not None else ()
 
 
 def word(controller: state.Controller, control_dir: Path, home: Any, environ: Mapping[str, str]) -> int:
     """control take: take's lines said, the exit status done where every VM is settled, else failed."""
     import sys
 
+    from claude_vm.fleet import record as records
     from claude_vm.schema.words import EXITS
 
     try:
         every, lines = take(controller, control_dir, home, environ, err=sys.stderr)
     except KeyboardInterrupt:
         return EXITS["cancelled"]
+    except records.Refused as refused:
+        print(refused, file=sys.stderr)
+        return EXITS["refused"]
     for line in lines:
         print(line, file=sys.stdout if every else sys.stderr)
     return EXITS["done" if every else "failed"]

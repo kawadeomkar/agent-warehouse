@@ -230,6 +230,35 @@ def test_the_tpm_is_judged_by_its_device_and_has_tpm2_s_lines_never_its_exit_sta
         assert slots.judged(said[0], device) == key
 
 
+def test_a_slot_on_the_tpm_lets_systemd_open_the_tpm_for_the_key_holder_s_start_and_nothing_more() -> None:
+    """X19's fourth bug (card L46p): on systemd 255 the credential is decrypted under the unit's device policy, which
+    PrivateDevices=yes closes, so /dev/tpmrm0 is refused (243/CREDENTIALS) at every start once the slot rests on the
+    TPM. The drop-in allows that device alone, and only for a slot on the TPM; the unit keeps PrivateDevices=yes and its
+    whole sandbox, whose private /dev holds no TPM."""
+    from claude_vm.control import install
+
+    head = f"[Service]\nImportCredential={names.SLOT_CREDENTIAL_NAME}\n"
+    for key in (slots.HOST_TPM2, slots.TPM2):
+        assert slots.drop_in(names.SLOT_CREDENTIAL_NAME, key) == f"{head}DeviceAllow=/dev/tpmrm0 rw\n"
+    assert slots.drop_in(names.SLOT_CREDENTIAL_NAME, slots.HOST) == head
+    unit = install.units("1.2.3", "control.stand-in.ts.net", 255)[names.KEYS_UNIT].splitlines()
+    assert set(install.SANDBOX) <= set(unit) and "PrivateDevices=yes" in unit
+    assert not any(line.startswith(("DeviceAllow=", "DevicePolicy=")) for line in unit)
+
+
+def test_the_plan_says_every_backup_holds_the_tpm_s_state_which_opens_nothing_without_the_disk() -> None:
+    """X19's case 6 (card L46p, from L50): Proxmox refuses backup=0 on tpmstate0, so every vzdump of the control VM
+    holds its TPM's state; the plan says so where the VM is made, and that the slot needs the disk
+    too."""
+    from claude_vm.control import bootstrap
+
+    gateway = "192.0.2.1"
+    plan = bootstrap.Plan("pve", "pve", 9000, "pool", "local", "scsi0", "c", "192.0.2.20/24", gateway, gateway, True)
+    [said] = [line for line in bootstrap.lines(plan, 9100) if "virtual TPM's state" in line]
+    assert "no backup=0 there, so every backup holds that state, from which" in said and "EFI" not in said
+    assert "sealed to beside its disk's host secret" in said and "does not open without the disk" in said
+
+
 def test_a_credential_s_header_and_the_record_say_the_key_the_slot_rests_on(tmp_path: Path) -> None:
     """The header's first 16 bytes name the key type (X33's three, the IDs systemd gives them), in base64 as
     systemd-creds writes a file, or binary; anything else is refused. The record says it as make wrote it, none where no
@@ -274,7 +303,7 @@ async def test_the_slot_is_made_used_at_the_key_holder_s_start_and_removed(
         assert await asyncio.to_thread(machine.made, ask) == key
         credential = machine.credential.read_bytes()
         assert slots.key_of(credential) == key and slots.recorded(machine.record) == key
-        assert machine.unit.read_text() == f"[Service]\nImportCredential={names.SLOT_CREDENTIAL_NAME}\n"
+        assert machine.unit.read_text() == slots.drop_in(names.SLOT_CREDENTIAL_NAME, key)
         assert [oct(each.stat().st_mode & 0o777) for each in (machine.record, machine.unit)] == ["0o644", "0o644"]
         assert sorted(held.slots) == [store.MACHINE, store.PASSPHRASE]
         encrypt = ["encrypt", f"--name={names.SLOT_CREDENTIAL_NAME}", *words, str(machine.credential)]
@@ -304,6 +333,8 @@ async def test_the_slot_is_made_used_at_the_key_holder_s_start_and_removed(
     [
         (None, True, 0, "refused slot.add of the machine slot: store.sealed"),
         (slots.HOST, False, 0, "sealed the machine slot to the key host, where host\\+tpm2 was named"),
+        # test: a slot on the TPM alone, whose state every backup holds, refused (card L46p, from L50)
+        (slots.TPM2, False, 0, "sealed the machine slot to the key tpm2, where host\\+tpm2 was named"),
         (None, False, 1, "systemctl daemon-reload ended with exit 1"),
     ],
 )
@@ -311,9 +342,9 @@ async def test_a_slot_not_made_leaves_nothing_of_it(
     tmp_path: Path, rests_on: str | None, locked: bool, reload: int, said: str
 ) -> None:
     """A store still sealed, a credential whose header names another key than the one asked for (what auto does on a
-    VM without UEFI), or a reload that fails is refused with nothing left: no credential, record, drop-in or slot,
-    systemd told again once the drop-in is out and before the credential goes. A slot already there is taken out
-    first."""
+    VM without UEFI; the TPM's alone, which a backup's TPM state would open), or a reload that fails is refused with
+    nothing left: no credential, record, drop-in or slot, systemd told again once the drop-in is out and before the
+    credential goes. A slot already there is taken out first."""
     machine = Machine(tmp_path, SEABIOS_259, tpm=True, rests_on=rests_on, reload=reload)
     holder, held = _made(tmp_path / "keys")
     if locked:

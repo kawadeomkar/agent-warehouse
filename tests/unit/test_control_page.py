@@ -33,6 +33,7 @@ import httpx2
 import jinja2
 import pytest
 from harness import FAKES
+from test_control_approvals import BY_COMPUTER
 from test_control_keys import CODE, OWN, _listening
 
 from claude_vm.control.keys import service as keys_service
@@ -75,8 +76,8 @@ def _put(connection: sqlite3.Connection) -> None:
     for name, (kind, fingerprint, node, revoked) in DEVICES.items():
         key = None if fingerprint is None else f"ssh-ed25519 {name}"
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
-            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by) "
+            f"VALUES (?, ?, ?, ?, ?, 0, ?, {BY_COMPUTER})",
             (name, kind, key, fingerprint, node, revoked),
         )
 

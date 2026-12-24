@@ -20,6 +20,7 @@ ALLOWED = {
     "lib/claude_vm/guest/ansible/lookup_plugins/aw_secret.py",
     # The helper's modules and what they share, which import ansible.module_utils as the script defines it on a machine,
     # with no Ansible there (guest/bundle.py).
+    "lib/claude_vm/guest/helper/account.py",
     "lib/claude_vm/guest/helper/claude_config_carry.py",
     "lib/claude_vm/guest/helper/claude_config_info.py",
     "lib/claude_vm/guest/helper/claude_sessions_copy.py",

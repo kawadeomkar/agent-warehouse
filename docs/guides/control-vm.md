@@ -73,14 +73,18 @@ Five programs, each under an account of its own, and root's updater. What each h
 | The updater (root) | The releases, the one that runs and the one before | Installs a release whose tag no key of the signers file signed |
 
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
-machines force to the read, and the VM user's password where sudo asks for one: it changes nothing, holds them only
-while it runs, and is told of the vault's other secrets only whether each is set. The service that starts it never
-opens the vault. A job does not wait for you: an
-approval is given before its job starts, and a Claude sign-in's attempt waits in the service for your code, which goes
-to the key holder, and a job of its own finishes it; the GitHub App's setup is two short jobs in the same way (above).
-One job still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while
-you enter its code at GitHub's page. Making it two jobs, one that starts it and one that finishes it, is not built
-yet.
+machines force to the read, and, where sudo asks for a password, a digest of it the key holder works out, never the
+password: it changes nothing, holds them only while it runs, and is told of the vault's other secrets only whether each
+is set. The service that starts it never opens the vault. The golden image's build and collection open their Proxmox
+host as `aw deploy` does at a computer, but with no vault: the service hands the job the fleet's record and the host's
+`host.yml` and anchor, none of them a secret, and the job asks the key holder for the secrets its kind is granted alone.
+The files a run writes go to the job's own folder and go with it. A deploy and a destroy at the control VM are refused
+for now: they open their host the same way once they can also see machines.yml, your aliases and the fleet's other
+hosts. A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in
+the service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
+short jobs in the same way (above). One job still waits for you, holding its lock while it does: GitHub's first sign-in,
+for up to about 15 minutes while you enter its code at GitHub's page. Making it two jobs, one that starts it and one
+that finishes it, is not built yet.
 
 ## Making one
 
@@ -91,13 +95,22 @@ else):
 aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 ```
 
-`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator at the start, and again
-at the last step, which names the control VM in the pool's mark; the administrator's password reaches neither the
-control VM nor any file. The run says its plan and asks a yes, then clones the control VM
+`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once, at the start: the
+login is kept in memory for the run's last step, which names the control VM in the pool's mark, and asked again only
+where Proxmox no longer takes it (a login lasts two hours) or a run again begins at that step; the administrator's
+password reaches neither the control VM nor any file. A run keeps its plan until the hand-over begins on the control VM: run
+again with other options, it says both plans and asks whether to drop the kept one (`--replan` drops it without
+asking). Where the control VM is made already and nothing of the fleet's is on it yet, the run asks you to confirm its
+removal too, through its own host's administrator where it is on another host, and removes it only once you say yes
+to the plan, then makes it again; once its store is made, it goes on only as it was planned. The run says its plan and asks a yes, then clones the control VM
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
-written down.
+written down. The page's Set up says while a second approver is missing, and its Add a phone opens the controller's
+Add a device with A phone chosen; once the phone's passkey is enrolled, Set up names the phone instead. Where the one
+approver left is a phone, it says a computer is missing, and its Add a computer chooses A computer. A key or
+passphrase of the wrong shape is asked at most three times in all, the run showing at the terminal alone its length (a
+passphrase's never), its prefix and each character refused by place and code point, never what was typed.
 
 The plan also names the fleet's export, a file in your home folder (`aw-fleet-…-….age`), or where `--export <file>`
 says (outside the fleet's folder and any git work tree: give it where your home folder is one). `aw control` writes
@@ -111,8 +124,28 @@ and says where the export is. An export that cannot be written stops the run bef
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
 terminal has reached the last step. A fleet of several hosts is handed over whole: the control VM is made on the
-current host, and you sign in as each other host's administrator too, at the start and again at the last step, which
-names the control VM in every host's pool mark.
+current host, and you sign in as each other host's administrator too, at the start, that login kept for the last step,
+which names the control VM in every host's pool mark.
+
+### A computer with no browser
+
+The page admits this computer's passkey only from this computer's own tailnet node. Where `aw control` runs on a
+computer with no browser (a server, say), the run shows, above the passkey's link and its question, two commands for
+your own computer, filled in with this run's names: an SSH forward of the page's port (443) to your own computer's
+loopback, through this computer, and a Chrome of its own (its own profile folder) that takes the page's name to that
+forward. Put the name you reach this computer by over SSH in place of `<this-computer>`:
+
+```
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:<the control VM's name>:443 <this-computer>
+open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
+```
+
+On Linux the second is `google-chrome` or `chromium` with the same two options. Keep the forward open (it stops at
+once where its port is taken), open the link in that Chrome, compare the code and enrol. The page sees the request come from this computer's node and its
+own name, so the passkey's check holds; nothing else of your computer goes through the forward, as a SOCKS proxy of
+everything would. The passkey is your own computer's, enrolled as this computer's device: its keychain, a security
+key or that Chrome's own folder holds it, so keep the folder. Signing in at the page as this device later, and adding
+your phone after it, take the same road.
 
 ## The hand-over
 
@@ -182,14 +215,29 @@ the fleet only through the control VM.
 
 ### Machines of your own, and what the plan says plainly
 
-Machines of your own ([Machines of your own](machines.md)) are not handed over by `aw control` yet: each keeps its
-marker of the fleet with no controller. Where the fleet lists any, the plan names them and says plainly what that
-leaves: they are held by their markers, which their own root can write, so a root that writes the fleet's fields on one
-gets it changed with no yes, and a marker rolled back lets a computer that never learnt of the controller in; and until
-each is handed over (a later version), a computer of the fleet's that never learnt of the controller still changes it,
-and nothing that computer holds can tell it so. Its record is brought up by copying the fleet's folder to it from a
-computer that has it, or by an `aw init` there that reads the pool's mark, which copies the controller in. Never run `aw
-control` there: it refuses, before it asks anything, where the pool's mark names a controller its record does not.
+Machines of your own ([Machines of your own](machines.md)) are handed over at the last step too, after the VMs, one
+at a time. For each, the controller reads its SSH host key at the address its copy of `machines.yml` gives and this
+computer compares it with the key it holds for the machine: a machine the controller cannot reach, one that shows
+another key, or one whose marker names another controller or fleet is named and left as it is. Then your key adds the
+controller's line to the machine's `authorized_keys` (a line you edited is found by its key and left; a copy of it
+commented out is your no, and the machine is left), the controller proves a login with the fleet key (as `aw-auto`
+where `machines.yml` sets `automation`, else as the machine's user), reads the marker and runs `sudo -n true`, and
+only then this computer writes the marker naming the controller. A machine whose sudo asks that account a password
+is never handed over, whatever the vault holds: its proof fails at every run, so give the account sudo with no
+password, or opt the machine in to `automation`, first. A machine whose proof fails has the line taken out again, its
+file as it was, and stays on the fleet's record's list with the reason said; so does each machine not begun when you
+stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, bare or with the first
+run's own options (`--address` and the rest) and no other, goes on from them; a later word, `--retire`, `--replace` or
+`--approve` is not this run. Until the list is empty this computer keeps its vault and its key, which reach them, and
+says so.
+
+Where the fleet lists any, the plan says plainly what that leaves: they are held by their markers, which their own
+root can write, so a root that writes the fleet's fields on one gets it changed with no yes, and a marker rolled back
+lets a computer that never learnt of the controller in; and until each is handed over, a computer of the fleet's that
+never learnt of the controller still changes it, and nothing that computer holds can tell it so. Its record is brought
+up by copying the fleet's folder to it from a computer that has it, or by an `aw init` there that reads the pool's
+mark, which copies the controller in. Never run `aw control` there: it refuses, before it asks anything, where the
+pool's mark names a controller its record does not.
 
 Every plan also says never to start a second copy of the controller beside one that runs, from a backup or another
 control VM on Proxmox (no marker tells two copies apart, so each machine would have two drivers); a lost control VM is
@@ -242,11 +290,19 @@ themselves is another matter: taking a lost computer's key off each machine by a
 ## The machine slot's way out
 
 Where the control VM keeps a machine slot, its key holder opens its store at a start with no person, through a
-credential systemd sealed to that VM (its TPM, where it has one). A credential that no longer opens (the VM's TPM
-state lost, a disk moved to another VM) is passed over, and the key holder starts sealed. The way out: as root on the
-control VM, take the machine slot out (`remove` in `lib/claude_vm/control/keys/slots.py`, run by the installed
-release's own Python), then unlock the store with the passphrase (`aw control unlock`), as on a control VM with no
-machine slot.
+credential systemd sealed to that VM (its TPM, where it has one). The slot asks for the control VM's own image,
+Ubuntu 24.04 with systemd 255: on the TPM, the key holder's unit lets systemd open the TPM device for that credential alone, so the key
+holder starts again after an update and after a reboot. A credential that no longer opens (the VM's TPM state lost, a
+disk moved to another VM) fails the key holder's start, five times and then systemd's start limit, which the controller's
+page says on its fleet screen (`aw status` at this computer does not show it). The way out: as root on the control VM, take the machine slot out (`remove` in
+`lib/claude_vm/control/keys/slots.py`, run by the installed release's own Python): it takes the unit's drop-in out and
+then stops where the key holder does not answer. Then `systemctl reset-failed aw-keys.service aw-keys.socket
+aw-keys-agent.socket` and `systemctl start aw-keys.socket aw-keys-agent.socket`, run `remove` again, and unlock the
+store with the passphrase (`aw control unlock`), as on a control VM with no machine slot.
+
+A backup of the control VM (Proxmox's `vzdump`) leaves its disk out, which holds the store, but always holds its TPM's
+state, since Proxmox cannot leave that out. The machine slot needs the disk's host secret as
+well as the TPM, so that state alone opens nothing.
 
 ## The recovery key
 
@@ -313,6 +369,7 @@ and the size measured under twenty whole deploys with the key holder unsealed me
 | The passphrase is forgotten | The key holder's store opens nowhere, the export's copy included; the machines and their Claude logins are untouched | Make the fleet's secrets again: new tokens, the GitHub App and the Tailscale client again, a new fleet key on each VM |
 | The control VM hangs | The page and every command asked of it are gone; the fleet's token cannot restart a VM outside the pool | The administrator restarts it in Proxmox. Keep the scheduled exports collected here for the day it cannot be: never make a second control VM beside one that runs |
 | The control VM is lost or broken for good | The controller answers nothing; the machines run on | Stop it, remove its device from the tailnet, then, at the computer that made the controller, `aw control --rebuild <export>`, with the export `aw control sync` collected and the store's passphrase: refused while the old one still answers or its VM runs, and the old VM is set not to start at boot (remove it yourself); a fleet of several hosts is rebuilt whole, each host's administrator signed in to and its pool's mark named, the old VM looked for on its own host; where it is on a host the rebuild does not reach, it is not checked, and the plan asks you to keep it down there: delete it, or never start it again. A host that does not answer, lost for good, is left behind once you type its name at the question: nothing is made or named there; once the controller answers, take it out of the fleet there. A host added since the controller was handed the fleet needs its token in the vault, or the rebuild is refused before anything is asked; one whose API or certificate changed under its name refuses the rebuild until it has the ones it had. Every device then comes back as it was at the export and is answered for its review alone: at the page revoke each device you revoked since and remove each passkey you removed (the computer that rebuilt it cannot be revoked until the review ends), then run `aw control reviewed` at that computer, and sign in to GitHub at the page again. On every other computer of the fleet, copy that computer's `state/controller/known_hosts` over its own, and its agents', for the new host key |
+| A control VM not made by `aw control` answers at its address with another host key | `aw control` stops before it reaches the VM, and nothing is changed | Where you made it again yourself, remove that address's line alone from `state/controller/known_hosts`, as the refusal names it (`ssh-keygen -R <address> -f <that file>`), and run `aw control` again. Never remove the file: its other lines are how this computer reaches the controller, and every later command is refused without it. A control VM that `aw control` clones again itself is pinned afresh |
 | The control VM's name changes | Every passkey dies with the name | Free the old name in the tailnet before a control VM takes it again; else enrol each passkey again |
 
 You can be locked out of the page; while the Proxmox administrator's login exists, outside the product, you are

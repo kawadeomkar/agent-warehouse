@@ -16,7 +16,7 @@ from ..text import one_line
 if TYPE_CHECKING:
     from ..fleet.paths import Home
 
-PROXMOX: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "rebuild")
+PROXMOX: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "replan", "rebuild")
 ALONE: Final = "error: --on takes none of {flags}, which make a control VM on a Proxmox host: nothing was asked"
 MEMBER: Final = (
     "error: {machine} is {how} the fleet's machine {name} in machines.yml: a controller goes on a machine that is no"
@@ -30,8 +30,8 @@ HERE: Final = (
     "error: {machine} names this computer: a controller goes on another machine that is always on, so nothing was asked"
 )
 UNBUILT: Final = (
-    "error: control --on installs no controller yet: the installer on a machine of your own, and the controller's"
-    " scan and proof of each adopted machine, are not built (cards L20g and L20f); nothing was asked or changed"
+    "error: control --on installs no controller yet: the installer on a machine of your own is not built (card L20g);"
+    " nothing was asked or changed"
 )
 SECOND: Final = (
     "  Never start a second copy of the controller beside one that runs, from a backup or another control VM on"
@@ -49,9 +49,12 @@ WEAKER: Final = (
     " learnt of the controller in."
 )
 UNREACHED: Final = (
-    "  Until each is handed over (card L20f), a computer of the fleet's that never learnt of the controller still"
-    " changes it, and nothing it holds can tell it so: its record is brought up by the fleet's folder copied from a"
-    " computer that has it, or by an init there that reads the pool's mark, which copies it in."
+    "  At the last step each is handed over: the controller scans its host key at the address it will use and proves"
+    " a login with the fleet key, your key adds the controller's line, and this computer writes its marker; one not"
+    " reached stays on the hand-over's list, and this run again goes on from it. Until each is handed over, a computer"
+    " of the fleet's that never learnt of the controller still changes it, and nothing it holds can tell it so: its"
+    " record is brought up by the fleet's folder copied from a computer that has it, or by an init there that reads"
+    " the pool's mark, which copies it in."
 )
 LOOPBACK: Final = ("localhost", "localhost.localdomain")
 

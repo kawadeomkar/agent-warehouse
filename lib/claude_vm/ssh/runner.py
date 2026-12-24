@@ -265,7 +265,7 @@ class Target:
     `routed_from` is what the route decided the mark from (decided_from, as target_for read it), given with the mark and
     carried with it: a Target whose fields of ROUTED_FROM are no longer those is refused as it is made, and again where
     a command line is made of one changed by other means; () unmarked. `rides`: the shared connection alone carries its
-    commands, and one that is lost fails them, with no login made again (§16.6)."""
+    commands, and one that is lost fails them, with no login made again; `alone`, each logs in by itself (§16.6)."""
 
     identity: str | None
     address: str
@@ -278,6 +278,7 @@ class Target:
     given: tuple[tuple[str, str], ...] = ()
     first_use: bool = False
     rides: bool = False
+    alone: bool = False
     ssh: str = SSH_PROGRAM
     routed_as: str = ""
     routed_from: tuple[tuple[str, object], ...] = dataclasses.field(default=(), repr=False)
@@ -288,6 +289,8 @@ class Target:
         _program(self.ssh)
         if not isinstance(self.first_use, bool):
             raise Refused("whether a connection is a first use is True or False")
+        if not isinstance(self.alone, bool) or (self.alone and self.rides):
+            raise Refused("a connection that logs in alone is True or False, and never one that only rides")
         if self.identity is None:
             self._as_the_host()
         else:
@@ -707,7 +710,7 @@ def options(target: Target, forward: bool = False) -> list[str]:
     first use's, which a master that still lives for the identity and the address would otherwise carry, so that ssh
     wrote no key into its scratch file; and so is every connection of a machine whose socket's path would be too long
     (Target.shared). The Proxmox host's connections ride the hop's, and past its socket's length each logs in alone, as
-    a machine's does. A machine's Target is one the route marked (_routed)."""
+    a machine's does, and so does a Target's marked alone. A machine's Target is one the route marked (_routed)."""
     if target.is_host:
         # What made the Target a host's is held again: one whose identity was set to None in place after it was made
         # a machine's would otherwise skip the route's mark and dial by its first use.
@@ -721,7 +724,7 @@ def options(target: Target, forward: bool = False) -> list[str]:
         words += [word for option in MACHINE_FIRST for word in ("-o", option)]
         if target.rides:
             words = ["-o", NO_LOGIN, *words]
-    alone = forward or target.first_use or not target.shared
+    alone = forward or target.first_use or target.alone or not target.shared
     words += ["-o", "ControlPath=none" if alone else f"ControlPath={socket}"]
     words += _pinned(target, forward)
     if target.identity_file is not None:

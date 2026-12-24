@@ -15,7 +15,9 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sqlite3
+import stat
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -318,6 +320,53 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
     with pytest.raises(handover.Unhanded) as refused:
         await _restored(units, *_framed(other), tmp_path)
     assert str(refused.value) == handover.OTHER_STORE
+
+
+@pytest.mark.anyio
+async def test_a_rebuild_onto_a_control_vm_whose_service_never_started_makes_the_service_s_state_folder(
+    tmp_path: Path, exported, monkeypatch
+) -> None:
+    """The service's folder is made by its unit's StateDirectory= at its first start, which a new control VM's service
+    has not had (X19): the restore makes it as the unit does, 0700, and writes the store in it, 0600; with the folder
+    above it gone too, the step is refused in its own words and nothing is written."""
+    data, key, _, _ = exported
+    found = restore.opened(data, [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    folder = service_store.PATH.parent
+    shutil.rmtree(folder)
+    monkeypatch.setattr(service_store, "PATH", tmp_path / "gone" / "service" / "store.sqlite")
+    with pytest.raises(handover.Unhanded) as refused:
+        await _restored(units, *_framed(found), tmp_path)
+    gone = tmp_path / "gone" / "service"
+    assert str(refused.value) == f"{gone}, the service's state folder, was not made: FileNotFoundError."
+    assert not (tmp_path / "gone").exists()
+    monkeypatch.setattr(service_store, "PATH", folder / "store.sqlite")
+    answer = await _restored(units, *_framed(found), tmp_path)
+    assert answer["ok"] and answer["imported"]
+    assert (stat.S_IMODE(folder.stat().st_mode), stat.S_IMODE(service_store.PATH.stat().st_mode)) == (0o700, 0o600)
+    assert restore.setting(_service_store(), restore.IMPORTED) == found.digest
+
+
+def test_the_service_s_state_folder_is_taken_off_where_it_cannot_be_set_and_one_there_is_left_at_its_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder made whose mode cannot be set is taken off again, the step refused naming it; a folder that is there
+    already is left as it is, its mode its own (review 655's L2)."""
+    made = tmp_path / "service"
+
+    def refused(path: object, mode: int) -> None:
+        raise PermissionError(1, "refused here")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "chmod", refused)
+        with pytest.raises(handover.Unhanded) as said:
+            handover._state_folder(made, names.SERVICE)
+    assert str(said.value) == f"{made}, the service's state folder, was not made: PermissionError."
+    assert not made.exists()
+    made.mkdir(0o755)
+    made.chmod(0o755)
+    handover._state_folder(made, names.SERVICE)
+    assert stat.S_IMODE(made.stat().st_mode) == 0o755
 
 
 @pytest.mark.anyio

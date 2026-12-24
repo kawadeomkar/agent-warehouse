@@ -1,0 +1,30 @@
+---
+# X73's items against the account converge made, each run by driver.py on the container, which exits 0 only where
+# every one held: its entry, password field * and rule checked by visudo; item 1, its keys made exact over every file
+# sshd -T names; item 2, a connection opened before ended from the controller's own session, which stays, with what
+# that session started and through its forward, then by the uid of its sshd and by (local, peer): never the owner's
+# login from a reused port, from the same client endpoint or served by an sshd started in the owner's session, nor
+# another service's connection; a closing session ended with what it left, a login sharing its audit session id
+# refused whole, and an ending that cannot see sshd's processes refused; item 3, the person's keys put back and proved;
+# item 4, no change without sudo and the take-over through the owner's; item 5, a drop that stops leaving no grant,
+# its removal refused from its own session, then whole through the owner's sudo, its grant first, root's processes of
+# its logins too, and the freed uid inheriting nothing; and an account of its name the product did not make, refused.
+- name: Verify the automation account's verbs
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the account's cases on the container
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - verify
+          - "{{ groups['claude_vms'] | first }}"
+      register: account_verified
+      changed_when: true
+
+    - name: Assert every case held
+      ansible.builtin.assert:
+        that: (account_verified.stdout_lines | last | from_json).failed == []
+        quiet: true

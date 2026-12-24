@@ -28,6 +28,7 @@ from typing import Any, TypeVar
 import pytest
 from test_aw_mcp_confirm import _accept, _talk
 from test_aw_mcp_jobs import World, _call, _serve, _text, made_world
+from test_control_approvals import BY_COMPUTER
 
 from claude_vm.cli import mcp_runs, mcp_serve
 from claude_vm.control.client import agents, control, remote, state, transport
@@ -163,7 +164,8 @@ async def _hosts() -> list[str]:
 def _devices(connection: sqlite3.Connection) -> None:
     for name, kind in ((COMPUTER, "computer"), (AGENT, "agent")):
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, 0, {BY_COMPUTER})",
             (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
         )
 

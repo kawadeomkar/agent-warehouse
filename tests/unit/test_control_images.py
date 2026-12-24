@@ -42,7 +42,7 @@ from test_control_schedule import Read, _service
 
 from claude_vm import proxmox
 from claude_vm.control import names
-from claude_vm.control.job import images, main
+from claude_vm.control.job import images, main, opening
 from claude_vm.control.keys import relay, service, store
 from claude_vm.control.names import Role
 from claude_vm.control.service import api as served
@@ -271,10 +271,10 @@ async def test_a_build_alone_may_sign_through_the_relay_and_is_granted_its_own_h
         BUILD: None,
         COLLECT: "grant",
     }
-    for kind, given in ((BUILD, {images.HOST: "lab"}), (COLLECT, {})):
-        assert isinstance(main.WORK[kind], images.Build if kind == BUILD else images.Collect)
-        with pytest.raises(images.Failed, match="no host is opened from a job yet"):
-            await main.WORK[kind](Ctx(kind, given))  # type: ignore[arg-type]
+    for kind in (BUILD, COLLECT):
+        worked = main.WORK[kind]
+        assert isinstance(worked, images.Build if kind == BUILD else images.Collect)
+        assert isinstance(getattr(worked.hosts, "__self__", None), opening.Fleet)
     refused = ((BUILD, {}), (BUILD, {images.HOST: "lab", "vm": "x"}), (BUILD, {images.HOST: ""}), (COLLECT, {"x": 1}))
     for kind, given in refused:
         with pytest.raises(images.Failed, match="takes the host it builds on|takes no arguments"):

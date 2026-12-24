@@ -1,5 +1,5 @@
-"""The service runs no job's step (docs/architecture/engine/11-control.md §16.11; CLAUDE.md's group "On a controller,
-the service keeps no secret"; review 612's M3, card L43a).
+"""The service runs no job's step (docs/architecture/engine/11-control.md §16.11; .claude/rules/control.md's group "On a
+controller, the service keeps no secret"; review 612's M3, card L43a).
 
 The service imports the job kinds' modules for their operations, plans, grants, rows and names. No module under
 lib/claude_vm/control/service/ reaches a kind's work: none names a value of the job's table (job/main.py's WORK), the

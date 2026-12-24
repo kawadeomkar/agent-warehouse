@@ -16,7 +16,7 @@
 <p class="note" id="approve-note">{{ approve_note }}</p>
 <p class="okline" id="acted" role="status" hidden></p>
 <p class="warnline bad" id="said" role="alert" hidden></p>
-<details class="sect"{% if control.review %} open{% endif %}>
+<details class="sect"{% if control.review or adding %} open{% endif %}>
   <summary><b>Devices</b> <span class="muted">{{ control.devices|length }}</span></summary>
   {% if control.review %}<p class="warnline">{{ review_note }}</p>{% endif %}
   <div class="rows">
@@ -38,11 +38,11 @@
   <p class="note">{{ held_note }}</p>
   <form method="post" class="act row" data-method="device.add" id="add">
     <label class="field"><span>Add a device</span><select name="kind">
-      <option value="passkey">A passkey for this device</option>
-      <option value="phone">A phone</option>
-      <option value="computer">A computer</option>
-      <option value="agent">An agent</option>
-      <option value="editor">An editor</option>
+      <option value="passkey"{% if adding == "passkey" %} selected{% endif %}>A passkey for this device</option>
+      <option value="phone"{% if adding == "phone" %} selected{% endif %}>A phone</option>
+      <option value="computer"{% if adding == "computer" %} selected{% endif %}>A computer</option>
+      <option value="agent"{% if adding == "agent" %} selected{% endif %}>An agent</option>
+      <option value="editor"{% if adding == "editor" %} selected{% endif %}>An editor</option>
     </select></label>
     <label class="field"><span>A computer's name: lower-case letters and digits</span><input type="text" name="name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
     <button class="btn" type="submit">Add a device</button>

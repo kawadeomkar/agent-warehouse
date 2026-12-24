@@ -1,0 +1,299 @@
+"""A host opened in a job (lib/claude_vm/control/job/opening.py; card L46k, docs/architecture/engine/11-control.md
+§16.11), against the fake Proxmox: from what the service hands each job beside the fleet's layer (control/layer.py's
+files: the fleet's record and each host's host.yml and anchor, no secret among them), written by their own writers into
+a fleet's home of the job's own, and from the key holder, never a vault: no vault.age and no vault's key is read. Its
+settings are the layer's, the run's --set words over them, each held to the secrets first as at a computer; its vault's
+map is the rows the kind's grant allows alone, one the key holder keeps no value of left out and one it refuses said by
+its entry; a write that needs the vault's key says why in a line of its own; the host is the one the job's grant names,
+any of the fleet's for a grant of every host's, and one the service handed no files of is refused. An image's build at
+a controller opens its host so and judges its template against the fake.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import Mapping
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+from fleet_fixture import Template
+from harness import REPO
+from test_aw_destroy import Fake
+from test_control_destroy import fake, pki  # noqa: F401
+
+from claude_vm.control import layer, names
+from claude_vm.control.job import images, opening, verbs
+from claude_vm.control.job import main as job_main
+from claude_vm.control.keys import service
+from claude_vm.control.service import api
+from claude_vm.engine import fleet, fleet_keys, golden
+from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
+from claude_vm.hosts.model import Request
+from claude_vm.secret import Secret
+
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
+
+
+class Keys:
+    """The key holder as a job's grant reaches it (keys/service.py's secret.get): a name the grant's kind does not
+    allow, or a host's of another host's but for a grant of every host's, refused grant.refused; one it keeps no value
+    of secret.unset; each asked kept in asked; refused, the entries refused with their codes."""
+
+    def __init__(self, kind: str, target: str, kept: Mapping[str, Secret], refused: Mapping[str, str] | None = None):
+        self.kind, self.target, self.kept, self.refused = kind, target, kept, dict(refused or {})
+        self.asked: list[str] = []
+
+    async def ask(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
+        assert verb == "secret.get", verb
+        entry = given["name"]
+        self.asked.append(entry)
+        name, at, owner = entry.partition(secrets.AT)
+        allowed = service.GRANTS[self.kind]
+        if name not in allowed.get or (at and not allowed.every_host and owner != self.target):
+            raise api.Refused("grant.refused")
+        if entry in self.refused:
+            raise api.Refused(self.refused[entry])
+        if entry not in self.kept:
+            raise api.Refused("secret.unset")
+        return {"value": self.kept[entry].reveal(), "version": 1}
+
+
+class Events:
+    def __init__(self) -> None:
+        self.said: list[dict[str, object]] = []
+        self.secrets: list[Secret] = []
+
+    def add(self, kind: str, machine: str | None, text: str, **data: object) -> int:
+        self.said.append({"kind": kind, "machine": machine, "text": text, "data": data})
+        return len(self.said)
+
+
+def _where() -> paths.Home:
+    return paths.home(REPO)
+
+
+def _host() -> str:
+    return hosts.reach(hosts.Layout(_where()), Request()).host.name
+
+
+def _vault() -> dict[str, Secret]:
+    """The fleet's vault as the computer that made it opens it: what the key holder keeps after the hand-over."""
+    where = _where()
+    key_file, key_command = overrides.vault_key(overrides.resolve(where, None))
+    key = vaultkey.open(where, key_file=key_file, key_command=key_command)
+    return {entry: value for entry, value in (sealed.read(where, key) or {}).items() if isinstance(value, Secret)}
+
+
+def _handed() -> dict[str, object]:
+    """What the service hands each job beside its own (control/service/main.py's handed): the layer, the controller's
+    own rows and the fleet's files, read at the fleet's home."""
+    where = _where()
+    return {
+        layer.INPUT: layer.of(where, {}, os.environ),
+        layer.OWN: layer.own(where, os.environ),
+        layer.FILES: layer.files(where, os.environ),
+    }
+
+
+def _unvaulted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every read of the vault and its key made to fail the test."""
+
+    def read(*given: object, **named: object) -> None:
+        raise AssertionError("a job read the vault or its key")
+
+    for module, name in ((sealed, "read"), (sealed, "host_keys"), (vaultkey, "open"), (vaultkey, "usable")):
+        monkeypatch.setattr(module, name, read)
+
+
+def _ctx(
+    tmp_path: Path, kind: str, arguments: Mapping[str, object], keys: Keys, handed: Mapping[str, Any]
+) -> tuple[job_main.Context, SimpleNamespace]:
+    """A job's Context of kind over a job stood in: its home a folder of its own, the inputs handed, keys its grant's
+    key holder."""
+    home = tmp_path / "job-home"
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    events = Events()
+    job = SimpleNamespace(
+        id="2026122112000001", method=kind, arguments=dict(arguments), home=str(home), layer=handed.get(layer.INPUT),
+        controller=handed.get(layer.OWN) or {}, files=handed.get(layer.FILES), runs=[], events=events,
+        granted=lambda: keys,
+    )  # fmt: skip
+
+    def held(value: object) -> Secret:
+        assert isinstance(value, str)
+        events.secrets.append(Secret(value))
+        return Secret(value)
+
+    job.held = held
+    return job_main.Context(cast("Any", job)), job
+
+
+def _opened(ctx: job_main.Context, host: str, words: tuple[str, ...] = ()) -> images.Opened:
+    return asyncio.run(opening.Fleet().opened(ctx, host, words))
+
+
+def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and_no_vault(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, vault, handed = _host(), _vault(), _handed()
+    text = layer.text(handed[layer.FILES])  # type: ignore[arg-type]
+    assert all(value.reveal() not in text for value in vault.values())
+    _unvaulted(monkeypatch)
+    keys = Keys(names.DEPLOY, host, vault)
+    ctx, job = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
+    opened = _opened(ctx, host)
+    with opened.host as found:
+        assert found.name == host and found.client.version().release
+        assert fleet.requested(found, change=False, addresses=False).names
+        assert paths.inside(found.home.root, job.home) and found.vault_key is None
+        assert found.unvaulted == opening.UNVAULTED
+        assert fleet_keys.keep(found, "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3") == opening.UNVAULTED
+        assert found.tokens[host].reveal() == vault[secrets.entry("token", host=host)].reveal()
+        assert not TAILSCALE & set(found.secrets) and not TAILSCALE & {entry.partition("@")[0] for entry in keys.asked}
+        assert TAILSCALE <= {row.name for row in secrets.ROWS} and not TAILSCALE & service.GRANTS[names.DEPLOY].get
+    allowed = service.GRANTS[names.DEPLOY].get
+    assert keys.asked and all(entry.partition("@")[0] in allowed for entry in keys.asked), keys.asked
+    assert opened.run.job.read()["host"] == host and opened.route is None
+    assert job.runs == [] and opened.run.directory is None
+    again = _opened(ctx, host)
+    assert again.host.home == found.home
+    again.host.close()
+
+
+def test_a_set_word_is_held_to_the_granted_secrets_first_and_its_value_is_the_run_s(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, vault, handed = _host(), _vault(), _handed()
+    _unvaulted(monkeypatch)
+    ctx, _ = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, Keys(names.DEPLOY, host, vault), handed)
+    with _opened(ctx, host, ("vm_cores=3",)).host as found:
+        assert (found.values["vm_cores"].value, found.values["vm_cores"].layer) == (3, overrides.RUN)
+    token = vault[secrets.entry("token", host=host)].reveal()
+    with pytest.raises(fleet.Refused) as refused:
+        _opened(ctx, host, (f"git_user_name={token}",))
+    assert token not in str(refused.value) and "secret" in str(refused.value), refused.value
+
+
+def test_the_map_holds_the_grant_s_rows_alone_and_a_refused_one_is_said_by_its_entry(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, vault, handed = _host(), _vault(), _handed()
+    _unvaulted(monkeypatch)
+    for kind in (names.DESTROY, names.COLLECT_IMAGES):
+        keys = Keys(kind, host, vault)
+        ctx, _ = _ctx(tmp_path, kind, {verbs.HOSTED: host}, keys, handed)
+        asked = asyncio.run(opening.vaulted(ctx, host))
+        allowed = service.GRANTS[kind].get
+        assert set(keys.asked) == {
+            secrets.entry(row.name, host=host if row.scope == "host" else None)
+            for row in secrets.ROWS
+            if row.name in allowed
+        }, keys.asked
+        assert set(asked) == set(keys.asked) & set(vault)
+    password = secrets.entry("vm_password")
+    keys = Keys(names.DESTROY, host, vault, {password: "grant.refused"})
+    ctx, _ = _ctx(tmp_path, names.DESTROY, {verbs.HOSTED: host}, keys, handed)
+    with pytest.raises(fleet.Refused, match=f"the key holder gave the job no {password} \\(grant.refused\\)"):
+        _opened(ctx, host)
+
+
+def test_a_host_the_grant_does_not_name_or_the_service_did_not_hand_is_refused(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, vault, handed = _host(), _vault(), _handed()
+    _unvaulted(monkeypatch)
+    keys = Keys(names.DEPLOY, host, vault)
+    ctx, _ = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
+    with pytest.raises(fleet.Refused, match=f"nuc is not the host the job's grant names \\({host}\\)"):
+        _opened(ctx, "nuc")
+    assert keys.asked == []
+    ctx, _ = _ctx(tmp_path, names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
+    with pytest.raises(images.Failed, match="nuc was not opened: nuc's host.yml was not handed to the job"):
+        asyncio.run(opening.Fleet().hosts(ctx, "nuc"))
+    for files in (None, {layer.RECORD: None, layer.HOSTS: {}}):
+        unhanded = {**handed, layer.FILES: files}
+        ctx, _ = _ctx(tmp_path / str(files is None), names.DEPLOY, {verbs.HOSTED: host}, keys, unhanded)
+        with pytest.raises(fleet.Refused, match="handed the job no fleet's record"):
+            _opened(ctx, host)
+
+
+def test_an_image_build_at_a_controller_opens_its_host_and_judges_its_template_against_the_fake(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, vault, handed = _host(), _vault(), _handed()
+    given = cast("dict[str, Any]", handed[layer.INPUT])
+    given[layer.FLEET] = {**given[layer.FLEET], golden.SETTING: False}
+    _unvaulted(monkeypatch)
+    keys = Keys(names.BUILD_IMAGES, host, vault)
+    ctx, job = _ctx(tmp_path, names.BUILD_IMAGES, {images.HOST: host}, keys, handed)
+    assert asyncio.run(images.Build(hosts=opening.Fleet().hosts)(ctx)) == images.SUCCEEDED, job.events.said
+    assert keys.asked == [secrets.entry("token", host=host)] and len(job.runs) == 1
+    said = [event["text"] for event in job.events.said]
+    assert images.OFF in said or any("template" in str(text) for text in said), said
+    ctx, _ = _ctx(tmp_path / "collect", names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
+    collected = asyncio.run(opening.Fleet().hosts(ctx, None))
+    assert [cast("images.Opened", each).host.name for each in collected] == [host]
+    for each in collected:
+        cast("images.Opened", each).host.close()
+
+
+def test_a_host_a_collection_cannot_open_is_its_own_line_and_one_that_raises_closes_those_opened(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 661's M2: a collection opens every host the service handed; one it cannot open (its files unread, here)
+    is that host's line, the others collected and the job failed at its end (§16.11); an opening that raises closes
+    the hosts already opened."""
+    host, vault, handed = _host(), _vault(), _handed()
+    files = cast("dict[str, Any]", handed[layer.FILES])
+    handed = {**handed, layer.FILES: {**files, layer.HOSTS: {**files[layer.HOSTS], "zz": None}}}
+    _unvaulted(monkeypatch)
+    worked: list[str] = []
+
+    async def collected(ctx: object, each: images.Opened) -> bool:
+        worked.append(each.host.name)
+        return True
+
+    monkeypatch.setattr(images, "collected", collected)
+    ctx, job = _ctx(tmp_path, names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
+    assert asyncio.run(images.Collect(hosts=opening.Fleet().hosts)(ctx)) == images.FAILED
+    assert worked == [host]
+    said = [(event["machine"], event["text"]) for event in job.events.said]
+    unread = opening.UNREAD.format(host="zz")
+    assert ("zz", images.UNTENDED.format(why=f"zz was not opened: {unread}.")) in said, said
+    closed: list[str] = []
+    monkeypatch.setattr(fleet.Host, "close", lambda self: closed.append(self.name))
+
+    class Raising(opening.Fleet):
+        async def opened(self, ctx: job_main.Context, host: str, words: Any) -> images.Opened:
+            if host == "zz":
+                raise OSError("the job's home is full")
+            return await super().opened(ctx, host, words)
+
+    ctx, _ = _ctx(tmp_path / "raising", names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
+    with pytest.raises(OSError, match="home is full"):
+        asyncio.run(Raising().hosts(ctx, None))
+    assert closed == [host]

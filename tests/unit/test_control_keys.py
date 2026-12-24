@@ -190,6 +190,45 @@ GRANTS = {
         "hosted": False,
         "facts": False,
     },
+    "signin.cancel": {
+        "get": ["hop_key"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
+    },
+    "machine.scan": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": False,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
+    },
+    "machine.prove": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": True,
+        "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
+    },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
         "put": ["github_access", "github_delivered", "github_expires", "github_login", "github_refused"],
@@ -826,6 +865,7 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
     renewal = _job(_group("job-4"))
     await _ok(holder, renewal, "grant.redeem", grant=grant)
     assert _code(await _call(holder, renewal, "status.facts", host=FILED_A)) == "grant.refused"
+    assert _code(await _call(holder, renewal, "status.keyed", host=FILED_A)) == "grant.refused"
     hosted = {"job_id": "job-3", "kind": names.RENEW_GITHUB, "target": "lab", "unit": _unit("job-3"), "hosts": "lab"}
     assert _code(await _call(holder, SERVICE, "grant.open", **hosted)) == "arguments"
     named = {**hosted, "kind": names.READ_STATUS, "hosts": FILED_A}
@@ -847,6 +887,7 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
         ("status.facts", "lab", "grant.refused"),
         ("status.keyed", "lab", "grant.refused"),
         ("status.facts", None, "grant.refused"),
+        ("status.keyed", None, "grant.refused"),
     ]
 
 

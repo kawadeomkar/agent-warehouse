@@ -84,8 +84,8 @@ DESK = api.Caller(frozenset({controller.ADD}), 1000, Role.BRIDGE, "desk1")
 
 def _agent(connection: sqlite3.Connection) -> None:
     connection.execute(
-        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) "
-        "VALUES ('agent1', 'agent', ?, 'SHA256:a', 0)",
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by) "
+        "VALUES ('agent1', 'agent', ?, 'SHA256:a', 0, (SELECT min(id) FROM devices WHERE kind = 'computer'))",
         (_key(12),),
     )
 
@@ -281,6 +281,7 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     ):
         assert said in text, said
     assert "Parts left out" not in text and "nSTRANGER" not in text and "method.not_admitted" not in text
+    assert "editor devices, enrolled at it, stay" in control.REVOKE_NOTE
     acts = {"controller.reboot", "device.revoke", "device.machines", "passkey.remove", "device.add"}
     assert {method for method in acts if f'data-method="{method}"' in text} == acts
     assert acts <= admission.PAGE.own

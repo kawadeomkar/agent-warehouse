@@ -702,9 +702,12 @@ base template, `full=1`, given no pool and notes of its own, `NOTES` and the rec
 reads back), `configure` (a `PUT` of the configuration with
 the digest it was read at), `resize` (its disk grown, with that digest), `start`, and `read_file`, one file of the
 guest's by its absolute path through the agent, on the agent's transport, 16384 characters at most and refused where
-the agent cut it, `NotRunning` and `NoAgent` told from Proxmox's 500 as `agent.py` tells them; and, on a VM of the
-fleet's, `machine_keys` (card L19), its cloud-init keys set to the fleet's key alone, read, held to its SMBIOS UUID and
-written with that read's digest (`edit_config`), nothing sent where they hold it already. Each is sent once by the client's own sending, so `Exists`, `Locked` and `DigestMismatch` are told as
+the agent cut it, `NotRunning` and `NoAgent` told from Proxmox's 500 as `agent.py` tells them; `stop` and `delete`
+(card L54, the control VM a kept plan made removed once the person confirms it), each sent only where a read made just
+before holds the digest the caller judged it on (`Changed` otherwise, nothing sent), the deletion with its disks
+(`destroy-unreferenced-disks`); and, on a VM of the
+fleet's, `machine_keys` (cards L19 and L46n), its cloud-init keys set to the fleet key's line alone, its comment the
+product's, read, held to its SMBIOS UUID and written with that read's digest (`edit_config`), nothing sent where they hold it already. Each is sent once by the client's own sending, so `Exists`, `Locked` and `DigestMismatch` are told as
 every write's are, and decides nothing; `control/bootstrap.py` reads what is there first
 ([§16.11](11-control.md#1611-control--what-exists-only-with-a-control-vm)). Their rows, `privileges.py`'s
 `CONTROL_CALLS`, are apart from `ROWS`, so neither `needed` nor enforcement reads them, and the engine's token never

@@ -31,6 +31,7 @@ from pathlib import Path
 
 import pytest
 from harness import REPO
+from test_control_approvals import BY_COMPUTER
 
 from claude_vm.control.service import admission, api, keyfiles, store
 from claude_vm.control.service.keyfiles import ADDRESS, KEY, NAME, Key, Left
@@ -117,8 +118,8 @@ def _put(
     for name, kind, key, revoked in devices:
         fingerprint, node = (f"SHA256:{name}", None) if key is not None else (None, f"n{name}")
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
-            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by) "
+            f"VALUES (?, ?, ?, ?, ?, 0, ?, {BY_COMPUTER})",
             (name, kind, key, fingerprint, node, revoked),
         )
     for device in held:

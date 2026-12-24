@@ -20,10 +20,21 @@ paths:
   - "tests/unit/test_control_take.py"
   - "tests/unit/test_anchors.py"
   - "tests/unit/test_aw_controller_writes.py"
+  - "lib/claude_vm/vendors/**"
+  - "lib/claude_vm/{repo_sync,sessions}.py"
+  - "lib/claude_vm/editors/**"
+  - "lib/claude_vm/guest/helper/{git_sync_apply,claude_config_carry,claude_sessions_copy}.py"
+  - "lib/claude_vm/control/{bootstrap,client/transport}.py"
+  - "lib/claude_vm/control/{job/reach,client/code,client/jump,machines}.py"
+  - "lib/claude_vm/{guest/layer1,status/reach,control/updater/updater}.py"
+  - "lib/claude_vm/pve/{client,pin}.py"
+  - "tests/unit/test_aw_{transport,vendor_trust,pve_reads,aliases,code,carry,handoff}.py"
+  - "tests/unit/test_{aw_repo_sync,repo_sync,aw_fleet_overrides}.py"
 ---
 
 The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks, its record and its
-processes, the command line's checks and its printer, and the live view. `CLAUDE.md`'s groups hold here too.
+processes, the command line's checks and its printer, and the live view; the transport and `ssh`, the route and the
+managed SSH config, `aw code` and the repository sync. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
@@ -78,6 +89,60 @@ processes, the command line's checks and its printer, and the live view. `CLAUDE
       `STARTERS`), in the foreground, holding no lock; one meant to outlive its run is `outlive`'s, a detached run
       `start_detached`'s and a guard `start_guard`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is
       refused before a child starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
+- **Where the route goes through the Proxmox host, every connection to a VM goes through the host's sshd, and never
+  falls back to dialling the VM.** Read [§4.15](../../docs/architecture/lifecycle.md#415-through-the-proxmox-host-the-route)
+  first. A run settles its route once, in `engine/routes.py` alone, from `vm_ssh_route` in this computer's `client.yml`
+  for the host, never a fleet's or another host's (`test_aw_fleet_overrides.py`): each VM's own `ssh` is asked which
+  proxy it takes, any other refused before anything connects (`held`; `way`: the product's words), nothing a VM sends
+  decides it, the runner dials no target the route did not make, every harness pins `direct` (`test_aw_routes.py`). The
+  masters' directory is refused as `Unsafe` (a link, another account's, writable by its group or others); the hop's
+  `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no`, `ClearAllForwardings=yes` first (`test_aw_ssh_connections.py`).
+- **The managed SSH config gets a block only for a name and an address of one plain word, and never a looser check.**
+  Read [§4.8](../../docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file) first.
+  `lib/claude_vm/engine/aliases.py` writes nothing where a name or an address is not one plain word (a `ProxyCommand`
+  after an address passes `ssh -G` and runs here), an identity is not this product's, a name is one `ssh` would take
+  for another host or one the person's own config or another host's block has, or `claude_ssh_options` sets what the
+  block writes itself, host-key checking among it; `ForwardAgent` is `no` unless `claude_ssh_forward_agent`; each text
+  is checked by `ssh -G` before it is written (`tests/unit/test_aw_aliases.py`).
+- **`aw code` writes in one directory of its own on the VM, the sessions, the carry, the repository sync and one
+  fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security questions.** Read
+  [§4.9](../../docs/architecture/lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository) and
+  [In the editor](../../docs/architecture/security-model.md#in-the-editor) first. That directory (`<projects>/.agent-warehouse`)
+  is refused inside a checkout, through a link or outside the projects directory before anything is written; every
+  command `lib/claude_vm/engine/code.py` runs is one of its named reads and writes, and a new one fails by name; it reads
+  `task.allowAutomaticTasks`, never writes it, and sets no trust (`tests/unit/test_aw_code.py`). The sessions, the carry
+  and the sync are held by `tests/unit/test_aw_handoff.py`, `test_aw_carry.py` and `test_aw_repo_sync.py`.
+- **The repository sync carries the checkout `aw` was started in to its VM, and never overwrites what the VM made.**
+  Read [§7.18](../../docs/architecture/custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync)
+  first. The source is `cli/started.py`'s folder, only with `--project` or `aw code --session`: one repository by
+  origin, not by its name, nothing written here. Each ref is named in full and held (`_REF_NAME`, a full-hex commit) and
+  goes by `git send-pack`, never `git push`, to a VM folder of one plain absolute path, into
+  `refs/agent-warehouse/sent/`; there `git_sync_apply` alone writes, by fixed verbs (`test_repo_sync.py`): a branch
+  moves only where the VM added nothing, uncommitted changes go all or none, an ignored file only where the VM has none
+  or the sync's own, no tier 0, no link followed. Nothing it meets fails the run; it is said (`test_aw_repo_sync.py`).
+- **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and
+  takes a proxy only as an argument.** Read
+  [§16.7](../../docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads) first.
+    - `lib/claude_vm/vendors/transport.py` alone imports `http.client` or wraps a socket; it builds no context, and a
+      3xx is an answer. A `Secret` goes only in a header's or a form's value, revealed in `_plain` alone, no error says
+      a header's value or a peer's words, and a proxy the setting names carries no user or password.
+    - Only the modules `CONTEXTS` names make a TLS context or set its checks, from `certifi` and `tls_ca_file`, never
+      the system's store (`DEFAULT_STORE`). `tests/unit/test_aw_transport.py` and `test_aw_vendor_trust.py` hold it.
+- **One class sends the Proxmox token, on a connection whose certificate verified.** Read
+  [§16.5](../../docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+    - `lib/claude_vm/pve/client.py`'s `Proxmox` alone writes the `PVEAPIToken` header, its secret a `Secret` revealed
+      in the transport; no method returns it, and no error says it (Proxmox's words are `Secret.struck` first).
+    - It goes only on `lib/claude_vm/pve/pin.py`'s connection: the host's anchor where it keeps one, else the
+      computer's certificates; always checked, with no unchecked mode, and no context logs its keys (`SSLKEYLOGFILE`).
+      A certificate that is not the host's is `Unverified`, nothing sent. `tests/unit/test_aw_pve_reads.py` holds it.
+- **Every `ssh` the new engine starts carries `BatchMode=yes` and names the machine by its identity.** Read
+  [§16.6](../../docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh) first. `lib/claude_vm/ssh/runner.py`
+  builds every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which
+  give `StrictHostKeyChecking` only as `yes` and none of `REFUSED_OPTIONS` or `UNDOING_OPTIONS`. `accept-new` only for a
+  first use, into a scratch file, and for the Proxmox host, into the person's own `known_hosts`; a key is filed only by
+  `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing a
+  listed machine's alone, on a `y`. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a
+  command that changes something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
 
 ## Architecture, and why it looks like this
 

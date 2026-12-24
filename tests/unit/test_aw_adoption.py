@@ -1108,9 +1108,23 @@ READS = {
 # The one road from a marker's read to a write of fleet.json (§16.11, M-4's order): the hand-over writes the record's
 # list of machines still to hand over from its plan, takes a machine off it once this computer's compare-and-write
 # named the controller in its marker or the owner said no, names the controller by J18's copy last, or drops a list
-# left empty. Each call of the three that reaches such a write is pinned with what it hands (review 617's M3), so a
-# marker's value handed to one fails until the pin is changed.
+# left empty; control's last step (card L20f) drives it, writing the VMs' list and the record's controller itself.
+# Each call of the four that reaches such a write is pinned with what it hands (review 617's M3), so a marker's value
+# handed to one fails until the pin is changed.
 HANDING_OVER = {
+    "claude_vm.control.bootstrap.control": [
+        "adopted_over(ctx, place.home, controller, environ, opened, say=say, pool=pool)",
+        "asyncio.to_thread(_marked, place.home, controller, False, left, f'{key.type} {key.data}')",
+        "asyncio.to_thread(_marked, place.home, controller, True)",
+        "partial(_handed, folder, place.home, controller)",
+    ],
+    "claude_vm.control.bootstrap.adopted_over": [
+        "adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock)",
+    ],
+    "claude_vm.control.client.remote.client": [
+        "bootstrap.adopted_again(run, where, record, environ)",
+        "bootstrap.control(run, **values)",
+    ],
     "claude_vm.control.adopted._machine": [
         "asyncio.to_thread(bootstrap._off, home, controller.id, name)",
         "asyncio.to_thread(bootstrap._off, home, controller.id, name)",

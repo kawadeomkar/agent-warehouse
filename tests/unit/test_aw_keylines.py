@@ -428,6 +428,19 @@ def test_a_line_is_listed_by_its_fingerprint_and_its_product_form_never_its_text
     assert "me@laptop" not in said and not [seed for seed in (CTL, PERSON, OTHER) if _key(seed).split()[1] in said]
 
 
+def test_the_product_s_line_names_both_ids_and_the_same_key_bare_is_told_by_its_fingerprint_alone(tmp_path) -> None:
+    """Card L46n: product_line's line, which control's hand-over puts on the account and in Proxmox's sshkeys alike,
+    read by keylines_read with the fleet's and the controller's IDs; the same key's line with its comment lost, read
+    by the same fingerprint and no IDs."""
+    key = keys.parsed(_key(CTL))
+    assert key is not None and keylines.product_line(key, FLEET, CONTROLLER) == C
+    home, _ = _home(tmp_path, f"{C}\n{_key(CTL)}\n".encode())
+    found = reader.listed(WORD, str(home), ACCOUNT)["lines"]
+    assert isinstance(found, list)
+    named = [(each["fingerprint"], each["fleet"], each["controller"]) for each in found]
+    assert named == [(_fp(CTL), FLEET, CONTROLLER), (_fp(CTL), None, None)]
+
+
 def test_this_computer_s_key_is_kept_by_the_verb_whatever_it_is_asked_and_its_comment(tmp_path) -> None:
     home, path = _home(tmp_path, f"{_key(PERSON, PRODUCT)}\n{C}\n".encode())
     assert _removed(home, PERSON, keep=frozenset({_fp(PERSON)})) == {"file": WORD, "state": "unchanged"}

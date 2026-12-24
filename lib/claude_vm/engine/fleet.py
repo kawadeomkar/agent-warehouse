@@ -31,7 +31,8 @@ no name of a host of the fleet's, nor `localhost` (a VM's SSH alias would take t
 host); with the aliases on, no name ssh would take for another host (`checks.ssh_alias_refusal`, a dot allowed in a name
 given); and for a deploy that would create, no name whose alias records another host of the fleet. A deploy that would
 create is a changing run: create without change is refused. Then, with the token, it reads the pool once: for a
-changing run, the pool's mark is held to D2's rule (fleet/mark.py's `may_change`) before anything else is read. With
+changing run, the pool's mark is held to D2's rule (fleet/mark.py's `may_change`) before anything else is read, and a
+VM the record's retire has still to finish is refused to it (`retire_refusal`, card L25). With
 names, each is the one member of its name: a name two members carry is refused, a name no member carries is `Missing`
 (or, creating, a name to create), and one that is no target the run may change is `NotOwned`. With none, a deploy that
 would create asks for the default VM (`vm_default_name`) and every other run for every member, a member named after a
@@ -106,6 +107,7 @@ from . import fleet_keys, record
 from .record import Record
 
 if TYPE_CHECKING:
+    from ..fleet.record import FleetRecord
     from ..secret import Secret
 
 __all__ = [
@@ -143,6 +145,7 @@ __all__ = [
     "refusal",
     "replaced",
     "requested",
+    "retire_refusal",
 ]
 
 # §16.4
@@ -155,6 +158,11 @@ QEMU = "qemu"
 RUNNING = "running"
 # The lock a VM's configuration holds while its clone runs, before it joins its pool.
 CLONING = "clone"
+# §16.11
+RETIRE_LEFT = (
+    "error: {names}: this computer's retire of the control VM {controller} has still to take its key out there, so"
+    " nothing changes {them} but {retire} run again at this computer, which finishes it"
+)
 # Where the token reads every VM of the host, and what it needs there: init grants it beside the role on the pool.
 EVERY_VM = "/vms"
 AUDIT = "VM.Audit"
@@ -202,7 +210,8 @@ class Target:
     Beside them, what refusal() reads: whether it is a template; why its configuration or record could not be read (""
     where they were); the VMIDs of the other members that carry its UUID; the MAC of its own network card, which its
     address is read on; the address another member reported too; the digest of the configuration it was read from; and
-    its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none). It is for reading: a
+    its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none); a listed machine's
+    automation account, aw-auto where machines.yml opts it in, else "" (card L20d). It is for reading: a
     change is made on its Owned, which a changing read gives it (owned, None in any other read) and owned() makes
     (built() and aged() an image's), from the Member its read made (member, which no constructor takes and
     dataclasses.replace leaves None: see the module's docstring)."""
@@ -229,6 +238,7 @@ class Target:
     state_unread: str = ""
     owned: Owned | None = None
     port: int = 22
+    automation: str = ""
     member: ownership.Member | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
 
     @property
@@ -1045,6 +1055,7 @@ def _listed_target(machine: machines.Machine) -> Target:
         user=machine.user,
         address=machine.address,
         port=machine.port or 22,
+        automation=machines.AUTOMATION if machine.automation else "",
     )
 
 
@@ -1204,6 +1215,20 @@ def listed_refusal(
 # ------------------------------------------------------------------------------------------- the request ----
 
 
+def retire_refusal(held: FleetRecord, names: Sequence[str]) -> str | None:
+    """RETIRE_LEFT where a VM of names is on held's retire's list (card L25), naming each and control --retire; None
+    where none is."""
+    retire = held.retiring
+    if retire is None:
+        return None
+    on = {each.casefold() for each in retire.machines}
+    left = [name for name in names if name and name.casefold() in on]
+    if not left:
+        return None
+    values = {"names": ", ".join(left), "controller": retire.controller, "them": _them(left)}
+    return said(RETIRE_LEFT, {**values, "retire": Line("control", {"retire": True}, host_flag="")})
+
+
 def requested(
     host: Host,
     names: Sequence[str] = (),
@@ -1256,6 +1281,8 @@ def requested(
             targets, new = _by_name(host, everyone, vms, create)
         else:
             targets, lines, left = _every(host, everyone, change, unrecorded)
+        if change and (retire := retire_refusal(host.fleet, [target.name for target in targets])):
+            raise Refused(retire)
         if change:
             targets = [
                 _kept(

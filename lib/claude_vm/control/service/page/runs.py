@@ -85,6 +85,7 @@ KINDS: Final = {
     names.DESTROY: "Delete",
     names.START_SIGNIN: "Sign in to Claude",
     names.COMPLETE_SIGNIN: "Send Claude's code",
+    names.CANCEL_SIGNIN: "Cancel Claude's sign-in",
     names.READ_STATUS: "Read status",
 }
 TEXT_MOST: Final = 400

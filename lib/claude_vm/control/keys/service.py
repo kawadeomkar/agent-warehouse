@@ -238,6 +238,9 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.CANCEL_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.SCAN_MACHINE: Allowed(frozenset()),
+        names.PROVE_MACHINE: Allowed(frozenset(), agent=True, file=True),
         names.RENEW_GITHUB: Allowed(
             frozenset(
                 {store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED, store.HOP_KEY}
@@ -1078,15 +1081,20 @@ class Holder:
 
     async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file or root
-        asks (the hand-over's import, card L19c), and the agent given the key again for every host filed, this one now
-        or before: whether it was filed now."""
+        asks (the hand-over's import, card L19c), a listed machine's only by a grant that names it and a proof's grant
+        its own machine alone (card L20f), and the agent given the key again for every host filed, this one now or
+        before: whether it was filed now."""
         import asyncio
 
         from claude_vm.control.keys import relay
-        from claude_vm.ssh import hostkeys
+        from claude_vm.ssh import hostkeys, runner
 
         grant, host, key = None if peer.role is Role.ROOT else self._grant(peer), given["host"], given["key"]
         if grant is not None and not grant.allowed.file:
+            raise Refused("grant.refused")
+        if grant is not None and runner.LISTED_IDENTITY.fullmatch(host) and host not in {grant.target, *grant.hosts}:
+            raise Refused("arguments")
+        if grant is not None and grant.kind == names.PROVE_MACHINE and host != grant.target:
             raise Refused("grant.refused")
         if self.agent is None:
             raise Refused("agent.unloaded")
@@ -1160,13 +1168,15 @@ class Holder:
     async def _host_key(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The public key filed under given's host (relay.kept), where the grant's kind may sign through the relay and
         its target is that host, or one of the machines it was handed (Grant.hosts), or for the service, which asks it
-        only for a machine the asking editor device holds (control/service/road.py); host.unfiled where none is."""
+        only for a VM the asking editor device holds (control/service/road.py); host.unfiled where none is."""
         import asyncio
 
         from claude_vm.control.keys import relay
-        from claude_vm.ssh import hostkeys
+        from claude_vm.ssh import hostkeys, runner
 
         grant, host = None if peer.role is Role.SERVICE else self._grant(peer), given["host"]
+        if grant is None and not runner.is_vm(host):
+            raise Refused("arguments")
         if grant is not None and (not grant.allowed.agent or host not in {grant.target, *grant.hosts}):
             raise Refused("grant.refused")
         if self.agent is None:
@@ -1280,6 +1290,8 @@ def _fleet_s(entry: str) -> None:
 
 
 def _named(method: str, params: object) -> str | None:
+    from claude_vm.ssh import runner
+
     members = api._members(params)
     hosted = method in (HOST_FILE, HOST_UNFILE, HOST_KEY)
     name = (
@@ -1288,7 +1300,7 @@ def _named(method: str, params: object) -> str | None:
     if method in (STATUS_FACTS, STATUS_KEYED):
         return name if isinstance(name, str) and patterns.full("current_host", name) else None
     if hosted:
-        return name if isinstance(name, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(name) else None
+        return name if isinstance(name, str) and runner.is_identity(name) else None
     if not isinstance(name, str):
         return None
     if method == INPUT_TAKE:

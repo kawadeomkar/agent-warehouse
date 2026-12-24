@@ -19,8 +19,9 @@ from claude_vm.schema import patterns
 FILE = "machines.yml"
 WHAT = ("machine", "machines")
 REQUIRED = ("address", "user")
-OPTIONAL = ("port", "repos")
+OPTIONAL = ("port", "repos", "automation")
 KEY_FILE_WORDS = ("key", "identity")
+AUTOMATION = "aw-auto"
 
 IPV4 = re.compile(r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}\Z")
 
@@ -42,13 +43,15 @@ class Refused(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Machine:
-    """One machine as the owner listed it: port and repos None where the file gives none."""
+    """One machine as the owner listed it: port and repos None where the file gives none; automation, whether the
+    product works on it through its own account, aw-auto (card L20d), False where the file gives none."""
 
     name: str
     address: str
     user: str
     port: int | None = None
     repos: tuple[str, ...] | None = None
+    automation: bool = False
 
 
 def _address(value: object) -> str:
@@ -95,7 +98,13 @@ def _repos(value: object) -> tuple[str, ...]:
     return tuple(value)
 
 
-TAKES = "a machine takes address and user, and optionally port and repos"
+def _automation(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError("takes true or false: true works on the machine through an account of the product's, aw-auto")
+    return value
+
+
+TAKES = "a machine takes address and user, and optionally port, repos and automation"
 NAME_MOST = 63
 
 
@@ -178,6 +187,7 @@ def _machine(name: str, entry: object, lines: Mapping[tuple[str, ...], int], pat
         user=held("user", _user),
         port=held("port", _port) if "port" in entry else None,
         repos=held("repos", _repos) if "repos" in entry else None,
+        automation=held("automation", _automation) if "automation" in entry else False,
     )
 
 

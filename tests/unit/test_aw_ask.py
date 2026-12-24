@@ -133,6 +133,7 @@ QUESTIONS = {
     "opens-typed": [USE, USE, USE],
     "held-ctrl-c": [ADDRESS],
     "held-term": [ADDRESS],
+    "queued": [ADDRESS],
 }
 # Ways that say lines while their question is up: a report, standard error's lines, or all of them.
 HOLDING = ("report", "stderr", "held-ctrl-c", "held-term")
@@ -249,6 +250,8 @@ async def body(ctx):
                 (folder / "reported").write_text("")
 
             reporting = asyncio.ensure_future(report())
+        if way == "queued":
+            asyncio.get_running_loop().call_soon_threadsafe(ctx.emit, "report", "alpha", "alpha is up at 192.0.2.61")
         await asked(*question)
         if way in HOLDING:
             await reporting
@@ -472,6 +475,16 @@ def test_a_report_said_while_a_question_is_up_is_shown_after_it_and_not_on_its_l
     answered = re.search(rb"Proxmox host address: 192\.0\.2\.10\r\n", raw)
     assert answered is not None, ran.text
     assert raw.find(b"alpha is up at 192.0.2.61") > answered.end(), ran.text
+
+
+def test_a_report_queued_on_the_loop_just_before_a_question_is_said_before_it(home, tmp_path) -> None:
+    # Card L53 (review 659's P3): a report a thread put on the loop just before the question is said above it first.
+    ran = _at_a_terminal(home, tmp_path, "queued", [(b"Proxmox host address: ", [b"192.0.2.10\n"], False)])
+    _done(ran)
+    [(begun, _)] = ran.asked()
+    [report] = [event for event in ran.events if event["kind"] == "report"]
+    said, question = ran.raw.find(b"alpha is up at 192.0.2.61"), ran.raw.find(b"Proxmox host address: ")
+    assert report["at"] < begun and 0 <= said < question, ran.text
 
 
 def test_standard_errors_lines_while_a_question_is_up_are_shown_after_it_and_not_on_its_line(home, tmp_path) -> None:
@@ -1116,6 +1129,24 @@ def test_with_nobody_to_ask_a_question_takes_its_default_and_reads_nothing(stdin
     ]
 
 
+def test_with_nobody_to_ask_a_report_queued_just_before_a_question_comes_before_its_step(home, monkeypatch) -> None:
+    """Card L61 (review 672's L4): with nobody to ask, the loop's turn comes first too, so a report already put on it
+    is heard before the question's step."""
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+    heard: list[jobs.Event] = []
+    with _job() as made, open(os.devnull) as given:
+        monkeypatch.setattr(sys, "stdin", given)
+        made.listen(heard.append)
+        context = _Nobody(made)
+
+        async def asked() -> object:
+            asyncio.get_running_loop().call_soon_threadsafe(made.emit, "report", None, "alpha is up")
+            return await asking.ask(context, "Use Tailscale on the VMs?", "n", YES_NO)
+
+        assert asyncio.run(asked()) == "n"
+    assert [event.kind for event in heard] == ["report", "step"]
+
+
 def test_no_question_is_begun_once_the_run_is_stopping(home, monkeypatch) -> None:
     with _job() as made, open(os.devnull) as given:
         monkeypatch.setattr(sys, "stdin", given)
@@ -1231,6 +1262,28 @@ def test_what_a_question_shows_is_written_just_before_it_at_the_terminal_and_in_
     assert isinstance(answer, Secret) and answer.reveal() == "yes" and (piped.getvalue(), before) == ("", [])
     assert out.getvalue() == "SHOWN-ONCE-unit-only\nWritten down? \n"
     assert b"SHOWN-ONCE" not in kept and not [event for event in heard if "SHOWN-ONCE" in repr(event)]
+
+
+@pytest.mark.parametrize("before", [b"", b"y"], ids=["pasted", "a key left after a menu"])
+def test_a_hidden_answer_drops_a_paste_s_markers_and_a_key_typed_before_it(before, home, monkeypatch) -> None:
+    """Card L46u (X19): a hidden answer that a terminal in bracketed paste mode wraps in its markers is taken without
+    them; a key typed before the question, as one left after a menu, is flushed by the question's change of mode."""
+    master, slave = pty.openpty()
+    given = os.fdopen(slave, "r")
+    monkeypatch.setattr(sys, "stdin", given)
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(os, "tcgetpgrp", lambda fd: os.getpgrp())
+    try:
+        os.write(master, before)
+        if before:
+            assert os.read(master, 16) == before, "the key's echo, read so that no change waits on it"
+        with _job() as made:
+            context = _Typing(made, master, [b"\x1b[200~" + HIDDEN.encode() + b"\x1b[201~\n"])
+            key = asyncio.run(asking.ask(context, "Tailscale auth key:", Secret(""), hidden=True))
+        assert isinstance(key, Secret) and key.reveal() == HIDDEN
+    finally:
+        given.close()
+        os.close(master)
 
 
 def test_a_question_puts_the_terminal_back_through_a_signal_that_interrupts_the_change(home, monkeypatch) -> None:

@@ -70,10 +70,13 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
 .claude/rules/                    each area's rules beside CLAUDE.md, which Claude Code loads when a file their paths:
                                   globs name is read or edited; with settings.json the only files under .claude/ that
                                   git and the tracked-file guard admit
-  engine.md                       the deploy chain, a run, its locks and record, the command line's checks
-  proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, status, the client
-  guest.md                        what a machine installs, layer 2's steps, layer 1's play, child and roles
-  tests.md                        the fakes, the scenarios and xdist's groups
+  engine.md                       the deploy chain, a run, its locks and record, the command line's checks, the
+                                  transport, ssh, the routes, aw code and the repository sync
+  proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, init, status, the client
+  guest.md                        what a machine installs, layer 2's steps and sign-ins, layer 1's play, child and roles
+  control.md                      the controller's names, service, keys, jobs, grants and approvals
+  fleet.md                        the fleet's files: its hosts and its settings
+  tests.md                        what a test never touches, the fakes, the scenarios and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
@@ -301,6 +304,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
                                   verbs in helper/keylines.py and helper/keylines_read.py, its reading half;
+                                  account.py, the add-on's: an adopted machine's automation account aw-auto, made,
+                                  its keys made exact, its sessions ended and removed whole, by the helper's
+                                  verbs in helper/account.py (L20d);
                                   bundle.py, the helper of helper/ (below) as one script for a machine's standard
                                   input;
                                   ansible/filter_plugins/aw_filters.py, the system play's
@@ -310,9 +316,10 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
 lib/claude_vm/guest/helper/       the helper's files, programs for a machine that the engine never imports (§16.10):
                                   main.py, its dispatcher, and its verbs present.py, held.py (the probe as the
                                   reader's key runs it, its input held), clones.py, export.py,
-                                  signin.py, marker.py, keylines.py and runlock.py (the add-on's run lock);
+                                  signin.py, marker.py, keylines.py, runlock.py (the add-on's run lock) and
+                                  account.py (the add-on's automation account, as root);
                                   keylines_read.py, the key lines' reading
-                                  half, which the keylines verbs and status's probe carry; marker_read.py, the
+                                  half, which the keylines verbs, the account's and status's probe carry; marker_read.py, the
                                   marker's read, which the marker verbs and status's probe carry; walk.py, the
                                   walk from / to a folder of root's, which the marker's verbs and run-hold carry;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
@@ -361,8 +368,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   job: its work, row, lock, grant and documents (L14), and the operation status, which
                                   answers a client from them (L21b); images.py, the golden image built and collected by
                                   jobs of their own on the scheduler's rows; verbs.py, the base's deploy and destroy run
-                                  as jobs by the engine's own code (L21a, L21c); and drawn.py, a run's drawing carried
-                                  to the client as events; install.py, the whole install the controller's role applies,
+                                  as jobs by the engine's own code (L21a, L21c); opening.py, their host and the images'
+                                  opened from what the service hands a job and the key holder, never a vault (L46k);
+                                  and drawn.py, a run's drawing carried to the client as events; install.py, the whole install the controller's role applies,
                                   as data; keys/main.py, the key holder's process on its two sockets; service/kick.py,
                                   the kick unit's one call; client/, the command line as the controller's client (L21):
                                   remote.py, a verb asked and followed; transport.py, the one ssh connection a call;
@@ -407,6 +415,9 @@ molecule/
   keeper/                         the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
                                   that boots systemd: driver.py, the helper's signin verbs and keeper.py's writer run
                                   there through docker exec against the engine's stand-in claude
+  account/                        the add-on's automation account aw-auto as root in a container that boots systemd,
+                                  against a real sshd, sudo and userdel: driver.py, the helper's account verbs run
+                                  there through docker exec and the container's own ssh, X73's five items
   job/                            the add-on's job unit in a container that boots systemd: driver.py, the card's units,
                                   two jobs started by service.py through the service's starter, work.py, each job's
                                   work there, one of them trying the other's folder

@@ -350,7 +350,7 @@ def test_a_connection_that_ends_is_opened_again_and_followed_from_the_last_numbe
 def test_the_first_ctrl_c_cancels_the_job_and_keeps_following_and_the_second_stops_following() -> None:
     session = Fake([_event(1), _event(2), _ended("cancelled")], interrupts=(2,))
     ended, drawn, said, _ = _followed(session)
-    assert ended == follow.Followed("cancelled", 2) and drawn == ["step 1", "step 2"]
+    assert ended == follow.Followed("cancelled", 2, interrupted=True) and drawn == ["step 1", "step 2"]
     assert [method for method, _ in session.calls] == [follow.FOLLOW, follow.CANCEL]
     assert said == [follow.CANCELLING.format(job=JOB)]
     twice = Fake([_event(1), _event(2), _ended("cancelled")], interrupts=(2, 3))
@@ -370,7 +370,7 @@ def test_a_ctrl_c_while_the_follow_waits_for_its_answer_cancels_and_keeps_follow
     sent, and the job is followed to its end."""
     session = Fake([_event(1), _ended("cancelled")], answers={follow.FOLLOW: KeyboardInterrupt()})
     ended, drawn, said, _ = _followed(session)
-    assert ended == follow.Followed("cancelled", 1) and drawn == ["step 1"]
+    assert ended == follow.Followed("cancelled", 1, interrupted=True) and drawn == ["step 1"]
     assert [method for method, _ in session.calls] == [follow.FOLLOW, follow.CANCEL]
     assert said == [follow.CANCELLING.format(job=JOB)]
 
@@ -499,24 +499,24 @@ def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_
     assert (got, err) == (EXITS["refused"], f"error: the controller refused aw deploy: {busy.message}\n")
     assert busy.message.startswith("the controller is busy switching to another release")
     unknown = transport.Answered("method.unknown", "no such method", {})
-    got, _, err, _ = _asked(tmp_path, "login", {}, Fake([], answers={"login": unknown}))
-    assert err == f"error: the controller {CONTROLLER}, release 3.1.0, does not run aw login: nothing was run\n"
-    got, _, err, _ = _asked(tmp_path, "login", {}, transport.Lost("Connection refused"))
+    got, _, err, _ = _asked(tmp_path, "deploy", {}, Fake([], answers={"deploy": unknown}))
+    assert err == f"error: the controller {CONTROLLER}, release 3.1.0, does not run aw deploy: nothing was run\n"
+    got, _, err, _ = _asked(tmp_path, "deploy", {}, transport.Lost("Connection refused"))
     facts = {"controller": CONTROLLER, "address": ADDRESS, "why": "Connection refused"}
     assert (got, err) == (EXITS["refused"], transport.UNREACHABLE.format(**facts) + "\n")
-    assert _asked(tmp_path, "login", {}, transport.Skewed("skewed"))[:3] == (EXITS["refused"], "", "skewed\n")
-    answered = {"login": {"id": JOB, "state": "running"}}
+    assert _asked(tmp_path, "deploy", {}, transport.Skewed("skewed"))[:3] == (EXITS["refused"], "", "skewed\n")
+    answered = {"deploy": {"id": JOB, "state": "running"}}
     twice = Fake([_event(1)], answers=answered, interrupts=(2, 3))
-    got, _, err, _ = _asked(tmp_path, "login", {}, twice)
+    got, _, err, _ = _asked(tmp_path, "deploy", {}, twice)
     stopped = f"Stopped following job {JOB}: it goes on. Follow it again: aw logs {JOB} --follow"
     assert (got, err.splitlines()[-1], twice.ended) == (EXITS["cancelled"], stopped, True)
     reopened = [Fake([_event(1)], answers=answered), transport.Skewed("skewed")]
-    got, _, err, _ = _asked(tmp_path, "login", {}, reopened)
+    got, _, err, _ = _asked(tmp_path, "deploy", {}, reopened)
     again = f"Job {JOB} goes on on the controller. Follow it again: aw logs {JOB} --follow"
     assert (got, err.splitlines()) == (EXITS["refused"], ["skewed", again])
     odd = {"time": 0, "kind": "st\x1bep\n", "machine": "al\npha", "text": "x", "data": {"k\ney": "v"}}
     drawn = {"jsonrpc": "2.0", "method": follow.EVENT, "params": {"id": JOB, "seq": 1, "event": odd}}
-    got, out, _, _ = _asked(tmp_path, "login", {}, Fake([drawn, _ended("succeeded")], answers=answered))
+    got, out, _, _ = _asked(tmp_path, "deploy", {}, Fake([drawn, _ended("succeeded")], answers=answered))
     assert got == EXITS["done"] and len(out.splitlines()) == 1 and "\x1b" not in out
 
 
@@ -846,7 +846,7 @@ def test_through_ssh_a_secret_put_is_on_the_input_channel_s_standard_input_alone
 def test_a_control_directory_others_may_write_in_is_refused_and_nothing_is_run(
     tmp_path: Path, stand_in: tuple[Path, Path]
 ) -> None:
-    """CLAUDE.md's Unsafe rule, kept by the client's master (connections._owned): nothing is started."""
+    """engine.md's Unsafe rule, kept by the client's master (connections._owned): nothing is started."""
     bin_, control_dir = stand_in
     (bin_ / "mode").write_text("ok")
     control_dir.chmod(0o770)
