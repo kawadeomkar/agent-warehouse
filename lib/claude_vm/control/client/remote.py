@@ -12,7 +12,7 @@ import secrets
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Final, cast
 
@@ -210,9 +210,11 @@ def client(
             there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse, repair=offer)
             return _worse(status, there)
         return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, repair=offer)
-    status = asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+    owing = handing_adopted(record) and not agents_device(controller)
+    listed = record.handing_over.machines if owing and record.handing_over is not None else ()
+    status = asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, listed=listed)
     if verb.name == CONTROL and values.get(control.WORD) == control.REVIEWED and status == EXITS["done"]:
-        if handing_adopted(record) and not agents_device(controller):
+        if owing:
             from claude_vm.control import bootstrap
 
             return bootstrap.adopted_again(run, where, record, environ)
@@ -307,6 +309,7 @@ def asked(
     browse: control.Browse | None = None,
     repair: Repair | None = None,
     stopping: threading.Event | None = None,
+    listed: Sequence[str] = (),
 ) -> int:
     """verb asked of controller, each line said on out or err: the exit status the same run has at a computer. A
     request that waits for an approval says it, its page opened by browse, and is followed once approved, its wait
@@ -324,7 +327,9 @@ def asked(
 
         return status.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
     if verb.name == CONTROL:
-        return control.asked(controller, control_dir, plain, connect=connect, out=out, err=err, browse=browse)
+        return control.asked(
+            controller, control_dir, plain, connect=connect, out=out, err=err, browse=browse, listed=listed
+        )
     if verb.name == MCP:
         from claude_vm.control.client import agents
 

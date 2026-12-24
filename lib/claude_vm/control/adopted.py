@@ -89,8 +89,8 @@ FILE_SAID: Final = {
     "failed": "{file} was not written ({why})",
 }
 UNPROVED: Final = (
-    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; it stays on the"
-    " hand-over's list."
+    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; it is on the"
+    " hand-over's list until it is proved."
 )
 UNDONE: Final = "the key line this hand-over added was taken out again, the file as it was"
 EDITED: Final = "a line of the controller's key the owner edited was kept as it is"

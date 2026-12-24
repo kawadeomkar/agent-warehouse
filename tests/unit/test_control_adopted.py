@@ -601,31 +601,40 @@ def test_a_machine_the_list_holds_while_the_record_names_the_controller_comes_of
 ) -> None:
     """Card L99a: after a rebuild the record names the controller and lists each adopted machine, whose marker and key
     line name it already: one proved comes off the list, nothing rewritten; one whose proof fails and one the
-    controller cannot scan stay on it, the run naming them with control run again; a run again that reaches them
-    empties the list."""
+    controller cannot scan stay on it, and one handed already whose proof fails goes back on it (review 745's L1,
+    probe PB), the run naming them with control run again; a run again that reaches them empties the list."""
     names = ("proved", "shut", "unseen")
-    proved, shut, unseen = (_box(name, lines=[PERSON, OURS], data=_marked(name, CONTROLLER)) for name in names)
-    shut.shut, unseen.seen = "Permission denied (publickey).", False
-    boxes = _boxes(proved, shut, unseen)
+    proved, shut, unseen, back = (
+        _box(name, lines=[PERSON, OURS], data=_marked(name, CONTROLLER)) for name in (*names, "back")
+    )
+    shut.shut, unseen.seen, back.shut = "Permission denied (publickey).", False, "Permission denied (publickey)."
+    boxes = _boxes(proved, shut, unseen, back)
     _stand_in(monkeypatch, boxes)
     rebuilt = dataclasses.replace(
         records.first(FLEET), controller=CONTROLLER, handing_over=records.HandingOver(CONTROLLER, names)
     )
     home, overs = _home(tmp_path, rebuilt), _overs(tmp_path, boxes)
     plan, ended = _run(home, Ctl(boxes), overs)
-    assert _ways(plan) == {"proved": adopted.CHECK, "shut": adopted.CHECK, "unseen": adopted.UNREACHED}
-    assert ended.status == EXITS["failed"] and ended.said[-1] == adopted._still(("shut", "unseen")), ended.said
-    assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("shut", "unseen"))
-    assert "aw control run again" in ended.said[-1] and adopted.KEPT in ended.said[1]
+    checked = {"proved": adopted.CHECK, "shut": adopted.CHECK, "back": adopted.CHECK}
+    assert _ways(plan) == {**checked, "unseen": adopted.UNREACHED}
+    listed = _record(home).handing_over
+    assert ended.status == EXITS["failed"] and listed is not None, ended.said
+    assert set(listed.machines) == {"shut", "unseen", "back"}, listed
+    assert ended.said[-1] == adopted._still(listed.machines) and "aw control run again" in ended.said[-1], ended.said
+    told = [each for each in ended.said if each.startswith("back: the controller's login was not proved")]
+    assert len(told) == 1 and told[0].endswith("it is on the hand-over's list until it is proved."), ended.said
+    assert any(adopted.KEPT in each for each in ended.said), ended.said
     assert [(box.acts, box.writes, box.lines) for box in (proved, shut)] == [
         (["add", "prove"], 0, [PERSON, OURS]),
         (["add"], 0, [PERSON, OURS]),
     ]
-    shut.shut, unseen.seen = "", True
+    shut.shut, unseen.seen, back.shut = "", True, ""
     plan, ended = _run(home, Ctl(boxes), overs)
     assert ended.status == EXITS["done"], ended.said
     assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
-    assert [(box.writes, box.data) for box in boxes.values()] == [(0, _marked(name, CONTROLLER)) for name in names]
+    assert [(box.writes, box.data) for box in boxes.values()] == [
+        (0, _marked(name, CONTROLLER)) for name in (*names, "back")
+    ]
 
 
 def test_a_machine_checked_at_a_first_run_leaves_the_list_only_once_proved_and_the_hand_over_then_finishes(
@@ -646,7 +655,7 @@ def test_a_machine_checked_at_a_first_run_leaves_the_list_only_once_proved_and_t
     assert ended.status == EXITS["failed"] and _record(home).handing_over == records.HandingOver(
         CONTROLLER, ("held", "loose")
     ), ended.said
-    assert [each.endswith("it stays on the hand-over's list.") for each in ended.said[:2]] == [True, True]
+    assert [each.endswith("it is on the hand-over's list until it is proved.") for each in ended.said[:2]] == [True] * 2
     assert ended.said[-1] == adopted._still(("held", "loose")) and fresh.writes == 1
     held.shut = loose.shut = ""
     plan, ended = _run(home, Ctl(boxes), overs)
