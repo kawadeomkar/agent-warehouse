@@ -613,6 +613,10 @@ UNKEYED: Final = (
 # §16.11
 ASKS: Final = 3
 REASKED: Final = "{refused}: asked again, {left} more {times} at most."
+REKEYED: Final = (
+    "{refused}: a key typed there (an arrow, Esc, Tab or the like) is no character of it, and takes no try away: asked"
+    " again."
+)
 SHAPED: Final = "What was refused, never shown: {shape}."
 KEY_REFUSED: Final = "That is no Tailscale auth key (tskey-auth-...)"
 PASSPHRASE_REFUSED: Final = "That is no passphrase of one line of text, at most 1024 characters"
@@ -2449,23 +2453,41 @@ def shape(plain: str, kind: str) -> str:
 
 
 async def _hidden(ctx: Context, asked: str, kind: str, refused: str) -> str:
-    """A hidden answer of kind, asked ASKS times in all where the kind refuses it, each refusal's shape shown at the
-    terminal alone before the question again (SHAPED, ask's shown: in no event, record or log, review 664's M2): the
-    answer, "" where none was taken."""
+    """A hidden answer of kind, asked ASKS times in all where the kind refuses it, but a refusal of control characters
+    alone (_keys_alone), never counted (REKEYED), each refusal's shape shown at the terminal alone before the question
+    again (SHAPED, ask's shown: in no event, record or log, review 664's M2): the answer, "" where none was taken."""
     from ..fleet.secrets import KINDS
     from ..runs import ask
     from ..secret import Secret
 
-    question, shown = asked, None
-    for left in range(ASKS - 1, -1, -1):
+    question, shown, left = asked, None, ASKS - 1
+    while True:
         given = await ask.ask(ctx, question, Secret(""), hidden=True, shown=shown)
         plain = given if isinstance(given, str) else given.reveal()
         if not plain or KINDS[kind].allows(plain):
             return plain
-        times = "time" if left == 1 else "times"
-        question = f"{REASKED.format(refused=refused, left=left, times=times)} {asked}"
+        if _keys_alone(plain, kind):
+            question = f"{REKEYED.format(refused=refused)} {asked}"
+        elif left == 0:
+            return ""
+        else:
+            times = "time" if left == 1 else "times"
+            question = f"{REASKED.format(refused=refused, left=left, times=times)} {asked}"
+            left -= 1
         shown = Secret(SHAPED.format(shape=shape(plain, kind))) if ask.shows() else None
-    return ""
+
+
+def _keys_alone(plain: str, kind: str) -> bool:
+    """Whether every character of plain that kind's class refuses is a control character, a key's (an arrow's
+    sequence begins with Esc)."""
+    import re
+    import unicodedata
+
+    from ..fleet.secrets import KINDS
+
+    one = re.compile(re.findall(r"\[[^\]]*\]", KINDS[kind].pattern)[0])
+    refused = [char for char in plain if not one.fullmatch(char)]
+    return bool(refused) and all(unicodedata.category(char) == "Cc" for char in refused)
 
 
 async def _passphrase(

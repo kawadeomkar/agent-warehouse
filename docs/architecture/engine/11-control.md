@@ -1239,7 +1239,10 @@ asked in the same run `ASKS` times in all, each refusal's shape shown before it 
 but a passphrase's, the prefix an auth key begins with, and each character its kind refuses by place, kind and code
 point, never the text: X19 saw five pasted keys refused, unexplained), at the terminal alone, through `ask`'s `shown`,
 in no event, record or log, since a passphrase pasted at the key's prompt would be kept by its shape (review 664's M2);
-then it ends as before (`UNKEYED`, `UNTYPED`). `runs/ask.py` takes a
+then it ends as before (`UNKEYED`, `UNTYPED`). An answer whose every refused character is a control character (an
+arrow key's Esc sequence, a Tab: `_keys_alone`) takes none of those tries: it is said (`REKEYED`) and asked again
+however often, since keys typed out of habit at a hidden prompt ended L43's sitting's run (card L43's third round);
+Enter alone still ends the asking. `runs/ask.py` takes a
 hidden answer without a bracketed paste's markers (`tui/choose.py`'s `PASTED`), which a terminal left in that mode adds around a paste;
 a key typed before the question, as after a menu, is flushed by the question's change of mode. The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
@@ -2019,7 +2022,10 @@ service's, no host's folder and no hop's key. At this computer, the adopted mach
 opens it by the current host's.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
 handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
-(`verbs.placed`, review 685's L3): the job reaches the VM through `Reach.machine` as its automation account,
+(`verbs.placed`, review 685's L3); a take the controller refuses for no status read having landed with the VM's
+address (`signins.UNPLACED`: its first read, made due by the import, may land after the takes are asked) is asked
+again, said once, for `taken.PLACED_MOST` at most (`taken._placed`, card L43's third round). The job reaches the VM
+through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
 fleet key is its only entry; vm_user's account is never so changed. Nothing is taken where sshd did not say which

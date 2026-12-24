@@ -737,6 +737,49 @@ class _Session:
         pass
 
 
+def test_a_hand_over_whose_first_status_read_lands_after_its_takes_are_asked_still_takes_every_vm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L43's third round (the sitting's step 6, L19c): the controller refuses a take while no status read that
+    landed gave the VM an address (signins.UNPLACED), as its first read, started at the import, may land after the
+    hand-over's last step asks the takes; the take waits for it (said once, PLACED_MOST at most) and every VM is taken.
+    Past PLACED_MOST the refusal is the VM's line, as before, and any other refusal is never waited on."""
+    from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.service.signins import UNPLACED
+
+    starts: list[object] = []
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return {"taken": True}
+
+    def start(*given: object) -> object:
+        answer = starts.pop(0) if starts else ("j", Session(), None)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def followed(job: str, draw: Any, *given: object, **named: object) -> object:
+        return SimpleNamespace(stopped=False, state="succeeded")
+
+    unplaced = transport.Answered(UNPLACED, "no status read that landed gave this machine an address", {})
+    monkeypatch.setattr(remote, "_start", start)
+    monkeypatch.setattr(follow, "follow", followed)
+    monkeypatch.setattr(taken, "PLACED_EVERY", 0.0)
+    monkeypatch.setattr(taken, "KEPT_EVERY", 0.0)
+    where, controller = _computer(tmp_path / "late")
+    starts[:] = [unplaced, unplaced, unplaced]
+    err = io.StringIO()
+    every, lines = taken.take(controller, tmp_path, where, {}, err=err, connect=lambda *given: Session())
+    assert every and lines[:2] == [taken.TOOK.format(machine=f"alpha ({VM})"), taken.TOOK.format(machine=OTHER_VM)]
+    assert err.getvalue().count(taken.PLACED_WAIT.format(most=round(taken.PLACED_MOST))) == 1, err.getvalue()
+    for refused, most in ((transport.Answered("job.unknown", "no such job", {}), taken.PLACED_MOST), (unplaced, 0.0)):
+        monkeypatch.setattr(taken, "PLACED_MOST", most)
+        starts[:] = [refused]
+        ended = taken._one(controller, tmp_path, VM, lambda *given: Session(), io.StringIO())
+        assert ended == f"the controller refused {names.TAKE_MACHINE}: {refused.message}" and not starts
+
+
 def test_a_take_refused_skewed_or_gone_is_said_as_a_line_never_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
     """Review 645's M4: a release skew at the start, and a refusal at the start or in the follow, end the VM's take
     with a line; the controller's take.GONE settles it as gone (M5); a job that said take.UNACCOUNTED, unaccounted."""

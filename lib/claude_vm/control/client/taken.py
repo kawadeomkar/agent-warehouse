@@ -76,6 +76,12 @@ UNKEPT: Final = (
     " take"
 )
 KEPT_TRIES: Final = 20
+PLACED_MOST: Final = 300.0
+PLACED_EVERY: Final = 5.0
+PLACED_WAIT: Final = (
+    "The controller's status reads have given it no address yet: its first read is under way, so the take waits for"
+    " one to land, {most} s at most."
+)
 KEPT_EVERY: Final = 0.25
 
 
@@ -201,7 +207,7 @@ def _one(
     events: list[Mapping[str, object]] = []
     params = {"machine": machine, remote.REQUEST_ID: secrets.token_hex(16)}
     try:
-        job, session, cancel = remote._start(names.TAKE_MACHINE, params, reopen(), reopen)
+        job, session, cancel = _placed(params, reopen, err)
         ended = follow.follow(job, events.append, reopen, session, cancel=cancel, say=partial(print, file=err))
     except transport.Answered as answered:
         refused = f"the controller refused {names.TAKE_MACHINE}: {answered.message}"
@@ -223,6 +229,30 @@ def _one(
         return ended.skewed or ended.lost
     ends = [str(each.get("text")) for each in events if each.get("kind") == "end" and not each.get("machine")]
     return (ends[-1] if ends else "").removeprefix("Refused: ") or UNSAID.format(state=ended.state)
+
+
+def _placed(
+    params: Mapping[str, str], reopen: Callable[[], transport.Session], err: IO[str]
+) -> tuple[str, transport.Session, Any]:
+    """The take's job started, asked again PLACED_EVERY seconds apart for PLACED_MOST at most, said once, while the
+    controller refuses it for no status read having landed with the machine's address (signins.UNPLACED): the first
+    read of a hand-over's last step may land after its takes are asked (L43's sitting, card L19c)."""
+    import time
+
+    from claude_vm.control.client import remote
+    from claude_vm.control.service.signins import UNPLACED
+
+    end, said = time.monotonic() + PLACED_MOST, False
+    while True:
+        try:
+            return remote._start(names.TAKE_MACHINE, params, reopen(), reopen)
+        except transport.Answered as answered:
+            if answered.code != UNPLACED or time.monotonic() >= end:
+                raise
+            if not said:
+                print(PLACED_WAIT.format(most=round(PLACED_MOST)), file=err, flush=True)
+                said = True
+        time.sleep(PLACED_EVERY)
 
 
 def _kept_there(reopen: Callable[[], transport.Session], machine: str) -> str | Settled:

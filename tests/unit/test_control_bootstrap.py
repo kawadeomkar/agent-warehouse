@@ -3788,6 +3788,40 @@ def test_a_refused_secret_s_shape_says_its_length_prefix_and_refused_characters_
     assert not [plain for plain, kind, _ in rows if len(plain) > 3 and plain.strip() in control.shape(plain, kind)]
 
 
+def test_a_hidden_answer_holding_keys_alone_is_said_and_asked_again_taking_no_try_away(monkeypatch) -> None:
+    """Card L43's third round (the sitting's step 6, L46u's _hidden): arrow keys typed at the store's passphrase (Esc
+    sequences, Tab) are said and asked again however often, never one of the ASKS tries, so they end no run; a refusal
+    of any other shape still takes one, and ASKS of those end the asking with nothing taken (in this process)."""
+    from claude_vm.runs import ask
+
+    asked: list[str] = []
+
+    def typing(*answers: str):
+        async def stood(ctx, question, default, *given, **more):
+            asked.append(question)
+            return Secret(answers[len(asked) - 1]) if len(asked) <= len(answers) else default
+
+        return stood
+
+    monkeypatch.setattr(ask, "shows", lambda: False)
+    keyed = ("\x1b[A", "pass\x1b[Dword", "pass\tword\x1b[B", "\x1b[A\x1b[A")
+    for answers, wanted, count in (
+        ((*keyed, "a good passphrase"), "a good passphrase", 5),
+        (("x" * 1025, "\x1b[A", "y" * 1025, "z" * 1025, "never asked"), "", 4),
+        (("pass\u2028word\x1b[A", "x" * 1025, "x" * 1025), "", 3),
+    ):
+        del asked[:]
+        monkeypatch.setattr(ask, "ask", typing(*answers))
+        found = asyncio.run(control._hidden(None, control.PASSPHRASE, "password", control.PASSPHRASE_REFUSED))
+        assert (found, len(asked)) == (wanted, count), asked
+    rekeyed = f"{control.REKEYED.format(refused=control.PASSPHRASE_REFUSED)} {control.PASSPHRASE}"
+    assert asked[0] == control.PASSPHRASE and rekeyed not in asked
+    del asked[:]
+    monkeypatch.setattr(ask, "ask", typing(*keyed, ""))
+    asyncio.run(control._hidden(None, control.PASSPHRASE, "password", control.PASSPHRASE_REFUSED))
+    assert asked[1:] == [rekeyed] * len(keyed), asked
+
+
 class _Typed:
     """A hidden answer typed again each time it is asked: each of answers in turn, the last kept."""
 
