@@ -1040,7 +1040,10 @@ the node held to be no live device's (`join.node`; a device's own node asking is
 device's, which the open ends, below), the key to the key files' form and no device's (`join.key`); the device is written with its node (a phone a computer with no SSH key, as
 L35's first passkey is, a computer with its key), the link deleted, spent at its first use, and a first-passkey link
 of L35's bound to the new device is minted with the same comparison code, so the new device's browser goes on to
-`/enrol` and enrols its own passkey there. A computer's open answers the controller's host key too (`join.host_key`
+`/enrol` and enrols its own passkey there. A token no live row holds, an enrolment's (`enrol.unknown`) or a join's (`join.unknown`), is
+answered with what to do (L35, L35c, found live): one load of the page spends its link, so it is never reloaded, and a
+fresh one is `aw control --add-device passkey` at the computer the passkey is for, a phone's or a computer's
+`--add-device phone` or `computer` at a computer already enrolled. A computer's open answers the controller's host key too (`join.host_key`
 where it cannot be read, nothing spent), has L8's writer rewrite both key files and pushes the devices, as
 `device.enrol` does. On the new computer, with the fleet's folder copied to it, `aw control --join` reads the link at
 the terminal, makes the key, posts it over HTTPS to the link's host (the page's origin, verified by the vendors'

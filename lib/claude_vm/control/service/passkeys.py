@@ -24,6 +24,8 @@ from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.keyfiles import DEVICE
 from claude_vm.control.service.page import session
 from claude_vm.control.service.page.guard import STABLE_ID
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 
 if TYPE_CHECKING:
     from claude_vm.control.service.store import Store
@@ -56,7 +58,15 @@ REFUSALS: Final = MappingProxyType(
     {
         BEGUN: api.Error(api.LIVE, "no ceremony of that ID begun from this device: never begun, used or expired"),
         NONE: api.Error(api.LIVE, "this device holds no passkey: add one from a signed-in device"),
-        UNKNOWN: api.Error(api.LIVE, "no one-time link of that token: never made, used, ended or expired"),
+        UNKNOWN: api.Error(
+            api.LIVE,
+            printer.said(
+                "no one-time link of that token: never made, used, ended or expired. One load of the page spends its"
+                " link, so it is never reloaded: for a fresh one, run {passkey} at the computer the passkey is for, or"
+                " for a phone, {phone} at a computer already enrolled",
+                {kind: Line("control", {"add_device": kind}, host_flag="") for kind in ("passkey", "phone")},
+            ),
+        ),
         NODE: api.Error(api.LIVE, "the one-time link was made for another device: open it on that one"),
         "enrol.refused": api.Error(api.LIVE, "the passkey was not registered: open the link again"),
     }

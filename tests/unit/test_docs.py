@@ -518,6 +518,22 @@ def test_every_guide_in_the_nav_has_a_row_in_the_wiki_s_map():
     assert [entry for entry in guides if f"]({entry})" not in readme] == []
 
 
+def test_the_control_vm_guide_says_how_a_phone_puts_the_page_on_its_home_screen():
+    """Card L35 (L43's fourth round, finding 14): notifications are offered only in the Home Screen app, so the
+    guide's Devices section says how a phone gets there: Safari, the passkey, Share, then Add to Home Screen, a sign-in
+    once from the icon; and that a one-time link is never reloaded."""
+    text = " ".join((DOCS / "guides" / "control-vm.md").read_text().split())
+    devices = text[text.index("## Devices, and revoking one") :]
+    wanted = (
+        "open the phone's link in Safari and make the passkey there; then, in Safari, Share, then Add to Home Screen.",
+        "Open the page from that icon and sign in once with the passkey,",
+        "Notifications are offered only there",
+        "go to Set up, then Notifications (`/setup#notifications`",
+        "so it is never reloaded",
+    )
+    assert [each for each in wanted if each not in devices] == []
+
+
 def test_the_agents_guide_shows_the_permission_rules_aw_mcp_prints():
     """agents.md's block is what aw mcp prints (engine/mcp.py's _rules), less its two spaces of indent: a rule added to
     or taken from either side is a page that tells a person other rules than the ones they are given."""
