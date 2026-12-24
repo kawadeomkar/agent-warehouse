@@ -157,10 +157,17 @@ UNREACHED_ALONE: Final = (
 )
 REPROVED: Final = (
     "  The rebuilt controller holds no host key of these machines, which no export carries, so at the last step each"
-    " is put on the hand-over's list, its key line and marker standing as they are: once you end the devices' review"
-    " (control reviewed), control proves each again from this computer, the controller scanning its host key at the"
-    " address it will use and proving a login with the fleet key; one not reached stays on the list, and control run"
-    " again goes on from it. Until each is proved again, the controller does not reach it."
+    " is put on the hand-over's list, its key line and marker standing as they are: control reviewed, which ends the"
+    " devices' review, then goes on to prove each again from this computer, the controller scanning its host key at"
+    " the address it will use and proving a login with the fleet key; one not reached stays on the list, and control"
+    " run again goes on from it. Until each is proved again, the controller does not reach it."
+)
+REPROVED_ONE: Final = (
+    "  The rebuilt controller holds no host key of this machine, which no export carries, so at the last step it is"
+    " put on the hand-over's list, its key line and marker standing as they are: control reviewed, which ends the"
+    " devices' review, then goes on to prove it again from this computer, the controller scanning its host key at the"
+    " address it will use and proving a login with the fleet key; if it is not reached, it stays on the list, and"
+    " control run again goes on from it. Until it is proved again, the controller does not reach it."
 )
 LOOPBACK: Final = ("localhost", "localhost.localdomain")
 
@@ -180,7 +187,8 @@ def said_plainly(adopted: Sequence[str] = (), rebuilding: bool = False, hosted: 
     one machine as one, a rebuild's proved again (REPROVED, card L99a); with no Proxmox host (hosted false), no pool's
     mark, Proxmox or rebuild named (card L86)."""
     weaker = (WEAKER if len(adopted) > 1 else WEAKER_ONE).format(names=", ".join(adopted))
-    way = REPROVED if rebuilding else UNREACHED if hosted else UNREACHED_ALONE
+    reproved = REPROVED if len(adopted) > 1 else REPROVED_ONE
+    way = reproved if rebuilding else UNREACHED if hosted else UNREACHED_ALONE
     told = (weaker, way) if adopted else ()
     return [*(() if rebuilding else (SECOND if hosted else SECOND_ALONE,)), PERSON, *told]
 

@@ -420,14 +420,14 @@ PARTS: Parts = _made
 def planned(home: Home) -> retire.Plan:
     """The take-over's plan from home's record: FRESH where it names a control VM, LISTED or CLOSING where a take-over
     is past its record (kept as TAKING in retire.json), with the VMs still on its list. retire.Refused (exit 1) where
-    there is no record, a hand-over or an earlier retire's list is under way, no key line is kept for the controller,
-    or there is nothing to take over."""
+    there is no record, a hand-over to a controller it does not name (card L99a) or an earlier retire's list is under
+    way, no key line is kept for the controller, or there is nothing to take over."""
     found = records.read(home)
     file = records.path(home)
     refused = EXITS["refused"]
     if found is None:
         raise retire.Refused(UNRECORDED.format(file=file), refused)
-    if found.handing_over is not None:
+    if found.handing_over is not None and found.handing_over.controller != found.controller:
         raise retire.Refused(HANDING.format(file=file, controller=found.handing_over.controller), refused)
     keyed = {each.controller: each.key for each in found.controllers}
     if found.controller != records.NONE:

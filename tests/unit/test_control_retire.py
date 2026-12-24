@@ -200,7 +200,8 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
     with pytest.raises(retire.Refused) as refused:
         retire.planned(_home(tmp_path / "none"), listed)
     assert refused.value.status == EXITS["refused"] and "no fleet's record here" in refused.value.sentence
-    handing = dataclasses.replace(_controlled(), handing_over=records.HandingOver(CONTROLLER, ("pi",)))
+    over = records.HandingOver(CONTROLLER, ("pi",))
+    handing = dataclasses.replace(_controlled(), controller=records.NONE, handing_over=over)
     keyless = records.FleetRecord(records.CONTROLLED, FLEET, records.KNOWN, CONTROLLER)
     for held, said in (
         (handing, "control run again finishes the hand-over first"),
@@ -215,6 +216,8 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
     assert retire.planned(_home(tmp_path / "fresh", _controlled()), listed) == retire.Plan(
         FLEET, CONTROLLER, FLEET_KEY, ("alpha", "beta"), retire.FRESH
     )
+    owed = _home(tmp_path / "owed", dataclasses.replace(_controlled(), handing_over=over))
+    assert retire.planned(owed, listed).stage == retire.FRESH, "card L99a: machines owed to it shut no retire"
     assert retire.planned(_home(tmp_path / "listed", _retiring("beta")), listed).stage == retire.LISTED
     closing = _home(tmp_path / "closing", _retiring())
     _client(closing)

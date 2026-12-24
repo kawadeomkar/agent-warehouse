@@ -200,6 +200,11 @@ def listed(where: paths.Home) -> bytes | None:
     return _file(paths.fleet_dir(where) / machines.FILE)
 
 
+def folder_machines(folder: Mapping[str, bytes]) -> bytes | None:
+    """The machines.yml a fleet's folder (folder's) holds, as it lies; None where it holds none (card L99a)."""
+    return folder.get(machines.FILE)
+
+
 def folder_listed(folder: Mapping[str, bytes]) -> str:
     """The SHA-256 of the machines.yml a fleet's folder (folder's) holds, in hex; "" where it holds none."""
     found = folder.get(machines.FILE)

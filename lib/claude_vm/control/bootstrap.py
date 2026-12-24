@@ -282,12 +282,28 @@ HANDED_WHOLE: Final = "No machine is left on the hand-over's list: the VMs' take
 LISTED_WHOLE: Final = "No machine is left on the hand-over's list."
 REPROVING: Final = (
     "The adopted machines {names} are on this computer's record's hand-over list, as the rebuilt controller holds none"
-    " of their host keys: once the review is ended with {reviewed}, {control} proves each again from here."
+    " of their host keys: {reviewed} ends the review and goes on to prove each again from here; one not reached stays"
+    " on the list, and {control} run again goes on from it."
 )
 REPROVING_ONE: Final = (
     "The adopted machine {names} is on this computer's record's hand-over list, as the rebuilt controller holds none"
-    " of its host keys: once the review is ended with {reviewed}, {control} proves it again from here."
+    " of its host keys: {reviewed} ends the review and goes on to prove it again from here; if it is not reached, it"
+    " stays on the list, and {control} run again goes on from it."
 )
+THEIRS: Final = (
+    "The adopted machines {names} are on the export's machines.yml but not on this computer's (another computer of the"
+    " fleet adopted them), so nothing proves them again and the rebuilt controller does not reach them: before you end"
+    " the review, add each one's entry from the export's machines.yml to this computer's, and {reviewed} goes on to"
+    " prove it with the others; else that run sends this computer's machines.yml, which takes them off the"
+    " controller's copy."
+)
+THEIRS_ONE: Final = (
+    "The adopted machine {names} is on the export's machines.yml but not on this computer's (another computer of the"
+    " fleet adopted it), so nothing proves it again and the rebuilt controller does not reach it: before you end the"
+    " review, add its entry from the export's machines.yml to this computer's, and {reviewed} goes on to prove it with"
+    " the others; else that run sends this computer's machines.yml, which takes it off the controller's copy."
+)
+REVIEWED_PROVES: Final = "That run then goes on to prove the adopted machines {names} again from here."
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
 RULE_GONE: Final = (
     "The control VM's sudo refuses the bootstrap account, whose rule the hand-over removed in an earlier run: the"
@@ -1080,13 +1096,43 @@ def _owed(where: Any) -> tuple[str, ...]:
         raise Refused(MARK_LOST.format(why=one_line(str(refusal), 300).removeprefix("error: "))) from None
 
 
-def _reproving(owed: Sequence[str]) -> str:
-    """What a rebuild's last step says of the adopted machines owed (REPROVING, one as one), "" where it owes none."""
-    if not owed:
-        return ""
+def _reproving(owed: Sequence[str], theirs: Sequence[str]) -> str:
+    """What a rebuild's last step says of the adopted machines owed (REPROVING) and of those only the export lists
+    (theirs: THEIRS, card L99a), one as one; "" where there are none."""
     reviewed, again = Line("control", {"word": "reviewed"}, host_flag=""), Line("control", {}, host_flag="")
-    filled = {"names": ", ".join(owed), "reviewed": reviewed, "control": again}
-    return printer.said(REPROVING if len(owed) > 1 else REPROVING_ONE, filled)
+    said = []
+    for many, one, given in ((REPROVING, REPROVING_ONE, owed), (THEIRS, THEIRS_ONE, theirs)):
+        if given:
+            filled = {"names": ", ".join(given), "reviewed": reviewed, "control": again}
+            said.append(printer.said(many if len(given) > 1 else one, filled))
+    return " ".join(said)
+
+
+def _reviewed_next(filled: Mapping[str, object], owed: Sequence[str], theirs: Sequence[str]) -> str:
+    """A rebuild's next step of its review (rebuilt.REVIEWED), with the adopted machines the review's end goes on to
+    prove (REVIEWED_PROVES) and those only the export lists (THEIRS), card L99a."""
+    from . import rebuilt
+
+    proves = printer.said(REVIEWED_PROVES, {"names": ", ".join(owed)}) if owed else ""
+    told = (printer.said(rebuilt.REVIEWED, filled), proves, _reproving((), theirs))
+    return " ".join(part for part in told if part)
+
+
+def _theirs(where: Any, folder: Mapping[str, bytes], ours: Sequence[str]) -> tuple[str, ...]:
+    """The machines the machines.yml an export's folder carries lists that ours (this computer's) does not, compared as
+    the record compares names (casefold): none where it carries none or it is not read (card L99a)."""
+    from ..fleet import export
+    from ..fleet import machines as listed_machines
+
+    data = export.folder_machines(folder)
+    if data is None:
+        return ()
+    try:
+        listed = listed_machines.named(where, data.decode())
+    except (listed_machines.Refused, UnicodeDecodeError):
+        return ()
+    held = {each.casefold() for each in ours}
+    return tuple(name for name in listed if name.casefold() not in held)
 
 
 def _handed(folder: Path, where: Any, controller: str, name: str, identity: str) -> None:
@@ -1127,7 +1173,7 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     from . import layer
     from .client import transport
     from .client.control import APPROVAL, REQUIRED
-    from .service import controls
+    from .service import api, controls
 
     folder = state.folder(home)
     taken = _taken(folder)
@@ -1162,7 +1208,8 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
                 "approval": approval,
                 "link": answered.facts.get("link") or "the controller's page",
             }
-            why = LISTED_HELD.format(**named) if held else ""
+            reviewing = transport.told(answered) if answered.code == api.REVIEW else ""
+            why = LISTED_HELD.format(**named) if held else reviewing
             why = why or ": ".join([answered.code, answered.message, *map(str, answered.facts.values())])
             _asked(folder, asking if held else {**asking, "request": ""})
         except transport.Lost as lost:
@@ -2701,7 +2748,8 @@ async def adopted_over(
             reader = probe_line(await asyncio.to_thread(recorded, folder))
             ended = await adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock, reader=reader)
     except (
-        adopted.Refused, handing.Unreached, state.Unenrolled, vaultkey.Refused, paths.Refused, records.Refused
+        adopted.Refused, handing.Unreached, handing.Reviewing, state.Unenrolled, vaultkey.Refused, paths.Refused,
+        records.Refused,
     ) as error:  # fmt: skip
         if not pooled:
             await named()
@@ -3198,6 +3246,8 @@ def _half(half: Half) -> Halves:
         failing = (EXITS["failed"], EXITS["machine_refused"])
         return next((each for each in failing if each in adopted_ends), EXITS["done"])
 
+    reproved: list[Sequence[str]] = [(), ()]
+
     async def last(at: str, full: str, controller: str, before: bool) -> str:
         kept_hosts = _hosts_kept(await asyncio.to_thread(recorded, folder))
         changed = _hosts_changed(kept_hosts, _hosts_of(at_fleet.every))
@@ -3250,7 +3300,8 @@ def _half(half: Half) -> Halves:
         else:
             owed = await asyncio.to_thread(_owed, home)
             await asyncio.to_thread(_marked, home, controller, True, owed)
-            adopted_said = _reproving(owed)
+            reproved[:] = [owed, _theirs(home, restoring.folder, owed)]
+            adopted_said = _reproving(*reproved)
         await asyncio.to_thread(forget_key, folder)
         taken_said = "" if restoring is not None else await took(controller)
         forgotten = FORGOTTEN if half.noun == VM_NOUN else FORGOTTEN_ON
@@ -3372,7 +3423,7 @@ def _half(half: Half) -> Halves:
                 filled |= {"repinned": rebuilt.repinned_said(repinned, folder)}
                 filled |= {"reviewed": Line("control", {"word": "reviewed"}, host_flag="")}
                 said.append(printer.said(rebuilt.REBUILT, {**filled, "recorded": recorded_said(controller)}))
-                todos = {"vm": printer.said(rebuilt.REVIEWED, filled), "github": rebuilt.SIGNED_OUT}
+                todos = {"vm": _reviewed_next(filled, *reproved), "github": rebuilt.SIGNED_OUT}
                 for matter, todo in todos.items():
                     loop.call_soon_threadsafe(partial(ctx.emit, "next", None, todo, matter=matter))
                 return EXITS["done"]
@@ -3497,7 +3548,7 @@ def control(run: Any, **values: object) -> int:
     since = _hosts_changed(rebuild_of.old.hosts, _hosts_of(every)) if rebuild_of and rebuild_of.old.hosts else {}
     if moved_since := [name for name, how in since.items() if how == HOST_MOVED]:
         return _refused(REBUILD_MOVED.format(hosts=", ".join(moved_since)))
-    if not ask.shows() and handing is None:
+    if not ask.shows() and (handing is None or rebuilding):
         return _refused(NO_SCREEN)
     said: list[str] = []
     program = str(place.values["ssh_executable"].value or SSH)
@@ -3590,7 +3641,7 @@ def control(run: Any, **values: object) -> int:
         others = tuple(each for each in others if each.host not in left_out)
         every = (place, *others)
         at_fleet.every = every
-        if handing is not None:
+        if handing is not None and rebuild_of is None:
             return await rehanded(handing.controller)
         if again_run and (await asyncio.to_thread(recorded, folder) or {}).get("handing") is True:
             finished = await rehanded(fleet_record.controller)
