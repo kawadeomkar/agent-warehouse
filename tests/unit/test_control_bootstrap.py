@@ -1911,6 +1911,13 @@ def test_a_joined_computer_sends_machines_yml_only_where_it_changed_since_the_co
     listing.write_text(file + "box:\n  address: 192.0.2.70\n  user: me\n")
     with pytest.raises(control.Refused, match="did not answer"):
         control._relisted(home, named, environ, connect=lambda *_: Lost())
+
+    class Reviewing(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            raise transport.Answered("devices.review", "a device is answered only for that review", {})
+
+    with pytest.raises(control.Refused, match="only for that review; that computer ends it with aw control reviewed$"):
+        control._relisted(home, named, environ, connect=lambda *_: Reviewing())
     assert json.loads((folder / control.LISTING).read_text())[control.LISTING_TAKEN] == digest
     assert control._relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
     assert sent == [file, listing.read_text()]
@@ -4381,11 +4388,13 @@ REBUILT_AT = {"address": "192.0.2.66/24", "gateway": "192.0.2.1"}
 OLDER_LIST = b"older:\n  address: 192.0.2.77\n  user: pi\n"
 
 
-def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard, two=None) -> tuple[Path, Path, object]:
+def _lost(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, two=None, listing: bytes = OLDER_LIST
+) -> tuple[Path, Path, object]:
     """A controller handed over at tmp_path/first (over host and two, where given), its control VM then stopped, its
     computer's folder, fleet and vault key copied into tmp_path/again, and an export of a controller that holds this
-    computer's device and the fleet's folder whose record names it (card L78) with a list older than this computer's,
-    sealed to its key to the saves: the client folder, the export and the key."""
+    computer's device and the fleet's folder whose record names it (card L78) with a list older than this computer's
+    (listing, else), sealed to its key to the saves: the client folder, the export and the key."""
     from test_control_restore import _store
 
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, LOGIN, engine_guard, two=two, **REBUILT_AT)
@@ -4399,7 +4408,7 @@ def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard, two=None) -> tup
     document = '{"format": 1, "slots": {}, "secrets": {}}\n'
     held = record.read(_home(tmp_path / "again"))
     assert held is not None
-    fleet = {record.FILE: record.text(held).encode(), "machines.yml": OLDER_LIST}
+    fleet = {record.FILE: record.text(held).encode(), "machines.yml": listing}
     plain = exporting.archive(export.packed(store), document, exporting.head(store), 1_800_000_000.0, folder=fleet)
     sealed_to = (str(key.to_public()),)  # type: ignore[attr-defined]
     (tmp_path / "controller.age").write_bytes(exporting.sealed(plain, sealed_to))
@@ -4478,6 +4487,241 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, steps=steps, **again)
     assert status == control.EXITS["refused"] and asked_old == [controller]
     assert capsys.readouterr().err.strip() == rebuilt.ANSWERS.format(controller=controller, address=full)
+
+
+HERE_LIST = "".join(f"{name}:\n  address: 192.0.2.4{at}\n  user: me\n" for at, name in enumerate(("pi", "box", "cat")))
+EXPORT_LIST = HERE_LIST + "far:\n  address: 192.0.2.49\n  user: me\n"
+
+
+def test_a_rebuild_that_lists_adopted_machines_finishes_on_its_run_again_and_is_rebuilt_or_taken_over_once_lost(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L99a (review 743's H1, probes P1 and P2): a rebuild stopped once its last step has listed the adopted
+    machines finishes on its run again, the list standing; the controller lost again while one is owed is rebuilt
+    again, which lists it again, and the take-over and the retire plan past the list, whose record drops it. Review
+    745's L2: one with no terminal is refused NO_SCREEN, the list standing; L3: one machine is said as one."""
+    from claude_vm.control import retire, take_over
+
+    _, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    again, third, fourth = tmp_path / "again", tmp_path / "third", tmp_path / "fourth"
+    controller = _fleet(again)[0]
+    (paths.fleet_dir(_home(again)) / fleet_machines.FILE).write_text("pi:\n  address: 192.0.2.40\n  user: me\n")
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    forget, stops = control.forget_key, [True]
+
+    def stopping(at: Path) -> None:
+        if stops:
+            stops.pop()
+            raise control.Refused("error: review 743's probe P2: stopped once the machines are listed")
+        forget(at)
+
+    def owed(at: Path) -> tuple[str, record.HandingOver | None]:
+        found = record.read(_home(at))
+        assert found is not None
+        return found.controller, found.handing_over
+
+    monkeypatch.setattr(control, "forget_key", stopping)
+    steps, at = {"restore": [RESTORED]}, {"rebuild": str(made), **REBUILT_AT}
+    first, _ = _control(host, pki, again, monkeypatch, LOGIN, engine_guard, steps=steps, **at)
+    said = capsys.readouterr()
+    listed = (controller, record.HandingOver(controller, ("pi",)))
+    assert first == control.EXITS["failed"] and owed(again) == listed, said.err
+    piped = tmp_path / "piped"
+    _copied(again, piped)
+    refused, _ = _control(host, pki, piped, monkeypatch, LOGIN, engine_guard, steps=steps, piped=True, **at)
+    assert (refused, capsys.readouterr().err.strip()) == (control.EXITS["refused"], control.NO_SCREEN)
+    _copied(again, third)
+    finished, _ = _control(host, pki, third, monkeypatch, LOGIN, engine_guard, steps=steps, **at)
+    said = capsys.readouterr()
+    kept = control.recorded(third / "state" / "controller")
+    assert finished == 0 and owed(third) == listed and {"rebuild", "handing", "old"} & kept.keys() == set(), said.err
+    _pve(host[0], "POST", f"nodes/{NODE}/qemu/{kept['vmid']}/status/stop")
+    _copied(third, fourth)
+    rebuilt_again, _ = _control(host, pki, fourth, monkeypatch, LOGIN, engine_guard, steps=steps, **at)
+    said = capsys.readouterr()
+    assert rebuilt_again == 0 and owed(fourth) == listed, said.err
+    one = control.REVIEWED_PROVES_ONE.format(names="pi")
+    assert one in " ".join(_next_steps(said.out).split()), said.out
+    assert control.recorded(fourth / "state" / "controller")["vmid"] != kept["vmid"]
+    plan = take_over.planned(_home(fourth))
+    assert (plan.controller, plan.vms, plan.stage) == (controller, (), retire.FRESH)
+    try:
+        retire.planned(_home(fourth), lambda: ())
+    except retire.Refused as refused:
+        assert "handing the fleet over" not in str(refused), refused
+    retire._recorded(_home(fourth), plan)
+    assert owed(fourth) == (record.NONE, None)
+
+
+def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_proves_each_again_from_this_computer(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L99a (review 738's M1, review 743's M1, M2, L5): no export carries an adopted machine's host key and a
+    rebuilt controller's review admits no job, so the plan says each is proved again, the last step lists each this
+    computer's machines.yml lists and names one only the export's does with what to do; control before the review
+    names control reviewed, and control reviewed proves each, its key filed, names one it does not reach, a stop
+    leaving the rest listed; a run again finishes, taking nothing; machines.yml is never sent, being the export's.
+    Review 745: a second reviewed names control (L4); the review's end sends a narrower file and holds a wider one for
+    its approval (L9); THEIRS names the deploy that files a key (L6); the take runs as the record kept it (L7)."""
+    from claude_vm.cli import status_pool
+    from claude_vm.control.client import handing, transport
+    from claude_vm.control.job import prove
+    from claude_vm.control.keys import relay
+    from claude_vm.control.service import api, controls
+    from claude_vm.guest import marker
+
+    again = tmp_path / "again"
+    _, export_file, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard, listing=EXPORT_LIST.encode())
+    capsys.readouterr()
+    every, whole = ("pi", "box", "cat"), ("pi", "box", "cat", "far")
+    controller, fleet_id = _fleet(again)[0], record.read(_home(again)).fleet  # type: ignore[union-attr]
+    (paths.fleet_dir(_home(again)) / fleet_machines.FILE).write_text(HERE_LIST)
+    day, person = datetime.date(2026, 12, 1), "ssh-ed25519 AAAAperson me@laptop"
+    data = {name: marker.render(name, day, fleet_id, controller=controller) for name in whole}
+
+    def host_key(fill: int) -> str:
+        blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes([fill]) * 32
+        return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+
+    hosts, lines = {name: host_key(at) for at, name in enumerate(whole)}, [person, f"{FLEET_KEY} agent-warehouse"]
+    made = {name: _Adopted(name, data[name], list(lines), held=(hosts[name],)) for name in whole}
+    by_identity = {runner.listed_identity(name): name for name in whole}
+    made["pi"].shut = made["box"].stops = True
+    filed, over, reached, reviews = tmp_path / "key-holder" / "known_hosts", control.adopted_over, [], []
+    filed.parent.mkdir()
+    review = transport.Answered(api.REVIEW, "a device is answered only for that review", {})
+    unowed: list[bool] = []
+    sent: list[str] = []
+    held_for: list[bool] = []
+
+    async def unasked(*given, **named):
+        reached.append(given)
+        return control.EXITS["failed"], ""
+
+    def ran(kind, params, *rest):
+        if not reviews:
+            raise handing.Reviewing(transport.told(review))
+        ended = stood(kind, params, *rest)
+        if kind == names.SCAN_MACHINE:
+            return ({"kind": prove.SCANNED, "data": {prove.KEYS: [hosts[by_identity[str(params[prove.MACHINE])]]]}},)
+        if kind == names.PROVE_MACHINE and not isinstance(ended, str):
+            relay.file(filed, str(params[prove.MACHINE]), str(params[prove.KEY]))
+        return ended
+
+    class Reviewed:
+        def call(self, method: str, params: dict[str, object]) -> object:
+            reviews.append(method)
+            if method == later.ENDED_REVIEW and unowed:
+                raise transport.Answered(controls.NONE_OWED, "no review of the devices is owed", {})
+            if method == controls.LISTED:
+                sent.append(str(params["text"]))
+                if held_for:
+                    facts = {later.APPROVAL: "a1", "link": "https://controller.example/a1"}
+                    raise transport.Answered(later.REQUIRED, "a person approves it", facts)
+                return {"digest": hashlib.sha256(str(params["text"]).encode()).hexdigest(), "listed": True}
+            return {}
+
+        def end(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    def listed(at: Path) -> record.HandingOver | None:
+        found = record.read(_home(at))
+        assert found is not None
+        return found.handing_over
+
+    def unfiled(name: str) -> str:
+        known = tmp_path / "status-known"
+        known.write_text("".join(f"{line}\n" for line in relay.known(filed)))
+        row = {"name": name, "identity": runner.listed_identity(name), "user": "me", "reach": {}, "vm": {}}
+        given = {"home": _home(again), "known_hosts": known, "machines": [row], "refused": "", "own": True}
+        return status_pool.Listed(given).listed()[0]["refused"]
+
+    def run(at: Path, **values: object) -> tuple[int, str, str]:
+        monkeypatch.setattr(dispatch, "_home", lambda *_: _home(at))
+        status = dispatch.dispatch(REPO, VERBS["control"], before.RunWords(), values, environ=dict(os.environ))
+        said = capsys.readouterr()
+        return status, said.out, said.err
+
+    monkeypatch.setattr(control, "adopted_over", unasked)
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    steps, at = {"restore": [RESTORED]}, {"rebuild": str(export_file), **REBUILT_AT}
+    status, questions = _control(host, pki, again, monkeypatch, LOGIN, engine_guard, steps=steps, **at)
+    said = capsys.readouterr()
+    assert status == 0 and reached == [], said.err
+    assert on.REPROVED in _yes(questions) and on.UNREACHED not in _yes(questions)
+    assert listed(again) == record.HandingOver(controller, every)
+    assert "aw control reviewed ends the review and goes on to prove each again from here" in said.out, said.out
+    theirs = "The adopted machine far is on the export's machines.yml but not on this computer's"
+    left = _next_steps(said.out)
+    assert theirs in " ".join(said.out.split()) and theirs in left, said.out
+    assert "That run then goes on to prove the adopted machines pi, box, cat again from here." in left, left
+    assert "and aw deploy far at a terminal files its key before aw control run again proves it" in left, left
+    assert "then goes on to prove it where this computer holds its host key, else names it" in left, left
+    assert unfiled("box") == status_pool.UNFILED.format(name="box")
+    third, fourth, fifth = tmp_path / "third", tmp_path / "fourth", tmp_path / "fifth"
+    _copied(again, third)
+    (paths.fleet_dir(_home(third)) / fleet_machines.FILE).write_text(EXPORT_LIST)
+    monkeypatch.setattr(control, "adopted_over", over)
+    real_read, real_relisted = client_state.read, control._relisted
+    asked, stood = _adopting(monkeypatch, made), handing.ran
+    monkeypatch.setattr(client_state, "read", real_read)
+    monkeypatch.setattr(control, "_relisted", real_relisted)
+    monkeypatch.setattr(handing, "ran", ran)
+    monkeypatch.setattr(transport, "connect", lambda *_: Reviewed())
+    status, out, err = run(third)
+    assert status == control.EXITS["failed"] and asked == [] and listed(third) == listed(again), err
+    assert "that computer ends it with aw control reviewed" in err and "cannot reach it at the address" not in err, err
+    _copied(third, fourth)
+    status, out, err = run(fourth, word="reviewed")
+    assert status == control.EXITS["failed"] and reviews == [later.ENDED_REVIEW] and not _calls(fourth / "ssh", "hand")
+    assert later.REVIEW_ENDED.format(controller=controller) in out, out
+    proved = [(names.PROVE_MACHINE, "pi"), (names.PROVE_MACHINE, "box")]
+    assert asked == [(names.SCAN_MACHINE, name) for name in whole] + proved, asked
+    assert listed(fourth) == record.HandingOver(controller, ("pi", "cat", "far")), err
+    assert "Still to hand over, on this computer's record's list: pi, cat, far. aw control run again" in err, err
+    assert control.ADOPTED_STOPPED.format(name="cat") in err
+    assert (unfiled("box"), unfiled("pi")) == ("", status_pool.UNFILED.format(name="pi"))
+    second, scanned = tmp_path / "second", len(asked)
+    _copied(fourth, second)
+    unowed.append(True)
+    status, out, err = run(second, word="reviewed")
+    unowed.clear()
+    assert status == control.EXITS["refused"] and reviews == [later.ENDED_REVIEW] * 2 and len(asked) == scanned, err
+    still = later.UNOWED_LISTED.format(names="pi, cat, far", control="aw control")
+    assert "no review of the devices is owed" in err and still in " ".join(err.split()), err
+    made["pi"].shut = made["box"].stops = False
+    _copied(fourth, fifth)
+    status, out, err = run(fifth)
+    assert status == 0 and [unfiled(name) for name in whole] == ["", "", "", ""], err
+    assert listed(fifth) is None and reviews == [later.ENDED_REVIEW] * 2
+    assert control.HANDED_WHOLE in out and control.LISTED_WHOLE not in out, out
+    assert taken.UNIMPORTED.split(",")[0] not in out + err and control.LISTED_SENT not in out + err and sent == []
+    assert [made[name].data for name in whole] == [data[name] for name in whole]
+    narrow, wide = tmp_path / "narrow", tmp_path / "wide"
+    for fork, text in ((narrow, HERE_LIST), (wide, EXPORT_LIST + "  repos: [app]\n")):
+        _copied(third, fork)
+        (paths.fleet_dir(_home(fork)) / fleet_machines.FILE).write_text(text)
+    status, out, err = run(narrow, word="reviewed")
+    assert status == 0 and sent == [HERE_LIST] and control.LISTED_SENT in " ".join(out.split()), out + err
+    assert listed(narrow) is None, err
+    held_for.append(True)
+    status, out, err = run(wide, word="reviewed")
+    assert status == control.EXITS["failed"] and sent[1:] == [EXPORT_LIST + "  repos: [app]\n"], out + err
+    assert "which waits for a person's approval (a1): approve it at" in " ".join(err.split()), err
+    assert listed(wide) == listed(third), err
+
+
+def test_a_machine_only_the_export_lists_is_named_only_in_a_machine_name_s_form(tmp_path: Path) -> None:
+    """Review 745's L5 (probe PC): a name of the export's machines.yml outside a machine name's form, control
+    characters among them, is never said by THEIRS; one in that form is, one this computer lists left out."""
+    home = _home(tmp_path)
+    paths.fleet_dir(home).mkdir(parents=True, exist_ok=True)
+    text = '"\\e[2Jfar":\n  address: 192.0.2.49\n  user: me\nnear:\n  address: 192.0.2.48\n  user: me\n'
+    text += "pi:\n  address: 192.0.2.40\n  user: me\n"
+    assert control._theirs(home, {fleet_machines.FILE: text.encode()}, ("PI",)) == ("near",)
 
 
 def client_state_device(folder: Path) -> str:

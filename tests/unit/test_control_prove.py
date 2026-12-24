@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import io
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -491,6 +492,7 @@ def test_a_job_s_end_is_its_events_where_it_succeeded_and_else_its_own_last_word
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.service import api
 
     class _Session:
         def close(self) -> None:
@@ -522,3 +524,11 @@ def test_a_job_s_end_is_its_events_where_it_succeeded_and_else_its_own_last_word
         ({"kind": prove.SCANNED, "machine": PI},),
         "no host key answered",
     ]
+    review = transport.Answered(api.REVIEW, "a device is answered only for that review", {})
+    told = f"{review.message}; that computer ends it with aw control reviewed"
+    starts.append(review)
+    with pytest.raises(handing.Reviewing, match="^" + re.escape(told) + "$"):
+        handing.ran(names.SCAN_MACHINE, {}, client, Path("/n"), lambda *_: _Session(), err)
+    relayed = handing.Relayed("c", client, Path("/n"), {"pi": ("k",)}, connect=lambda *_: _Session(), err=err)
+    starts.append(review)
+    assert asyncio.run(relayed.proved("pi")) == adopted.Proof(False, told), "card L99a: a review owed, said so"

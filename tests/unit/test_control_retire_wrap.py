@@ -45,6 +45,7 @@ from claude_vm.control.service import api, approvals, jobs, saves
 from claude_vm.control.service import backup as backups
 from claude_vm.control.service import store as kept_store
 from claude_vm.control.service.page import deleting
+from claude_vm.engine.rekey import TAKING
 from claude_vm.fleet import export, paths, sealed
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
@@ -276,14 +277,14 @@ class Unimported:
 async def test_a_hand_back_keeps_the_re_key_it_owes_before_it_is_asked(tmp_path: Path, stops: bool) -> None:
     """Rule 5 (review 690's M1): from the hand-back's release on a re-key of the store is owed, so retire.json keeps it
     before the hand-back is asked, a retire stopped after the release and before the collection or the import
-    included, and the export's digest only once imported."""
+    included, and the export's digest only once imported. A take-over's word is voided with it (review 744's M1)."""
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     plan = retire.Plan("f" * 32, "control", "ssh-ed25519 AAAA", ("a",), retire.FRESH)
     state.folder(home).mkdir(parents=True, mode=0o700)
     with pytest.raises(retire.Refused):
         await retire._imported(home, plan, Handing(stops), Unimported(), lambda _: None)  # type: ignore[arg-type]
     kept = json.loads((state.folder(home) / retire.FILE).read_text())
-    assert kept == {"controller": "control", retire.REKEY: True}
+    assert kept == {"controller": "control", retire.REKEY: True, TAKING: False}
 
 
 @pytest.mark.anyio

@@ -801,8 +801,9 @@ that is no UTF-8 text or a value with a secret's shape (the layer's rule, so nev
 the setting named, never the value; review 714's M3), or beside a fleet's record the service refuses (review 714's
 L1), is said instead (`layer.UNFOLDED`) and the job fails with it (`backup.UNFOLDED`), never an export with part of it
 or none; a controller that holds no fleet's folder yet hands none. So after a hand-over the export alone rebuilds the
-fleet the controller holds - its listed machines and relists, the VMs it took, its hops' keys - which the computer that
-rebuilds it may hold older or not at all; the hand-back carries it too where it is handed, and is written without it
+fleet the controller holds - its list of machines and relists, the VMs it took, its hops' keys - which the computer that
+rebuilds it may hold older or not at all, every listed machine's host key left to that computer's `control` to prove
+again (the rebuild, below); the hand-back carries it too where it is handed, and is written without it
 where it is not (review 714's L3). A store past `MOST_STORE` writes none, in a sentence naming the
 bound. The bound was sized from review 609's growth probe, about 470 bytes a job and 384 to 1,100 scheduled jobs a day
 for none to ten minted machines: some three to eight years to the bound at the scheduled jobs' rate alone, and half that
@@ -839,7 +840,27 @@ After the yes the old pin for the address is dropped, the record keeps the expor
 (`old`), and a run again with the same export goes on from it, the old controller never asked again. The control VM is
 made, its release installed, as for the first; each host's token the old controller held, the fleet key and every
 device, passkey and recovery key are the export's (a host added since has its token from the vault, below), so there is
-no store, computer, passkey, approvers or saves step and no VM is handed over. The `restore` step (`handover.py`'s
+no store, computer, passkey, approvers or saves step and no VM is handed over. No export carries an adopted machine's
+host key (card L99), so the last step puts each machine this computer's `machines.yml` lists on the record's hand-over
+list (`bootstrap._owed`, written with the record naming the controller, after the pools' marks), its key line and marker
+standing, and says so (`REPROVING`, the plan before the yes `on.REPROVED`, and NEXT STEPS); it names each machine only
+the export's `machines.yml` lists (`bootstrap._theirs`, from the restore's folder), which this computer cannot reach,
+with what to do (`THEIRS`: its entry copied here before the review ends, as the next send of this computer's file
+otherwise drops it from the controller's copy; the review's end proves it where this computer holds its host key, and
+one it holds none of is named, `UNFILED`, for `aw deploy` at a terminal to file before `aw control` run again; its
+name is said only in a machine name's form, `machines.named`; proving such a machine from where it was adopted is
+card L98's). The rebuilt
+controller's review admits no job, so `aw control reviewed`, once it has ended the review, goes on to prove each as a
+run again of the adopted machines' hand-over (below, `client/remote.py`), one not reached staying on the list for
+`aw control` run again, which a second `aw control reviewed`, none owed, names (`client/control.py`'s `UNOWED_LISTED`);
+a run before the review, `aw control` or an `aw deploy` that adopts a listed machine, is refused at its first scan or
+send, nothing changed, with the review's sentence that names `aw control reviewed` (`handing.Reviewing`,
+`transport.told`, `adopting.AtClient.seen`). The rebuild's record keeps the take of the record it replaces, the VMs
+handed and the import (`bootstrap._take_kept`, review 745's L7), so a first hand-over's list emptied after the rebuild
+ends in the VMs' take and the vault's removal as before it. A list to the controller
+the record names shuts no road back: the rebuild run again after a stop, a rebuild of a controller lost again, the
+take-over and the retire each pass it (`rebuilt.controller_of`, `take_over.planned`, `retire.planned`), the retire's and
+the take-over's record dropping it (`retire._recorded`) (card L99a, `tests/unit/test_control_bootstrap.py`). The `restore` step (`handover.py`'s
 `restored`) takes its JSON line, then exactly the document's, the packed store's and the fleet's folder's archive's
 bytes it names (`rebuilt.framed`, the archive within `export.MOST_TOTAL`), the folder read back alone (`export.folder_read`) and checked by `fleet_of` against
 the request's controller before anything is done, and orders review 609's M2: the key holder first, its `keys.json` written where it keeps no store (a marker, `imported`, naming the
@@ -1392,7 +1413,8 @@ finished by running it again and at every stop at most one party can change each
 order). `planned` reads where this computer's record stands: a record naming a control VM is a retire to begin (`FRESH`,
 the VMs listed as the hand-over lists them); `controller: none` with the record's retire under way (J16's `retiring`)
 goes on from the mark (`LISTED`); one with no list and the retired controller's client folder still there has the last
-steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still standing beside a control VM
+steps left (`CLOSING`); no record, a hand-over under way to a controller the record does not name (a list to the one
+it names, as a rebuild leaves, is passed and dropped by the record: card L99a), an earlier retire's list still standing beside a control VM
 (`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire whose fleet
 `settings.yml` leaves `vm_ssh_public_keys` at its default (`KEYLESS`, review 697: the default is the computer's own
 `~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that lists the person's keys is named)
@@ -1485,7 +1507,9 @@ in `retire.json` (`WORD`), no run tells it again, and `ON_MACHINE` says it was n
 (`UNTOLD_KEPT`), its client folder kept, and a run again tells it or asks again. A hosted fleet with no `bootstrap.json`
 still takes a failed tell as `UNTOLD_REMOVED` and step 10's `UNRECORDED_VM` (L25c's), but after a take-over: wherever `retire.json` keeps `taking_over`, a tell that
 fails is settled by the controller's ID typed at the take-over, in any fleet (`UNTOLD_TAKEN_OVER`; card L95a): the word
-is kept (`WORD`) and the run goes on, never asking again, never owing the tell and never saying it is removed next. Step 10's tailnet API opens the
+is kept (`WORD`) and the run goes on, never asking again, never owing the tell and never saying it is removed next. A
+hand-back voids that word (`_imported` keeps `taking_over` false beside `rekey`), since the controller answers: a
+take-over refused after the ID was typed never settles a later retire's tell (review 744's M1). Step 10's tailnet API opens the
 fleet's hosts where no step of the run did, as a run begun with the list empty (`Here.first`; review 742's H1).
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
@@ -1506,7 +1530,7 @@ left behind where its name is typed at the rebuild's `LEAVE`, kept as `retire.js
 of the take-over's or the retire's leaves out (`retire.behind`; its mark and token stay as they are, and the person
 takes it out with `aw host <name> --remove`: review 726's M3); the control VM `bootstrap.json` keeps is read as its
 host's administrator, refused while it runs and set not to start at boot before anything is imported
-(`Here.kept_down`: `rebuilt.standing` and `unbooted` in the take-over's `Words`, review 726's M4); the last scheduled
+(`Here.kept_down`: `rebuilt.standing` and `unbooted` in `rebuilt.Words`, review 726's M4); the last scheduled
 export `aw control sync` collected, sealed to this computer's saves key and carrying no wrap, is
 imported (`handback.imported` with the passphrase, the export's own `fleet.json` held to the controller first by
 `restore.fleet_of`, review 726's L5, its store's identity opened by the passphrase's slot,
@@ -1528,13 +1552,15 @@ control VM and makes the computer standalone (`tests/unit/test_control_take_over
 retire's list in `tests/unit/test_aw_rekey.py`), leaving the hosts left behind as they are. The fleet's own folder is this computer's, not the export's.
 A fleet of machines alone (card L95a: no host's folder, so `bootstrap.places` with `alone` gives none) is taken over
 the same way with no host: its parties are made before the plan is said, so that the plan is in their fleet's words
-(`take_over.py`'s `Words`, `WORDS`; `Made.alone`), with `retire_run.py`'s `Alone` for the administrators and `Here`
+(`take_over.py`'s `Words`, `WORDS`; `Made.alone`; the question, its decline and the machines left are one sentence
+each, of a controller, and `FINISHED` deletes the controller only where it is a control VM: review 744's L1), with `retire_run.py`'s `Alone` for the administrators and `Here`
 over no host (`_alone_parts`, which the retire's `_alone` shares). No host is signed in to, no pool's mark or token is
 changed (`UNMARKED_ALONE`, `TOKENS_ALONE`) and no key put on a machine; the controller `bootstrap.json` keeps on a
 machine (`control --on`'s, in any fleet) is said as one, checked by the ID typed alone (`OLD_ON`, `OLD_ON_LEFT`), and a
 fleet alone keeping no record says so of a controller (`OLD_UNKEPT_ALONE`); the import, the machines judged and the
-record are as above. `aw control --retire` then finishes it as a fleet alone's retire past its record
-(`tests/unit/test_control_take_over.py`).
+record are as above. `aw control --retire` then finishes it as a fleet alone's retire past its record, its step 10
+deleting no device where this computer keeps no record of the controller's machine or no ID of its node
+(`FINISHED_ALONE`, review 744's L2; `tests/unit/test_control_take_over.py`).
 **The adopted machines in a retire and a take-over** (card L25e, L26's Build; N-23 points 17 to 21, X73, X76).
 `control/retire_machines.py` gives `retire_run.Here` the machines `machines.yml` lists, each reached as the owner's
 account on a login of its own with the person's key and that account's sudo (`Reached`, L20d's road). Before the yes
@@ -1833,7 +1859,8 @@ plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never 
 that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is stopped, which a rebuild's
 own plan leaves to its own words; "only a person" is a person at a terminal, where an agent can type what is asked but
 give no passkey) and, where `machines.yml` lists machines, what point 10 leaves on them: their root writes their marker;
-the last step hands each over (below), one not reached staying on the list for a run again; and a computer that never
+the last step hands each over (below), one not reached staying on the list for a run again (a rebuild's plan says
+instead that each is proved again once its review ends, `REPROVED`, one as one, card L99a); and a computer that never
 learnt of the controller still changes one until it is handed over, nothing it holds telling it so (the plan names the
 ways its record is brought up, never `control`).
 
@@ -1987,7 +2014,14 @@ against the text the controller took last, the approval's ID and its page's link
 `test_control_approvals.py`). The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
-`bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not
+`bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take where the controller
+imported this computer's export (a rebuild's record keeping it, `_take_kept`; `LISTED_WHOLE` alone where none was
+imported). A machine the list holds
+already (`adopted.Judged`'s `owed`, set at any run, a first one's or a run again's, as after a rebuild: card L99a)
+stays on it until it is proved, and one whose marker names the controller already goes on it alike, at a first run
+too: its key line is found and the controller's scan and proof made, which files its host key, and only then does it
+come off, so one whose proof fails is on the list until proved, as `UNPROVED` says: it stays there, or goes back on
+it where it was handed already and is checked at a run again (review 745's L1); one not reached stays; while the list is not
 empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`, `LEFT_TO_HAND_ONE` for one machine, as `adopted.py`'s `STILL` and `STILL_ONE`), since its reaches open the
 vault. The
 scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
@@ -2038,8 +2072,8 @@ sentence; for those two the controller's scan must show the host key this comput
 `NOT_READ` where this computer did not reach it) and changed by nobody: the scan proves reach and the host key, never
 the login. A machine this computer does not reach goes on the list only where the record names no controller or lists
 it already (`NOT_RELISTED` else), so a finished hand-over is not reopened. `handed` then writes the record's list
-(J15's `handing_over`: every machine still to hand over, an unreached one among them, never one left or naming the
-controller) with the controller's key (J13a), before the first marker and wherever the record may come to name the
+(J15's `handing_over`: every machine still to hand over, an unreached one among them and a checked one until its proof,
+never one left; card L99a) with the controller's key (J13a), before the first marker and wherever the record may come to name the
 controller (`bootstrap._marked`); then each machine, under its run lock (cards L20a and L20e, `lock`, by default
 `locked`: each `Over`'s take with no wait; a machine another run holds, or whose take was not reached, is left
 untouched and refused (3), naming whose run holds it or why, and a lock lost during a machine's hand-over stops that machine alone where it was, its failure said,

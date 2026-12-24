@@ -590,9 +590,78 @@ def test_a_checked_machine_s_failed_proof_keeps_its_line_and_the_record_names_th
     assert ended.status == EXITS["failed"] and adopted.KEPT in ended.said[0]
     assert (kept.lines, kept.acts, kept.writes, proved.writes) == ([PERSON, OURS], ["add"], 0, 0)
     found = _record(home)
-    assert (found.controller, found.handing_over) == (CONTROLLER, None)
+    assert (found.controller, found.handing_over) == (CONTROLLER, records.HandingOver(CONTROLLER, ("kept",)))
     assert [(each.controller, each.key) for each in found.controllers] == [(CONTROLLER, f"{KEY.type} {KEY.data}")]
-    assert ended.said[-1].endswith(f"(its controller, {CONTROLLER}, {adopted.WHENCE})"), ended.said
+    assert ended.said[-2].endswith(f"(its controller, {CONTROLLER}, {adopted.WHENCE})"), ended.said
+    assert ended.said[-1] == adopted._still(("kept",)), "card L99a: it stays on the list until proved, as UNPROVED says"
+
+
+def test_a_machine_the_list_holds_while_the_record_names_the_controller_comes_off_only_once_proved_again(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L99a: after a rebuild the record names the controller and lists each adopted machine, whose marker and key
+    line name it already: one proved comes off the list, nothing rewritten; one whose proof fails and one the
+    controller cannot scan stay on it, and one handed already whose proof fails goes back on it (review 745's L1,
+    probe PB), the run naming them with control run again; a run again that reaches them empties the list."""
+    names = ("proved", "shut", "unseen")
+    proved, shut, unseen, back = (
+        _box(name, lines=[PERSON, OURS], data=_marked(name, CONTROLLER)) for name in (*names, "back")
+    )
+    shut.shut, unseen.seen, back.shut = "Permission denied (publickey).", False, "Permission denied (publickey)."
+    boxes = _boxes(proved, shut, unseen, back)
+    _stand_in(monkeypatch, boxes)
+    rebuilt = dataclasses.replace(
+        records.first(FLEET), controller=CONTROLLER, handing_over=records.HandingOver(CONTROLLER, names)
+    )
+    home, overs = _home(tmp_path, rebuilt), _overs(tmp_path, boxes)
+    plan, ended = _run(home, Ctl(boxes), overs)
+    checked = {"proved": adopted.CHECK, "shut": adopted.CHECK, "back": adopted.CHECK}
+    assert _ways(plan) == {**checked, "unseen": adopted.UNREACHED}
+    listed = _record(home).handing_over
+    assert ended.status == EXITS["failed"] and listed is not None, ended.said
+    assert set(listed.machines) == {"shut", "unseen", "back"}, listed
+    assert ended.said[-1] == adopted._still(listed.machines) and "aw control run again" in ended.said[-1], ended.said
+    told = [each for each in ended.said if each.startswith("back: the controller's login was not proved")]
+    assert len(told) == 1 and told[0].endswith("it is on the hand-over's list until it is proved."), ended.said
+    assert any(adopted.KEPT in each for each in ended.said), ended.said
+    assert [(box.acts, box.writes, box.lines) for box in (proved, shut)] == [
+        (["add", "prove"], 0, [PERSON, OURS]),
+        (["add"], 0, [PERSON, OURS]),
+    ]
+    shut.shut, unseen.seen, back.shut = "", True, ""
+    plan, ended = _run(home, Ctl(boxes), overs)
+    assert ended.status == EXITS["done"], ended.said
+    assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
+    assert [(box.writes, box.data) for box in boxes.values()] == [
+        (0, _marked(name, CONTROLLER)) for name in (*names, "back")
+    ]
+
+
+def test_a_machine_checked_at_a_first_run_leaves_the_list_only_once_proved_and_the_hand_over_then_finishes(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L99a (review 743's L1, L20f's): at a first run, the record naming no controller, a machine whose marker
+    names it already goes on, or stays on, the record's list until its proof, as one handed over does, so one whose
+    proof fails stays there, as UNPROVED says; a run again that proves each finishes the hand-over."""
+    held, loose = (_box(name, lines=[PERSON, OURS], data=_marked(name, CONTROLLER)) for name in ("held", "loose"))
+    fresh = _box("fresh")
+    held.shut = loose.shut = "Permission denied (publickey)."
+    boxes = _boxes(held, loose, fresh)
+    _stand_in(monkeypatch, boxes)
+    first = dataclasses.replace(records.first(FLEET), handing_over=records.HandingOver(CONTROLLER, ("held",)))
+    home, overs = _home(tmp_path, first), _overs(tmp_path, boxes)
+    plan, ended = _run(home, Ctl(boxes), overs)
+    assert _ways(plan) == {"held": adopted.CHECK, "loose": adopted.CHECK, "fresh": adopted.HAND}
+    assert ended.status == EXITS["failed"] and _record(home).handing_over == records.HandingOver(
+        CONTROLLER, ("held", "loose")
+    ), ended.said
+    assert [each.endswith("it is on the hand-over's list until it is proved.") for each in ended.said[:2]] == [True] * 2
+    assert ended.said[-1] == adopted._still(("held", "loose")) and fresh.writes == 1
+    held.shut = loose.shut = ""
+    plan, ended = _run(home, Ctl(boxes), overs)
+    assert ended.status == EXITS["done"], ended.said
+    assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
+    assert [box.data for box in (held, loose)] == [_marked(name, CONTROLLER) for name in ("held", "loose")]
 
 
 def test_a_marker_changed_after_the_plan_is_left_unwritten_and_the_line_added_taken_out(tmp_path, monkeypatch):

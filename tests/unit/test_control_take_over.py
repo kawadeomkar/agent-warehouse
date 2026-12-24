@@ -1,7 +1,7 @@
 """init --import --take-over at the person's computer (lib/claude_vm/control/take_over.py, card L25d; §16.11).
 
 In this process, the handler as tools/aw starts it, its parties stood in (test_control_retire.py's World): the take-over
-of a dead controller, the hosts and the plan said and the control VM's ID typed before any act, then the import, the
+of a dead controller, the hosts and the plan said and the controller's ID typed before any act, then the import, the
 listing, the record, the marks, the tokens and the rekey in that order, finished by control --retire run again; refused
 with nothing asked while the controller answers, where whether it does is unknown, and for each of the handler's other
 refusals; a stop after each step finished by the take-over run again, no kept step done twice. The export opened by the
@@ -65,7 +65,7 @@ from claude_vm.fleet import export, hosts, mark, paths, registry
 from claude_vm.fleet import record as records
 from claude_vm.pve import access, outside, pin
 from claude_vm.pve.answers import ProxmoxError
-from claude_vm.runs import ask, locks
+from claude_vm.runs import ask, attached, locks
 from claude_vm.schema import printer, rules
 from claude_vm.schema.words import EXITS, VERBS, Line
 from claude_vm.secret import Secret
@@ -153,26 +153,29 @@ def _stood(monkeypatch, world: World, typed: list[str], answers: object = False)
 def test_a_dead_controller_s_fleet_is_taken_back_in_order_and_control_retire_then_finishes(
     tmp_path, monkeypatch
 ) -> None:
-    """The plan names the hosts and what is lost before anything is asked of a host; anything but the control VM's ID
+    """The plan names the hosts and what is lost before anything is asked of a host; anything but the controller's ID
     declines, exit 1, nothing done. Typed: the import, the listing, the record (no controller, the dead one retired,
     both VMs listed), the marks, the tokens, then your key on each VM, exit 0. control --retire run again then takes the
     dead key out, says the tell failed as settled by the ID typed at the take-over, never that the controller is
     removed next where no bootstrap.json is kept (card L95a), deletes the control VM and is done, the marks and tokens
-    not asked again."""
+    not asked again. The end deletes the controller only where it is a control VM (review 744's L1)."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     asked = _stood(monkeypatch, world, ["no", CONTROLLER])
     said = _reports(monkeypatch)
     assert take_over.take_over(None, import_=str(GIVEN[0]), take_over=True) == EXITS["refused"]
     assert world.calls == [] and records.read(world.home) == _controlled() and len(said) == 1, said
-    for part in (FLEET, CONTROLLER, "does not answer", "never start it", "Lost:", "token"):
+    for part in (FLEET, f"the controller {CONTROLLER}, which does not answer", "never start it", "Lost:", "token"):
         assert part in said[0], part
     _ended()
     assert take_over.take_over(None, import_=str(GIVEN[0]), take_over=True) == EXITS["done"], said
     assert world.calls == ["import", "planned", "mark", "tokens", "rekey a b"], world.calls
     assert asked == [take_over.ASKED.format(controller=CONTROLLER)] * 2
     assert records.read(world.home) == _retiring("a", "b") and mark.parse(world.comment) == mark.Mark(FLEET, "none")
-    assert "control --retire takes the dead control VM's key" in said[-1], said
+    assert "control --retire takes the dead controller's key" in said[-1], said
+    recorded = f"names no controller now, and keeps {CONTROLLER} as retired and not told"
+    assert any(recorded in each for each in said), said
+    assert "where it is a control VM, the VM (where it runs on a machine, it says what is left there)" in said[-1]
     plan = retire.planned(world.home, tuple)
     assert plan.stage == retire.LISTED and plan.vms == ("a", "b")
     ended = asyncio.run(retire.retired(world.home, plan, Dead(world), Admin(world), Over(world), say=lambda _: None))
@@ -402,13 +405,13 @@ def _taking(monkeypatch, tmp_path: Path, fleets: dict, pki, unanswered: set[str]
 
 
 def _asking(monkeypatch, typed: dict[str, str]) -> list[str]:
-    """Each question answered as a person at the terminal would: the control VM's ID, typed["leave"] at a host that
+    """Each question answered as a person at the terminal would: the controller's ID, typed["leave"] at a host that
     does not answer, and each rekey's names, but "no" at the host typed["decline"] names. The questions asked."""
     asked: list[str] = []
 
     async def answer(_ctx, question: str, *_: object, **__: object) -> str:
         asked.append(question)
-        if question.startswith("Type the control VM's ID"):
+        if question.startswith("Type the controller's ID"):
             return CONTROLLER
         if question.endswith(bootstrap.LEAVE):
             return typed.get("leave", "")
@@ -528,7 +531,8 @@ def test_a_take_over_runs_over_two_hosts_at_the_fake_proxmox_and_keeps_the_contr
     statuses.append(_take(export))
     text = " ".join(" ".join(said).split())
     assert statuses == [EXITS["refused"], EXITS["refused"], EXITS["refused"], EXITS["done"]], text
-    assert "of machines alone" not in text and take_over.FINISHED.split(".")[0] in text, text
+    finished = " ".join(printer.said(take_over.FINISHED, {"retire": retire.RETIRE}).split())
+    assert "of machines alone" not in text and finished in text, text
     assert "the host nuc does not answer" in text and f"{_again(export)} run again goes on once it answers" in text
     assert sum(question.endswith(bootstrap.LEAVE) for question in asked) == 1 and logins.count("nuc") >= 2
     assert take_over.OLD_CHECKED.format(name="control-dead", vmid=9020, host="pve") in " ".join(said)
@@ -620,8 +624,11 @@ def test_a_fleet_of_machines_alone_takes_over_its_dead_controller_and_control_re
     from test_control_retire_run import AT, _ends_alone
 
     world, boxes, deleted, asked, said = _alone_taken(monkeypatch, ["no", CONTROLLER, FLEET, CONTROLLER])
+    declined: list[str] = []
+    monkeypatch.setattr(attached.Context, "decline", lambda _self, why: declined.append(why))
     assert take_over.take_over(None, import_=str(GIVEN[0]), take_over=True) == EXITS["refused"]
     _ended()
+    assert declined == [take_over.DECLINED.format(controller=CONTROLLER)] and "control VM" not in declined[0], declined
     plan = said[0]
     assert plan.startswith("The take-over gives the fleet") and "of machines alone" in plan, plan
     assert take_over.OLD_ON.format(name="ctl", address=AT) in plan and "control VM" not in plan, plan
@@ -631,7 +638,8 @@ def test_a_fleet_of_machines_alone_takes_over_its_dead_controller_and_control_re
     assert take_over.take_over(None, import_=str(GIVEN[0]), take_over=True) == EXITS["done"], said
     _ended()
     out = "\n".join(said)
-    assert asked[:2] == [take_over.ASKED_ALONE.format(controller=CONTROLLER)] * 2 and world.calls == ["import"], asked
+    assert asked[:2] == [take_over.ASKED.format(controller=CONTROLLER)] * 2 and world.calls == ["import"], asked
+    assert "control VM" not in asked[0], asked
     assert records.read(world.home) == _retiring("m", "n") and retire_run.MACHINES in out, out
     for words in (retire_run.UNMARKED_ALONE.format(controller=CONTROLLER), retire_run.TOKENS_ALONE):
         assert words in out, words
@@ -704,3 +712,57 @@ def test_a_fleet_of_machines_alone_s_take_over_stopped_at_each_step_is_finished_
     assert records.read(world.home) == _retiring("m", "n"), said
     again = take_over.PLAN_AGAIN_ALONE.format(controller=CONTROLLER, fleet=FLEET)
     assert (again in said) == past and retire_run.TOKENS_ALONE in said, said
+    left = printer.said(take_over.MACHINES_LEFT, {"names": "m, n", "retire": retire.RETIRE})
+    assert (left in said) == past and left.endswith("takes them back from that controller."), said
+
+
+def test_a_fleet_of_machines_alone_keeping_no_record_of_its_controller_says_so_and_its_retire_deletes_no_device(
+    monkeypatch,
+) -> None:
+    """Card L95a (review 744's L2, L3): with no bootstrap.json the plan and the step before the import each say the
+    controller's record is not kept (OLD_UNKEPT_ALONE, never the control VM's), and control --retire then deletes no
+    tailnet device and says what to remove yourself (UNRECORDED_ALONE), as FINISHED_ALONE says."""
+    world, _boxes, deleted, asked, said = _alone_taken(monkeypatch, [CONTROLLER, FLEET])
+    record = state.folder(world.home) / bootstrap.RECORD
+    record.unlink()
+    assert take_over.take_over(None, import_=str(GIVEN[0]), take_over=True) == EXITS["done"], said
+    _ended()
+    out = "\n".join(said)
+    assert out.count(take_over.OLD_UNKEPT_ALONE.format(record=record)) == 2 and "of the control VM" not in out, out
+    assert "deletes no device" in printer.said(take_over.FINISHED_ALONE, {"retire": retire.RETIRE})
+    start = len(said)
+    assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["done"], said
+    _ended()
+    retired = "\n".join(said[start:])
+    assert retire_run.UNRECORDED_ALONE.format(record=record) in retired and deleted == [], retired
+    assert len(asked) == 2, asked
+
+
+def test_a_take_over_refused_after_the_typed_id_leaves_no_word_for_the_hand_back_retire(monkeypatch) -> None:
+    """Review 744's M1 (its probe P1): the take-over of a fleet of machines alone, the controller's ID typed, refused at
+    the import (a wrong passphrase) keeps taking_over; the controller answers again, so control --retire takes the
+    hand-back, which voids that word. Its tell refused, the person's word is asked as L95 asks it (UNTOLD_ASKED),
+    never settled by the take-over's (UNTOLD_TAKEN_OVER), and the client folder is kept until it is given."""
+    from claude_vm.engine.rekey import TAKING
+
+    world, _boxes, deleted, asked, said = _alone_taken(monkeypatch, [CONTROLLER, FLEET, "nope"])
+    real = handback.imported
+    refusals = [retire.Refused("error: the export does not open with that passphrase", EXITS["failed"])]
+
+    def imported(*args: object, **kwargs: object) -> retire.Imported:
+        if refusals:
+            raise refusals.pop()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(handback, "imported", imported)
+    assert take_over.take_over(None, import_=str(GIVEN[0]), take_over=True) == EXITS["failed"], said
+    _ended()
+    assert retire._kept(world.home, CONTROLLER).get(TAKING) is True and records.read(world.home) == _controlled()
+    start = len(said)
+    assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["failed"], said
+    _ended()
+    retired = "\n".join(said[start:])
+    assert "import" in world.calls and retire._kept(world.home, CONTROLLER).get(TAKING) is False, world.calls
+    assert asked[-1] == retire.UNTOLD_ASKED.format(controller=CONTROLLER) and len(asked) == 3, asked
+    assert "you typed its ID at the take-over" not in retired and state.folder(world.home).exists(), retired
+    assert deleted == [], deleted

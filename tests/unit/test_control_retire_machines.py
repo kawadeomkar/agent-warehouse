@@ -678,7 +678,7 @@ def test_a_take_over_s_record_lists_the_machines_and_control_retire_finishes_the
     out = "\n".join(said)
     assert "with 2 VM(s) and 1 adopted machine(s)" in out and "m: its marker names the controller" in out, out
     assert "it goes on the record's list as it is" in out and "after the record, its marker is rewritten" not in out
-    finish = "also takes back the adopted machines m on its list before it deletes the control VM: each marker"
+    finish = "also takes back the adopted machines m on its list before it deletes anything of the controller: each"
     assert said[-1].startswith("aw control --retire") and finish in said[-1], said[-1]
     again = take_over.again_planned(world.home, take_over.planned(world.home))
     assert again[0].endswith("this computer's key on a, b goes on.") and len(again) == 2, again

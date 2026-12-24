@@ -14,6 +14,7 @@ from typing import IO, TYPE_CHECKING, Final
 
 from claude_vm.control import adopted, names
 from claude_vm.control.client import state, transport
+from claude_vm.control.service import api
 
 if TYPE_CHECKING:
     from claude_vm.engine import routes
@@ -36,7 +37,8 @@ def ran(
     err: IO[str] = sys.stderr,
 ) -> tuple[Mapping[str, object], ...] | str:
     """A job of kind started with params and followed to its end: its events where it succeeded, else why, the job's
-    own last word or the controller's. KeyboardInterrupt where a second Ctrl-C stops its following."""
+    own last word or the controller's. Reviewing where the controller admits no job until a rebuild's review ends (card
+    L99a); KeyboardInterrupt where a second Ctrl-C stops its following."""
     from functools import partial
 
     from claude_vm.control.client import follow, remote
@@ -53,6 +55,8 @@ def ran(
         job, session, cancel = remote._start(kind, asked, reopen(), reopen)
         ended = follow.follow(job, events.append, reopen, session, cancel=cancel, say=partial(print, file=err))
     except transport.Answered as answered:
+        if answered.code == api.REVIEW:
+            raise Reviewing(transport.told(answered)) from None
         return REFUSED.format(kind=kind, why=answered.message)
     except transport.Skewed as skewed:
         return str(skewed).removeprefix("error: ")
@@ -104,6 +108,12 @@ class Relayed:
         return found
 
     async def proved(self, name: str) -> adopted.Proof:
+        try:
+            return await self._proved(name)
+        except Reviewing as reviewing:
+            return adopted.Proof(False, str(reviewing))
+
+    async def _proved(self, name: str) -> adopted.Proof:
         from claude_vm.control.job import prove
         from claude_vm.ssh import runner
 
@@ -119,6 +129,11 @@ class Relayed:
         if isinstance(ended, str):
             return adopted.Proof(False, ended)
         return adopted.Proof(True)
+
+
+class Reviewing(Exception):
+    """The controller admits no job of this computer's until the review its rebuild owes is ended: the sentence, which
+    names control reviewed (transport.told, card L99a)."""
 
 
 class Unreached(Exception):
