@@ -1027,10 +1027,10 @@ def _reading(place: Place, running: list[str]) -> bool:
     file the service's account's."""
     methods: dict[str, set[str | None]] = {unit: set() for unit in running}
     try:
-        folders = [Path(each.path) for each in os.scandir(place.jobs) if each.is_dir(follow_symlinks=False)]
+        entries = list(os.scandir(place.jobs))
     except OSError:
         return False
-    for folder in folders:
+    for folder in (Path(each.path) for each in entries if each.is_dir(follow_symlinks=False)):
         unit = _owned(place, folder / JOB_UNIT_FILE).get("unit")
         if isinstance(unit, str) and unit in methods:
             method = _owned(place, folder / JOB_INPUTS).get("method")
