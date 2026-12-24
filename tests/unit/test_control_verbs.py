@@ -74,6 +74,9 @@ class Run(LinksRun):
     def read(self) -> dict[str, object]:
         return {"started": 0.0}
 
+    def heed(self, heeder: Callable[[], None]) -> None:
+        """A clone's write heeded, as a run's (runs.Job.heed): this run records none."""
+
     def emit(self, kind: str, machine: str | None, text: str, **data: object) -> None:
         self.events.append((kind, machine, text, data))
         for listener in self.listeners:

@@ -169,6 +169,11 @@ class Scheduler:
         async with self._lock:
             return await self.store.write(functools.partial(_dropped, prefix, frozenset(kept)))
 
+    async def remove(self, name: str) -> bool:
+        """The row name deleted: whether the schedules held it."""
+        async with self._lock:
+            return await self.store.write(functools.partial(_removed, name))
+
     async def tick(self, served: api.Api) -> list[str]:
         """One pass over served's operations: the ends of the jobs the rows started recorded; then, unless a retire
         holds the controller (jobs.holder), each row due but one whose job is open started and recorded, the seal read
@@ -289,6 +294,10 @@ def _dropped(prefix: str, kept: frozenset[str], connection: sqlite3.Connection) 
     gone = sorted(name for name in named(connection) if name.startswith(prefix) and name not in kept)
     connection.executemany("DELETE FROM schedules WHERE name = ?", [(name,) for name in gone])
     return gone
+
+
+def _removed(name: str, connection: sqlite3.Connection) -> bool:
+    return connection.execute("DELETE FROM schedules WHERE name = ?", (name,)).rowcount > 0
 
 
 def _put(

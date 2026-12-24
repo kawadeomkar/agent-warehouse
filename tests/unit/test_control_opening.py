@@ -210,7 +210,7 @@ def _ctx(
         id="2026122112000001", method=kind, arguments=dict(arguments), home=str(home), control=str(home / "cp"),
         layer=handed.get(layer.INPUT),
         controller=handed.get(layer.OWN) or {}, files=handed.get(layer.FILES), runs=[], events=events,
-        granted=lambda: keys,
+        granted=lambda: keys, cloned=lambda: None,
     )  # fmt: skip
 
     def held(value: object) -> Secret:

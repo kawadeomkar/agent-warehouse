@@ -101,7 +101,8 @@ def test_the_service_is_started_with_its_name_and_release_from_the_release_s_env
 
 def test_the_kick_resets_the_service_and_its_sockets_then_starts_the_sockets_then_asks() -> None:
     """X31: past its start limit the service leaves both sockets failed, and neither the timer nor the kick's call
-    alone brings them back."""
+    alone brings them back. X5: the service and its scheduler start on a connection alone, so the timer kicks a minute
+    after a boot, never only at the next full hour."""
     starts = [line for line in _lines(UNITS[names.KICK_UNIT]) if line.startswith("Exec")]
     sockets = f"{names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT}"
     assert starts == [
@@ -109,7 +110,7 @@ def test_the_kick_resets_the_service_and_its_sockets_then_starts_the_sockets_the
         f"ExecStartPre=/usr/bin/systemctl start {sockets}",
         f"ExecStart={install.python(RELEASE)} -I -m claude_vm.control.service.kick",
     ]
-    assert "OnCalendar=hourly" in _lines(UNITS[names.KICK_TIMER])
+    assert {"OnBootSec=1min", "OnCalendar=hourly", "Persistent=true"} <= set(_lines(UNITS[names.KICK_TIMER]))
 
 
 def test_the_key_holder_keeps_its_identity_across_a_crash_and_its_memory_for_scrypt() -> None:

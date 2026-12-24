@@ -2054,7 +2054,9 @@ there (`inputs.json`, `unit.json`) only as regular files of its own, off its loo
 writes there (its record, its events) is that job's own word, held to its form, and the record is written by a scratch
 file renamed over it, never through a link. The job takes its folder and its inputs only where its own account does not
 own them. A job is alive while its unit is active with the invocation it answered with, read by `systemctl show`, never
-by the unit's `Result=`, which a collected unit always reads `success`. A cancel goes on the job's connection once the
+by the unit's `Result=`, which a collected unit always reads `success`; the service's own `systemctl` children are
+handed no `NOTIFY_SOCKET`, nor the rest of `main.NOT_HANDED`, as a job's children are not, so its unit
+(`NotifyAccess=main`) logs no refused notification of theirs (X5: 3716 lines in an hour). A cancel goes on the job's connection once the
 job has redeemed its grant, or, where the service has started again since or the start is under way, as a stop of its
 unit while that unit still runs the job's invocation, which reaches the job as SIGTERM; every call to the key holder is
 answered within a bound, and a connection a call failed on is closed. The job, `lib/claude_vm/control/job/main.py`, is
@@ -2068,8 +2070,9 @@ or systemd's SIGTERM, runs one ladder over the children its work started and tho
 holds open (`Context.shielded`) is, or at 30 seconds, SIGTERM to the rest, the job's own masters closed with `-O exit`, then the exit record, the base's `job.json`, all well
 within the unit's stop bound. A line on the connection it cannot read ends the job as failed. The record keeps each
 machine's last end among the job's events, its outcome, stage and why (`machine_outcomes`, the base's shape, each why
-cut at `WHY_MOST`), and, at every end, the machines its base runs named (`machines`, `making`, `names`, as the base's
-record), the clones they sent that none saw end (`cloning`) and each name they sent a clone for (`sent`), neither of
+cut at `WHY_MOST`), and, at every end and as each clone a base run records is written (`runs.Job.heed`, so that the
+record a killed create leaves names the VM it sent, X5's case 1), the machines its base runs named (`machines`,
+`making`, `names`, as the base's record), the clones they sent that none saw end (`cloning`) and each name they sent a clone for (`sent`), neither of
 the two where a run's record lacks either, which the agents' cap reads (above), so a
 deploy's failed task, said in the base's words with its message, is still read once the unit and its runtime directory
 are gone. The program the stop runs,
@@ -2078,7 +2081,10 @@ handed the service, and once the unit is gone the service writes it into that re
 job wrote. The job could have written that file itself, so it decides nothing: a job that wrote no outcome is `failed`,
 with the unit's word in its why (that it left none, where the file reads no result) and an end event, and one that wrote
 an outcome keeps it, so a job its runtime limit stopped reads as cancelled by SIGTERM. A service started again since
-holds no such file and writes nothing, so a job killed across a service restart that wrote no outcome settles `lost`.
+holds no such file, and cannot ask systemd for the unit's word: the unit (`CollectMode=inactive-or-failed`) is
+collected at its end, its invocation then empty and its `Result=` success whatever the end (X2). So a job that wrote no
+outcome is written `lost`, with why (`starter.UNKEPT`) and when, the row's state; a job that wrote an outcome keeps it,
+and a record the service already settled so (`systemd` null) is left (X5's cases 2 and 4c, review 735's M1).
 The program removes no run file, since the runtime directory and the private `/tmp` go with the unit and the control
 group's end takes what the job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their
 units under a systemd of a container's).
@@ -2132,7 +2138,10 @@ brokered chain is another login than any the owner makes with gh by hand, and th
 delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
 calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
 ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
-to fifty minutes in eight hours), the starter's grant, what the renewal reads of the controller's fleet, and status's
+to fifty minutes in eight hours), kept only where it can succeed (`main.renews`): the fleet signs gh in on its VMs
+(`Fleet.github_auth`) and a login is kept, or setup's GitHub way is the sign-in that keeps one, or what the key holder
+keeps cannot be read; so a fleet with `github_auth: false`, or setup's App or public way, has no renewal failing at each
+period (X5, review 735's M3), the starter's grant, what the renewal reads of the controller's fleet, and status's
 lines and the attention list's items for a dead token. What it reads of the fleet is written in its inputs as the job
 starts, since the fleet's home is the service's alone: each machine the newest reads that landed its host found
 running, by its name and identity (`main.renewal`'s `Plan.inputs`, the service's `Fleet.renewing`, `github.Facts`,
@@ -2404,7 +2413,8 @@ operation, arguments or period, and else leaves it as it is, so that a kind's ro
 never move their due times; `drop` deletes the rows whose names start with a prefix, a row's name up to a dot, but
 those kept (a gone host's). Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
 would wait for the lock its own tick holds, and its start would pass its deadline at every tick. No module but the
-scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the loop at once
+scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the kick timer (`names.KICK_TIMER`) sends a minute after each boot
+(`install.KICK_AFTER_BOOT`, since the service starts on a connection alone, X5) and hourly, wakes the loop at once
 (`tests/unit/test_control_schedule.py`).
 
 With a controller the golden image rides on no deploy: `lib/claude_vm/control/job/images.py` keeps its rows through
