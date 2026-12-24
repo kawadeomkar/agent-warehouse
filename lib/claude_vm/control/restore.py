@@ -23,6 +23,7 @@ IMPORT: Final = "controller.import"
 CLEARED: Final = ("sessions", "enrolments", "push_subscriptions")
 HELD: Final = "retire.held"  # §16.11
 REBUILT: Final = "the controller rebuilt from an export taken while held"
+RELEASED: Final = "the controller rebuilt from an export taken once a hand-back released its store"
 UNCONSUMED: Final = (
     "DELETE FROM approvals WHERE state IN ('pending', 'approved')"
     " AND id NOT IN (SELECT approval FROM jobs WHERE approval IS NOT NULL)"
@@ -38,6 +39,11 @@ DIFFERS: Final = (
     " the store was changed after the export was sealed, so " + NOTHING
 )
 UNPARSED: Final = "error: the export's key holder's document is none this program wrote ({why}): " + NOTHING
+UNSAVED: Final = (
+    "error: the export's saves are sealed to no such key of this computer's, and the retire's hand-back is wrapped only"
+    " for a key they are sealed to: run control --rebuild at a computer whose key to the saves opened the export, so "
+    + NOTHING
+)
 UNREVIEWED: Final = (
     "error: the export's store holds no computer {device} not revoked, and the review a rebuild owes is ended only at"
     " that computer: run control --rebuild at a computer of the controller's, so " + NOTHING
@@ -147,12 +153,21 @@ def checked(store: bytes | bytearray, head: tuple[int, str]) -> dict[str, object
     return found
 
 
-def cleared(store: bytes | bytearray, digest: str, at: int, device: str, account: str = names.ROOT) -> bytes:
+def cleared(
+    store: bytes | bytearray,
+    digest: str,
+    at: int,
+    device: str,
+    account: str = names.ROOT,
+    *,
+    released: str | None = None,
+) -> bytes:
     """store as a controller takes it back from the export of digest: its page sessions, enrolments, push subscriptions
-    and approvals no job consumed removed, a retire's hold lifted, with its row (review 673's M4), a review of every
-    device owed to device, the computer that rebuilt it (REVIEW), and the export's digest kept (IMPORTED), one row of
-    the trail saying so at at; Refused where device is none of its computers."""
-    from claude_vm.control.service import audit, retiring
+    and approvals no job consumed removed, a retire's hold lifted (review 673's M4), then held for the re-key by device
+    where a release is recorded, named released, the identity the rebuild re-keyed away, where unnamed (§16.11's rule
+    5); a review of every device owed to device, which rebuilt it, and the export's digest kept, a row of the trail
+    each at at; Refused where device is none of its computers."""
+    from claude_vm.control.service import audit, jobs, retiring
 
     connection = sqlite3.connect(":memory:", autocommit=False)
     try:
@@ -167,6 +182,13 @@ def cleared(store: bytes | bytearray, digest: str, at: int, device: str, account
             connection.execute("DELETE FROM settings WHERE name = ?", (HELD,))
             lifted = audit.Entry(None, account, retiring.LIFT, audit.ADMITTED, subject=str(holder[0]), detail=REBUILT)
             audit.append(lifted, at, connection)
+        release = jobs.release(connection)
+        if release is not None and release[1] is None and released is not None:
+            jobs.released(connection, release[0], at, released)
+        if release is not None or jobs.rekeying(connection) is not None:
+            retiring.held_for_rekey(connection, device, at)
+            kept = audit.Entry(None, account, retiring.GIVEN_UP, audit.ADMITTED, subject=device, detail=RELEASED)
+            audit.append(kept, at, connection)
         upsert = (
             "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
             " ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at"
@@ -197,6 +219,16 @@ def reviewer(store: bytes | bytearray, device: str) -> None:
         connection.close()
     if found is None:
         raise Refused(UNREVIEWED.format(device=device))
+
+
+def kept_for(store: bytes | bytearray, device: str, recipient: str) -> None:
+    """Refused where store holds no such computer (reviewer) or its saves are sealed to no recipient, the device and
+    key the rebuild's restore keeps for the retire's hand-back (card L73)."""
+    from claude_vm.control.service.saves import RECIPIENTS
+
+    reviewer(store, device)
+    if recipient not in (setting(store, RECIPIENTS) or "").split():
+        raise Refused(UNSAVED)
 
 
 def setting(store: bytes | bytearray, name: str) -> str | None:

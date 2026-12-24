@@ -52,12 +52,24 @@ HTTPS: Final = 443
 JOIN_MOST: Final = 120.0
 CALL_MOST: Final = 30.0
 STORE_FIELDS: Final = frozenset({"passphrase", "machine", "secrets"})
-RESTORE_FIELDS: Final = STORE_FIELDS | {"digest", "seq", "hash", "document", "store", "device"}
+RESTORE_FIELDS: Final = STORE_FIELDS | {
+    "digest",
+    "seq",
+    "hash",
+    "document",
+    "store",
+    "device",
+    "controller",
+    "computer",
+}
 SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
+REKEYED: Final = "rekeyed"
+DONE: Final = "done"
+NAMED: Final = re.compile(r"[0-9a-f]{64}")
 SERVICE_MOST: Final = 120.0
 UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
-IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase"})
+IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase", "controller"})
 FLEET_IMPORTED: Final = "fleet-imported"
 STAGING: Final = ".fleet-importing"
 UNIMPORTED: Final = "The import's request is not of its form: nothing was done."
@@ -199,19 +211,20 @@ def restored(
     run: Run | None = None,
     keys_folder: Path = Path(names.KEYS_STATE),
 ) -> dict[str, object]:
-    """The rebuild's store (card L24b): the export's key holder's document loaded where the key holder keeps no store
-    and opened by the passphrase, its first unlock, before anything of the export's service store is read (review 609's
-    M2); then as stored, the machine slot, the keys and the secrets; then the service, stopped, given the export's
-    store, checked against its trail's head and cleared (restore.cleared), unless it keeps that export's already; the
-    tailnet step starts it once the old name is the controller's (joined)."""
+    """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps none, opened by the
+    passphrase before the export's service store is read (review 609's M2) and re-keyed (card L74); then as stored;
+    then that store checked, and the request's device and recipient against it (restore.kept_for, card L73); the
+    service, stopped, given it cleared unless it keeps it already, its own ID beside it (card L72); then root's
+    computer.keep of the device and recipient; the tailnet step starts it once the old name is the controller's."""
     import subprocess
 
     from claude_vm.control import restore
     from claude_vm.control.keys import store as keys_store
     from claude_vm.control.service import store as service_stores
+    from claude_vm.fleet import record
 
     passphrase, machine, secrets = _store_request({field: request.get(field) for field in STORE_FIELDS})
-    digest, head, device = _restore_request(request, document, packed)
+    digest, head, device, controller, computer = _restore_request(request, document, packed)
     run = run or subprocess.run
     status = _asked(ask, "status", {})
     marker = keys_folder / IMPORTED
@@ -225,26 +238,31 @@ def restored(
     elif _read(marker) != digest:
         raise Unhanded(OTHER_STORE)
     _opened(ask, passphrase)
+    released = _rekeyed(ask, passphrase, keys_folder / REKEYED, digest)
     key, public = _filled(ask, make, slot, machine, secrets)
     path = service_stores.PATH
     taken = _imported(path) == digest
-    if not taken:
-        store = _unpacked(packed)
-        try:
-            restore.checked(store, head)
-            cleared = restore.cleared(store, digest, int(time.time()), device)
-        except restore.Refused as refused:
-            raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
-        del store
+    store = _unpacked(packed)
+    try:
+        restore.checked(store, head)
+        restore.kept_for(store, device, computer)
+        cleared = None if taken else restore.cleared(store, digest, int(time.time()), device, released=released)
+    except restore.Refused as refused:
+        raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
+    del store
+    if cleared is not None:
         _ran(run, [*SYSTEMCTL, "stop", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl stop")
         path.with_name(f"{path.name}-journal").unlink(missing_ok=True)
         _state_folder(path.parent, names.SERVICE)
         _written(path, cleared, names.SERVICE)
+    _written(path.parent / record.SELF_FILE, f"{controller}\n".encode(), names.SERVICE)
+    _asked(ask, "computer.keep", {"device": device, "recipient": computer})
     slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
     said = (
         f"The export's key holder's store is opened by its passphrase{slotted}, and the service's store is the"
         f" export's{' already' if taken else ''}, its page sessions cleared and a review of every device owed; the"
-        " service starts once the tailnet gives the controller its old name."
+        " key holder keeps this computer's key for the retire's hand-back; the service starts once the tailnet gives"
+        " the controller its old name."
     )
     return {"ok": True, "said": said, "made": False, "slot": key, "public": public, "imported": not taken}
 
@@ -258,10 +276,10 @@ def imported(
     account: str | None = names.SERVICE,
 ) -> dict[str, object]:
     """The controller's import (card L19c): the export, data, opened by its passphrase through the base's reader
-    (fleet/importing.py); its vault's secrets and the settings the key holder keeps (_managed) put into its store and
-    its VMs' host keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); then its other
-    files renamed into root's fleet folder, the service's, and its digest kept (FLEET_IMPORTED). Answered asked where a
-    passphrase is needed."""
+    (fleet/importing.py); its vault's secrets and the key holder's settings (_managed) put into its store, its VMs' host
+    keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); its record naming the
+    request's controller (card L66); its other files renamed into root's fleet folder, that controller's ID beside it
+    (record.SELF_FILE), its digest kept (FLEET_IMPORTED). Answered asked where a passphrase is needed."""
     import hashlib
     import shutil
 
@@ -269,7 +287,7 @@ def imported(
     from claude_vm.fleet import importing, overrides, paths, record, sealed
     from claude_vm.secret import Secret
 
-    digest, passphrase = _import_request(request, data)
+    digest, passphrase, controller = _import_request(request, data)
     if hashlib.sha256(data).hexdigest() != digest:
         raise Unhanded(UNIMPORTED)
     marker = keys_folder / FLEET_IMPORTED
@@ -283,7 +301,9 @@ def imported(
         found = importing.opened(data, [], lambda: Secret(passphrase))
         importing._members_written(where, _vaultless(found.members))
         hops = _hops_kept(where, found.hops)
-        number = importing.held(where, found).stores["vault"]
+        staged = importing.held(where, found)
+        number = staged.stores["vault"]
+        record.write(where, _named(staged, controller))
         carried, host_keys = sealed.carried(found.members.get(sealed.FILE, b""), found.key, number)
         managed = _managed(where)
         _unmanaged(where)
@@ -310,6 +330,7 @@ def imported(
         shutil.rmtree(where.root, ignore_errors=True)
     except (OSError, KeyError) as error:
         raise Unhanded(f"The export's files were not put in {root}: {type(error).__name__}.") from None
+    _written(root / record.SELF_FILE, f"{controller}\n".encode(), account)
     _written(marker, f"{digest}\n".encode())
     said = (
         f"The controller imported the fleet {found.fleet}: its files in the service's state folder, {len(carried)}"
@@ -349,6 +370,17 @@ def _unmanaged(where: Any) -> None:
     overrides.unset(where, store.MANAGED, None, held.digest, environ={})
     if not held.path.read_bytes():
         held.path.unlink()
+
+
+def _named(staged: Any, controller: str) -> Any:
+    """staged, the export's record of the fleet, naming controller with no hand-over under way: the control VM's own
+    record names that control VM (adoption.party_of's own, card L66)."""
+    import dataclasses
+
+    from claude_vm.fleet import record
+
+    form = max(staged.format, record.CONTROLLED)
+    return dataclasses.replace(staged, format=form, controller=controller, handing_over=None)
 
 
 def _hops_kept(where: Any, member: bytes) -> int:
@@ -397,25 +429,32 @@ def _owned(folder: Path, account: str | None) -> None:
             os.lchown(each, owner.pw_uid, owner.pw_gid)
 
 
-def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str | None]:
+def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str | None, str]:
     import re
 
     from claude_vm.fleet.secrets import KINDS
+    from claude_vm.schema import patterns
 
-    digest, passphrase = request.get("digest"), request.get("passphrase")
+    digest, passphrase, controller = request.get("digest"), request.get("passphrase"), request.get("controller")
     if set(request) != IMPORT_FIELDS or request.get("export") != len(data):
         raise Unhanded(UNIMPORTED)
     if not (isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)):
         raise Unhanded(UNIMPORTED)
     if passphrase is not None and not (isinstance(passphrase, str) and KINDS["password"].allows(passphrase)):
         raise Unhanded(UNIMPORTED)
-    return digest, passphrase
+    if not (isinstance(controller, str) and patterns.full("fleet_id", controller)):
+        raise Unhanded(UNIMPORTED)
+    return digest, passphrase, controller
 
 
-def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes) -> tuple[str, tuple[int, str], str]:
+def _restore_request(
+    request: Mapping[str, Any], document: bytes, packed: bytes
+) -> tuple[str, tuple[int, str], str, str, str]:
     import re
 
+    from claude_vm.control.job.verbs import RECIPIENT
     from claude_vm.control.service import keyfiles
+    from claude_vm.schema import patterns
 
     digest, seq, hashed = (request.get(field) for field in ("digest", "seq", "hash"))
     if (
@@ -428,10 +467,14 @@ def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes)
         raise Unhanded(UNRESTORED)
     if type(seq) is not int or seq < 0 or not (isinstance(hashed, str) and re.fullmatch(r"[0-9a-f]{64}", hashed)):
         raise Unhanded(UNRESTORED)
-    device = request.get("device")
+    device, controller, computer = (request.get(field) for field in ("device", "controller", "computer"))
     if not (isinstance(device, str) and keyfiles.DEVICE.fullmatch(device)):
         raise Unhanded(UNRESTORED)
-    return digest, (seq, hashed), device
+    if not (isinstance(controller, str) and patterns.full("fleet_id", controller)):
+        raise Unhanded(UNRESTORED)
+    if not (isinstance(computer, str) and RECIPIENT.fullmatch(computer)):
+        raise Unhanded(UNRESTORED)
+    return digest, (seq, hashed), device, controller, computer
 
 
 def _unpacked(packed: bytes) -> bytearray:
@@ -538,6 +581,25 @@ def _store_request(request: Mapping[str, Any]) -> tuple[str, bool, dict[str, str
     if not all(isinstance(name, str) and isinstance(value, str) for name, value in secrets.items()):
         raise Unhanded("The store's request is not of its form: nothing was done.")
     return passphrase, machine, secrets
+
+
+def _rekeyed(ask: Ask, passphrase: str, marker: Path, digest: str) -> str | None:
+    """The export's store re-keyed by root once for the rebuild of digest, before the machine slot is made (§16.11's
+    rule 5): the name of the identity it held, written in marker beside digest before the re-key and marked DONE after,
+    so a rebuild run again re-keys only where it is not and keeps the name the first run read; None where unknown."""
+    kept = (_read(marker) or "").split()
+    if kept[:1] == [digest] and len(kept) in (2, 3):
+        named = kept[1] if NAMED.fullmatch(kept[1]) else None
+        if kept[2:] == [DONE]:
+            return named
+    else:
+        status = _asked(ask, "status", {})
+        before = status.get("identity") if isinstance(status, Mapping) else None
+        named = before if isinstance(before, str) and NAMED.fullmatch(before) else None
+        _written(marker, f"{digest} {named or '-'}\n".encode())
+    _asked(ask, "rekey", {"secret": passphrase})
+    _written(marker, f"{digest} {named or '-'} {DONE}\n".encode())
+    return named
 
 
 def _opened(ask: Ask, passphrase: str) -> None:

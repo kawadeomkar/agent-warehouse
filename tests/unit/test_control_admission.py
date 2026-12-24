@@ -47,7 +47,7 @@ CONTROLS += ["agents.free", "job.list", "passkey.remove"]
 # cancelled by a computer or the page alone (card L21e). The saves a destroy
 # sealed are listed and collected by a computer alone (card L23). The GitHub App's making, its start and its complete,
 # is a computer's alone, through the bridge (card L46f), and so is Tailscale's web login, its start and its check (card
-# L21m), and GitHub's renewal a login at a client asks (card L21l), and the retire's hand-back (card L68).
+# L21m), and GitHub's renewal a login at a client asks (card L21l), and the retire's hand-back and key job (L68, L68b).
 TABLE = {
     ("root", None): ["device.first", "enrol.link", "enrol.signers", "hello", "saves.keep", "scheduler.kick"],
     ("job", None): ["fleet.opted", "hello"],
@@ -56,6 +56,7 @@ TABLE = {
         + ["signin.cancel", "signin.read"]
         + ["devices.reviewed", "host", "machine.released", "machine.road", "secret.replace", "vault"]
         + ["machines.listed", "retire.drained", "retire.hold", "retire.lift", "retire.handed"]
+        + ["retire.keyed", "retire.told", "retire.given_up", "store.rekey"]
         + ["credentials.app", "credentials.app.complete", "machine.take", "taken.read", "machine.scan", "machine.prove"]
         + ["tailscale.check", "tailscale.start", "credentials.renew"]
     ),

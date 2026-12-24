@@ -159,7 +159,12 @@ def test_the_import_s_staged_settings_keep_none_of_the_claude_code_settings_the_
 
 
 def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
-    return {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": passphrase}
+    return {
+        "digest": hashlib.sha256(data).hexdigest(),
+        "export": len(data),
+        "passphrase": passphrase,
+        "controller": CONTROLLER,
+    }
 
 
 @pytest.mark.anyio
@@ -192,6 +197,11 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     assert f"{VM} {host_key}" in agent.known_hosts.read_text()
     fleet = paths.fleet_dir(paths.held(root))
     assert (fleet / record.FILE).is_file() and (fleet / "hosts" / "pve" / hosts.HOST_FILE).is_file()
+    # test: card L66, the control VM's own record names it, with no hand-over under way (X25a's F8)
+    named = record.read(paths.held(root))
+    assert named is not None and (named.fleet, named.controller, named.handing_over) == (FLEET, CONTROLLER, None)
+    # test: review 684's D1, the controller's own ID kept beside the fleet's folder, never in it, which jobs are handed
+    assert record.own_id(paths.held(root)) == CONTROLLER and (root / record.SELF_FILE).stat().st_mode & 0o777 == 0o600
     assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
     # test: review 685's H2, the key holder keeps claude_code_settings and the service's fleet folder none of it
     assert sorted(p.name for p in fleet.iterdir()) == sorted(["fleet.json", hopkeys.FILE, "hosts"])
@@ -279,6 +289,11 @@ async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s
     with pytest.raises(handover.Unhanded):
         await asyncio.to_thread(handover.imported, wrong, data, ask, root, marks, None)
     assert calls == []
+    # test: card L66, a request naming no controller's ID is refused, nothing asked or marked
+    for nameless in ({**_request(data, PASSPHRASE), "controller": "none"}, _request(data, PASSPHRASE) | {"x": 1}):
+        with pytest.raises(handover.Unhanded) as refused:
+            await asyncio.to_thread(handover.imported, nameless, data, ask, root, marks, None)
+        assert str(refused.value) == handover.UNIMPORTED and calls == []
     # test: review 645's L3, a digest not of the bytes sent is refused, nothing asked or marked
     unlike = {**_request(data, PASSPHRASE), "digest": hashlib.sha256(other).hexdigest()}
     with pytest.raises(handover.Unhanded) as refused:
@@ -428,6 +443,7 @@ def _computer(tmp_path: Path, export_head: bytes | None = b"age-encryption.org/v
     folder.mkdir(parents=True)
     kept: dict[str, object] = {"format": 1, "vmid": 100, "tpm": False, "mark": "m1", "handed": [VM, OTHER_VM, "pi"]}
     kept["imported"], kept["imported_vault"] = "0" * 64, sealed.digest(where)
+    kept["handed_names"] = {VM: "alpha", OTHER_VM: "two\nlines"}
     kept |= dict.fromkeys(("host", "node", "name", "address", "gateway", "nameserver"), "x")
     if export_head is not None:
         (tmp_path / "fleet.age").write_bytes(export_head + b"rest")
@@ -451,7 +467,12 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     err = io.StringIO()
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
     assert not every and started == [VM, OTHER_VM]
-    assert lines[:2] == [taken.TOOK.format(machine=VM), taken.UNTAKEN.format(machine=OTHER_VM, why="UNSETTLED")]
+    # test: card L67 (X25a's F5), each VM named beside its identity where its name was kept of one line
+    assert lines[:2] == [
+        taken.TOOK.format(machine=f"alpha ({VM})"),
+        taken.UNTAKEN.format(machine=OTHER_VM, why="UNSETTLED"),
+    ]
+    assert err.getvalue().splitlines()[0] == taken.TAKING.format(machine=f"alpha ({VM})")
     assert "control take" in lines[-1] and sealed.path(where).exists() and paths.key_file(where).exists()
     assert json.loads((controller.folder / "bootstrap.json").read_text())["taken"] == [VM]
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
@@ -531,7 +552,10 @@ def test_the_vault_key_goes_only_from_the_home_s_own_place_and_control_take_runs
     words: list[tuple[object, ...]] = []
     monkeypatch.setattr(state, "switch", lambda *given: controller)
     monkeypatch.setattr(taken, "word", lambda *given: words.append(given) or 0)
-    verb, kept = SimpleNamespace(name=remote.CONTROL), SimpleNamespace(controller=CONTROLLER, handing_over=None)
+    verb, kept = (
+        SimpleNamespace(name=remote.CONTROL, words=None),
+        SimpleNamespace(controller=CONTROLLER, handing_over=None),
+    )
     assert remote.client(where, kept, verb, None, {"word": "take"}, environ={}) == 0  # type: ignore[arg-type]
     assert [given[0] for given in words] == [controller] and words[0][2] is where
 

@@ -8,7 +8,8 @@ and the [security model](../architecture/security-model.md) is how each is enfor
 - The VM has one account of the product's: its user, `dev` unless `vm_user` says otherwise, which cloud-init
   creates with your public keys (`vm_ssh_public_keys`). Every connection the product makes logs in as it - a deploy,
   a sign-in, a session's save, your editor - and becomes root, where a step needs it, through that account's sudo.
-  No second account is made, and no key but yours is put on it.
+  No second account is made, and no key but yours is put on it, but for the fleet key's public line on every VM of a
+  fleet that has a [control VM](control-vm.md).
 - That user has passwordless sudo and is in the `docker` group, so anything running as that user,
   including Claude Code, is effectively root on the VM. The API key written to `~/.claude/settings.json`
   is therefore readable by any code the agent runs, and so is the GitHub token `gh` keeps in plain text

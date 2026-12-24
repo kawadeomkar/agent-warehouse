@@ -16,6 +16,8 @@ import ast
 import asyncio
 import contextlib
 import dataclasses
+import functools
+import inspect
 import json
 import os
 import secrets
@@ -152,6 +154,9 @@ OPERATIONS = sorted(
         retiring.HOLD,
         retiring.DRAINED,
         retiring.LIFT,
+        retiring.TOLD,
+        retiring.GIVEN_UP,
+        retiring.REKEY,
         *names.JOB_KINDS,
     }
 )
@@ -229,6 +234,9 @@ class Fleet:
 
     async def relist(self, text: str) -> str:
         raise api.Refused(controls.UNOPENED)
+
+    async def widens(self, text: str) -> tuple[str, ...]:
+        return ()
 
     def holds(self, identity: str) -> bool | None:
         return None
@@ -436,10 +444,15 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     grant is its own for its target, the opt-in reaches the renewal and the mint, and with no reach each kind refuses
     before anything is read."""
 
+    deploys: list[Mapping[str, object]] = []
+
     async def made(work: Mapping[str, job.Work]) -> main.Parts | str:
         units = Units(short, Keyholder(), work)
         try:
             async with _service(tmp_path, short, units, Fleet(), monkeypatch) as parts:
+                deploying = parts.jobs.plans[names.DEPLOY].inputs
+                assert deploying is not None, "a deploy's grant is opened with the VMs the fleet's read names"
+                deploys.append(await deploying({verbs.HOSTED: "lab", "names": ["alpha"]}))
                 return parts
         except main.Refused as refused:
             return str(refused)
@@ -457,10 +470,16 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     assert sorted(whole.api.operations) == OPERATIONS
     assert asyncio.run(whole.approvals.fleet()) == approvals.Fleet(False, frozenset({"alpha"}))
     assert sorted(whole.jobs.plans) == sorted(job.WORK) == sorted(main.granting()) == sorted(names.JOB_KINDS)
+    # Review 695's L3: production's inputs, run in the service, read the service's own attention list.
     deploying = whole.jobs.plans[names.DEPLOY].inputs
-    assert deploying is not None, "a deploy's grant is opened with the VMs the fleet's read names (review 683's M1)"
-    vms = asyncio.run(deploying({verbs.HOSTED: "lab", "names": ["alpha"]}))
-    assert vms == {verbs.NAMED_VMS: [{"name": "alpha", "identity": IDENTITY, "vmid": 100}]}
+    assert isinstance(deploying, functools.partial) and deploying.args[1].__self__ is whole.attention
+    vms = {verbs.NAMED_VMS: [{"name": "alpha", "identity": IDENTITY, "vmid": 100}], verbs.REPAIRS: []}
+    assert deploys[-1] == vms, deploys
+    # Card L44c (review 703's L2): the deploy's ask fixes its listed machines by the service fleet's own reader.
+    asking = whole.api.operations[names.DEPLOY].handler
+    asking = asking.args[0] if isinstance(asking, functools.partial) else asking
+    reader = inspect.getclosurevars(asking).nonlocals["listed"]
+    assert reader.__func__ is type(reader.__self__).listed
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},
@@ -479,6 +498,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.DESTROY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.TAKE_MACHINE: {"machine": ALIAS},
+        names.RETIRE_KEYED: {"machine": ALIAS},
         names.SCAN_MACHINE: {"machine": LISTED},
         names.PROVE_MACHINE: {"machine": LISTED, "key": "ssh-ed25519 AAAA"},
         names.START_TAILSCALE: {"machine": ALIAS},
@@ -494,6 +514,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
         names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
         names.TAKE_MACHINE: (names.TAKE_MACHINE, ALIAS),
+        names.RETIRE_KEYED: (names.RETIRE_KEYED, ALIAS),
         names.SCAN_MACHINE: (names.SCAN_MACHINE, LISTED),
         names.PROVE_MACHINE: (names.PROVE_MACHINE, LISTED),
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
@@ -519,6 +540,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.DEPLOY,
         names.DESTROY,
         names.TAKE_MACHINE,
+        names.RETIRE_KEYED,
         names.PROVE_MACHINE,
         names.START_TAILSCALE,
         names.CHECK_TAILSCALE,
@@ -670,6 +692,50 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     said[names.COMPLETE_GITHUB_APP] = "no state with GitHub's code was handed"
     assert app_locks == 0 and unattended["error"]["data"]["code"] == approvals.UNATTENDED
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
+
+
+@pytest.mark.anyio
+async def test_the_key_job_is_asked_by_a_vm_s_name_and_started_for_the_one_vm_of_it_by_identity(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """retire.keyed asked by the VM's name, as Bridged asks it (review 697's L1): its job started under the grant of
+    the one machine of that name, by identity, placed where it is; a name no machine has refused signin.no_machine, no
+    job started."""
+    held, fleet = Keyholder(), _Aliased()
+    fleet.placed = {ALIAS: PLACE}
+
+    async def stood(ctx: job.Context) -> str:
+        raise job.Refused("the stand-in keys nothing")
+
+    units = Units(short, held, {**job.works(Reach()), names.RETIRE_KEYED: stood})
+    async with (
+        _serving(short / "keys.sock", held.connected),
+        _service(tmp_path, short, units, fleet, monkeypatch) as made,
+    ):
+        asked = {"machine": "alpha", jobs.REQUEST_ID: "r-keyed"}
+        reply = await made.api.dispatch(api.Request(names.RETIRE_KEYED, asked), CALLER)
+        result = reply.get("result")
+        assert isinstance(result, dict), reply
+        ended = await _ended(made, str(result.get("id")))
+        nobody = {"machine": "nobody", jobs.REQUEST_ID: "r-nobody"}
+        refused = await made.api.dispatch(api.Request(names.RETIRE_KEYED, nobody), CALLER)
+        started = await made.store.read(
+            lambda connection: connection.execute(
+                "SELECT arguments FROM jobs WHERE kind = ?", (names.RETIRE_KEYED,)
+            ).fetchall()
+        )
+    await units.aclose()
+    assert ended == "failed" and refused["error"]["data"] == {"code": signins.NO_MACHINE}, refused
+    keyed = [(json.loads(each)["machine"], json.loads(each)[signins.PLACE]) for (each,) in started]
+    assert keyed == [(ALIAS, PLACE)]
+    assert units.opened == [(names.RETIRE_KEYED, (names.RETIRE_KEYED, ALIAS))]
+
+
+class _Aliased(Fleet):
+    """The fleet, its machine alpha known by an identity of a VM's form, as a key job's grant takes it."""
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        return [approvals.Machine("alpha", ALIAS, 100)] if arguments.get("names") == ["alpha"] else []
 
 
 async def _locked(made: main.Parts, resource: str) -> int:

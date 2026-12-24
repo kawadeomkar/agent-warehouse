@@ -1,8 +1,8 @@
 """The administrator's calls of control (card L18; §16.5): on the control VM, outside the fleet's pool, a clone into no
 pool with notes of its own, its configuration, disk, start, stop and deletion (L54), one file read by its guest agent;
-the status reads' read-only token (L18c); the pool's mark named at the last step (L18j); a fleet VM's cloud-init keys
-set to the fleet's key (L19). Each is sent once, by the client's own sending, and decides nothing;
-privileges.CONTROL_CALLS holds the rows."""
+the status reads' read-only token (L18c), and the retire's tokens (L63); the pool's mark named at the last step
+(L18j); a fleet VM's cloud-init keys set to the fleet's key (L19). Each is sent once, by the client's own sending, and
+decides nothing; privileges.CONTROL_CALLS holds the rows."""
 
 from __future__ import annotations
 
@@ -153,6 +153,27 @@ def audit_token(admin: Administrator, user: str, fleet: str) -> Secret:
     token = admin.token_make(user, AUDIT, AUDIT_NOTE, True)
     admin.acl_set("/", AUDITOR, token.id)
     return token.secret
+
+
+def token_again(admin: Administrator, user: str, name: str) -> Secret:
+    """user's token name, the one the fleet runs on, made again (regenerate), its settings and grants kept: its new
+    secret, every earlier copy refused from now on (§16.11's retire, step 9). Taken, before any call, where name is
+    AUDIT."""
+    if name == AUDIT:
+        raise Taken(f"{user}!{AUDIT} is the status reads' token, never the fleet's")
+    return admin.token_regenerate(user, name).secret
+
+
+def unaudited(admin: Administrator, user: str, fleet: str) -> bool:
+    """user's token AUDIT deleted with every grant naming it, where user holds it (§16.11's retire, step 9): whether it
+    was there. Taken, before any call, where fleet, the name of the token the fleet runs on, is AUDIT."""
+    if fleet == AUDIT:
+        raise Taken(f"{user}!{AUDIT} is the token the fleet runs on")
+    held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
+    if f"{user}!{AUDIT}" not in held:
+        return False
+    admin.token_delete(user, AUDIT)
+    return True
 
 
 def pool_marked(admin: Administrator, pool: str, named: Callable[[str], str], write: bool = True) -> bool:

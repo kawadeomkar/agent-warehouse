@@ -29,6 +29,7 @@ import base64
 import contextlib
 import dataclasses
 import functools
+import gc
 import hashlib
 import json
 import os
@@ -103,13 +104,14 @@ TABLE = {
         "host.released",
         "input.put",
         "lock",
+        "rekey.approved",
         "secret.approved",
         "secret.put",
         "secret.remove",
         "status",
         "unlock",
     ],
-    "bridge": ["input.put", "secret.put", "unlock"],
+    "bridge": ["input.put", "rekey", "secret.put", "unlock"],
     "job": ["grant.redeem"],
     "root": [
         "computer.keep",
@@ -127,6 +129,7 @@ TABLE = {
         "host.key",
         "host.unfile",
         "input.take",
+        "key.public",
         "secret.get",
         "secret.put",
         "setting.get",
@@ -136,7 +139,7 @@ TABLE = {
         "store.export",
     ],
 }
-DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
+DEVICE_TABLE = {"computer": ["input.put", "rekey", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
     "status.read": {
         "get": ["audit_token", "hop_key", "probe_key"],
@@ -152,6 +155,8 @@ GRANTS = {
         "facts": True,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "apikey.check": {
         "get": [],
@@ -167,6 +172,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "signin.start": {
         "get": ["hop_key"],
@@ -182,6 +189,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "signin.complete": {
         "get": ["hop_key"],
@@ -197,6 +206,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "machine.take": {
         "get": ["hop_key"],
@@ -212,6 +223,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "signin.cancel": {
         "get": ["hop_key"],
@@ -227,6 +240,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "machine.scan": {
         "get": [],
@@ -242,6 +257,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "machine.prove": {
         "get": [],
@@ -257,6 +274,25 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
+    },
+    "retire.keyed": {
+        "get": ["hop_key", "token"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": True,
+        "facts": False,
+        "settings": [],
+        "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "tailscale.start": {
         "get": ["hop_key", "token"],
@@ -272,6 +308,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "tailscale.check": {
         "get": ["hop_key", "token"],
@@ -287,6 +325,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
@@ -302,6 +342,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "image.build": {
         "get": ["token"],
@@ -317,6 +359,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": True,
     },
     "image.collect": {
         "get": ["token"],
@@ -332,6 +376,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "backup.export": {
         "get": [],
@@ -347,6 +393,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "retire.handed": {
         "get": [],
@@ -362,6 +410,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": True,
+        "listed": False,
+        "public": False,
     },
     "credentials.mint": {
         "get": ["github_app_id", "hop_key"],
@@ -377,6 +427,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -392,6 +444,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -407,11 +461,14 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
     "deploy": {
         "get": [
             "anthropic_api_key",
             "github_token",
+            "hop_key",
             "tailscale_auth_key",
             "token",
             "vm_password",
@@ -428,6 +485,8 @@ GRANTS = {
         "facts": False,
         "settings": ["claude_code_settings"],
         "wrap": False,
+        "listed": True,
+        "public": True,
     },
     "destroy": {
         "get": [
@@ -450,6 +509,8 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
+        "public": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
@@ -631,6 +692,7 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path,
     sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "refused": [], "grants": 0}
     assert holder.store is not None
     sealed["exported"] = store.handed(holder.store.exported(), {})
+    sealed |= {"identity": holder.store.named(), "rekey": False}
     assert await _ok(holder, SERVICE, "status") == sealed
     assert await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token") == {}
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
@@ -678,6 +740,44 @@ async def test_a_deploy_s_grant_reads_the_fleet_s_claude_code_settings_by_a_verb
         ("vm_password", None, "grant.refused"),
     ]
     assert "l59c.invalid" not in (folder / service.LOG).read_text()
+
+
+@pytest.mark.anyio
+async def test_the_fleet_key_s_public_line_is_given_to_a_vm_making_kind_s_grant_alone_and_logged_never_its_secret(
+    tmp_path: Path,
+) -> None:
+    """Card L81: key.public gives a grant of a kind that makes VMs (Allowed.public: a deploy's, an image build's) the
+    fleet key's public line, which their VMs' first boot's keys take, a line of the release log by the key's name and
+    version; every other kind's grant is refused grant.refused, the service (no grant) method.not_admitted, and an
+    unset key secret.unset; the fleet key's secret is never said nor logged."""
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    deploy = await _redeemed(holder, "job-0", names.DEPLOY)
+    unset = _code(await _call(holder, deploy, "key.public"))
+    kept = service._ed25519()
+    _kept(holder, {store.FLEET_KEY: kept})
+    line = store.public(Secret(kept))
+    given, refused = {}, {}
+    for n, kind in enumerate(sorted(service.GRANTS), start=1):
+        peer = await _redeemed(holder, f"job-{n}", kind)
+        reply = await _call(holder, peer, "key.public")
+        if "result" in reply:
+            given[kind] = reply["result"]
+        else:
+            refused[kind] = _code(reply)
+    assert unset == "secret.unset" and set(given) == {names.DEPLOY, names.BUILD_IMAGES}
+    assert all(each == {"key": line, "version": 1} for each in given.values())
+    assert set(refused.values()) == {"grant.refused"} and set(refused) | set(given) == set(service.GRANTS)
+    assert _code(await _call(holder, SERVICE, "key.public")) == "method.not_admitted"
+    lines = [line for line in _log(folder) if line.get("verb") == "key.public"]
+    assert [(each["kind"], each["name"], each["version"], each.get("refused")) for each in lines] == [
+        (names.DEPLOY, None, None, "secret.unset"),
+        *(
+            (kind, store.FLEET_KEY, 1, None) if kind in given else (kind, None, None, "grant.refused")
+            for kind in sorted(service.GRANTS)
+        ),
+    ]
+    assert kept not in (folder / service.LOG).read_text() and kept.splitlines()[1] not in json.dumps(given)
 
 
 @pytest.mark.anyio
@@ -950,6 +1050,7 @@ FILED_A, FILED_B = (
     "agent-warehouse-3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
     "agent-warehouse-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
 )
+FILED_KEY = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(1, 33))).decode()
 
 
 @pytest.mark.anyio
@@ -957,17 +1058,16 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
     tmp_path: Path,
 ) -> None:
     """Card L46j: a read's grant, opened with the hosts it reads, is told for each of them which of status's names the
-    store holds, whether the Tailscale key is an OAuth client's, and the identities filed for the fleet key; never a
-    value or a key line. A host it was not opened with, another kind's grant, and a hosts list on a kind that takes
-    none are refused and logged; its hosts' own tokens alone are its. Where sudo asks, it is told the VMs' password's
-    digest keyed with the host's own token, as configure keys it, never the password (review 653's H1)."""
+    store holds, whether the Tailscale key is an OAuth client's, and the identities filed for the fleet key, each with
+    the one public host key filed under it (card L66: FILED_A's is no key, so it has none); never a value. A host it
+    was not opened with, another kind's grant, and a hosts list on a kind that takes none are refused and logged; its
+    hosts' own tokens alone are its. Where sudo asks, it is told the VMs' password's digest keyed with the host's own
+    token, as configure keys it, never the password (review 653's H1)."""
     from claude_vm.control.keys.relay import Agent
     from claude_vm.guest import desired
 
     folder, known = tmp_path / "keys", tmp_path / "known_hosts"
-    known.write_text(
-        f"{FILED_B} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB\n# {FILED_A} a comment\n{FILED_A},x ssh-rsa AAAAB\n"
-    )
+    known.write_text(f"{FILED_B} ssh-ed25519 {FILED_KEY}\n# {FILED_A} a comment\n{FILED_A},x ssh-rsa AAAAB\n")
     holder = _unsealed(folder, agent=Agent(known, tmp_path / "agent"))
     values = {
         "anthropic_api_key": "sk-ant-api03-facts-key-0000",
@@ -983,6 +1083,7 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
         "blank": [],
         "client": True,
         "filed": [FILED_B, FILED_A],
+        "known": [f"{FILED_B} ssh-ed25519 {FILED_KEY}"],
     }
     assert _code(await _call(holder, reader, "secret.get", name="vm_password")) == "grant.refused"
     keyed = desired.keyed(Secret(values["vm_password"]), Secret(main))
@@ -1166,6 +1267,55 @@ async def test_a_grant_ends_with_its_connection_and_drops_what_its_job_left_on_t
     assert [line["verb"] for line in _log(folder)][-2:] == ["grant.redeem", "grant.close"]
 
 
+@pytest.mark.anyio
+async def test_a_handler_waiting_after_its_caller_s_end_is_held_until_it_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L77, as L76 found at the relay: once a caller has sent its end (the bridge's, at its input's end), a handler
+    waiting on another connection is reached from nothing but itself, so serve holds it in handling, and a collection
+    while it waits ends no request. Today's handlers wait on a thread or the holder's lock; the stand-in reads a
+    connection of its own."""
+    holder = Holder({ME: Role.SERVICE}, tmp_path / "keys")
+    asked, collected = asyncio.Event(), asyncio.Event()
+
+    async def answering(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readline()
+        asked.set()
+        await collected.wait()
+        writer.write(b"answered\n")
+        await writer.drain()
+        writer.close()
+
+    async with _listening(holder) as path:
+        other = str(Path(path).with_name("other"))
+
+        async def waiting(arguments: Mapping[str, object], peer: Peer) -> dict[str, object]:
+            reader, writer = await asyncio.open_unix_connection(other)
+            try:
+                writer.write(b"?\n")
+                return {"said": (await reader.readline()).decode().strip()}
+            finally:
+                writer.close()
+
+        monkeypatch.setitem(holder._handlers, service.STATUS, waiting)
+        standing = await asyncio.start_unix_server(answering, path=other)
+        try:
+            reader, writer = await asyncio.open_unix_connection(path)
+            writer.write(json.dumps({"jsonrpc": "2.0", "id": 7, "method": service.STATUS, "params": {}}).encode())
+            writer.write(b"\n")
+            writer.write_eof()
+            await asyncio.wait_for(asked.wait(), 10)
+            gc.collect()
+            collected.set()
+            said = await asyncio.wait_for(reader.read(), 10)
+            writer.close()
+        finally:
+            standing.close()
+            await standing.wait_closed()
+    replies = [json.loads(line).get("result") for line in said.splitlines()]
+    assert (replies, holder.handling) == ([{"said": "answered"}], set())
+
+
 def test_the_wait_doubles_from_one_second_to_its_ceiling() -> None:
     assert [service.delay(failures) for failures in range(1, 13)] == [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 900, 900]
 
@@ -1206,8 +1356,10 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
         "unlock": {"slot": "passphrase", "secret": PASSPHRASE},
         "secret.put": {"name": "github_token", "value": CODE},
         "secret.approved": {"device": "laptop", "name": "github_token"},
+        "rekey.approved": {"device": "laptop"},
         "secret.remove": {"name": "anthropic_api_key"},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
+        "rekey": {"secret": PASSPHRASE},
         "status": {},
         "grant.open": {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A},
         "grant.close": {"grant": closing},
@@ -1637,7 +1789,7 @@ async def test_a_bridge_s_verbs_are_its_device_s_kind_s_and_none_before_its_atta
     devices = {name: Peer(102, Role.BRIDGE, device=name) for name in (*DEVICES, "nobody")}
     admitted = {name: sorted(holder.methods(peer)) for name, peer in devices.items()}
     assert admitted == {
-        "laptop": ["input.put", "secret.put", "unlock"],
+        "laptop": ["input.put", "rekey", "secret.put", "unlock"],
         "phone": ["input.put"],
         "pad": [],
         "gone": [],
@@ -1954,6 +2106,8 @@ async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leav
         "refused": [],
         "grants": 0,
         "exported": store.handed(holder.store.exported(), {}),
+        "identity": holder.store.named(),
+        "rekey": False,
     }
 
 

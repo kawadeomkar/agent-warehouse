@@ -46,7 +46,7 @@ from claude_vm.control.client import remote, transport
 from claude_vm.control.job import drawn, github, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
-from claude_vm.control.service import api, jobs
+from claude_vm.control.service import api, attention, jobs
 from claude_vm.engine import configure, create, deploy, fleet, golden, template
 from claude_vm.fleet import overrides, paths, secrets
 from claude_vm.runs import job as runs
@@ -560,25 +560,42 @@ def test_a_deploy_that_writes_the_asking_computer_s_aliases_or_a_machine_s_marke
     assert said == [sentence] and ctx.events[-1]["data"]["exit"] == EXITS["refused"]
 
 
-def test_a_deploy_job_naming_a_listed_machine_the_computer_would_take_refuses_it_before_it_declares(
+def _listed_said(*found: str, only: str | None = None) -> str:
+    """verbs.LISTED for found, its line naming them (with --only only)."""
+    return verbs._listed_said(list(found), only)
+
+
+def test_a_deploy_job_walks_a_listed_machine_typed_and_refuses_one_it_did_not_type_before_it_declares(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Card L44c: a listed machine typed goes to the walk, as at a computer, whose listing hands it on; the default VM's
+    name a listed machine, which no lock names, is refused by its line before the drawing."""
+    walked: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
+
+    async def walk(run: object, host: object, asked: deploy.Asked) -> int:
+        walked.append((tuple(asked.chosen), tuple(asked.machines)))
+        return EXITS["done"]
+
+    monkeypatch.setattr(deploy, "walk", walk)
     _listing(monkeypatch, "pi", "nas")
     ctx = Ctx({"names": ["alpha", "pi", "nas"]})
+    assert asyncio.run(_deploy(_host(), Run("/listed-job"))(ctx)) == "succeeded"
+    assert walked == [(("alpha", "pi", "nas"), ("pi", "nas"))], walked
+    ctx = Ctx({"set": ["vm_default_name=pi"]})
     assert asyncio.run(_deploy(_host(), Run("/listed-job"))(ctx)) == "failed"
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
-    assert said == [verbs.LISTED.format(names="pi, nas", be="are")], said
-    assert [event["kind"] for event in ctx.events].count(drawn.DECLARED) == 0
+    assert said == [_listed_said("pi")], said
+    assert [event["kind"] for event in ctx.events].count(drawn.DECLARED) == 0 and len(walked) == 1
 
 
-def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_refused_by_the_text_handed(
+def test_at_a_controller_a_deploy_job_reads_the_machines_yml_lists_from_the_text_handed_and_walks_those_typed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cards L46q and L58: the job's home holds no machines.yml, so the text the service handed (paths.Handed, read by
-    fleet.listed in its place) says which of the names a deploy chose are listed machines, in any case, which a job
-    reaches none of; a deploy naming none of them walks, one where the service could not read the file is refused with
-    its sentence, one whose text the job holds to the file's shape refused by the reader's, and one naming none whose
-    vm_default_name is a listed machine refused as a typed one is (LISTED; review 670's H1, review 676's L2)."""
+    """Cards L46q, L58 and L44c: the job's home holds no machines.yml, so the text the service handed (paths.Handed,
+    read by fleet.listed in its place) says which of the names a deploy chose are listed machines, in any case; a
+    deploy typing them walks, one where the service could not read the file is refused with its sentence, one whose
+    text the job holds to the file's shape refused by the reader's, and one naming none whose vm_default_name is a
+    listed machine, or a configure naming none, refused (LISTED; review 670's H1, review 676's L2)."""
     walked: list[tuple[str, ...]] = []
 
     async def walk(run: object, host: object, asked: deploy.Asked) -> int:
@@ -589,11 +606,11 @@ def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_ref
     listed = "pi:\n  address: 192.0.2.40\n  user: me\nnas:\n  address: 192.0.2.41\n  user: me\n"
     unread = "machines.yml is not UTF-8 text: the machines are not known"
     for names_given, text, unlisted, end, line in [
-        (["alpha", "PI"], listed, "", "failed", verbs.LISTED.format(names="pi", be="is")),
+        (["alpha", "PI"], listed, "", "succeeded", None),
         (["alpha"], listed, "", "succeeded", None),
         (["alpha"], "", unread, "failed", f"error: {unread}"),
         (["alpha"], "pi: [\n", "", "failed", "machines.yml"),
-        ([], "dev:\n  address: 192.0.2.42\n  user: me\n", "", "failed", verbs.LISTED.format(names="dev", be="is")),
+        ([], "dev:\n  address: 192.0.2.42\n  user: me\n", "", "failed", _listed_said("dev")),
     ]:
         host, plain = _host(), paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
         handed = paths.Handed(text, unlisted, "", functools.partial(overrides.read, plain))
@@ -602,7 +619,7 @@ def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_ref
         assert asyncio.run(_deploy(host, Run("/listed-job"))(ctx)) == end
         said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
         assert any(line in one for one in said) if line else not any("machines.yml" in one for one in said), said
-    assert len(walked) == 1 and not (tmp_path / "fleet" / "machines.yml").exists()
+    assert len(walked) == 2 and not (tmp_path / "fleet" / "machines.yml").exists()
     # Review 670's H1 and L1: --only provision with no name takes the default VM's too; a home handed nothing refuses.
     dev = "dev:\n  address: 192.0.2.42\n  user: me\n"
     for asked, handed in (({"only": "provision"}, dev), ({"names": ["alpha"]}, None)):
@@ -612,17 +629,18 @@ def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_ref
         ctx = Ctx(asked)
         assert asyncio.run(_deploy(host, Run("/listed-job"))(ctx)) == "failed"
         said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
-        line = verbs.LISTED.format(names="dev", be="is") if handed else f"error: {opening.UNLISTED}"
+        line = _listed_said("dev") if handed else f"error: {opening.UNLISTED}"
         assert any(line in one for one in said), said
-    assert len(walked) == 1
+    assert len(walked) == 2
     # Review 676's H1: the walk is handed no listed machine by any route, a configure naming none included; a template's
     # stage reaches none.
     host = _host()
     host.home = dataclasses.replace(host.home, handed=dataclasses.replace(host.home.handed, machines=dev))
-    for stage, chosen in ((configure.STAGE, ()), (None, ("alpha", "DEV"))):
-        with pytest.raises(deploy.Unread) as unread:
-            verbs._listing(host.home, stage)(chosen)
-        assert unread.value.sentence == verbs.LISTED.format(names="dev", be="is")
+    with pytest.raises(deploy.Unread) as unread:
+        verbs._listing(host.home, configure.STAGE)(())
+    assert unread.value.sentence == _listed_said("dev", only=configure.STAGE)
+    assert unread.value.sentence.endswith("nothing was run. aw deploy dev --only configure names it.")
+    assert verbs._listing(host.home, None)(("alpha", "DEV")) == ("dev",)
     assert verbs._listing(host.home, template.STAGE)(()) == () == verbs._listing(host.home, None)(("alpha",))
 
 
@@ -890,6 +908,31 @@ def test_the_service_names_the_host_at_the_ask_and_refuses_where_it_cannot(hosts
         assert reply["result"].get(verbs.MANY, False) is (len(hosts) > 1)  # type: ignore[index]
 
 
+def test_the_service_fixes_a_deploy_s_listed_machines_at_the_ask_and_refuses_a_caller_s_own() -> None:
+    """Review 703's L2: the deploy's ask reads the copy once (listed, Fleet.listed) and fixes the listed identities it
+    names in the job's arguments (NAMED_MACHINES), which its locks and inputs then read; none for --only ssh-config;
+    a caller's own is refused."""
+    from claude_vm.ssh import runner
+
+    pi = runner.listed_identity("pi")
+
+    async def hosts() -> list[str] | None:
+        return ["lab"]
+
+    def listed(identity: str) -> dict[str, object] | None:
+        return {"name": "pi"} if identity == pi else None
+
+    served = api.Api("3.1.0", (verbs.operation(Made(), hosts, listed=listed),))  # type: ignore[arg-type]
+    caller = api.Caller(frozenset({names.DEPLOY}))
+    for given, fixed in (({"names": ["alpha", "pi"]}, [pi]), ({"names": ["pi"], "only": "ssh-config"}, [])):
+        reply = asyncio.run(served.dispatch(api.Request(names.DEPLOY, given), caller))
+        result = reply.get("result")
+        assert isinstance(result, dict) and result[verbs.NAMED_MACHINES] == fixed, reply
+        tried = {**given, verbs.NAMED_MACHINES: ["agent-warehouse-machine-box"]}
+        reply = asyncio.run(served.dispatch(api.Request(names.DEPLOY, tried), caller))
+        assert reply["error"]["data"] == {"code": "deploy:unknown"}, reply  # type: ignore[index]
+
+
 def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base_does_and_its_grant_names_it() -> None:
     plan = verbs.plan()
     template, vms = images.TEMPLATE.format(host="lab"), verbs.VMS.format(host="lab")
@@ -929,10 +972,28 @@ def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_th
     cases = [({"names": ["beta", "gamma"]}, two), ({}, one), ({"only": "provision"}, one), ({"only": "configure"}, one)]
     cases += [({"only": "template"}, []), ({"only": deploy.ALIASES}, []), ({"check": True, "names": ["beta"]}, two[:1])]
     for arguments, found in cases:
-        inputs = asyncio.run(verbs.named(machines, arguments))
-        assert inputs == {verbs.NAMED_VMS: found}, arguments
+        inputs = asyncio.run(verbs.named(machines, None, arguments))
+        assert inputs == {verbs.NAMED_VMS: found, verbs.REPAIRS: []}, arguments
         assert verbs.reached(inputs) == tuple(each["identity"] for each in found)
     assert asked == [arguments for arguments, found in cases if found]
+    # Card L59b, Q8: the repairs of its host's template the service's list holds, handed as lines, read back as items.
+    waiting = attention.line("todo", "The base template on lab waits for a computer.", "aw deploy --only template")
+    listed = [
+        attention.Item(images.REPAIR, "lab", waiting),
+        attention.Item(images.REPAIR, "nuc", waiting),
+        attention.Item("job.failed", "lab", waiting),
+    ]
+
+    async def repairs() -> list[attention.Item]:
+        return listed
+
+    for arguments in ({verbs.HOSTED: "lab"}, {verbs.HOSTED: "lab", "only": "template"}):
+        inputs = asyncio.run(verbs.named(machines, repairs, arguments))
+        assert inputs[verbs.REPAIRS] == [waiting], inputs
+    job = SimpleNamespace(inputs={verbs.REPAIRS: [waiting, "not a line"]})
+    held = verbs.repairs_of(job_main.Context(job), "lab")  # type: ignore[arg-type]
+    assert held == [attention.Item(images.REPAIR, "lab", waiting)]
+    assert verbs.repairs_of(job_main.Context(SimpleNamespace(inputs={})), "lab") == []  # type: ignore[arg-type]
     planned: list[jobs.Plan] = []
 
     class Made:
@@ -948,7 +1009,7 @@ def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_th
     verbs.operation(Made(), hosts, names.DESTROY, machines=machines)  # type: ignore[arg-type]
     assert planned[0].reached is verbs.reached and planned[0].inputs is not None
     assert [(plan.inputs, plan.reached) for plan in planned[1:]] == [(None, None), (None, None)]
-    assert asyncio.run(planned[0].inputs({"names": ["alpha"]})) == {verbs.NAMED_VMS: one}
+    assert asyncio.run(planned[0].inputs({"names": ["alpha"]})) == {verbs.NAMED_VMS: one, verbs.REPAIRS: []}
 
 
 def _vm(name: str) -> str:
@@ -1051,8 +1112,10 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
 ) -> None:
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
-    rows = frozenset(row.name for row in secrets.ROWS) - api_rows
-    assert allowed == service.Allowed(rows, agent=True, file=True, handed=True, settings=frozenset({store.MANAGED}))
+    rows = frozenset(row.name for row in secrets.ROWS) - api_rows | {store.HOP_KEY}
+    assert allowed == service.Allowed(
+        rows, agent=True, file=True, handed=True, settings=frozenset({store.MANAGED}), listed=True, public=True
+    )
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
     peer = await _redeemed(holder, "job-1", names.DEPLOY)

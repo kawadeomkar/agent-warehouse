@@ -263,13 +263,14 @@ class Listed(Protocol):
 @dataclasses.dataclass(frozen=True)
 class Decided:
     """What a run decided at its start (§16.4): this fleet's record, each listed machine's marker as read then, by the
-    name machines.yml gives it (none for a machine not reached), how the run was asked of each, and whether it named
-    any."""
+    name machines.yml gives it (none for a machine not reached), how the run was asked of each, whether it named any,
+    and the own ID it decided as (party_of's own: a control VM's, card L46s; None at a computer)."""
 
     record: Recorded
     reads: Mapping[str, marker.Absent | marker.Fields | marker.Unreadable]
     asked: Mapping[str, Asked]
     named: bool = True
+    own: str | None = None
 
     @property
     def fleet(self) -> str:
@@ -280,7 +281,7 @@ def kept[T: Listed](decided: Decided | None, targets: Sequence[T]) -> tuple[T, .
     """targets but each listed machine (kind KIND) the run's start did not decide to change or adopt, every one where
     decided is None (a run that decided none); a VM is kept. Raises as party_of and decide_party."""
     going: set[str] = set()
-    party = None if decided is None else party_of(decided.record)
+    party = None if decided is None else party_of(decided.record, own=decided.own)
     for target in targets:
         if decided is not None and party is not None and target.kind == KIND and target.name in decided.reads:
             read, asked = decided.reads[target.name], decided.asked[target.name]

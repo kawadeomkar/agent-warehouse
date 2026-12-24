@@ -250,14 +250,14 @@ class Handing:
     def __init__(self, stops: bool) -> None:
         self.stops = stops
 
-    async def handed_back(self) -> retire.Export:
+    async def handed_back(self) -> Path:
         if self.stops:
             raise retire.Refused("error: the hand-back's job was released, and the run stopped before it was collected")
-        return retire.Export(Path("/nonexistent/export.age"), "a" * 64)
+        return Path("/nonexistent/export.age")
 
 
 class Unimported:
-    async def imported(self, path: Path) -> str:
+    async def imported(self, path: Path) -> retire.Imported:
         raise retire.Refused(f"error: {path} was not imported")
 
 

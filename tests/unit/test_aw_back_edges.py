@@ -545,6 +545,7 @@ MADE_ON = {
     ("status/hosts.py", "_started"): {("status/hosts.py", "_ran"): 1},
     ("route.py", "addresses_of"): {
         ("control/job/reach.py", "Machines.machine"): 1,
+        ("engine/routes.py", "_at_controller"): 1,
         ("route.py", "route_settle"): 1,
         ("ssh/connections.py", "Connections._settle"): 1,
         ("status/engine.py", "Run.settle_route"): 1,

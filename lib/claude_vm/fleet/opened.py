@@ -66,14 +66,17 @@ class Differs(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Held:
-    """The controller's key holder as a job's run asks it, from a worker thread (card L59, §16.11): keys, the public
-    keys it files under those of identities the job's grant was opened with, by identity (one it files none of, or was
-    not opened with, left out); file, a VM's key filed under its identity, whether filed now (Differs; Refused);
-    unfile, one the job filed now taken back out."""
+    """A controller's job's key holder as its run asks it from a worker thread (cards L59, L59b, §16.11): keys, the
+    public keys it files of identities the grant names, by identity; file, a VM's key filed, whether filed now
+    (Differs; Refused); unfile, one the job filed now taken back; hop, the hop to the host's VMs for a control
+    directory (route.hop_settings' settings), None where it gives none; control, the job's own control directory, where
+    every shared connection of its run is (units.CONTROL)."""
 
     keys: Callable[[Sequence[str]], Mapping[str, tuple[str, ...]]]
     file: Callable[[str, str], bool]
     unfile: Callable[[str], bool]
+    hop: Callable[[str], Mapping[str, object]] | None = None
+    control: str = ""
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -90,7 +93,8 @@ class Host:
     vm_ssh_options among them. The environment, the layout that holds it, the run's values (a path among them is
     expanded from HOME, and vm_ssh_options is what a person wrote) and the secrets are kept out of its repr. unvaulted
     is why a write that needs the vault's key keeps nothing where none is opened: a controller's job's (§16.11), ""
-    at a computer. A context manager that closes the client."""
+    at a computer; keys the public lines a VM made on it takes in its first boot's keys besides vm_ssh_public_keys, the
+    fleet key's at a controller (§16.11), none at a computer. A context manager that closes the client."""
 
     name: str
     client: Proxmox
@@ -124,6 +128,8 @@ class Host:
     taken: frozenset[str] = frozenset()
     # §16.11
     held: Held | None = dataclasses.field(default=None, repr=False)
+    # §16.11
+    keys: tuple[str, ...] = ()
 
     def __enter__(self) -> Host:
         return self

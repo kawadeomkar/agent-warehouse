@@ -31,7 +31,8 @@ no name of a host of the fleet's, nor `localhost` (a VM's SSH alias would take t
 host); with the aliases on, no name ssh would take for another host (`checks.ssh_alias_refusal`, a dot allowed in a name
 given); and for a deploy that would create, no name whose alias records another host of the fleet. A deploy that would
 create is a changing run: create without change is refused. Then, with the token, it reads the pool once: for a
-changing run, the pool's mark is held to D2's rule (fleet/mark.py's `may_change`) before anything else is read, and a
+changing run, the pool's mark is held to D2's rule (fleet/mark.py's `may_change`, `at_control` in a controller's job,
+by the own ID its service hands) before anything else is read, and a
 VM the record's retire has still to finish is refused to it (`retire_refusal`, card L25). With
 names, each is the one member of its name: a name two members carry is refused, a name no member carries is `Missing`
 (or, creating, a name to create), and one that is no target the run may change is `NotOwned`. With none, a deploy that
@@ -139,6 +140,7 @@ __all__ = [
     "listed",
     "listed_refusal",
     "lost_clones",
+    "marked",
     "members",
     "open_for_run",
     "open_machines",
@@ -483,19 +485,25 @@ def open_machines(
     aside: vaultkey.Aside | None = None,
     key: Secret | None = None,
     machine: str | None = None,
+    client: bool = False,
 ) -> Host:
     """The fleet opened for a run whose every name is a listed machine (card J14): no Proxmox host (machines_alone), the
     settings resolved for LISTED (and machine's own, where given: card J12), the vault opened once (with key where the
-    caller opened it), each --set value held to its secrets as open_for_run holds them. Refused as machines_alone is,
-    and overrides', sealed's and paths' own."""
+    caller opened it), each --set value held to its secrets as open_for_run holds them; at a client (card L44b), the
+    vault read only where its key is there, and never written (no vault_key). Refused as machines_alone is, and
+    overrides', sealed's and paths' own."""
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, LISTED, first, machine=machine, environ=environ)
     if key is None:
-        key = alone_key(home, environ, values, aside=aside)
-    vault = sealed.read(home, key) or {}
+        try:
+            key = alone_key(home, environ, values, aside=aside)
+        except vaultkey.NoKey:
+            if not client:
+                raise
+    vault = (sealed.read(home, key) or {}) if key is not None else {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, LISTED, run, machine=machine, environ=environ)
-    return machines_alone(home, values, environ=environ, vault=vault, vault_key=key)
+    return machines_alone(home, values, environ=environ, vault=vault, vault_key=None if client else key)
 
 
 def alone_key(
@@ -1301,6 +1309,23 @@ def retire_refusal(held: FleetRecord, names: Sequence[str]) -> str | None:
     return said(RETIRE_LEFT, {**values, "retire": Line("control", {"retire": True}, host_flag="")})
 
 
+def marked(host: Host) -> None:
+    """None where host's pool's mark lets a run change host's fleet, as requested judges it first; else Refused, in
+    the mark's sentence or why the pool could not be read: an image job's at a controller (card L79)."""
+    try:
+        comment = _pool(host).comment
+    except (ProxmoxError, TransportError) as error:
+        raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
+    _marked(host, comment)
+
+
+def _marked(host: Host, comment: str) -> None:
+    handed = host.home.handed
+    rule = mark.refusal(comment, host.fleet, None if handed is None else handed.controller)
+    if rule is not None:
+        raise Refused(sentence(rule))
+
+
 def requested(
     host: Host,
     names: Sequence[str] = (),
@@ -1344,9 +1369,7 @@ def requested(
     try:
         pool = _pool(host)
         if change:
-            rule = mark.refusal(pool.comment, host.fleet)
-            if rule is not None:
-                raise Refused(sentence(rule))
+            _marked(host, pool.comment)
         everyone = _members(host, pool)
         if mine:
             listed(host.home, vms=tuple(each.name for each in everyone if each.name))

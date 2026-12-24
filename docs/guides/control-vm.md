@@ -2,7 +2,7 @@
 
 A control VM is an always-on VM of the fleet's own that runs the fleet's work in your place: `aw control` makes one
 on your Proxmox host and hands the fleet over to it. From then on every `aw` command at this computer, but `aw init`
-and `aw install`, is asked of the control VM, which runs it. Without one, `aw` runs everything from this computer, as
+and `aw install`, is asked of the control VM, which runs it, and `aw init` itself is refused there. Without one, `aw` runs everything from this computer, as
 the rest of this wiki describes; nothing below is needed for that.
 
 ## What a control VM gives
@@ -83,10 +83,17 @@ way, and the service hands it the control VM's machines.yml and SSH aliases as t
 computer refuses; machines.yml is never written. Two things it cannot see yet refuse the deploy, naming them: a new VM's
 name, where the fleet has another Proxmox host (the job holds no other host's token), and a VM it would reach whose SSH
 host key the control VM does not hold, such as one made from a computer since. Run those from a computer of the fleet's.
-The control VM hands a deploy the SSH host keys of the VMs it names alone, and is to keep the key of each VM a deploy
-there makes once a deploy there can reach a VM, which it cannot yet; a VM whose key is not the one kept is never given a
-new one by a deploy: it fails, naming the VM. The VMs' password is asked only by a deploy that reaches the VMs it names,
-`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now.
+The control VM hands a deploy the SSH host keys of the VMs it names alone, and keeps the key of each VM a deploy there
+makes; a VM whose key is not the one kept is never given a new one by a deploy: it fails, naming the VM. A VM a
+deploy there makes, and the build VM of a golden image built there, takes the fleet key's public line in its first
+boot's keys beside your `vm_ssh_public_keys`, so the control VM reaches it with no VMs' password in the vault; the job
+asks the key holder for that line, never for the key. A deploy there
+reaches its VMs by the control VM's own `vm_ssh_route` for the host and its `vm_ssh_options` (its client.yml), as a
+sign-in there does, never your computer's: through the host, it logs in there with the hop's key the control VM
+keeps, checked against the host keys it holds for that host; a template that waits for a computer's repair is said with
+the command that repairs it, never offered. The VMs' password is asked only by a deploy that reaches the VMs it names,
+`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now,
+before it asks for the machines' names.
 A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
 service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
 short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page for your
@@ -144,10 +151,11 @@ The page admits this computer's passkey only from this computer's own tailnet no
 computer with no browser (a server, say), the run shows, above the passkey's link and its question, two commands for
 your own computer, filled in with this run's names: an SSH forward of the page's port (443) to your own computer's
 loopback, through this computer, and a Chrome of its own (its own profile folder) that takes the page's name to that
-forward. Put the name you reach this computer by over SSH in place of `<this-computer>`:
+forward. The forward names this computer by its own host name; where you reach it over SSH by another name, put
+that one in its place:
 
 ```
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:<the control VM's name>:443 <this-computer>
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:<the control VM's name>:443 <this computer's name>
 open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
 ```
 
@@ -176,6 +184,8 @@ control VM removes, saying so (not `aw init`, `aw install` or `aw control --join
 The last line says the record names the controller. From then on:
 
 - every `aw` command but `aw init` and `aw install` is asked of the control VM;
+- `aw init` is refused before it writes anything, so no vault, vault key or token comes back to this computer; its
+  `--check`, `--export` and `--import` still run here;
 - `aw control` with the bootstrap's options (`--address` and the rest) is refused: the control VM is made;
 - `aw control sync` collects every session a destroy saved on the control VM into this computer's
   `destroy_sessions_dir`, and each scheduled export into its `control_export_dir`, and needs this computer's key to
@@ -216,7 +226,8 @@ logs in as `vm_user` itself (no `vm_automation_user` set, the default), no key i
 vault stay, and the run says so. A VM whose sshd does not say which files it reads, or takes keys from a command, is
 not changed either.
 
-A VM whose proof fails keeps your key, and the run says which and why; `aw control take` runs the proofs again from
+The run names each VM by its name beside its identity. A VM whose proof fails keeps your key, and the run says which
+and why; `aw control take` runs the proofs again from
 the first VM left, once the control VM can reach it. A VM no longer in the fleet is left out. Only once every VM is
 proved is this computer's copy of the fleet's vault removed, and only where it is the one the control VM imported;
 its vault key goes too where nothing kept here is opened by it (the export the hand-over wrote is sealed with your
@@ -262,7 +273,9 @@ approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-termi
 give, and the MCP tool never types.
 
 A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not ready
-yet, and help leaves it out. It refuses, before it asks anything, a machine whose Tailscale is already signed in or
+yet, and help leaves it out. In a fleet with Proxmox hosts it signs in as each host's administrator before its plan, as
+`aw control` does, makes no VM there, only each host's read-only token for the status reads, and at its last step hands
+each host's pool and VMs over to the controller on your machine. It refuses, before it asks anything, a machine whose Tailscale is already signed in or
 whose address no one interface holds. On that machine it would change the controller's own accounts, folders, packages
 and units; Tailscale's and GitHub CLI's apt sources, each added only where the machine has none of its own for it;
 sshd's settings for its two accounts alone, whose keys answer only from the tailnet and the network you reach it on;
@@ -394,7 +407,37 @@ never locked out of the fleet.
 
 ## Leaving a control VM
 
-`aw control --retire`, which gives the fleet back to this computer and removes the control VM, is not built yet, and
-is refused; nor is making a control VM again from its scheduled export. Until they are, keep apart from this computer, with the
-recovery key, the export `aw control` wrote before its hand-over, which holds the fleet as it was then, and the
-scheduled exports `aw control sync` collects, which hold the control VM's own stores.
+`aw control --retire` gives the fleet back to this computer and removes the control VM. Its steps are built, but the
+command is still refused until its command line is. Making a control VM again from its scheduled export is not
+refused: `aw control --rebuild`, in "Locked out, and the ways back" above, makes one, which keeps the computer that
+rebuilt it for the retire's hand-back.
+Until the retire's is, keep apart from this computer, with the recovery key, the export `aw control` wrote before its
+hand-over, which holds the fleet as it was then, and the scheduled exports `aw control sync` collects, which hold the
+control VM's own stores.
+
+When it runs, it goes in this order, each step kept as done, so that a retire stopped anywhere goes on from there when
+you run it again:
+
+1. The control VM hands the fleet back: an export sealed to this computer's key to its saves, holding the fleet's
+   secrets and the host key of every VM it made. Its secrets become the fleet's vault's: one the control VM took out
+   (such as the Anthropic API key, which its setup removes) is taken out here too, and named. The vault, and its key,
+   are made where there are none; a vault whose key is not found stops the retire, which names where it looks. Each
+   VM's host key is filed in `~/.ssh/agent-warehouse.known_hosts` where none is filed. A key that differs from the one
+   this computer pins for that VM, in that file or in the vault, of any type, stops the retire with nothing written,
+   naming every VM whose key differs: a changed key is yours to look into, and this computer keeps the key it pins: a
+   VM's host key is never replaced. Run the retire again, and it goes on with the control VM's keys for those VMs left
+   aside, and says so. A VM whose key did change is made again, under a new identity.
+2. Each VM is given your keys back, and this computer proves it logs in to each with them, so that a VM the control
+   VM made after the hand-over is proved too; one it cannot log in to stops the retire before anything changes.
+3. The control VM is held and its jobs drained; then the fleet's record, and every host's pool mark, say the fleet
+   has no control VM.
+4. The control VM's key is taken out of every VM. A VM that is not reached stays on the retire's list, said, until a
+   run again reaches it, and nothing below runs before the list is empty.
+5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
+   login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
+   status reads' token deleted, so that nothing the control VM held opens anything.
+6. The control VM is deleted at its host, its protection turned off and stopped first, and its device deleted from
+   your tailnet through Tailscale's API; where this computer kept no ID of the device, it is named for you to delete in
+   your tailnet's admin console.
+7. This computer forgets the control VM: its folder of the controller's address, keys and record goes. If you
+   registered the agents' server with an agent device, `aw mcp` registers it again without one.

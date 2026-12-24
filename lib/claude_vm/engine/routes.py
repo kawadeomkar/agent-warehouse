@@ -70,8 +70,10 @@ from . import fleet, report
 
 if TYPE_CHECKING:
     import asyncio
+    from pathlib import Path
 
     from ..fleet import hosts
+    from ..fleet.opened import Held
     from ..runs.job import Job
 
 __all__ = [
@@ -116,6 +118,9 @@ TAIL = (
     " Where a VPN routes the VMs' network, or a jump of your own reaches them, set vm_ssh_route: direct: under auto, a"
     " host reached on a tailnet is a hop."
 )
+# §16.11
+UNHOPPED = "the key holder gives no hop to the VMs of {host}"
+HOP_WAY_OUT = "set vm_ssh_route: direct for the host in the controller's client.yml, or keep the hop's key there"
 KEPT = (
     "{why}, so the host key {identity}'s first use took stays filed there though no login with it succeeded, and a"
     " later job that names that VM is handed it"
@@ -269,13 +274,13 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     """The run's route to host's machines, settled once (see the module's docstring), a controller's job's a Filing
     (Host.held): Unusable, naming vm_ssh_route, where it cannot be settled or the hop's login at its start fails;
     Refused where the host's settings or the control directory are not what a connection is made from. Says the
-    route's line once, where it goes through the host, and the connections' notes. vms False: the run reaches listed
-    machines alone, which never take the hop, so no login is made at its start (card J3)."""
+    route's line once, where it goes through the host, and the connections' notes. vms False: listed machines alone,
+    which never take the hop: no login at its start (card J3), nor a controller's hop asked (review 696's M-A)."""
     import asyncio
 
-    held = _Held(host.name, host.host_flag, host.fields, host.values, host.environ, host.home, host.proxmox)
-    settled = await _settled(run, held, vms)
     keys = host.held
+    held = _Held(host.name, host.host_flag, host.fields, host.values, host.environ, host.home, host.proxmox, keys)
+    settled = await _settled(run, held, vms)
     if keys is None:
         return settled
 
@@ -291,7 +296,7 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
 @dataclasses.dataclass(frozen=True)
 class _Held:
     """What a route is settled from: the host's name and flag, its host.yml, the run's values, environment and home,
-    and whether there is a Proxmox host."""
+    whether there is a Proxmox host, and a controller's job's key holder (Host.held)."""
 
     name: str
     flag: str
@@ -300,6 +305,7 @@ class _Held:
     environ: Mapping[str, str] = dataclasses.field(repr=False)
     home: paths.Home
     proxmox: bool = True
+    held: Held | None = None
 
 
 async def _settled(run: Run, host: _Held, vms: bool) -> Route:
@@ -307,14 +313,19 @@ async def _settled(run: Run, host: _Held, vms: bool) -> Route:
     import asyncio
 
     setting = host.values[SETTING].value
+    unmade = None
     try:
         fields = host.fields
-        made = connections.Connections(paths.control_dir(host.environ), host.environ)
-        if host.proxmox:
+        control = paths.control_dir(host.environ) if host.held is None else host.held.control
+        made = connections.Connections(control, host.environ)
+        jumped = route.ssh_jump(_words(host.values[OPTIONS].value))
+        if not host.proxmox:
+            settled = _direct(str(setting or "auto"))
+        elif host.held is not None:
+            settled, unmade = await _at_controller(str(setting or "auto"), host, made.control_dir, vms and not jumped)
+        else:
             reached = host_target(fields.address, fields.ssh_user, fields.ssh_port, host.values, host.environ)
             settled = await made.route(str(setting or "auto"), reached, jump=fields.jump, name=host.name)
-        else:
-            settled = _direct(str(setting or "auto"))
     except route.HopRefused as refused:
         raise Unusable(one_line(str(refused), None)) from None
     except connections.Unsafe as unsafe:
@@ -331,15 +342,61 @@ async def _settled(run: Run, host: _Held, vms: bool) -> Route:
         values=host.values,
         environ=host.environ,
         lock=asyncio.Lock(),
+        unmade=unmade,
     )
     found.say_notes()
     if found.through:
         found.say(said(THROUGH, {"label": found.label, "status": Line("status", {}, host_flag=host.flag)}))
         # The login at the run's start, where what every machine is given holds no jump: a hop that cannot be used then
         # stops the run before anything else of it. Otherwise the first machine that takes the hop makes it.
-        if vms and not route.ssh_jump(_words(host.values[OPTIONS].value)):
+        if vms and not jumped:
             await found.login()
     return found
+
+
+async def _at_controller(
+    setting: str, host: _Held, control: Path, make: bool
+) -> tuple[dict[str, object], Callable[[], Awaitable[Mapping[str, object]]] | None]:
+    """The route a controller's job settles (card L59b, §16.11) by route.py's rule on the host's address as written, no
+    ssh configuration read; through the host, the hop its key holder makes for control (_hop_made), made here where
+    make, else left unmade with the maker returned, its hop its label alone (review 696's M-A). runner.Refused where
+    the setting is none of the routes; route.HopRefused where no hop is made."""
+    import asyncio
+
+    if setting not in route.ROUTES:
+        raise runner.Refused(f"vm_ssh_route is one of {', '.join(route.ROUTES)}, not {setting!r}")
+    addresses: list[str] = []
+    if setting == "auto":
+        addresses = await asyncio.to_thread(route.addresses_of, host.fields.address, route.LIMITS["resolve"])
+    found = {**_direct(setting), "addresses": addresses}
+    if route.route_rule(setting, addresses) != "host" or host.held is None:
+        return found, None
+
+    async def made() -> Mapping[str, object]:
+        return await _hop_made(host, control)
+
+    if make:
+        return {**found, "route": "host", "hop": dict(await made())}, None
+    fields = host.fields
+    user = fields.jump or fields.ssh_user
+    port, ssh = fields.ssh_port, runner.SSH_PROGRAM
+    at = route.hop_settings(ssh, user, fields.address, port, "", control, host.name, sized=False)
+    return {**found, "route": "host", "hop": {"label": at["label"]}}, made
+
+
+async def _hop_made(host: _Held, control: Path) -> Mapping[str, object]:
+    """The hop host's key holder makes for control (Held.hop); route.HopRefused where it makes none."""
+    import asyncio
+
+    from ..fleet.opened import Refused as Unheld
+
+    keys = host.held
+    if keys is None or keys.hop is None:
+        raise route.HopRefused(UNHOPPED.format(host=host.name), HOP_WAY_OUT)
+    try:
+        return await asyncio.to_thread(keys.hop, str(control))
+    except Unheld as refused:
+        raise route.HopRefused(one_line(refused.sentence, None), HOP_WAY_OUT) from None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -423,8 +480,8 @@ def own_options(
 @dataclasses.dataclass(eq=False, kw_only=True)
 class Route:
     """A run's route to one host's machines, settled once (settle): the run, the host's name and flag, route.py's
-    settled route (`{route, setting, hop, policy, addresses}`), the run's connections, and what each machine's own
-    options are read from. Made by settle alone."""
+    settled route (`{route, setting, hop, policy, addresses}`), the run's connections, what each machine's own options
+    are read from, and a controller's hop left unmade at the settle (unmade, _hop_made). Made by settle alone."""
 
     run: Run
     host: str
@@ -442,6 +499,7 @@ class Route:
     stopped: str = ""
     said: list[str] = dataclasses.field(default_factory=list)
     again: Mapping[str, object] | None = None
+    unmade: Callable[[], Awaitable[Mapping[str, object]]] | None = dataclasses.field(default=None, repr=False)
 
     @property
     def through(self) -> bool:
@@ -494,6 +552,26 @@ class Route:
                 self.stopped = one_line(str(unusable), None)
                 raise Unusable(self.stopped) from None
             self.logged_in = True
+
+    async def _hop_made(self, machines: Sequence[fleet.Target]) -> None:
+        """The hop left unmade at the settle (unmade), made once, where one of machines is a VM given no jump of its own
+        in its options: kept as the route's hop; Unusable, kept as the run's stop, where it cannot be made."""
+        if self.unmade is None or not any(
+            machine.kind == fleet.KIND and not route.ssh_jump(_words(self._options(machine))) for machine in machines
+        ):
+            return
+        async with self.lock:
+            if self.stopped:
+                raise Unusable(self.stopped)
+            if self.unmade is None:
+                return
+            try:
+                hop = await self.unmade()
+            except route.HopRefused as refused:
+                self.stopped = one_line(str(refused), None)
+                raise Unusable(self.stopped) from None
+            self.settled = MappingProxyType({**self.settled, "hop": dict(hop)})
+            self.unmade = None
 
     async def _forward(self, name: str, target: runner.Target) -> None:
         """The run's one forward to target (_forward_at)."""
@@ -645,6 +723,7 @@ class Route:
         and the forward come after every machine is held, so a machine refused there leaves nothing reached."""
         if self.stopped:
             raise Unusable(self.stopped)
+        await self._hop_made(machines)
         program, identity = self.values["ssh_executable"].value, self.values[IDENTITY].value
         assert (program is None or isinstance(program, str)) and (identity is None or isinstance(identity, str))
         made: list[runner.Target] = []

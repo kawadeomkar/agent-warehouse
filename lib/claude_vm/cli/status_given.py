@@ -35,6 +35,8 @@ JOB_CONTROL: Final = "control"
 JOB_CONTROL_REFUSED: Final = "control_refused"
 JOB_HOP_KEY: Final = "hop_key"
 JOB_HOPS: Final = "hops"
+JOB_KNOWN: Final = "job_known_hosts"
+KEY_HOLDER: Final = "key_holder"
 HOST_KEYS: Final = "host_keys"
 NO_CONFIG: Final = "-F none"
 BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node", "proxmox_template_rebuild")
@@ -59,7 +61,9 @@ class Refused(Exception):
 def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dict[str, object]:
     """host's settings as a read job's arguments carry them, LISTED's the listed machines': status_inputs.load's dict
     (hostless's) as data, worked out with no vault (card L46j), so no secret and no function in it; each VM's block
-    unfilled, the vault's host keys none and desired none, which the child works out from what the job hands it."""
+    unfilled, the vault's host keys none and desired none, which the child works out from what the job hands it, and
+    the control VM's own ID as fleet keeps it (record.own_id), which the pool's mark is judged by."""
+    from claude_vm.fleet import record as records
     from claude_vm.pve import outside
 
     opts = status_inputs.Opts(emit=True, json=True)
@@ -95,7 +99,8 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dic
             "proxy": proxy.choose(str(value["network_proxy"]), environ, url),
         },
         base={name: value[name] for name in BASE},
-        fleet=None if record is None else {"format": record.format, "fleet": record.fleet, "stores": {**record.stores}},
+        fleet=None if record is None else records.text(record),
+        controller=records.own_id(fleet),
         vault_keys=[],
         desired=None,
     )
@@ -193,27 +198,46 @@ def _members(client: Any, pool: str) -> set[str]:
     return {member.name for member in listed.members if member.type == "qemu" and member.name}
 
 
-def readers(config: dict[str, Any], home: str) -> None:
+def readers(config: dict[str, Any], home: str, known: str = "") -> None:
     """Every reach of config made the read job's: the VMs' as the reader's account to the installed helper's held probe,
-    the listed machines' to their account's gate, no password, no key file, the job's own control folder and no ssh
-    configuration but the job's."""
+    each host key checked in known, the job's file of those the key holder files, where given, and said as its (card
+    L66), the listed machines' to their account's gate, no password, no key file, the job's own control folder, no ssh
+    configuration but the job's and no alias judged, since aliases are each computer's (review 684's D3, D4); the
+    listed machines' host keys checked in known too, and one it lacks said as the controller's (card L46s, D2)."""
+    from claude_vm import checks
     from claude_vm.guest import reader
 
     control = os.path.join(home, CONTROL)
+    pool = config.get("pool")
+    if known and isinstance(pool, dict):
+        pool["known_hosts"] = known
+    fleet = config.get("fleet")
+    if isinstance(fleet, dict):
+        fleet["ssh_config"] = False
+        fleet["settings"] = {**fleet.get("settings", {}), KEY_HOLDER: True}
 
     def made(how: Mapping[str, Any], gate: bool) -> dict[str, Any]:
         own = {"reader": "gate" if gate else "installed", "key": "", "become": False, "control_dir": control}
+        own |= {"known_hosts": known} if known else {}
+        args = str(how["ssh_args"])
+        if known and gate:
+            kept, job = (f"UserKnownHostsFile={checks.vm_ssh_word(each)}" for each in (how.get("known_hosts"), known))
+            args = args.replace(kept, job) if kept in args else f"-o {job} {args}"
         return {
             **how,
             **own,
             **({} if gate else {"user": reader.ACCOUNT}),
-            "ssh_args": f"{NO_CONFIG} {how['ssh_args']}",
+            "ssh_args": f"{NO_CONFIG} {args}",
         }
 
     config["reach"] = made(config["reach"], gate=False)
     for one in config["per_vm"].values():
         one["reach"] = made(one["reach"], gate=False)
-    for one in config["listed"]["machines"]:
+    listed = config["listed"]
+    listed["own"] = True
+    if known:
+        listed["known_hosts"] = known
+    for one in listed["machines"]:
         one["reach"] = made(one["reach"], gate=True)
 
 
@@ -238,7 +262,7 @@ def _given(text: bytes) -> tuple[dict[str, Any], Secret | None]:
 
 def _pool(given: dict[str, Any], secret: Secret | None, handed: Handed | None = None) -> Any:
     from claude_vm.cli import status_pool
-    from claude_vm.fleet.record import FleetRecord
+    from claude_vm.fleet import record
     from claude_vm.pve import pin, template
     from claude_vm.pve.client import Proxmox, Token
 
@@ -252,8 +276,9 @@ def _pool(given: dict[str, Any], secret: Secret | None, handed: Handed | None = 
     kept = pin.kept(api["anchor"], api["fingerprint"], api["ca_file"])
     pool["client"] = Proxmox(api["url"], kept, Token(api["token_id"], secret), api["proxy"])
     pool["base"] = template.Base.of(pool["base"], pool=pool["pool"], host_flag=pool["host_flag"])
-    pool["fleet"] = None if pool["fleet"] is None else FleetRecord(**pool["fleet"])
+    pool["fleet"] = None if pool["fleet"] is None else record.handed(pool["fleet"])
     pool["vault_keys"] = frozenset(pool["vault_keys"])
+    pool["own"] = True
     if pool["desired"] is None:
         pool["desired"] = digests(pool["client"], pool, given.get("per_vm", {}), handed or Handed())
     pool["desired"] = known({str(name): str(digest) for name, digest in dict(pool["desired"]).items()})
@@ -318,7 +343,7 @@ def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
             raise Refused(f"not read: {given[UNWORKED]}")
         opts = _opts(given.pop(OPTS))
         control, refused = str(given.pop(JOB_CONTROL, "") or ""), str(given.pop(JOB_CONTROL_REFUSED, "") or "")
-        readers(given, environ.get("HOME", "/nonexistent"))
+        readers(given, environ.get("HOME", "/nonexistent"), str(given.pop(JOB_KNOWN, "") or ""))
         key, known = (str(given.pop(each, "") or "") for each in (JOB_HOP_KEY, JOB_HOPS))
         own_hop(given, opts, control, refused, key, known)
         held = handed(given)

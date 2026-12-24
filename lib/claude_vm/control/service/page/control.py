@@ -108,6 +108,8 @@ OPERATIONS: Final = {
     "controller.reboot": ("A restart", "Restart asked of the updater"),
     "controller.update": ("An update", "Update asked of the updater"),
     "retire.lift": ("A retire's hold lifted", "Hold lifted"),
+    "store.rekey": ("A re-key of the store", "Re-key let through to the computer"),
+    "retire.given_up": ("A retire given up", "Retire given up"),
 }
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]

@@ -35,6 +35,7 @@ import pwd
 import struct
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -770,7 +771,9 @@ def test_an_opted_machine_s_configure_goes_as_the_account_for_the_system_the_key
     for opted, person in ((dataclasses.replace(pi, automation="aw-auto"), "me"), (pi, "me")):
         made = object.__new__(configure.Configuring)
         plan = SimpleNamespace(parts=(*configure.SYSTEM_PARTS, *configure.LAYER_2), system_parts=configure.SYSTEM_PARTS)
-        for key, value in {"target": opted, "plan": plan, "rules": object(), "late": "", "as_root": None}.items():
+        host = SimpleNamespace(home=SimpleNamespace(handed=None))
+        given = {"target": opted, "plan": plan, "rules": object(), "late": "", "as_root": None, "host": host}
+        for key, value in given.items():
             object.__setattr__(made, key, value)
         del seen[:]
         asyncio.run(made._machine())
@@ -779,6 +782,182 @@ def test_an_opted_machine_s_configure_goes_as_the_account_for_the_system_the_key
         assert ("remove", f"{root}+{person}") in seen, seen
         assert {who for name, who in seen if name in ("_layer_2", "_home", "_alias")} == {person}, seen
         assert {who for name, who in seen if name == "_layer_2 as root"} == ({root} if opted.automation else set())
+
+
+def test_remove_key_at_a_controller_takes_the_key_off_the_person_s_account_through_the_automation_account_s_sudo(
+    monkeypatch,
+) -> None:
+    """Card L46s, review 708's H1 (its probe P2): --remove-key of an opted machine at a controller, whose job logs in as
+    aw-auto alone, reads and takes the key off the person's account through aw-auto's sudo (keylines' person), and says
+    the person's file; at a computer the person's account is reached as itself."""
+    pi = fleet.Target(
+        kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="me", automation="aw-auto"
+    )
+    fingerprint = "SHA256:" + "A" * 43
+    file = ".ssh/authorized_keys"
+    asked: list[tuple[str, str, str]] = []
+    said: list[str] = []
+
+    async def holding(job_, target, fingerprint_, *, person="", **more):
+        asked.append(("holding", target.account, person))
+        lines = (SimpleNamespace(fingerprint=fingerprint_),) if (person or target.account) == "me" else ()
+        listed = SimpleNamespace(files=(SimpleNamespace(file=file),), lines=lines, said=lambda name: ())
+        return SimpleNamespace(fingerprint=fingerprint_, listed=listed, lines=lines)
+
+    async def remove(job_, target, *, person="", **more):
+        asked.append(("remove", target.account, person))
+        return SimpleNamespace(files=(SimpleNamespace(state="removed", file=file, count=1),), said=lambda name: ())
+
+    async def reach(self, account_: str = ""):
+        return SimpleNamespace(account=account_ or self.target.user)
+
+    async def nothing(self, *given, **more):
+        return None
+
+    monkeypatch.setattr(configure.keylines, "holding", holding)
+    monkeypatch.setattr(configure.keylines, "remove", remove)
+    monkeypatch.setattr(configure.report, "say", lambda ctx, key, stage, text, how: said.append(text))
+    monkeypatch.setattr(configure.Configuring, "_reach", reach)
+    monkeypatch.setattr(configure.Configuring, "step", lambda self, *given, **more: None)
+    monkeypatch.setattr(configure.Configuring, "password", lambda self: None)
+    monkeypatch.setattr(configure.Configuring, "_settings", lambda self: {})
+    for name in ("_system", "_layer_2", "_tailscale", "_home", "_finished", "_alias"):
+        monkeypatch.setattr(configure.Configuring, name, nothing)
+    for handed, wanted in ((SimpleNamespace(controller="c"), ("aw-auto", "me")), (None, ("me", ""))):
+        made = object.__new__(configure.Configuring)
+        plan = SimpleNamespace(parts=(), system_parts=(), remove_key=fingerprint)
+        host = SimpleNamespace(home=SimpleNamespace(handed=handed), environ={})
+        given = {"target": pi, "plan": plan, "rules": object(), "late": "", "as_root": None, "host": host}
+        for key, value in {**given, "ctx": SimpleNamespace(job=None)}.items():
+            object.__setattr__(made, key, value)
+        del asked[:], said[:]
+        asyncio.run(made._machine())
+        assert asked == [("holding", *wanted), ("holding", "aw-auto", ""), ("remove", *wanted)], asked
+        taken = configure.KEY_TAKEN_OFF.format(name="pi", fingerprint=fingerprint, s="s", taken=f"1 line of ~me/{file}")
+        assert said == [taken], said
+
+
+def test_a_helper_verb_as_the_person_goes_through_the_logged_in_account_s_sudo_never_as_root(
+    monkeypatch, tmp_path
+) -> None:
+    """Card L46s, review 708's H1: keylines' person reaches remote.helper, whose verb then runs as that account
+    through the login's sudo (remote.person_command), and a verb as root and as a person at once is refused."""
+    from claude_vm.guest import keylines
+
+    ran: list[list[str]] = []
+    helped: list[tuple[str, object, str]] = []
+
+    class Stop(Exception):
+        pass
+
+    async def run(job_, target, argv, *given, **more):
+        ran.append(list(argv))
+        raise Stop
+
+    async def helper(job_, target, verb_, *, asked=None, person="", **more):
+        helped.append((verb_, asked, person))
+        raise Stop
+
+    me = runner.Target(
+        identity="agent-warehouse-machine-pi",
+        address="192.0.2.40",
+        account="aw-auto",
+        control_dir=tmp_path,
+        known_hosts=tmp_path / "known_hosts",
+    )
+    monkeypatch.setattr(remote.runner, "run", run)
+    with pytest.raises(Stop):
+        asyncio.run(remote.helper(None, me, keylines.LIST, asked={}, as_root=False, env={}, person="me"))
+    assert ran[0][:6] == [remote.SUDO, "-n", "-u", "me", "-H", "--"], ran
+    with pytest.raises(runner.Refused):
+        asyncio.run(remote.helper(None, me, keylines.LIST, asked={}, env={}, person="me"))
+    monkeypatch.setattr(keylines.remote, "helper", helper)
+    offered = SimpleNamespace(fingerprints=frozenset(), unread=())
+    monkeypatch.setattr(keylines, "_offered", lambda *given: _settled(offered))
+    listed = keylines.Listed(files=(keylines.File(".ssh/authorized_keys", "read"),), lines=(), source="", unread=())
+    given = keylines.Given(("SHA256:" + "A" * 43,))
+    with pytest.raises(Stop):
+        asyncio.run(keylines.remove(None, me, name="pi", given=given, listed=listed, env={}, person="me"))
+    assert [(verb_, cast("dict[str, object]", asked)["account"], person) for verb_, asked, person in helped] == [
+        (keylines.REMOVE, "me", "me")
+    ], helped
+
+
+def test_holding_as_the_person_asks_sshd_for_the_person_s_files_and_lists_them_as_the_person(
+    monkeypatch, tmp_path
+) -> None:
+    """Card L46s, review 712's M-A: keylines.holding with person, as --remove-key reads at a controller, asks sshd -T as
+    root for the person's files (keylines-files) and reads them as the person through the login's sudo
+    (keylines-list), the connection read as the login itself: never aw-auto's files, which hold no such key."""
+    from claude_vm.guest import keylines
+
+    helped: list[tuple[str, object, str, bool]] = []
+    words = (".ssh/authorized_keys",)
+    listed = keylines.Listed(files=(keylines.File(words[0], "read"),), lines=(), source="", unread=())
+
+    async def helper(job_, target, verb_, *, asked=None, person="", as_root=True, **more):
+        account_ = asked.get("account") if isinstance(asked, dict) else None
+        helped.append((verb_, account_, person, as_root))
+        return SimpleNamespace()
+
+    async def nothing(*given, **more):
+        return {}
+
+    offered = SimpleNamespace(fingerprints=frozenset(), unread=())
+    monkeypatch.setattr(keylines.remote, "helper", helper)
+    monkeypatch.setattr(keylines, "_shown", nothing)
+    monkeypatch.setattr(keylines, "_offered", lambda *given: _settled(offered))
+    monkeypatch.setattr(keylines, "connection_outcome", lambda outcome: None)
+    monkeypatch.setattr(keylines, "files_outcome", lambda outcome: (words, "sshd", False))
+    monkeypatch.setattr(keylines, "listed_outcome", lambda *given: listed)
+    me = runner.Target(
+        identity="agent-warehouse-machine-pi",
+        address="192.0.2.40",
+        account="aw-auto",
+        control_dir=tmp_path,
+        known_hosts=tmp_path / "known_hosts",
+    )
+    held = asyncio.run(keylines.holding(None, me, "SHA256:" + "A" * 43, name="pi", env={}, person="me"))
+    assert held.lines == () and helped == [
+        (keylines.CONNECTION, None, "", False),
+        (keylines.FILES, "me", "", True),
+        (keylines.LIST, "me", "me", False),
+    ], helped
+
+
+async def _settled(value: object) -> object:
+    return value
+
+
+def test_an_automation_account_not_made_as_itself_is_tried_again_through_the_person_alone_never_itself_again(
+    monkeypatch,
+) -> None:
+    """Card L46s, review 708's L3: _automated's second try goes through the person's account and its sudo, and where
+    the run reaches the machine as aw-auto alone (a controller's job, deploy._acting) none is made."""
+    from claude_vm.engine import deploy
+
+    pi = fleet.Target(
+        kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="me", automation="aw-auto"
+    )
+    tried: list[str] = []
+
+    async def make(job_, target, keys, *, env, password):
+        tried.append(target.account)
+        return account.NotReached("it did not answer")
+
+    async def targets(found):
+        return [SimpleNamespace(account=each.user) for each in found]
+
+    keys = {"vm_ssh_public_keys": SimpleNamespace(value=[PERSON])}
+    monkeypatch.setattr(configure, "listed_settings", lambda host, target: keys)
+    monkeypatch.setattr(configure, "sudo_password", lambda host, target: None)
+    monkeypatch.setattr(account, "make", make)
+    host, route = SimpleNamespace(environ={}), SimpleNamespace(targets=targets)
+    for at, wanted in (("aw-auto", ["aw-auto"]), ("me", ["aw-auto", "me"])):
+        del tried[:]
+        run = SimpleNamespace(job=None)
+        made_ = asyncio.run(deploy._automated(run, host, route, pi, SimpleNamespace(account=at), controllers=False))
+        assert made_[0] is None and tried == wanted, (made_, tried)
 
 
 def test_a_step_s_acts_as_root_go_through_the_context_s_root_and_the_rest_as_its_account(monkeypatch, tmp_path) -> None:

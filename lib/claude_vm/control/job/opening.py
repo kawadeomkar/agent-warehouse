@@ -1,11 +1,13 @@
 """A host opened in a job (card L46k, docs/architecture/engine/11-control.md §16.11), as a computer's run opens it but
 with no vault: from the fleet's record and its hosts' host.yml and anchors the service handed (control/layer.py's
 files), written into a fleet's home of the job's own, the layer's settings with the run's --set words over them, the
-vault's map the rows the job's grant allows from the key holder, no vault's key, and a base run of the job's own."""
+vault's map the rows the job's grant allows from the key holder, no vault's key, and a base run of the job's own in
+that home's jobs/, beside its locks, with its run directory (card L59b)."""
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import os
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final
@@ -23,7 +25,6 @@ if TYPE_CHECKING:
     from claude_vm.secret import Secret
 
 HOME: Final = "fleet"
-RUNS: Final = "runs"
 UNSET: Final = "secret.unset"
 # §16.11
 UNVAULTED: Final = "no vault is opened at a controller, so a job keeps no machine's key in it"
@@ -34,9 +35,12 @@ UNREAD: Final = "{host}'s host.yml was not handed to the job: the service could 
 UNGIVEN: Final = "the key holder gave the job no {entry} ({code}), so {host} is not opened"
 # §16.11
 PASSWORD: Final = "vm_password"
+PUBLIC: Final = "fleet key's public line"
 HELD_SECONDS: Final = 60.0
 ON_LOOP: Final = "the key holder was asked on the job's own loop, which would wait on itself, or once it had ended"
 UNKEYED: Final = "the key holder did not answer {verb} for {identity} ({code})"
+UNHOPPED: Final = "the key holder gave the job no hop's key ({code}), so no VM of {host} is reached through its hop"
+UNKEPT: Final = "the service handed no host key of the hop's, so no VM of {host} is reached through it"
 SKIPPED: Final = frozenset({"host.unfiled", "grant.refused"})
 
 
@@ -65,10 +69,11 @@ class Fleet:
         except overrides.Refused as refused:
             raise Refused(sentence(refused)) from None
         values = {**values, **await managed(ctx, host)}
+        lines = await public(ctx, host, where)
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
-        keys = _held(ctx, asyncio.get_running_loop())
-        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys)
-        return images.Opened(held, _run(ctx, host), None)
+        keys = _held(ctx, asyncio.get_running_loop(), functools.partial(_hop, ctx, host, opened.fields), ctx.shared)
+        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys, keys=lines)
+        return images.Opened(held, _run(ctx, where, host), None, lines)
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
         """host opened for an image's job (images.Hosts): images.Failed, naming it, where it is not; or every host the
@@ -149,7 +154,7 @@ def home(ctx: Context) -> paths.Home:
 def _handed(ctx: Context) -> paths.Handed:
     """What the job reads in place of the fleet's files its home does not hold, from what the service handed
     (layer.LISTED, UNLISTED and ALIASES; Context.layers), with each host whose files it could not read (layer.HOSTS'
-    None): machines.yml unread where it handed none of it."""
+    None) and the control VM's own ID (layer.SELF): machines.yml unread where it handed none of it."""
     from claude_vm.fleet import paths
 
     given = ctx.files or {}
@@ -158,7 +163,9 @@ def _handed(ctx: Context) -> paths.Handed:
         text, unlisted = "", UNLISTED
     held = given.get(layer.HOSTS)
     unread = tuple(sorted(name for name, files in held.items() if files is None)) if isinstance(held, Mapping) else ()
-    return paths.Handed(text, unlisted, aliases if isinstance(aliases, str) else "", ctx.layers, unread)
+    own = given.get(layer.SELF)
+    held_aliases = aliases if isinstance(aliases, str) else ""
+    return paths.Handed(text, unlisted, held_aliases, ctx.layers, unread, own if isinstance(own, str) else "")
 
 
 def _written(layout: hosts.Layout, name: str, given: Mapping[str, Any]) -> None:
@@ -250,6 +257,36 @@ async def managed(ctx: Context, host: str) -> dict[str, overrides.Value]:
     return found
 
 
+async def public(ctx: Context, host: str, where: paths.Home) -> tuple[str, ...]:
+    """The public lines a VM the job makes on host takes in its first boot's keys besides vm_ssh_public_keys: the fleet
+    key's, which the job's ssh signs with through the relay, asked of the key holder where the grant's kind makes VMs
+    (Allowed.public), in the product's form naming the record's fleet and controller as the hand-over writes it
+    (keylines.product_line), none for another kind; fleet.Refused, naming it, where it is not given (card L81)."""
+    import asyncio
+
+    from claude_vm.control.job.main import Refused as Unanswered
+    from claude_vm.control.keys.service import GRANTS
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.fleet import record
+    from claude_vm.fleet.opened import Refused
+    from claude_vm.guest import keylines
+    from claude_vm.guest import keys as ssh_keys
+
+    allowed = GRANTS.get(ctx.method)
+    if allowed is None or not allowed.public:
+        return ()
+    try:
+        line = await ctx.public()
+    except Answered as refused:
+        raise Refused(UNGIVEN.format(entry=PUBLIC, code=refused.code, host=host)) from None
+    except Unanswered as refused:
+        raise Refused(f"{host} is not opened: {refused}") from None
+    held, key = await asyncio.to_thread(record.read, where), ssh_keys.parsed(line)
+    if held is None or key is None:
+        raise Refused(UNHANDED)
+    return (keylines.product_line(key, held.fleet, held.controller),)
+
+
 def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, Any]:
     """Every setting's value for the run against host, the run's own over the layer's; fleet.Refused where the job was
     handed no layer or it cannot be read."""
@@ -263,19 +300,30 @@ def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, 
 
 
 def _left(ctx: Context) -> frozenset[str]:
-    """The rows a deploy that reaches no VM it names (verbs.reaches_none) never asks: vm_password, which only the VMs a
-    run names take, at configure's sudo and in create's cloud-init (card L59)."""
+    """The rows a deploy that reaches no VM it names (verbs.reaches_none), or names listed machines alone
+    (verbs.NAMED_MACHINES, review 703's M2), never asks: vm_password, which only the VMs a run names take, at
+    configure's sudo and in create's cloud-init (card L59)."""
     from claude_vm.control import names
     from claude_vm.control.job import verbs
 
-    return frozenset({PASSWORD}) if ctx.method == names.DEPLOY and verbs.reaches_none(ctx.arguments) else frozenset()
+    if ctx.method != names.DEPLOY:
+        return frozenset()
+    typed, listed = ctx.arguments.get("names"), ctx.arguments.get(verbs.NAMED_MACHINES)
+    every = isinstance(typed, list) and isinstance(listed, list) and len(typed) == len(listed) > 0
+    return frozenset({PASSWORD}) if verbs.reaches_none(ctx.arguments) or every else frozenset()
 
 
-def _held(ctx: Context, loop: asyncio.AbstractEventLoop) -> Held:
+def _held(
+    ctx: Context,
+    loop: asyncio.AbstractEventLoop,
+    hopping: Callable[[str], Coroutine[Any, Any, Mapping[str, object]]] | None = None,
+    control: str = "",
+) -> Held:
     """The key holder as the job's run asks it from a worker thread (fleet.opened.Held, card L59): each VM's key its
     grant names (Context.known), one it files none of or names not left out; a key filed (Context.file), Differs where
-    it holds another (Q6), and taken back (Context.unfile). fleet.Refused where it answers otherwise, waits past
-    HELD_SECONDS (the ask then cancelled), or is asked on loop."""
+    it holds another (Q6), taken back (Context.unfile); the hop hopping makes, once a control directory, and the job's
+    own control directory (card L59b). fleet.Refused where it answers otherwise, waits past HELD_SECONDS (the ask then
+    cancelled), or is asked on loop."""
     import asyncio
     import concurrent.futures
 
@@ -322,7 +370,43 @@ def _held(ctx: Context, loop: asyncio.AbstractEventLoop) -> Held:
         except Answered as refused:
             raise Refused(UNKEYED.format(verb="host.unfile", identity=identity, code=refused.code)) from None
 
-    return Held(keys, file, unfile)
+    made: dict[str, Mapping[str, object]] = {}
+
+    def hop(control: str) -> Mapping[str, object]:
+        if hopping is not None and control not in made:
+            made[control] = asked(lambda: hopping(control))
+        return made[control]
+
+    return Held(keys, file, unfile, None if hopping is None else hop, control)
+
+
+async def _hop(ctx: Context, host: str, fields: hosts.HostFile, control: str) -> Mapping[str, object]:
+    """host's hop to its VMs, its socket in control (Held.hop, card L59b, Q7): at its host.yml's address, jump (else
+    ssh_user) and port, its host keys the lines the service handed (layer.HOP_KEYS) and its key the key holder keeps
+    (store.HOP_KEY), asked here alone, in the job's own agent, which every line of the hop's names (reach.hopped).
+    fleet.Refused where none of the hop's host keys is handed (asked nothing then), the key holder gives no key, or the
+    agent takes none."""
+    from claude_vm.control.job import reach
+    from claude_vm.control.job.main import Refused as Unreached
+    from claude_vm.control.keys import store
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.fleet.opened import Refused
+
+    given = ((ctx.files or {}).get(layer.HOSTS) or {}).get(host)
+    lines = given.get(layer.HOP_KEYS) if isinstance(given, Mapping) else None
+    kept = tuple(one for one in lines if isinstance(one, str)) if isinstance(lines, list) else ()
+    if not kept:
+        raise Refused(UNKEPT.format(host=host))
+    try:
+        key = await ctx.secret(store.HOP_KEY)
+    except Answered as refused:
+        raise Refused(UNHOPPED.format(code=refused.code, host=host)) from None
+    hop_at = (fields.address, fields.jump or fields.ssh_user, fields.ssh_port)
+    try:
+        settings, _ = await reach.hopped(ctx, key, host, hop_at, kept, control)
+    except Unreached as refused:
+        raise Refused(str(refused)) from None
+    return settings
 
 
 def _taken(ctx: Context) -> frozenset[str]:
@@ -334,12 +418,14 @@ def _taken(ctx: Context) -> frozenset[str]:
     return frozenset(one for one in found if isinstance(one, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(one))
 
 
-def _run(ctx: Context, host: str) -> attached.Context:
-    """The engine's run a host opened for a job works under: a base run of the job's own, in its home, its end the
-    job's ladder's (attached.held); registered by the kind."""
-    from claude_vm.runs import attached
+def _run(ctx: Context, where: paths.Home, host: str) -> attached.Context:
+    """The engine's run a host opened for a job works under: a base run of the job's own, in the jobs/ of the job's
+    fleet home where, beside its locks, with its run directory (rundir.make; card L59b), its end the job's ladder's
+    (attached.held), which removes that directory; registered by the kind."""
+    from claude_vm.fleet import paths
+    from claude_vm.runs import attached, rundir
     from claude_vm.runs import job as base
 
-    folder = os.path.join(ctx.home, RUNS)
-    made = base.create(folder, ctx.method, f"{ctx.method} {host}", host, [], {"kind": "detach"}, False)
+    made = base.create(paths.jobs_dir(where), ctx.method, f"{ctx.method} {host}", host, [], {"kind": "detach"}, False)
+    rundir.make(made)
     return attached.held(made)

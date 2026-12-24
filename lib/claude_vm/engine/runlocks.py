@@ -36,6 +36,10 @@ UNREAD: Final = (
     " again once it answers."
 )
 LOST: Final = "the run lock on {name} was lost: {why}"
+LISTED_ASKS: Final = (
+    "{name}: sudo on it asks {account} a password, and a control VM sends none to a machine machines.yml lists, so"
+    " this run changes nothing there: give {account} sudo with no password there, then run {line} again"
+)
 TAKEN_DURING: Final = (
     "{name}: its marker names fleet {other} now, not this run's: another fleet took the machine during this run, and"
     " what this run changed there stands under that fleet's marker."
@@ -62,6 +66,14 @@ def _place(at: runner.Target) -> tuple[int, str]:
     return 1, at.identity or ""
 
 
+def unsent(host: fleet.Host, identity: str | None) -> bool:
+    """Whether the machine of identity is sent no sudo password in host's run: a listed machine (its listed identity)
+    in a controller's job (host.held), as §16.11 says (review 703's M2)."""
+    from claude_vm.ssh import runner
+
+    return bool(runner.LISTED_IDENTITY.fullmatch(identity or "")) and host.held is not None
+
+
 @dataclasses.dataclass(frozen=True)
 class _Kept:
     name: str
@@ -78,6 +90,7 @@ class Held:
         self.fleet = host.fleet.fleet
         self.env = dict(host.environ)
         self.password = remote.Password(lambda: host.password)
+        self.host = host
         self.kept: dict[str, _Kept] = {}
         self.lost: list[str] = []
 
@@ -106,6 +119,7 @@ class Held:
             report.say(self.ctx, identity, "vm", sentence, "")
             self.ctx.stop(sentence)
 
+        listed = unsent(self.host, identity)
         got = await runlock.take(
             self.ctx.job,
             at,
@@ -113,12 +127,14 @@ class Held:
             run=self.ctx.job.id,
             wait=wait,
             env=self.env,
-            password=self.password,
+            password=remote.Password(lambda: None) if listed else self.password,
             said=waiting,
             lost=lost,
         )
         if isinstance(got, runlock.Busy):
             return said(BUSY, {"name": name, "whose": runlock.whose(got.holder), "line": line})
+        if isinstance(got, runlock.NotReached) and got.asked and listed:
+            return said(LISTED_ASKS, {"name": name, "account": at.account, "line": line})
         if isinstance(got, runlock.NotReached):
             return UNTAKEN.format(name=name, why=got.why.rstrip("."))
         self.kept[identity] = _Kept(name, at, got)

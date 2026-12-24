@@ -1587,3 +1587,74 @@ async def test_under_typed_the_named_computer_s_replace_of_the_github_app_starts
     assert again["result"] == {"id": job, "state": "running"} and service.unit.started == [job]
     assert (state, passkey) == (approvals.CONSUMED, None)
     assert trail == [(job, "admitted", None, None), (job, approvals.APPROVED, approvals.BY_TYPED, "secret")]
+
+
+@pytest.mark.anyio
+async def test_a_relist_spent_once_is_asked_again_when_the_same_text_widens_again(tmp_path: Path, monkeypatch) -> None:
+    """Review 703's H1 (probe P1): a widening machines.yml text approved and spent, then narrowed, then sent again
+    byte for byte, is a new ask with its own request_id (bootstrap's LISTING), never request.reused; a text that waits
+    keeps its request, so the run after the approval spends it. The real approvals, a software passkey."""
+    from claude_vm.control import bootstrap
+    from claude_vm.control.client import transport
+    from claude_vm.control.service import controls
+    from claude_vm.fleet import export
+
+    base, wider = "pi:\n  address: 192.0.2.40\n  user: me\n", "nas:\n  address: 192.0.2.41\n  user: me\n"
+    copy, file, taken, acts = [base], [base + wider], [""], []
+    folder = tmp_path / "client"
+    folder.mkdir()
+    monkeypatch.setattr(bootstrap.state, "folder", lambda home: folder)
+    monkeypatch.setattr(bootstrap, "recorded", lambda at: {"imported_machines": taken[0]})
+    monkeypatch.setattr(bootstrap, "_listed_digest", lambda home: "unread")
+    monkeypatch.setattr(bootstrap, "_listed_taken", lambda at, digest: taken.__setitem__(0, digest))
+    monkeypatch.setattr(bootstrap, "_wider", lambda home, sent, text: ("nas",))
+    monkeypatch.setattr(export, "listed", lambda home: file[0].encode())
+    monkeypatch.setattr(bootstrap.state, "read", lambda at, controller: None)
+
+    async def relist(text: str) -> str:
+        copy[0] = text
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    async def widens(text: str) -> tuple[str, ...]:
+        return ("nas",) if "nas" in text and "nas" not in copy[0] else ()
+
+    async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+        acts.append(outcome)
+
+    async with _service(tmp_path) as service:
+        served = api.Api("3.1.0", (controls.listed(act, relist, service.approvals, widens),))
+        caller = api.Caller(frozenset({controls.LISTED}), 1000, Role.BRIDGE, "laptop1")
+        loop, asked = asyncio.get_running_loop(), []
+
+        class Session:
+            def call(self, method: str, params: dict[str, object]) -> object:
+                asked.append(params["request_id"])
+                said = asyncio.run_coroutine_threadsafe(served.dispatch(api.Request(method, params), caller), loop)
+                refused = transport._answered(said.result())
+                if refused is not None:
+                    raise refused
+                return said.result()["result"]
+
+            def close(self) -> None:
+                pass
+
+        def sent() -> str:
+            return bootstrap._relisted(None, "ctl", {}, connect=lambda *_: Session())  # type: ignore[arg-type]
+
+        async def send() -> str:
+            return await asyncio.to_thread(sent)
+
+        soft = Soft()
+        await _enrolled(service, soft)
+        for counter in (1, 2):
+            with pytest.raises(bootstrap.Refused, match="gives nas") as held:
+                await send()
+            approval = str(held.value).split("approval (")[1][:32]
+            await _approve(service, approval, soft.asserted(await _challenge(service, approval), counter))
+            assert await send() == bootstrap.LISTED_SENT and copy[0] == base + wider
+            if counter == 1:
+                file[0] = base
+                assert await send() == bootstrap.LISTED_SENT and copy[0] == base
+                file[0] = base + wider
+        assert len(asked) == 5 and asked[0] == asked[1] != asked[3] == asked[4], asked
+        assert not (folder / bootstrap.LISTING).read_text().count("request"), acts

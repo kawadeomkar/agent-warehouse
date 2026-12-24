@@ -10,7 +10,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from claude_vm.control.names import Role
 from claude_vm.schema import check, rules
@@ -57,6 +57,7 @@ _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of
 DROPPED: Final = frozenset({"approve", "approved", "approval", "state"})
 BUSY: Final = "controller.busy"
 HELD: Final = "controller.held"
+REKEYING: Final = "controller.rekey"
 FULL: Final = "controller.full"
 REVIEW: Final = "devices.review"
 
@@ -112,6 +113,11 @@ ERRORS: Final[Mapping[str, Error]] = {
         "the controller is held for its retire, and starts no job but its export and the retire's own key job, and"
         " takes no secret: nothing was started; control --retire run again at the computer that holds it finishes the"
         " retire",
+    ),
+    REKEYING: Error(
+        LIVE,
+        "the controller's store was released to a computer by a retire's hand-back, so it starts no job but its"
+        " export, and takes no secret, until the store is re-keyed at a person's approval: nothing was started",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     REVIEW: Error(
@@ -236,7 +242,8 @@ class Api:
     """The registry of operations, hello among them, and the table of errors made from it; audit is given each refusal
     of admission, and an agent's refusal at most once a minute for its device and method by clock. Raises ValueError
     for a method out of its form, given twice or bridge.attach, a verb the table has not got, or a refusal of a code in
-    the table or of a class but live state's."""
+    the table or of a class but live state's. Each connection's handler that serve starts is held in handling until
+    it ends."""
 
     def __init__(
         self,
@@ -249,6 +256,7 @@ class Api:
         self.fault = fault
         self.audit = audit
         self.clock: Callable[[], float] = time.monotonic
+        self.handling: set[asyncio.Task[None]] = set()
         self._said: dict[tuple[str | None, str], float] = {}
         self.operations: dict[str, Operation] = {}
         self.errors: dict[str, Error] = dict(ERRORS)
@@ -381,6 +389,8 @@ async def serve(sock: socket.socket, api: Api, admit: Admit, bulk: Bulk | None =
     import socket
 
     async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        handler = cast("asyncio.Task[None]", asyncio.current_task())
+        api.handling.add(handler)  # §16.11
         notices = Notices(writer)
         try:
             caller = await admit(reader, writer)
@@ -413,6 +423,7 @@ async def serve(sock: socket.socket, api: Api, admit: Admit, bulk: Bulk | None =
         finally:
             notices.end()
             writer.close()
+            api.handling.discard(handler)
 
     return await asyncio.start_unix_server(
         connected, sock=sock, limit=LINE_MOST, backlog=socket.SOMAXCONN, cleanup_socket=False

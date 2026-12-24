@@ -952,6 +952,41 @@ async def test_a_deploy_reads_the_keys_of_the_vms_it_names_alone_and_one_it_did_
 
 
 @pytest.mark.anyio
+async def test_a_deploy_s_grant_opened_with_a_listed_machine_s_identity_reads_its_key_and_no_other_kind_s_is(
+    tmp_path: Path,
+) -> None:
+    """Card L44c (review 663's M5): a deploy's grant is opened with the identity of each listed machine the run names
+    (verbs.reached of NAMED_MACHINES, service.Allowed.listed) and reads the key a proof filed under it (host.key); the
+    renewal's, handed VMs alone, is refused one (arguments), and a deploy's another's key is grant.refused."""
+    from claude_vm.control.job import verbs
+    from claude_vm.ssh import runner
+
+    folder, keys = tmp_path / "ssh", tmp_path / "keys"
+    folder.mkdir(mode=0o700)
+    pi, nas = runner.listed_identity("pi"), runner.listed_identity("nas")
+    public = _key(folder, "pi")
+    holder = Holder({ME: Role.JOB}, keys, group=lambda pid: _group("job-1"), agent=Agent(keys / "known_hosts", folder))
+    holder.store = store.Store.create(keys, {})
+    (keys / "known_hosts").write_text(_filed(pi, public) + _filed(nas, public))
+    (keys / "known_hosts").chmod(0o600)
+    hosts = verbs.reached({verbs.NAMED_VMS: [], verbs.NAMED_MACHINES: [pi, "pi", pi]})
+    assert hosts == (pi,)
+    deploy = await _redeemed(holder, "job-1", names.DEPLOY, "lab", hosts=",".join(hosts))
+    peer = cast("Peer", deploy.peer)
+    said = [await _call(holder, peer, service.HOST_KEY, host=host) for host in (pi, nas)]
+    assert said[0].get("result") == {"key": " ".join(public.split()[:2])} and _code(said[1]) == "grant.refused", said
+    # test: review 703's L5, a deploy's grant files no listed machine's key, even one it names, as it unfiles none
+    for verb, given in (("host.file", {"key": _key(folder, "other")}), ("host.unfile", {})):
+        assert _code(await _call(holder, peer, verb, host=pi, **given)) in ("arguments", "grant.refused"), verb
+    assert (keys / "known_hosts").read_text() == _filed(pi, public) + _filed(nas, public)
+    unit = _unit("job-2")
+    opened = await _call(
+        holder, SERVICE, "grant.open", job_id="job-2", kind=names.RENEW_GITHUB, target="lab", unit=unit, hosts=pi
+    )
+    assert _code(opened) == "arguments", opened
+
+
+@pytest.mark.anyio
 async def test_a_build_vm_s_first_login_is_made_again_once_its_key_is_filed_now_or_before(tmp_path: Path) -> None:
     """Review 623's L1: the build's route (routes.Filing) files the key a failed first login took and logs in again
     whether the key holder filed it now or before (a filing whose load failed), keeping the identity it filed; one that

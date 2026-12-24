@@ -9,9 +9,9 @@ from __future__ import annotations
 import functools
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.control import restore
 from claude_vm.control.service import api, approvals, controller, jobs, keyfiles, passkeys, retiring, saves
@@ -62,6 +62,8 @@ SHOWN: Final = (
     controller.REBOOT,
     controller.UPDATE,
     retiring.LIFT,
+    retiring.REKEY,
+    retiring.GIVEN_UP,
     MACHINES,
     REMOVE,
     FREE,
@@ -130,6 +132,7 @@ Counted = Callable[[], Awaitable[Mapping[str, object]]]
 Freeing = Callable[[Mapping[str, object], "sqlite3.Connection"], str | None]
 Unfile = Callable[[str], Awaitable[bool]]
 Relist = Callable[[str], Awaitable[str]]
+Widens = Callable[[str], Awaitable[tuple[str, ...]]]
 
 
 def _now() -> int:
@@ -168,11 +171,27 @@ def released(act: Act, unfile: Unfile | None) -> api.Operation:
     return api.Operation(RELEASED, None, recorded, RELEASING, own)
 
 
-def listed(act: Act, relist: Relist) -> api.Operation:
-    """machines.listed (card L69): the text of a computer's machines.yml, sent at control's run again, made the
-    controller's copy by relist where its reader takes it (UNLISTED, LINKED, UNOPENED otherwise; UNCOPIED where the
-    write fails), its digest answered; recorded either way. Admitted to a computer's bridge alone (admission.py), no
-    passkey asked: the file is the person's own."""
+def widened(old: Sequence[Any], new: Sequence[Any]) -> tuple[str, ...]:
+    """The names of new's machines (fleet/machines.py's Machine) that give a party what old did not (card L44c, review
+    693's M2): one old lists none of (by name, in any case), one whose user is another, whose automation is newly on, or
+    whose repos reach one old's did not (None, the fleet's own, widened to a list or a list to None); in new's order.
+    A machine taken out or narrowed is none of them."""
+    held = {each.name.casefold(): each for each in old}
+    found: list[str] = []
+    for each in new:
+        was = held.get(each.name.casefold())
+        repos = None if was is None else (was.repos, each.repos)
+        wider = repos is not None and repos[0] != repos[1] and (None in repos or not set(repos[1]) <= set(repos[0]))
+        if was is None or each.user != was.user or (each.automation and not was.automation) or wider:
+            found.append(each.name)
+    return tuple(found)
+
+
+def listed(act: Act, relist: Relist, approving: approvals.Approvals, widens: Widens) -> api.Operation:
+    """machines.listed (card L69): a computer's machines.yml made the controller's copy by relist where its reader
+    takes it (UNLISTED, LINKED, UNOPENED otherwise; UNCOPIED where the write fails), its digest answered, recorded
+    either way; one that widens a machine (widens) waits for a person's approval as settings.set of vm_user does,
+    run at its asker's repeat once approved (card L44c). Admitted to a computer's bridge alone."""
 
     async def recorded(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         try:
@@ -186,7 +205,24 @@ def listed(act: Act, relist: Relist) -> api.Operation:
         await act(caller, LISTED, ADMITTED, f"machines:{digest}")
         return {"digest": digest, "listed": True}
 
-    return api.Operation(LISTED, None, recorded, LISTING, {"text": api.Own("value", None, True)})
+    text = {"text": api.Own("value", None, True)}
+    own = {**text, jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch)}
+    held = approving.act(LISTED, approvals.Act(_unrelisted, recorded, approvals.Reason.SETTING), text, LISTING)
+
+    async def checked(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        if not await widens(str(given["text"])):
+            return await recorded({"text": given["text"]}, caller)
+        if not isinstance(given.get(jobs.REQUEST_ID), str):
+            raise api.Refused(f"{LISTED}.{jobs.REQUEST_ID}:type")
+        answer = await held.handler(given, caller)
+        kept = answer if isinstance(answer, Mapping) else {}
+        return {key: value for key, value in kept.items() if key != approvals.APPROVAL}
+
+    return api.Operation(LISTED, None, checked, held.refusals, own)
+
+
+def _unrelisted(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+    return None
 
 
 def names(value: str) -> tuple[str, ...] | None:

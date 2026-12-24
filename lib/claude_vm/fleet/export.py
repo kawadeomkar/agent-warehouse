@@ -91,6 +91,10 @@ AUTHORITY_ALONE = (
     "Your known-hosts files trust the hop of the host {host} through a @cert-authority line alone, which the export"
     " does not carry, so a controller refuses that hop: the export carries a host's own keys, never an authority."
 )
+DIRECT = (
+    " This computer reaches {host}'s VMs direct, with no hop, so it matters only where the control VM, which goes by"
+    " its own route, reaches them through the hop."
+)
 NOTHING = "Nothing was written."
 
 
@@ -171,7 +175,8 @@ def listed_digest(where: paths.Home) -> str:
 def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tuple[bytes, tuple[str, ...]]:
     """The public SSH host keys of each host's hop, as the person's own known-hosts files hold them under the name ssh
     dials (`[address]:port` off port 22), none an @revoked line names, one line each, `<host> <type> <base64>`; and
-    a sentence for each host with none (UNKEYED, AUTHORITY_ALONE where a CA alone vouches for it). Writes nothing."""
+    a sentence for each host with none (UNKEYED, AUTHORITY_ALONE where a CA alone vouches for it), DIRECT after it where
+    this computer reaches its VMs with vm_ssh_route: direct (_direct, card L67, review 684's D5). Writes nothing."""
     from claude_vm.ssh import hostkeys, runner
 
     layout = hosts.Layout(where, environ)
@@ -193,8 +198,17 @@ def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tup
         lines += [f"{host} {key.text}\n" for key in found]
         if not found:
             vouched = any(hostkeys.marked_in(data, name, hostkeys.AUTHORITY) for data in datas)
-            said.append((AUTHORITY_ALONE if vouched else UNKEYED).format(host=host))
+            direct = DIRECT if _direct(where, host, environ) else ""
+            said.append(((AUTHORITY_ALONE if vouched else UNKEYED) + direct).format(host=host))
     return "".join(lines).encode("ascii"), tuple(said)
+
+
+def _direct(where: paths.Home, host: str, environ: Mapping[str, str] | None) -> bool:
+    """Whether vm_ssh_route resolves to direct for host's VMs at where: False where it cannot be read."""
+    try:
+        return overrides.resolve(where, host, environ=environ)["vm_ssh_route"].value == "direct"
+    except (overrides.Refused, paths.Refused, KeyError, OSError):
+        return False
 
 
 def manifest(fleet: str | None, made: float, mode: str = MODE) -> bytes:

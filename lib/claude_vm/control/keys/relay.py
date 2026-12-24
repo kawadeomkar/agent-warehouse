@@ -91,6 +91,16 @@ def filed(path: Path) -> tuple[str, ...]:
     return _filed(_read(path))
 
 
+def known(path: Path) -> tuple[str, ...]:
+    """Each host filed in the known-hosts file at path (filed) with the one key filed under it, "<identity> <type>
+    <base64>", in order: the lines a status read checks a machine's host key against (card L66)."""
+    from claude_vm.ssh import hostkeys
+
+    data = _read(path)
+    found = ((host, hostkeys.keys_in(data, host)) for host in _filed(data))
+    return tuple(f"{host} {keys[0].text}" for host, keys in found if len(keys) == 1)
+
+
 def _filed(data: bytes) -> tuple[str, ...]:
     found: dict[str, None] = {}
     for line in data.decode(errors="replace").splitlines():

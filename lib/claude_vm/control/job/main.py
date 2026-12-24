@@ -31,6 +31,7 @@ from claude_vm.control.job import (
     github_app,
     github_manifest,
     images,
+    keyed,
     opening,
     prove,
     signin,
@@ -295,6 +296,18 @@ class Context:
         said = await self._job.granted().ask("host.key", {"host": host})
         return str(said.get("key"))
 
+    async def public(self) -> str:
+        """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (key.public, card L81): the
+        line a VM it makes takes in its first boot's keys. Refused where the key holder answers no such line."""
+        from claude_vm.ssh import hostkeys
+
+        said = await self._job.granted().ask("key.public", {})
+        key = said.get("key")
+        try:
+            return hostkeys.parse(key if isinstance(key, str) else "").text
+        except hostkeys.Refused:
+            raise Refused("The key holder answered no public key.") from None
+
     async def facts(self, host: str) -> Mapping[str, object]:
         """What the key holder tells a status read of the fleet's secrets for host, one of the hosts its grant was
         opened with: the names held, those held empty, the Tailscale key's kind and the identities filed for the fleet
@@ -459,6 +472,11 @@ class Context:
             raise Refused(f"A job's work removes no file named {name}.")
         with contextlib.suppress(FileNotFoundError):
             os.unlink(name, dir_fd=self._job.folder)
+
+    @property
+    def shared(self) -> str:
+        """The job's own control directory (units.CONTROL), every shared connection of its runs' in it (§16.11)."""
+        return self._job.control
 
     def control(self, account: str, port: int = units.SSH_PORT) -> str:
         """The path of the job's shared connection to a machine reached as account at port, its folder made the job's
@@ -778,6 +796,7 @@ class Job:
         _signalled(self._running(), signal.SIGKILL)
         await self._settled()
         await self._masters()
+        _removed(self.runs)
         if self.keys is not None:
             await self.keys.aclose()
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
@@ -793,6 +812,17 @@ class Job:
     def _write(self) -> None:
         said = _said(self.record, self.events.secrets)
         replace(self.folder, runs.RECORD, json.dumps(said, indent=2) + "\n")
+
+
+def _removed(made: Iterable[runs.Job]) -> None:
+    """Each run directory this process made for the base runs made, removed (opening's, card L59b): one left is the
+    job's runtime folder's, which systemd removes with the job."""
+    from claude_vm.runs import rundir
+
+    for run in made:
+        if rundir.made(run) is not None:
+            with contextlib.suppress(OSError, ValueError, RuntimeError):
+                rundir.remove(run)
 
 
 def _runs_named(records: Iterable[Mapping[str, object]]) -> dict[str, object]:
@@ -1096,6 +1126,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
                 names.DESTROY: verbs.Destroy(),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
+                names.RETIRE_KEYED: keyed.Keyed(machine=found.machine, opened=fleet.opened),
                 names.SCAN_MACHINE: prove.scan,
                 names.PROVE_MACHINE: prove.Prove(),
                 names.START_TAILSCALE: tailscale.Web(machine=found.machine, opened=fleet.opened, starts=True),
@@ -1122,6 +1153,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted, homed=reach.home),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
             names.TAKE_MACHINE: taking.Take(machine=reach.machine),
+            names.RETIRE_KEYED: keyed.Keyed(machine=reach.machine, opened=reach.opened),
             names.SCAN_MACHINE: prove.scan,
             names.PROVE_MACHINE: prove.Prove(),
             names.START_TAILSCALE: tailscale.Web(machine=reach.machine, opened=reach.opened, starts=True),
@@ -1131,6 +1163,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
 
 
 WORK: Final[Mapping[str, Work]] = works()
+# §16.11
+UNBUILT_KINDS: Final = frozenset(kind for kind in (names.DEPLOY, names.DESTROY) if not verbs.built(WORK, kind))
 
 
 def _exported(said: Mapping[str, object]) -> tuple[str, dict[str, str]]:

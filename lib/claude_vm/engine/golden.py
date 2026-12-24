@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from .. import proxmox
+from ..guest import keys as ssh_keys
 from ..pve.answers import ProxmoxError, Task, VmConfig
 from ..pve.client import FILE, TASK_ENDED, Denied, Exists, Locked, Proxmox
 from ..pve.ownership import BUILD, GOLDEN, build_notes
@@ -530,8 +531,7 @@ class _Building:
         }
         listed = _value(host, "vm_ssh_public_keys") or ()
         assert isinstance(listed, (list, tuple))
-        keys = [str(each) for each in listed]
-        keys += [each for each in self.keys if each not in keys]
+        keys = ssh_keys.besides([str(each) for each in listed], self.keys)
         if keys:
             changes["sshkeys"] = "\n".join(keys)
         servers = _value(host, "vm_nameservers") or ()

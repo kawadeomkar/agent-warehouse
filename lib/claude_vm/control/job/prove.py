@@ -41,8 +41,8 @@ SCAN_SAID: Final = "{name} answers at {address} port {port} with {count} host ke
 UNRELAYED: Final = "The job's unit names no relay for the fleet key (SSH_AUTH_SOCK)."
 OTHER_FILED: Final = (
     "the controller files another host key for {name} than this computer holds, and a machine's key is never replaced"
-    " there: {release} gives the machine up, the key filed with it; adopting it again at a fleet with a controller is"
-    " not built yet"
+    " there: {release} gives the machine up, the key filed with it, and {deploy} at the person's computer then adopts"
+    " it again and hands it over"
 )
 ELSEWHERE_FILED: Final = (
     "the controller files the host key {name} shows for another machine already, and a key is filed for one machine"
@@ -235,4 +235,5 @@ def filed_said(name: str, code: str) -> str:
 
     sentence = FILED.get(code, UNFILED)
     release = Line("release", {"name": name}, host_flag="")
-    return printer.said(sentence, {"name": name, "code": code, "release": release})
+    deploy = Line("deploy", {"names": [name]}, host_flag="")
+    return printer.said(sentence, {"name": name, "code": code, "release": release, "deploy": deploy})
