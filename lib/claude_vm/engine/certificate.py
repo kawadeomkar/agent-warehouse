@@ -28,18 +28,19 @@ them - and returns what the host keeps from then on (`Kept`), or why nothing tha
    or where it is the one `--certificate` gives.
 
 An anchor kept is put in the place of one that no longer verifies only on a yes that shows both fingerprints, or where
-the new one is the one given; with nobody there (`ask` None: `--no-prompt`) and none given, what only a person can
-vouch for is a refusal that names `--certificate`. No sentence says to check less: there is no unchecked mode. Every
-refusal means the caller sends nothing that carries a credential, and holds nothing it could send it through: a
-`Refusal` carries no connection, and `impostor` says only why, that what answers is not shown to be the host.
+the new one is the one given, or, for a CA, where the one given is that of what the address presents in a handshake that
+verifies against it, the node's own (`_node_given`), which is said; with nobody there (`ask` None: `--no-prompt`) and
+none given, what only a person can vouch for is a refusal that names `--certificate`. No sentence says to check less:
+there is no unchecked mode. Every refusal means the caller sends nothing that carries a credential, and holds nothing
+it could send it through: a `Refusal` carries no connection, and `impostor` says only why, that what answers is not
+shown to be the host.
 
 What is returned is what pve/pin.py's `kept` takes, made through it once before it is returned and carried in the
 `Kept` (`pinned`), the one connection a caller sends its token through: no caller makes it again from what it wrote
 or read back, no context is built here but through pin, nothing here reads trust.py's `_store_files`, and the probes'
 contexts are trust.py's. The caller keeps an anchor through fleet/hosts.py's one writer, `write`, with its kind and
-fingerprint in one write. Standard
-library, trust.py's probes, fleet/, pve/pin.py, ssh/runner.py and the printer at import; asyncio inside the functions
-that wait.
+fingerprint in one write. Standard library, trust.py's probes, fleet/, pve/pin.py, vendors/transport.py's error,
+ssh/runner.py and the printer at import; asyncio inside the functions that wait.
 """
 
 from __future__ import annotations
@@ -70,6 +71,7 @@ from ..trust import (
     proxmox_trust_shown,
 )
 from ..vendors import trust as vendors_trust
+from ..vendors.transport import TransportError
 
 if TYPE_CHECKING:
     from ..runs.job import Job
@@ -294,14 +296,32 @@ async def _shown(url: str) -> Shown:
     return await asyncio.to_thread(proxmox_trust_shown, url, TIMEOUT)
 
 
-async def _node_presented(host: Host, kind: str) -> tuple[str, str]:
-    """Where the anchor is a CA, the fingerprint of what the address presents, which verifies against it and which
-    --certificate may give in the CA's place, with the words a refusal adds for it; ("", "") for a node's anchor."""
-    if kind != "ca":
-        return "", ""
+async def _node_given(host: Host, anchor: hosts.Anchor, given: str) -> tuple[bool, str]:
+    """Where anchor is a CA, whether given is the fingerprint of what the address presents in one handshake that
+    verifies against it (a GET with no credential through pin.kept(anchor.pem, given)), and, where it is not, the words
+    a refusal adds for what it presents; (False, "") for a node's anchor."""
+    import asyncio
+
+    if anchor.kind != "ca":
+        return False, ""
+
+    def through() -> bool:
+        try:
+            transport = pin.transport(host.url, pin.kept(anchor.pem, given), read=TIMEOUT)
+        except ValueError:
+            return False
+        try:
+            transport.request("GET", "version")
+        except TransportError:
+            return False
+        finally:
+            transport.close()
+        return True
+
+    if await asyncio.to_thread(through):
+        return True, ""
     fingerprint = (await _shown(host.url))["fingerprint"]
-    nor = f", nor what https://{host.endpoint} presents (SHA-256 {fingerprint}), which verifies against it"
-    return fingerprint, nor if fingerprint else ""
+    return False, f", nor what https://{host.endpoint} presents (SHA-256 {fingerprint})" if fingerprint else ""
 
 
 def _store(tls_ca_file: str | None) -> str:
@@ -515,14 +535,14 @@ async def _verified(host: Host, given: str) -> Kept | Refusal:
     fingerprint = anchor.fingerprint if anchor.kind == "node" and anchor.fingerprint else pem_fingerprint(anchor.pem)
     matched = f"{KINDS[anchor.kind]} kept there (SHA-256 {fingerprint})"
     if given != fingerprint:
-        presented, nor = await _node_presented(host, anchor.kind)
-        if given != presented:
+        node, nor = await _node_given(host, anchor, given)
+        if not node:
             nor = nor or ", against which Proxmox's certificate verifies"
             return Refusal(
                 f"--certificate {given} is not {KINDS[anchor.kind]}, the anchor kept in {host.anchor_said} (SHA-256"
                 f" {fingerprint}){nor}: nothing was changed, and nothing sent with the token"
             )
-        matched = f"what https://{host.endpoint} presents (SHA-256 {presented}), which verifies against {matched}"
+        matched = f"what https://{host.endpoint} presents (SHA-256 {given}), which verifies against {matched}"
     said_text = f"{verifies}, and --certificate matched {matched}: every run checks it"
     return _as_kept(host, anchor, False, said_text, host.anchor_said)
 
@@ -556,9 +576,10 @@ async def work_out(host: Host, given: str, root_ssh: RootSsh | None, ask: Ask | 
     found = await _found(host, read, no_ssh)
     if isinstance(found, Refusal):
         return found
+    node = False
     if given and given != found.fingerprint:
-        presented, nor = await _node_presented(host, found.anchor.kind)
-        if given != presented:
+        node, nor = await _node_given(host, found.anchor, given)
+        if not node:
             return Refusal(
                 f"--certificate {given} is not {found.what.rstrip(',')} (SHA-256 {found.fingerprint}){nor}: nothing"
                 " was kept, and nothing sent with the token"
@@ -567,9 +588,15 @@ async def work_out(host: Host, given: str, root_ssh: RootSsh | None, ask: Ask | 
     replacing = old is not None and old != pem_fingerprint(found.anchor.pem)
     kept = found.kept
     if replacing:
+        by = ""
+        if node:
+            by = (
+                f", since --certificate is what https://{host.endpoint} presents (SHA-256 {given}), which verifies"
+                " against it"
+            )
         kept = (
             f"Proxmox's certificate no longer verified against {host.anchor_said} (SHA-256 {old}), and"
-            f" {found.what.rstrip(',')} (SHA-256 {found.fingerprint}) was kept in its place: every run checks it"
+            f" {found.what.rstrip(',')} (SHA-256 {found.fingerprint}) was kept in its place{by}: every run checks it"
         )
     if given or (found.vouched and not replacing):
         return _kept(host, found, kept)

@@ -77,9 +77,11 @@ BRIDGE = re.compile(r"(?:^|,)bridge=([^,]+)")
 NET = re.compile(r"net[0-9]{1,2}")
 ONLINE = "online"
 SET_UNREAD = (
-    "--set {names}: for this run alone, so these checks, which read the fleet's files, read none of it, and init writes"
-    " none of it"
+    "--set {names}: for this run alone{taken}, so these checks, which read the fleet's files, read none of it, and init"
+    " writes none of it"
 )
+# §16.4
+TAKEN_BEFORE = ("tls_ca_file", "proxmox_node", "proxmox_pool", "proxmox_audit_scope")
 UNASKED = "init takes the default, {default}, only where it is the one listed: {init} gives the one to use"
 
 
@@ -786,8 +788,11 @@ async def run(
     values = {name: value.value for name, value in host.values.items()}
     at = _Run(host, job, own, write, values, staged=None if staged is None else dict(staged))
     if given:
-        settings = Line("settings", {"name": PLACEHOLDER, "value": PLACEHOLDER})
-        at.say(NOTE, SET_UNREAD.format(names=", ".join(given)), at.fix("{settings} writes one", settings=settings))
+        taken = [name for name in given if name in TAKEN_BEFORE]
+        before = f" (init's own steps before these checks took {', '.join(taken)})" if taken else ""
+        settings = Line("settings", {"name": PLACEHOLDER, "value": PLACEHOLDER}, host_flag=at.flag)
+        said_now = SET_UNREAD.format(names=", ".join(given), taken=before)
+        at.say(NOTE, said_now, at.fix("{settings} writes one", settings=settings))
     if await _api(at):
         await _pool(at)
         node = await _node(at)

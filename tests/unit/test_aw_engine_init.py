@@ -1049,10 +1049,17 @@ def test_a_further_host_keeps_its_own_token_and_writes_its_own_settings_once_its
     checked = _init(fake, "--check", "--host", "pve")
     assert f"at 127.0.0.1:{fake.port} accepted {ENGINE_USER}!{ENGINE_TOKEN}" in checked.stdout, checked
     assert len(nuc.calls()) == nuc_sent and len(fake.calls()) > first_sent
-    # The same again writes nothing.
+    # The same again writes nothing, a --set given beside it neither (card L94). The note's line that writes one names
+    # the further host, and run as printed it writes that host's file, never the current host's (review 732, M1).
     files = _files()
-    again = _init(fake, *_further(nuc, tmp_path))
+    again = _init(fake, *_further(nuc, tmp_path, "--set", "proxmox_template_vmid=9051"))
     assert again.returncode == 0 and _files() == files, again
+    [note] = [line for line in again.stdout.splitlines() if line.startswith("  note --set proxmox_template_vmid:")]
+    line = note[note.index(" aw settings ") + 1 : note.index(" writes one")]
+    assert line == "aw settings --host nuc <name> --value <value>" and FURTHER == "nuc", note
+    words = line.replace("<name>", "proxmox_template_vmid").replace("<value>", "9051").split()[1:]
+    assert run_aw(*words, home=_home().root).returncode == 0
+    assert _own(FURTHER)["proxmox_template_vmid"] == 9051 and "proxmox_template_vmid" not in _own("pve")
 
 
 def test_a_failed_check_leaves_the_further_host_s_own_settings_unwritten(fake, nuc, secret_file, tmp_path) -> None:

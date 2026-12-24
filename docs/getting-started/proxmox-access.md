@@ -252,7 +252,7 @@ node's own certificate is then the anchor.
 **When the certificate changes.** Proxmox renews the node's certificate within two years, and a reinstalled host has
 a new CA. A run then fails, saying the host presents a certificate that does not verify. Run `aw init`: it reads the
 host's certificates again, and shows the one kept and the one that verifies now, each by its SHA-256 fingerprint; it
-puts the new one in place on a `y`, or for `aw init --certificate <the new fingerprint>`, and otherwise keeps the old
-one and sends no token. A certificate that stopped verifying is also what someone answering in the host's place
+puts the new one in place on a `y`, or for `aw init --certificate <the new fingerprint>` - for a new CA, its own or
+the node's certificate it presents and verifies - and otherwise keeps the old one and sends no token. A certificate that stopped verifying is also what someone answering in the host's place
 presents, so compare the fingerprint with what the host prints before you say yes. Nothing ever retries without
 checking, and nothing turns checking off.

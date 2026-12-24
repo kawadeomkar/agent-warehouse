@@ -192,14 +192,17 @@ def test_init_ends_with_the_same_checks_and_writes_the_node_it_settles_where_non
     assert overrides.read(where, "pve").host.settings["proxmox_node"] == "pve"
     assert {entry["method"] for entry in lab.sent()} == {"GET"}
     # X5's run (card L94): a --set given to init is this run's alone, as its help says. The checks read the fleet's
-    # files (the template at 9000, not 9051), a note says so first with the line that writes one, and nothing is
-    # written.
+    # files (the template at 9000, not 9051), the first of their lines a note that says so, naming what init's own
+    # steps before them took (review 732, L4), with the line that writes one, and nothing is written.
     files = _files()
-    again = lab.aw("--no-prompt", "--set", "proxmox_template_vmid=9051", "--set", "vm_ssh_route=direct")
+    given = ["proxmox_template_vmid=9051", "vm_ssh_route=direct", "proxmox_audit_scope=node"]
+    again = lab.aw("--no-prompt", *[word for value in given for word in ("--set", value)])
     assert again.returncode == 0 and "written into" not in again.stdout, again
-    assert _lines(again, NOTE)[0] == (
-        f"{NOTE}--set proxmox_template_vmid, vm_ssh_route: for this run alone, so these checks, which read the fleet's"
-        " files, read none of it, and init writes none of it: aw settings <name> --value <value> writes one"
+    checks = [line for line in again.stdout.splitlines() if line.startswith(tuple(init_checks.PREFIX.values()))]
+    assert checks[0] == (
+        f"{NOTE}--set proxmox_template_vmid, vm_ssh_route, proxmox_audit_scope: for this run alone (init's own steps"
+        " before these checks took proxmox_audit_scope), so these checks, which read the fleet's files, read none of"
+        " it, and init writes none of it: aw settings <name> --value <value> writes one"
     ), again.stdout
     assert f'{OK}The base template "ubuntu-24.04-cloudinit" (9000) is' in again.stdout
     assert _files() == files
