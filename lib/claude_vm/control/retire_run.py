@@ -88,7 +88,7 @@ ON_MACHINE: Final = (
     "The controller {name} runs on your machine {address}, not on a Proxmox host, so the retire deletes nothing there:"
     " told it is retired, it admits no job. What control --on made there stays until you remove it: the accounts"
     " {accounts}, their units, folders and sshd settings, and the key holder's store in {store}, which holds the"
-    " fleet's secrets sealed. No aw run takes them out: reinstall that machine's system to be rid of them."
+    " fleet's secrets sealed. The product takes none of them out: reinstall that machine's system to be rid of them."
 )
 UNRECORDED_ALONE: Final = (
     "No record of the controller's machine is kept here ({record}), so the retire cannot name it: remove the controller"
