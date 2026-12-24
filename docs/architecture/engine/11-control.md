@@ -3399,7 +3399,10 @@ A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. The page refuses nothing itself: a form with no
+the command the form makes is shown as the printer writes it, with Copy. The host list is the fleet's hosts the `deploy` ask reads
+itself (`Page.hosts`, the same `hosts` `verbs.operation` is handed), never the status read's report, whose hosts
+hold the listed machines' section `machines`: that sorted first, so the form opened on it and Create with its
+defaults was refused `deploy.host_unknown` (card L37, found live at L43's sitting). The page refuses nothing itself: a form with no
 name is `deploy`'s default VM, refused by `deploy` only where a sign-in is to follow. Create asks `deploy` alone, with
 the form's own `request_id` and `then: signin` while its box is ticked (the default): its admission refuses what
 `validate_only` said, a lock held in the same words, and answers a repeat of the request with its own job though that
