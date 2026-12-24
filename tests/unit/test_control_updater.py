@@ -2704,16 +2704,17 @@ def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refu
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Card L88a, in process (_read_out, which first calls): a unit whose job's folder says names.READ_STATUS is
-    waited for, its end said; any other job, a unit no folder names, a unit a second folder names for another method,
-    or files not the service's account's refuse at once, at the first listing; a read past READ_WAIT is refused naming
-    it. The updater's copies of the starter's and the jobs' file names and the read's bound held to theirs, and no
-    seat of the service admits a person to the read's method."""
-    assert updater.READ_WAIT == status_read.DEADLINE_MOST + units.STOP
+    waited for, its end said, and so is one no folder names yet, until its folder names it (NAMING); any other job, a
+    unit still unnamed at NAMING, a unit a second folder names for another method, or files not the service's
+    account's refuse at once; a read past READ_WAIT is refused naming it. The updater's copies of the starter's names,
+    the bounds and no seat admitting a person to the read's method held."""
+    assert updater.READ_WAIT == status_read.DEADLINE_MOST + units.STOP and updater.NAMING == units.START
     assert (updater.JOB_UNIT_FILE, updater.JOB_INPUTS) == (starter.UNIT, service_jobs.INPUTS)
     seats = [*admission.ROLES.values(), *admission.KINDS.values(), admission.PAGE]
     assert not any(names.READ_STATUS in seat.own for seat in seats)
     monkeypatch.setattr(updater, "POLL", 0.0)
     monkeypatch.setattr(updater, "READ_WAIT", 1.0)
+    monkeypatch.setattr(updater, "NAMING", 0.0)
     _job(host, "r1", READ, names.READ_STATUS)
     _job(host, "d1", DEPLOY, names.DEPLOY)
     refused = "nothing is installed; run control again once it has ended."
@@ -2740,6 +2741,22 @@ def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refu
     with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({READ}): {refused}")):
         updater._read_out(host.place)
     shutil.rmtree(host.place.jobs / "r0")
+    starting = (_job(host, "r2", JOB, names.READ_STATUS) / starter.UNIT).read_bytes()
+    (host.place.jobs / "r2" / starter.UNIT).unlink()
+    monkeypatch.setattr(updater, "NAMING", 1.0)
+
+    listings = [0]
+
+    def answered(*words: str) -> tuple[int, str]:
+        listings[0] += words == updater.LISTING
+        if listings[0] == 2:
+            (host.place.jobs / "r2" / starter.UNIT).write_bytes(starting)
+        return host.place.systemctl(*words)
+
+    host.listed[:] = [[(JOB, "activating")], [(JOB, "active")], []]
+    assert updater._read_out(dataclasses.replace(host.place, systemctl=answered)).startswith("Waited 0 s")
+    assert listings == [3]
+    host.listed[:] = [[(READ, "active")]]
     monkeypatch.setattr(updater, "READ_WAIT", 0.05)
     with pytest.raises(updater.Refused) as outlasted:
         updater._read_out(host.place)

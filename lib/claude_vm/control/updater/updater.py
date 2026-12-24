@@ -159,6 +159,7 @@ LOGGED = "__MONOTONIC_TIMESTAMP"
 SETTLE = 1.0
 LOOKS = 10
 READ_WAIT = 645.0
+NAMING = 20.0
 JOB_UNIT_FILE = "unit.json"
 JOB_INPUTS = "inputs.json"
 
@@ -1003,13 +1004,14 @@ def _jobs(place: Place) -> list[str]:
 
 
 def _read_out(place: Place) -> str:
-    """An empty sentence where no job runs; where each job that runs is a status read the service started (_reading),
-    the sentence that says how long the updater waited for them to end, READ_WAIT at most; Refused, naming the jobs, at
-    once where another runs, or where a read still runs at READ_WAIT."""
-    started, waited = time.monotonic(), False
+    """An empty sentence where no job runs; where each job that runs is a status read the service started (_methods), or
+    a unit no job's folder names yet for NAMING at most, the sentence that says how long the updater waited, READ_WAIT
+    at most; Refused, naming the jobs, at once where another runs, or where a read still runs at READ_WAIT."""
+    started, seen, waited = time.monotonic(), dict[str, float](), False
     while busy := _jobs(place):
-        named = _plain(", ".join(busy))
-        if not _reading(place, busy):
+        named, now, methods = _plain(", ".join(busy)), time.monotonic(), _methods(place, busy)
+        unnamed = [seen.setdefault(unit, now) for unit, found in methods.items() if not found]
+        if any(found - {names.READ_STATUS} for found in methods.values()) or any(now - at >= NAMING for at in unnamed):
             raise Refused(f"A job runs ({named}): nothing is installed; run control again once it has ended.")
         if time.monotonic() - started >= READ_WAIT:
             raise Refused(
@@ -1021,21 +1023,21 @@ def _read_out(place: Place) -> str:
     return f"Waited {time.monotonic() - started:.0f} s for the controller's status read to end." if waited else ""
 
 
-def _reading(place: Place, running: list[str]) -> bool:
-    """Whether each unit of running is a status read the service started: named by the unit file of one job's folder
-    under place.jobs at least, and each folder that names it holding inputs whose method is names.READ_STATUS, every
-    file the service's account's."""
+def _methods(place: Place, running: list[str]) -> dict[str, set[str | None]]:
+    """Each unit of running and the methods of the jobs whose folder under place.jobs names it in its unit file, as
+    their inputs say them (None: unsaid), every file the service's account's; {None} for each where the folder is not
+    read, none where no folder names it yet (the service writes the unit file once the unit has answered)."""
     methods: dict[str, set[str | None]] = {unit: set() for unit in running}
     try:
         entries = list(os.scandir(place.jobs))
     except OSError:
-        return False
+        return dict.fromkeys(running, {None})
     for folder in (Path(each.path) for each in entries if each.is_dir(follow_symlinks=False)):
         unit = _owned(place, folder / JOB_UNIT_FILE).get("unit")
         if isinstance(unit, str) and unit in methods:
             method = _owned(place, folder / JOB_INPUTS).get("method")
             methods[unit].add(method if isinstance(method, str) else None)
-    return all(found == {names.READ_STATUS} for found in methods.values())
+    return methods
 
 
 def _owned(place: Place, path: Path) -> dict[str, Any]:

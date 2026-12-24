@@ -1177,9 +1177,11 @@ crash cut short stands, which only the controller's own update finishes, and whi
 the service's own status read (card L88a), which it waits for, `READ_WAIT` at most (a read's longest deadline and its
 unit's stop), its answer then saying it waited (`updater._read_out`): a running unit is a read where each job folder
 under `names.JOBS_STATE` whose `unit.json` names it holds `inputs.json` naming `names.READ_STATUS`, both the service's
-account's, a method the scheduler alone asks, as no seat of `admission.table` holds it. A read still running at the
-bound, or any other job beside it, is refused as before, nothing installed; installs git where the machine has none,
-as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get update`, then
+account's, a method the scheduler alone asks, as no seat of `admission.table` holds it; a unit no `unit.json` names
+yet (the starter writes it once the unit has answered) is looked at again, `NAMING` at most, its unit's start bound. A
+read still running at the bound, or any other job beside it, is refused as before, nothing installed; installs git
+where the machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get
+update`, then
 git alone, noninteractive, dpkg's lock waited for up to `APT_LOCK`, a failure said in apt's words naming git); checks a
 kept release again, or fetches the tag as an update does (`_fetched`: the signature against the
 computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
