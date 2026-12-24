@@ -51,6 +51,7 @@ MAX_SESSIONS: Final = 10
 ALIVE: Final = (15, 3)
 UPDATER_CONNECTIONS: Final = 8
 UPDATER_RUNTIME: Final = "3h"
+KICK_AFTER_BOOT: Final = "1min"
 SANDBOX: Final = (
     "NoNewPrivileges=yes",
     "ProtectSystem=strict",
@@ -338,8 +339,9 @@ def units(release: str, name: str, systemd: int) -> dict[str, str]:
         ),
         names.KICK_TIMER: (
             "[Unit]\n"
-            "Description=agent-warehouse: the hourly kick of the service\n\n"
+            "Description=agent-warehouse: the kick of the service after a boot and hourly\n\n"
             "[Timer]\n"
+            f"OnBootSec={KICK_AFTER_BOOT}\n"
             "OnCalendar=hourly\n"
             "Persistent=true\n\n"
             "[Install]\n"

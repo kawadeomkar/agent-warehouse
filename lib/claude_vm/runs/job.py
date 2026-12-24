@@ -127,6 +127,11 @@ OWN_WRITER = ("cloning", "sent")  # §16.8
 _HELD: dict[str, int] = {}  # §16.8
 
 
+class Unheard(OSError):
+    """A heeder's error (Job.heed) once this run's record holds the clone's change: the record that failed is the
+    heeder's."""
+
+
 class Gone(LookupError):
     """A change asked of a job whose record is gone (the job dropped) or is no record (it does not parse as one):
     nothing was written. Any other error reading the record is raised as itself."""
@@ -235,6 +240,7 @@ class Job:
         self._apart: set[str] = set()
         # The run's redaction list: every secret the run opened, struck from every event it emits.
         self._redacted: list[Secret] = []
+        self._heeders: list[Callable[[], None]] = []
 
     def __repr__(self) -> str:
         return f"Job({str(self.folder)!r})"
@@ -354,7 +360,7 @@ class Job:
             replaced = isinstance(before, dict) and before.get("vmid") != vmid
             return {**record, "cloning": entries, **({"sent": _sent(record, name)} if replaced else {})}
 
-        return self._change(change)
+        return self._heard(self._change(change))
 
     def uncloned(self, name: str, vmid: int, *, sent: bool = False) -> Record:
         """The clone of the VM name taken out of this run's record (`cloning`) where it names vmid, as one Proxmox
@@ -371,7 +377,20 @@ class Job:
                 del entries[name]
             return {**record, "cloning": entries, **({"sent": _sent(record, name)} if sent else {})}
 
-        return self._change(change)
+        return self._heard(self._change(change))
+
+    def heed(self, heeder: Callable[[], None]) -> None:
+        """heeder called after each write of this run's clones (cloning, uncloned), once the record holds it; an error
+        it raises is the write's, raised as Unheard (§16.8)."""
+        self._heeders.append(heeder)
+
+    def _heard(self, record: Record) -> Record:
+        for heeder in self._heeders:
+            try:
+                heeder()
+            except Exception as error:
+                raise Unheard(str(error)) from error
+        return record
 
     def unended(self) -> list[str]:
         """The machines this run's events gave a stage that no end of its has named since it began, by the key their

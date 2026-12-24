@@ -662,7 +662,7 @@ def _stop(session: transport.Session, job: str, controller: state.Controller, ou
 
 
 def _unreached(controller: state.Controller, lost: transport.Lost) -> str:
-    return transport.UNREACHABLE.format(controller=controller.controller, address=controller.address, why=lost.why)
+    return transport.unreachable(controller, lost.why)
 
 
 def _again(job: str) -> Line:
@@ -703,7 +703,7 @@ def refusal(
     from claude_vm.control.job import images
 
     holder, resource, kind = (answered.facts.get(name) for name in ("holder", "resource", "kind"))
-    message = one_line(answered.message, 400)
+    message = one_line(transport.told(answered), 400)
     filled = {"command": command, "message": message, "holder": one_line(holder, 64) if holder else holder}
     head, _, host = str(resource or "").partition(":")
     if holder and host and images.TEMPLATE.format(host=host) == resource and head:

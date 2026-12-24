@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 POLL: Final = 5.0
 APP: Final = "github_app"
+GITHUB_AUTH: Final = "github_auth"
 CAP: Final = "agents_vm_cap"
 CODE_SECONDS: Final = "claude_signin_code_seconds"
 ROUTE: Final = "proxmox_template_route"
@@ -385,6 +386,11 @@ class Opened:
         every = [one for host in sorted(held) for one in held[host]]
         running = [one for one in every if one.state == approvals.RUNNING]
         return github.Facts(tuple((one.name, one.identity, self.place(one.identity)) for one in running))
+
+    async def github_auth(self) -> bool:
+        """Whether the fleet signs gh in on its VMs (github_auth), so that a renewal of the controller's GitHub login
+        has a use: so too where it cannot be read."""
+        return await self._setting(GITHUB_AUTH) is not False
 
     def seeded(self, host: str) -> bool:
         """Whether host takes the seed route; so too where its settings cannot be read, the base template then held
