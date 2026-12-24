@@ -142,8 +142,9 @@ REVEALS: dict[str, str] = {
     " space around it, taken off, and wrapped again at once, so that a blank code is no answer: never sent on, written"
     " or said",
     "lib/claude_vm/guest/signin/keeper.py": "the address the browser came back to, which carries Claude's"
-    " authorization code (card F26), read in callback alone, held to the attempt's port and state and returned still a"
-    " Secret: never sent on, written or said",
+    " authorization code (card F26), read in callback, held to the attempt's port and state and returned still a"
+    " Secret, and in returning for its form alone; sent on only by returned, as RETURNER's standard input on the"
+    " machine, to claude's own callback (card L21k): never written or said",
     "lib/claude_vm/guest/layer2/claude_settings.py": "the vault's anthropic_api_key, read in api_key for whether one"
     " is set, in managed, where it goes into settings.json's env as today's settings.yml puts it, and in _owner alone,"
     " on a listed machine, for its SHA-256, which the marker of the key the product wrote holds (card J10); struck from"
@@ -168,16 +169,18 @@ REVEALS: dict[str, str] = {
     " _input_take alone into the answer on that job's own connection, and an App's key, read in _jwt alone to sign"
     " (card L9): never in the release log or said",
     "lib/claude_vm/control/job/status_read.py": "the read job's probe key, read in read alone and written to its own"
-    " ssh-agent's ssh-add, and each host's audit token, read there alone into that host's read's standard input (card"
-    " L14): never in an argument, an event or a file",
+    " ssh-agent's ssh-add, each host's audit token, read in _one alone into that host's read's standard input (card"
+    " L14), and the hop's key, read in _hop_added alone onto ssh-add's (card L46b): never in an argument, an event or a"
+    " file",
     "lib/claude_vm/control/job/reach.py": "the hop's key, read in _hopped alone onto the standard input of the ssh-add"
     " that gives it to the job's own ssh-agent for the hop (card L46c): never in an argument, an event or a file",
     "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"
     " standard input, which hands it to OpenSSH's agent, and in _public for the public half it carries in the clear"
     " (card L11): never in a command's words, a file, the release log or said",
-    "lib/claude_vm/control/service/signins.py": "a Claude sign-in's pasted code (card L27), read in put alone into the"
-    " key holder's input.put for the job that completes the attempt, on the service's own connection: never in the"
-    " store, an audit row, a job's arguments, an event or said",
+    "lib/claude_vm/control/service/signins.py": "a Claude sign-in's pasted code (card L27), or the address a client's"
+    " browser came back to, which carries Claude's authorization code (card L21k), read in coded for its form and in"
+    " put alone into the key holder's input.put for the job that completes the attempt, on the service's own"
+    " connection: never in the store, an audit row, a job's arguments, an event or said",
     "lib/claude_vm/control/job/main.py": "a secret a job's work puts, read in Context.put alone into the request on the"
     " job's own connection to the key holder (card L28), and the GitHub App's ID a JWT is signed for, in Context.signed"
     " alone (card L29): never in an event, the record or said",
@@ -196,6 +199,10 @@ REVEALS: dict[str, str] = {
     " input (card L46h): never in a call's arguments, an event or said",
     "lib/claude_vm/status/held.py": "the key holder's secrets a status read asks of, read in of alone for whether"
     " each is blank and the Tailscale key an OAuth client's, never sent on (card L46j)",
+    "lib/claude_vm/control/client/login.py": "Claude's code as pasted at the client, or the address the browser came"
+    " back to here, which carries Claude's authorization code (card L21k), read in _attended alone into"
+    " signin.complete's argument, the one way the service takes a code (card L27), which puts it at the key holder as"
+    " that job's input and writes it nowhere (card L21e): never in another call, an event or said",
     "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
     " GitHub's characters and in _convert alone into the conversion's path, where GitHub's API takes it (card L29b):"
     " never in an error, which names the call with <code>, or said",
@@ -265,6 +272,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_adopt.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_destroy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_release_machine.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_automation_account.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_controller_lines.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_retiring.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_control_released.py::worker_fleet": "the same folder, for this module's tests, made the same way",
@@ -289,6 +297,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_status_route.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_control_status_read.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_control_destroy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_control_opening.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_carry.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_claims.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_code.py::worker_fleet": "the same folder, for this module's tests, made the same way",

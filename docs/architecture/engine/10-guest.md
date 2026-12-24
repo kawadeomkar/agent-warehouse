@@ -898,6 +898,95 @@ account to go to. The probe reads the second account's entry (`desired.Read`'s `
 `test_aw_status_inputs.py`, `test_aw_status_pool.py` and `test_sudo.py` hold it, and the `system` scenario converges its
 container with both accounts and logs in as each.
 
+**The adopted machine's automation account** (card L20d, the add-on's, from experiment X73). A machine's `automation:
+true` in `machines.yml` (16.9) opts it in to an account of the product's, `aw-auto`, a fixed name; the listed target
+carries it (`fleet.Target.automation`), and `user` stays the owner's account and the owner's road to make it, take it
+over and release it. Where deploy's decision on such a machine is to adopt or to change it, the account is made whole
+first (`deploy._automated`): `account-make` as `aw-auto` itself, which needs no password, and only where that account
+does not answer or its `sudo -n` is refused, through `user`'s `sudo`, the run's password asked where sudo asks for one.
+A machine it cannot be made whole on is stopped and said (`NO_ACCOUNT`), nothing else changed; the first make says so
+and what the account costs (`MADE_ACCOUNT`, `account.TAKE_OVER`), and the plan of every opted machine holds the same
+sentences (`account.PLAN`, `account.TAKE_OVER`). Then every act of the product there goes as the account: the marker's
+write (J5), the system layer, `--remove-key`'s lines (J17), configure's last write of the marker, and every act of layer
+2's as root (the step context's `root`, `layer2/step.py`), the Tailscale join's among them; the marker's reads before
+it, layer 2's acts as the person, the home and the alias stay the person's, as F23's automation account leaves them on a
+VM, and so do the sign-ins (`aw login`). `aw release` removes it through `user`'s `sudo` before the marker, whatever
+went before, so that a drop that stops keeps the marker and is said as a failed step; it does so on a machine no longer
+opted in too, where its `/etc/passwd` line, read as the person, has the product's GECOS or cannot be read; where there
+is none, or an `aw-auto` the product did not make, it says nothing and leaves it, and its question names the account
+only on an opted machine or where that read finds the product's or fails (`release._account_made`,
+`release._automation`, `release.account_dropped`). The helper's verbs, in `lib/claude_vm/guest/helper/account.py`, run
+as root and refuse any other caller (`not-root`), and an account named `aw-auto` whose GECOS is not `agent-warehouse
+automation` is not the product's and is refused by name by every verb (`not-the-product-s`), which a release on an opted
+machine says and leaves. `account-make`, given the keys (at most 64, each one line), makes the account by `useradd
+--create-home --user-group --shell /bin/bash`, sets its password field to `*` (no password opens it, and unlike `!` it
+does not bar a key's login through PAM), takes off any expiry (a drop that stopped leaves one), writes
+`/etc/sudoers.d/90-aw-auto` (`aw-auto ALL=(ALL:ALL) NOPASSWD: ALL`, 0440) to a temporary name checked by `visudo -cf`
+before the rename, reads the rule back by `sudo -n -l -U`, and makes the keys exact. `account-keys` makes them exact
+alone: over every file `sshd -T -C user=aw-auto` names (read by keylines' `said_files`), the first holds exactly the
+keys given, 0600 in a 0700 `.ssh` of the account's, each other in the home is removed, and one outside the home is named
+and left (`left`, which deploy says beside `MADE_ACCOUNT`, or alone as `KEYS_OUTSIDE`); a first file outside the home is
+refused (`first-outside-home`). `sshd -T` is asked as a login from the loopback alone: a `Match Address` or `Match Host`
+block for the addresses the computer or a controller come from, which may name other files of keys, is not seen, and a
+certificate login through `TrustedUserCAKeys` is neither made exact nor told by `account-end`; that is the limit.
+`account-end`, given `keep` or `end` (fingerprints), ends the account's logins of the keys `end` names, or of every key
+`keep` does not; its `Ended` means that nothing of a login it names stays and that nothing else was touched. A login is
+told by its audit session id (`/proc/<pid>/sessionid`, which `pam_loginuid` gives each login and every process it starts
+keeps, one through `setsid`, `nohup` or `sudo` too; logind named its session by it before systemd 259, which names each
+`c<N>`). It is found two ways. By its connection: keyed by its local and its peer endpoint together, `(local, peer)`,
+wherever it is read, the account's where the sshd processes holding it (`ss -tnp`) are its monitor, root's, and its
+child running as the account's uid, never by an address in a log, so another account's login from a reused client port
+or from the very client endpoint of one of the account's, and a connection of another service, are never taken, and a
+channel that the child holds alone (an `ssh -L` or `-R` forward) is no login of its own and ends with its login. By its
+logind session (`/run/systemd/sessions`, `closing` ones too, whose connection is gone while what it started runs on,
+each file read without waiting, never the FIFO beside it, whatever its name, a number or `c<N>`): the
+account's, by `UID=`, of `CLASS=user` alone (never `manager`, the user manager's own session from systemd 256), its
+`LEADER=` the sshd monitor. Its logins are the ids that the processes of its scope (`SCOPE=`, read from each process's
+`/proc/<pid>/cgroup`) carry with the account's loginuid, never another account's login that an sshd started inside it
+serves, which logind leaves in its scope (a process of another loginuid is no member, so a session that holds only
+such a login is none); one whose processes carry none is a login with no id, and one with no process left is none.
+The caller's own session, the one whose `LEADER=` is the caller's ancestor, is never one; another that
+carries the caller's id is `shared` where it is named. A login's keys are those in the `Accepted publickey` lines that
+its own sshd monitors logged as root (each connection's holder and the session's leader, so a kept login through an sshd
+left behind that carries a named session's id makes that login `shared`): this boot's journal read by the
+trusted fields `_UID=0` and `_PID`, the line matched whole, an IPv6 zone (`%aw0`) taken off the address;
+`/var/log/auth.log` by its `sshd[pid]` tag only where journald does not run, where a local account's `logger` can forge
+one. Every process carrying a chosen login's id gets SIGTERM; the connections and the processes are read until none is
+left, what stays past half of five seconds gets SIGKILL before the deadline is read, unless a login it ends now shares
+(`shared`, what joined it since its SIGTERM left unkilled), and one left after five seconds fails loudly (`left`).
+`loginctl terminate-session` is not sent: a session already stopping, as the monitor's SIGTERM makes it, ignores it
+(logind's `session_stop`), and a session's scope may hold logins that are not the ones named. The verb ends nothing and
+fails loudly where it cannot tell: a login with no logged key (`unlogged`); one whose processes carry no audit id
+(`unaudited`, no `pam_loginuid`); one that shares its id with the caller, with a process whose real uid is neither the
+account's nor root's (another account's login through an sshd without PAM started inside one of the account's, which
+keeps its id), or with a login it must not end (`shared`: an sshd started by hand inside one of the account's logins
+serves the next logins of the same account with that id kept, since `pam_loginuid` writes no id for the uid already set,
+and one of another account's is refused while its monitor, root's, holds a connection not ended); and where sshd's
+processes cannot be seen (`unseen`: no `CAP_SYS_PTRACE` in its effective set, under which `ss -p` names no holder, or,
+called over ssh, no line of `ss`'s held by its own sshd). So a take-over never stops at a login it could not see or end,
+and never ends another's. What a login started outside its id is not ended: a unit started through `systemd-run` and a
+service. A login logind gave no session of its own (its sshd started by hand from another's login) is ended by its id
+alone, and the other's session is never touched. `account-drop` removes it whole: never from its own session
+(`own-session`); first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts out every
+key, one outside the home too) and its keys emptied; then logind's sessions of it ended (`loginctl terminate-user`)
+where their scopes hold the account's processes alone, else its user manager stopped (`user@<uid>.service`) and its
+runtime folder (`/run/user/<uid>`) unmounted and removed, never `user-runtime-dir@<uid>.service` stopped, which every
+session scope of it requires on systemd 259, so that another's login that an sshd started inside one of its logins
+serves is left whole; and every process of its uid, and every one of its logins' audit ids whose loginuid is the
+account's and whose real uid is the account's or root's (one through `sudo`; never another's through an sshd without
+PAM), sent SIGKILL, since `userdel` refuses a busy account: an id is a login of the account's where a process of the
+account's loginuid carries it, never another's login that holds a process of the account's (`sudo -u`, `sudo -iu` and
+`su -` into it keep the caller's id, as neither PAM stack has `pam_loginuid`), which is left whole but for that process;
+then every file of its uid or group under `/tmp`, `/var/tmp` and `/dev/shm` swept while the uid is still its own; then
+`userdel --remove`, one that fails while a process of the uid stays (one a unit starts again) said as `processes`, read
+back with every kind left named (`left`). A drop that stops leaves an account no key opens and no rule makes root, and a
+second one goes on;
+an absent account has only its rule removed. `lib/claude_vm/guest/account.py` calls them and holds each answer to its
+fixed words and counts (`outcome`, `sentence`); L20f's hand-over and L25's retire and take-over call them too
+([§16.11](11-control.md)). `tests/unit/test_aw_automation_account.py` holds it on F30's stand-in machines and in its own
+process, and the `account` scenario holds X73's five items as root against a real sshd
+([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
+
 **Layer 1's events.** The product's stdout callback (`guest/ansible/callback_plugins/aw_events.py`) writes each event
 of the play as one line of JSON on the events pipe, whose descriptor `AGENT_WAREHOUSE_EVENTS` names and which it makes
 non-inheritable at once, and nothing on the terminal; a child started without the pipe refuses to start. The events are

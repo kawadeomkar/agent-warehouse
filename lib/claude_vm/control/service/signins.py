@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
 START: Final = names.START_SIGNIN
 COMPLETE: Final = names.COMPLETE_SIGNIN
+READ: Final = names.READ_SIGNIN
+CANCEL: Final = names.CANCEL_SIGNIN
 EVENT: Final = "signin"
 CODE: Final = "code"
 ATTEMPT: Final = "attempt"
@@ -52,7 +54,7 @@ STATES: Final = (*OPEN, *ENDED)
 TAKEN: Final = "signin.taken"
 NO_MACHINE: Final = "signin.no_machine"
 UNKNOWN: Final = "signin.unknown"
-NOT_WAITING: Final = "signin.not_waiting"
+NOT_WAITING: Final = names.NOT_WAITING_SIGNIN
 UNSENT: Final = "signin.unsent"
 UNPLACED: Final = "machine.no_address"
 STARTS: Final[Mapping[str, api.Error]] = {
@@ -71,6 +73,7 @@ LASTS_MOST: Final = 86_400
 WAIT: Final = 10.0
 _ATTEMPT: Final = re.compile(r"[0-9a-f]{32}")
 CODE_FORM: Final = re.compile(r"[!-\"$-~]{1,2047}#[!-\"$-~]{1,2047}")
+RETURN_FORM: Final = re.compile(r"http://localhost:[1-9][0-9]{0,4}/callback\?[!-~]{1,4094}")
 _INVOCATION: Final = re.compile(r"(?:[0-9a-f]{32})?")
 _UNIT: Final = re.compile(r"[A-Za-z0-9@_.:-]{0,255}")
 _PAGE: Final = re.compile(PAGE_PATTERN)
@@ -175,6 +178,10 @@ _HELD: Final[Mapping[str, Callable[[object], bool]]] = {
 }
 
 
+def _whole(held: Mapping[str, object]) -> dict[str, object]:
+    return {"full_page": held.get("full_page", ""), "port": held.get("port")}
+
+
 @dataclass(frozen=True)
 class Attempt:
     """An attempt as the service's record holds it: its ID, machine and identity, state, the job acting on it, the
@@ -191,10 +198,11 @@ class Attempt:
     expires_at: int | None
     ended_at: int | None
 
-    def shown(self, now: int) -> dict[str, object]:
+    def shown(self, now: int, whole: bool = False) -> dict[str, object]:
         """What every device shows: the link claude printed, the expiry, the state (expired once the service's own
         deadline has passed), claude's words, whether it asks for the whole code again, and the start offered again
-        once it ended unsigned."""
+        once it ended unsigned; whole, a waiting attempt's full page and its callback's port besides, one held in its
+        unit alone (card L21k)."""
         state = self.state
         if state == "waiting" and self.expires_at is not None and now >= self.expires_at:
             state = "expired"
@@ -209,7 +217,7 @@ class Attempt:
             "said": self.said,
             "again": again,
             "offered": offered,
-        }
+        } | (_whole(self.held) if whole and state == "waiting" and self.held.get("unit") else {})
 
 
 class Signins:
@@ -242,20 +250,24 @@ class Signins:
         self.wait = wait
         self.hold = None if changing is None else changing.changing(START)
         self.place = place
-        made.plans[START] = made.plans[COMPLETE] = PLAN
+        made.plans[START] = made.plans[COMPLETE] = made.plans[CANCEL] = PLAN
         made.follows[SIGNIN] = self._follows
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
 
-    def operations(self) -> tuple[api.Operation, api.Operation]:
-        """The start, a machine's name; and the complete, an attempt's ID and its code; each with a request_id, the
-        start's never in a chain's form (chain), which the chain alone gives."""
+    def operations(self) -> tuple[api.Operation, ...]:
+        """The start, a machine's name; the complete, an attempt's ID and its code; the cancel, an attempt's ID; each
+        with a request_id, the start's never in a chain's form (chain), which the chain alone gives; and the read, an
+        attempt's ID, which starts nothing. The read and the cancel refuse in the start's and the complete's codes."""
         request = api.Own("value", api._ID.fullmatch, True)
         asked = api.Own("value", _asked, True)
         machine = api.Own("value", functools.partial(patterns.full, "vm_name"), True)
         attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", coded, True)
         start = api.Operation(START, None, self._start, STARTS, {MACHINE: machine, jobs.REQUEST_ID: asked})
         own = {ATTEMPT: attempt, CODE: code, jobs.REQUEST_ID: request}
-        return start, api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
+        complete = api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
+        read = api.Operation(READ, None, self._read, {}, {ATTEMPT: attempt})
+        cancel = api.Operation(CANCEL, None, self._cancel, {}, {ATTEMPT: attempt, jobs.REQUEST_ID: request})
+        return start, complete, read, cancel
 
     def then(self, operation: api.Operation) -> api.Operation:
         """operation, a create's job-starting one over the machines it names, taking `then: signin` beside its own: once
@@ -304,10 +316,24 @@ class Signins:
         await self._launched(attempt, job, COMPLETE, given)
         return {ATTEMPT: attempt, JOB: job, "state": "completing"}
 
-    async def read(self, attempt: str) -> dict[str, object] | None:
-        """The attempt as every device shows it (Attempt.shown), by the service's clock; None where there is none."""
+    async def cancel(self, attempt: str, request: str, caller: api.Caller) -> dict[str, object]:
+        """A waiting attempt ended on its machine by a job of its own, admitted once no job holds the machine (wait
+        seconds at most); the attempt stays waiting under that job, which ends it `cancelled` or says why not. One
+        not waiting is refused, as an ID no attempt has is."""
+        job = secrets.token_hex(runs.ID_HEX // 2)
+        answer = await self._waited(
+            lambda waits: functools.partial(self._cancelling, attempt, job, request, caller, self.clock(), waits)
+        )
+        if isinstance(answer, api.Refused):
+            raise answer
+        await self._launched(attempt, job, CANCEL, cast("Mapping[str, object]", answer))
+        return {ATTEMPT: attempt, JOB: job, "state": "waiting"}
+
+    async def read(self, attempt: str, whole: bool = False) -> dict[str, object] | None:
+        """The attempt as every device shows it (Attempt.shown), whole as its own computer sees it, by the service's
+        clock; None where there is none."""
         found = await self.store.read(functools.partial(_attempt, attempt))
-        return None if found is None else found.shown(self.clock())
+        return None if found is None else found.shown(self.clock(), whole)
 
     async def of_job(self, job: str) -> list[dict[str, object]]:
         """The attempts job acted on, or its create started (then: signin), each the newest attempt of its machine begun
@@ -319,7 +345,8 @@ class Signins:
         ]
 
     async def recover(self) -> None:
-        """Each attempt the service's last run left starting or completing watched again from its job's first event."""
+        """Each attempt the service's last run left starting or completing, or waiting under a cancel's job, watched
+        again from its job's first event."""
         for attempt, job in await self.store.read(_unsettled):
             self._watch(attempt, job)
 
@@ -342,6 +369,19 @@ class Signins:
     async def _complete(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         code = Secret(str(arguments[CODE]))
         return await self.complete(str(arguments[ATTEMPT]), code, str(arguments[jobs.REQUEST_ID]), caller)
+
+    async def _read(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        attempt = str(arguments[ATTEMPT])
+        readable = await self.store.read(functools.partial(_readable, attempt, caller))
+        person = caller.role is names.Role.BRIDGE and not caller.agent
+        whole = readable and person and await self.store.read(functools.partial(_begun_by, attempt, caller, "computer"))
+        found = await self.read(attempt, whole) if readable else None
+        if found is None:
+            raise api.Refused(UNKNOWN)
+        return found
+
+    async def _cancel(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        return await self.cancel(str(arguments[ATTEMPT]), str(arguments[jobs.REQUEST_ID]), caller)
 
     async def _waited(self, written: Written) -> object:
         import asyncio
@@ -440,6 +480,37 @@ class Signins:
         connection.execute("UPDATE signins SET state = 'completing', job = ? WHERE id = ?", (job, attempt))
         return given, found.job if found is not None else ""
 
+    def _cancelling(
+        self,
+        attempt: str,
+        job: str,
+        request: str,
+        caller: api.Caller,
+        now: int,
+        waits: bool,
+        connection: sqlite3.Connection,
+    ) -> Mapping[str, object] | api.Refused | None:
+        _expire(now, connection)
+        device, admitted = jobs._asker(caller, connection)
+        found = _attempt(attempt, connection)
+        if admitted and found is None:
+            return self._refused(connection, device, caller, CANCEL, UNKNOWN, {})
+        if admitted and found is not None and found.state != "waiting":
+            return self._refused(connection, device, caller, CANCEL, NOT_WAITING, {"state": found.state})
+        given: dict[str, object] = {ATTEMPT: attempt}
+        if found is not None:
+            given |= {MACHINE: found.machine, IDENTITY: found.identity, HELD: dict(found.held)}
+            given |= self._placed(found.identity)
+        if admitted and PLACE in given and given[PLACE] is None:
+            return self._refused(connection, device, caller, CANCEL, UNPLACED, {})
+        if admitted and waits and jobs._holders(_locks(given), connection):
+            return None
+        refused = self.jobs.admitted(job, CANCEL, given, request, caller, None, connection)
+        if refused is not None:
+            return refused
+        connection.execute("UPDATE signins SET job = ? WHERE id = ? AND state = 'waiting'", (job, attempt))
+        return given
+
     def _unsent(
         self, attempt: str, job: str, before: str, caller: api.Caller, now: int, connection: sqlite3.Connection
     ) -> api.Refused:
@@ -506,9 +577,10 @@ class Signins:
 
 
 def coded(value: str) -> bool:
-    """Whether value has the form of the code claude.ai shows, `<code>#<state>`, and is one word: a paste of anything
-    else is refused before it reaches claude, which ends an attempt at the first code it refuses."""
-    return KINDS["word"].allows(value) and CODE_FORM.fullmatch(value) is not None
+    """Whether value has the form of the code claude.ai shows, `<code>#<state>`, or of the address the browser came back
+    to at a computer (card L21k), and is one word: anything else is refused before it reaches claude, which ends an
+    attempt at the first code it refuses."""
+    return KINDS["word"].allows(value) and (CODE_FORM.fullmatch(value) or RETURN_FORM.fullmatch(value)) is not None
 
 
 def _asked(value: str) -> bool:
@@ -520,11 +592,36 @@ def chain(job: str) -> str:
     return f"{SIGNIN}:{job}:"
 
 
+def _readable(attempt: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
+    """Whether caller reads attempt: the page and a person's device any, an agent's only one its own start began, as
+    an agent follows only its own jobs (jobs._followable); an unknown attempt is the store's to say."""
+    if caller.device is None:
+        return True
+    query = "SELECT id, kind = 'agent' FROM devices WHERE name = ? AND revoked_at IS NULL"
+    asker = connection.execute(query, (caller.device,)).fetchone()
+    if asker is None or not asker[1]:
+        return asker is not None
+    return _begun_by(attempt, caller, "agent", connection)
+
+
+def _begun_by(attempt: str, caller: api.Caller, kind: str, connection: sqlite3.Connection) -> bool:
+    """Whether caller is a device of kind, not revoked, whose own start began attempt."""
+    query = "SELECT id FROM devices WHERE name = ? AND kind = ? AND revoked_at IS NULL"
+    asker = connection.execute(query, (caller.device, kind)).fetchone() if caller.device is not None else None
+    if asker is None:
+        return False
+    rows = connection.execute(
+        "SELECT arguments FROM jobs WHERE kind = ? AND device = ? AND instr(arguments, ?) > 0",
+        (START, asker[0], attempt),
+    ).fetchall()
+    return any(isinstance(said := json.loads(given), dict) and said.get(ATTEMPT) == attempt for (given,) in rows)
+
+
 def _of_job(job: str, connection: sqlite3.Connection) -> list[Attempt | None]:
     rows = connection.execute(
-        "SELECT arguments FROM jobs WHERE (id = ? AND kind IN (?, ?)) OR (kind = ? AND substr(request_id, 1, ?) = ?) "
-        "ORDER BY created_at, rowid",
-        (job, START, COMPLETE, START, len(chain(job)), chain(job)),
+        "SELECT arguments FROM jobs WHERE (id = ? AND kind IN (?, ?, ?)) "
+        "OR (kind = ? AND substr(request_id, 1, ?) = ?) ORDER BY created_at, rowid",
+        (job, START, COMPLETE, CANCEL, START, len(chain(job)), chain(job)),
     ).fetchall()
     attempts: list[str] = []
     for (given,) in rows:
@@ -568,15 +665,20 @@ def _attempt(attempt: str, connection: sqlite3.Connection) -> Attempt | None:
 
 
 def _unsettled(connection: sqlite3.Connection) -> list[tuple[str, str]]:
-    query = "SELECT id, job FROM signins WHERE state IN ('starting', 'completing') ORDER BY id"
-    return connection.execute(query).fetchall()
+    query = (
+        "SELECT id, job FROM signins WHERE state IN ('starting', 'completing') "
+        "OR (state = 'waiting' AND job IN (SELECT id FROM jobs WHERE kind = ?)) ORDER BY id"
+    )
+    return connection.execute(query, (CANCEL,)).fetchall()
 
 
 def _heard(attempt: str, job: str, heard: Said, now: int, connection: sqlite3.Connection) -> None:
     row = connection.execute(
         "SELECT state, expires_at, created_at FROM signins WHERE id = ? AND job = ?", (attempt, job)
     ).fetchone()
-    if row is None or row[0] not in _FROM[heard.state]:
+    kind = connection.execute("SELECT kind FROM jobs WHERE id = ?", (job,)).fetchone()
+    ending = ("waiting",) if kind is not None and kind[0] == CANCEL and heard.state != "waiting" else ()
+    if row is None or row[0] not in (*_FROM[heard.state], *ending):
         return
     held = json.dumps(dict(heard.held), sort_keys=True, separators=(",", ":"))
     if heard.state != "waiting":

@@ -38,7 +38,8 @@ DISK: Final = "Under 2 GiB free on the controller's disk."
 REVOKE_NOTE: Final = (
     "Revoking asks your passkey. The device's connections to the controller and its sign-ins here end at once, and its"
     " next login fails once its key file is rewritten, a moment later. An editor's forwards to machines through the"
-    " jump end with that rewrite."
+    " jump end with that rewrite. A computer's editor devices, enrolled at it, stay: revoke each of them too where its"
+    " key went with the computer."
 )
 HELD_NOTE: Final = (
     "A machine taken from an editor is closed to it once its key file is rewritten: the editor's forwards through the"
@@ -389,6 +390,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         answers = {method: await _read(page, caller, method) for method in reads}
         drawn = control(page.name.partition(".")[0], answers, clock())
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
+        context |= {"adding": request.query_params.get("add", "")}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
         context |= {"review_note": printer.said(REVIEW_NOTE, {"reviewed": REVIEWED})}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}

@@ -175,6 +175,7 @@ def test_the_gate_is_one_run_lint_its_first_stage_and_every_stage_to_come_listed
         "system",
         "marker",
         "keeper",
+        "account",
         "job",
         "controller",
     ], table

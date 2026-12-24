@@ -358,7 +358,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
     kinds += [controls.REVIEWED, controls.RELEASED]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host", api.TAKEN]
-    kinds += [road.ROAD]
+    kinds += [road.ROAD, "signin.read"]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
     assert await made.approvals.fleet() == approvals.UNREAD
@@ -412,8 +412,8 @@ async def test_the_key_holder_is_given_the_devices_on_every_connection_and_again
                     "INSERT INTO devices (name, kind, node, added_at) VALUES ('phone1', 'computer', 'nPHONE1', 0)"
                 )
                 connection.execute(
-                    "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, revoked_at) "
-                    "VALUES ('gone1', 'agent', 'ssh-ed25519 g', 'SHA256:g', 0, 5)"
+                    "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, revoked_at, enrolled_by) "
+                    "VALUES ('gone1', 'agent', 'ssh-ed25519 g', 'SHA256:g', 0, 5, 1)"
                 )
 
             await opened.write(put)

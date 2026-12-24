@@ -1269,6 +1269,7 @@ def test_the_chain_alone_builds_and_collects_and_golden_images_are_on_in_these_t
         "test_aw_deploy.py",
         "test_aw_fleet_deploy.py",
         "test_control_images.py",
+        "test_control_opening.py",
         "test_control_verbs.py",
     }
 

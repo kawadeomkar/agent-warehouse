@@ -151,14 +151,17 @@ def test_a_new_store_has_every_table_strict_its_pragmas_and_its_marks(tmp_path) 
     assert [child.name for child in state.iterdir()] == ["store.sqlite"]
 
 
-DEVICE = "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) VALUES "
+DEVICE = "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by) VALUES "
 ROWS = {
-    "a key with no fingerprint": DEVICE + "('k1', 'computer', 'ssh-ed25519 k', NULL, NULL, 0, NULL)",
-    "neither a key nor a node": DEVICE + "('k2', 'computer', NULL, NULL, NULL, 0, NULL)",
-    "an editor's node": DEVICE + "('e1', 'editor', 'ssh-ed25519 e', 'SHA256:e', 'nEDITOR1', 0, NULL)",
-    "an agent's node": DEVICE + "('a1', 'agent', 'ssh-ed25519 a', 'SHA256:a', 'nAGENT1', 0, NULL)",
-    "a live device's node": DEVICE + "('p2', 'computer', NULL, NULL, 'nPHONE1', 0, NULL)",
-    "a revoked device's node": DEVICE + "('p3', 'computer', NULL, NULL, 'nGONE1', 0, NULL)",
+    "a key with no fingerprint": DEVICE + "('k1', 'computer', 'ssh-ed25519 k', NULL, NULL, 0, NULL, NULL)",
+    "neither a key nor a node": DEVICE + "('k2', 'computer', NULL, NULL, NULL, 0, NULL, NULL)",
+    "an editor's node": DEVICE + "('e1', 'editor', 'ssh-ed25519 e', 'SHA256:e', 'nEDITOR1', 0, NULL, 1)",
+    "an agent's node": DEVICE + "('a1', 'agent', 'ssh-ed25519 a', 'SHA256:a', 'nAGENT1', 0, NULL, 1)",
+    "a live device's node": DEVICE + "('p2', 'computer', NULL, NULL, 'nPHONE1', 0, NULL, NULL)",
+    "a revoked device's node": DEVICE + "('p3', 'computer', NULL, NULL, 'nGONE1', 0, NULL, NULL)",
+    "an editor enrolled by none": DEVICE + "('e2', 'editor', 'ssh-ed25519 f', 'SHA256:f', NULL, 0, NULL, NULL)",
+    "a computer enrolled by one": DEVICE + "('k3', 'computer', 'ssh-ed25519 c', 'SHA256:c', NULL, 0, NULL, 1)",
+    "an editor enrolled by a computer": DEVICE + "('e3', 'editor', 'ssh-ed25519 g', 'SHA256:g', NULL, 0, NULL, 1)",
     "a session of no node": "INSERT INTO sessions VALUES (x'01', 1, NULL, 0, 1)",
 }
 
@@ -167,11 +170,11 @@ def test_a_node_is_a_computer_s_one_among_live_devices_and_a_device_needs_a_key_
     """A node is a person's computer's (a phone is one), so an editor or an agent never gets a session; a node is
     unique among the devices not revoked alone, so a revoked phone can be enrolled again; a key comes with its
     fingerprint, and a device with neither key nor node is none; a session names the node it was made from (review
-    495's M1, M3 and M5: each row breaks one rule, or none)."""
+    495's M1, M3 and M5); an agent or an editor names the device that enrolled it, a computer none (L21n)."""
 
     def put(connection: sqlite3.Connection) -> None:
-        connection.execute(DEVICE + "('phone1', 'computer', NULL, NULL, 'nPHONE1', 0, NULL)")
-        connection.execute(DEVICE + "('gone1', 'computer', NULL, NULL, 'nGONE1', 0, 5)")
+        connection.execute(DEVICE + "('phone1', 'computer', NULL, NULL, 'nPHONE1', 0, NULL, NULL)")
+        connection.execute(DEVICE + "('gone1', 'computer', NULL, NULL, 'nGONE1', 0, 5, NULL)")
 
     async def tried() -> dict[str, str]:
         said = {}
@@ -192,6 +195,9 @@ def test_a_node_is_a_computer_s_one_among_live_devices_and_a_device_needs_a_key_
         "an agent's node": "CHECK constraint failed",
         "a live device's node": "UNIQUE constraint failed: devices.node",
         "a revoked device's node": "stored",
+        "an editor enrolled by none": "CHECK constraint failed",
+        "a computer enrolled by one": "CHECK constraint failed",
+        "an editor enrolled by a computer": "stored",
         "a session of no node": "NOT NULL constraint failed: sessions.node",
     }
 

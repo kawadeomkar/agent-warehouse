@@ -20,14 +20,18 @@ comment that already holds it is returned as it is, and one with no mark gains i
 the comment does not end in white space, since Proxmox's page edits a pool's comment on one line. It never writes over
 another mark, of another fleet or naming a control VM, and never over a comment it cannot read. `named(mark,
 comment)` is the add-on's one other writer, control's last step (card L18j, §16.11): this fleet's mark of none named
-the control VM, compared first, and never over another fleet's or another control VM's.
+the control VM, compared first, and never over another fleet's or another control VM's; `unnamed(mark, comment)` its
+reverse, control --retire's step 7 (card L25): the mark naming the retired control VM rewritten to none, compared
+first alike.
 
 `may_change(mark, record)` is the rule every changing run reads before its first change: None where the mark is this
 fleet's, as `fleet.json` names it, with no control VM; else one sentence: the pool carries no mark; the mark names
 another fleet; or it names a control VM, any value but `none`, which the base never writes and always refuses ("this
 fleet has a control VM: change it there, or retire it"; FINISHING where the record hands over to that control VM, a
-hand-over stopped between the mark and the record, which control run again finishes). Writing the comment is the
-administrator's, in E; its copy into the record is mode.py's, made only by the commands that change the fleet's mode.
+hand-over stopped between the mark and the record, which control run again finishes; RETIRING where the record's
+retire retires it, a retire stopped between the record and the mark, which control --retire run again finishes).
+Writing the comment is the administrator's, in E; its copy into the record is mode.py's, made only by the commands
+that change the fleet's mode.
 
 Standard library only, with the patterns and record.py.
 """
@@ -37,7 +41,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from claude_vm.fleet.record import FleetRecord
+from claude_vm.fleet.record import RETIRED, FleetRecord
 from claude_vm.schema import patterns
 
 # The mark's first word, and the value of `controller=` of a fleet with no control VM.
@@ -133,6 +137,11 @@ FINISHING = (
     "error: this fleet is being handed over to the control VM {controller}, which the pool's mark names and this"
     " computer's record does not yet: control run again at this computer finishes the hand-over"
 )
+# §16.11
+RETIRING = (
+    "error: this fleet's control VM {controller}, which the pool's mark still names, is being retired, and this"
+    " computer's record says so: control --retire run again at this computer finishes the retire"
+)
 
 
 def render(mark: Mark, comment: str) -> str:
@@ -174,6 +183,37 @@ def named(mark: Mark, comment: str) -> str:
     return f"{comment[: where.start()]}{mark.line}{comment[where.end() :]}"
 
 
+def unnamed(mark: Mark, comment: str) -> str:
+    """comment with this fleet's mark naming mark's control VM, the one a retire retires, rewritten to name none, the
+    rest kept byte for byte: as it is where it names none already. Refused where the comment holds no mark, another
+    fleet's, another control VM's or one that cannot be read."""
+    if not isinstance(mark, Mark):
+        raise TypeError(f"a mark is a Mark, not a {type(mark).__name__}")
+    if mark.controller == NONE:
+        raise ValueError(f"unnamed takes the retired control VM's ID, never {NONE}")
+    found = _found(comment)
+    if found is None:
+        raise Refused(_unmarked(mark.fleet))
+    there, where = found
+    if there.fleet != mark.fleet:
+        raise Refused(_another_fleet(there, mark.fleet))
+    if there.controller == NONE:
+        return comment
+    if there.controller != mark.controller:
+        raise Refused(_controlled(there))
+    return f"{comment[: where.start()]}{Mark(mark.fleet, NONE).line}{comment[where.end() :]}"
+
+
+def retires(record: FleetRecord, controller: str) -> bool:
+    """Whether record, naming no control VM, retires controller: its retire's, or one it keeps as retired (a retire
+    of a fleet with no VM keeps no list), so that a mark still naming it is a retire stopped before the mark."""
+    if record.controller != NONE or controller == NONE:
+        return False
+    retire = record.retiring
+    kept = {each.controller for each in record.controllers if each.state == RETIRED}
+    return (retire is not None and retire.controller == controller) or controller in kept
+
+
 def _unmarked(fleet: str) -> str:
     return (
         f"error: the pool's comment carries no mark of a fleet, where this computer's folder is the fleet"
@@ -184,7 +224,7 @@ def _unmarked(fleet: str) -> str:
 def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
     """None where a run may change the fleet record names: the pool's mark is that fleet's, with no control VM. Else the
     one sentence that says why not: the pool carries no mark; its mark names another fleet; or it names a control VM,
-    any value but none (FINISHING where the record hands over to it)."""
+    any value but none (FINISHING where the record hands over to it, RETIRING where its retire retires it)."""
     if not isinstance(record, FleetRecord):
         raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
     if mark is None:
@@ -197,6 +237,8 @@ def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
         handing = record.handing_over
         if handing is not None and handing.controller == mark.controller and record.controller == NONE:
             return FINISHING.format(controller=mark.controller)
+        if retires(record, mark.controller):
+            return RETIRING.format(controller=mark.controller)
         return _controlled(mark)
     return None
 

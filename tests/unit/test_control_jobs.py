@@ -29,6 +29,7 @@ from pathlib import Path
 from types import FrameType
 
 import pytest
+from test_control_approvals import BY_COMPUTER
 
 import claude_vm
 from claude_vm.control import names
@@ -164,7 +165,8 @@ def _in(state: str, connection: sqlite3.Connection) -> None:
 def _put(connection: sqlite3.Connection) -> None:
     for name, kind in (("laptop1", "computer"), ("agent1", "agent")):
         connection.execute(
-            "INSERT OR IGNORE INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            "INSERT OR IGNORE INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, 0, {BY_COMPUTER})",
             (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
         )
 

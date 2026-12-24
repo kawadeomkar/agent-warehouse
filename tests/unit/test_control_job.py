@@ -854,12 +854,17 @@ async def test_a_stopped_job_socket_refuses_the_start_as_a_busy_controller_and_h
 
 @pytest.mark.anyio
 async def test_the_unit_s_state_and_invocation_are_read_from_systemctl_show(tmp_path: Path) -> None:
+    """A unit's state and invocation, and whether the key holder is past its start limit (card L46p), as systemctl
+    show says: systemd 255 leaves the service's Result at its last failure (exit-code) and its socket's at
+    service-start-limit-hit (review 658's H1, read on a lane's user manager)."""
     systemctl = tmp_path / "systemctl"
     asked = tmp_path / "asked"
     systemctl.write_text(
         f"#!{sys.executable}\nimport sys\n"
         f"open({str(asked)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
         "if sys.argv[-1] == 'gone.service': sys.exit(1)\n"
+        "results = {'aw-keys.socket': 'service-start-limit-hit', 'aw-keys.service': 'exit-code'}\n"
+        "if '--property=Result' in sys.argv: print(results[sys.argv[-1]]); sys.exit(0)\n"
         f"print('InvocationID={INVOCATION}'); print('ActiveState=active')\n"
     )
     systemctl.chmod(0o755)
@@ -869,6 +874,9 @@ async def test_the_unit_s_state_and_invocation_are_read_from_systemctl_show(tmp_
     assert await starter.stopped(UNIT, [str(systemctl)])
     assert not await starter.stopped("gone.service", [str(systemctl)])
     assert asked.read_text().splitlines()[2:] == [f"stop --no-block -- {UNIT}", "stop --no-block -- gone.service"]
+    assert await starter.limited(names.KEYS_SOCKET_UNIT, [str(systemctl)])
+    assert not await starter.limited(names.KEYS_UNIT, [str(systemctl)])
+    assert asked.read_text().splitlines()[-1] == f"show --property=Result --value -- {names.KEYS_UNIT}"
 
 
 def _released(*fifos: Path) -> None:

@@ -10,7 +10,8 @@ last case updates twice, each time to a release it signs in a repository there, 
 updater fetches and builds itself (uv's own from PyPI, the interpreter this checkout's), a job started at the first
 switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses; that
 release is then installed as control's step 4 installs one, over the bootstrap account's SSH, and its install's file
-written, which this checkout's install does not write, and run again it changes nothing.
+written, which this checkout's install does not write, and run again it changes nothing. Its rebuild case restores
+an export onto the control VM with the service's state folder never made, and the service starts on the store.
 """
 
 from __future__ import annotations
@@ -86,6 +87,13 @@ STOPS = (
     (names.JOB, "stop", PROBE, "refused"),
 )
 DEVICE = "scenario_phone"
+# L46o: the computer that rebuilds onto the control VM, and its export's passphrase.
+REBUILDER = "scenario_rebuilder"
+REBUILD_PASSPHRASE = "a made up passphrase of the scenario's rebuild"
+READ_IMPORTED = (
+    "import sys\nfrom claude_vm.control import restore\n"
+    "print(restore.setting(open(sys.argv[1], 'rb').read(), restore.IMPORTED))\n"
+)
 KEY = "/root/scenario-key"
 IMPORTED = (
     "claude_vm.cli.status_given",
@@ -1066,6 +1074,73 @@ def installs(container: str, failed: list[str]) -> dict[str, object]:
     return said
 
 
+def _export(folder: Path) -> tuple[bytes, str]:
+    """A control VM's export as control's backup makes one: a store of the service's that knows REBUILDER and keeps a
+    row of the trail, and a key holder's store made with REBUILD_PASSPHRASE, sealed to a key made here; and that key."""
+    import asyncio
+
+    from claude_vm.control.job import backup as exporting
+    from claude_vm.control.keys import store as keys_store
+    from claude_vm.control.service import audit
+    from claude_vm.fleet import export, sealed
+    from claude_vm.secret import Secret
+
+    added = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'computer', ?, ?, 1)"
+
+    async def made() -> None:
+        async with await service_store.Store.open(folder / "store.sqlite") as opened:
+            await opened.write(lambda each: each.execute(added, (REBUILDER, f"ssh-ed25519 {REBUILDER}", "SHA256:r")))
+            entry = audit.Entry(1, REBUILDER, "scenario.rebuild", audit.ADMITTED, "a row of the trail")
+            await opened.write(lambda each: audit.append(entry, 1, each))
+
+    asyncio.run(made())
+    store = (folder / "store.sqlite").read_bytes()
+    holder = keys_store.Store.create(folder / "keys", {keys_store.PASSPHRASE: Secret(REBUILD_PASSPHRASE)})
+    key = sealed.age().x25519.Identity.generate()
+    plain = exporting.archive(export.packed(store), holder.exported(), dict(exporting.head(store)), time.time())
+    return exporting.sealed(plain, (str(key.to_public()),)), str(key)
+
+
+def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
+    """L46o: control --rebuild's restore onto a control VM whose service never started, its state folder never made
+    by the unit's StateDirectory= (the service and the key holder stopped and their state folders taken off): the
+    restore makes the folder as the unit does and writes the export's store there, and the service starts on it."""
+    import tempfile
+
+    from claude_vm.control import rebuilt, restore
+    from claude_vm.secret import Secret
+
+    with tempfile.TemporaryDirectory(prefix="rebuild-") as scratch:
+        data, key = _export(Path(scratch))
+    found = restore.opened(data, [Secret(key)])
+    request = {"passphrase": REBUILD_PASSPHRASE, "machine": False, "secrets": {}, "device": REBUILDER}
+    sized, tail = rebuilt.framed(request, found)
+    stopped = (names.SERVICE_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.KEYS_UNIT)
+    sh(container, f"systemctl stop {' '.join(stopped)}; rm -rf {names.SERVICE_STATE} {names.KEYS_STATE}")
+    if sh(container, f"test -e {names.SERVICE_STATE} && echo there") == "there":
+        failed.append(f"{names.SERVICE_STATE} is still there, so the rebuild cannot meet a service that never started")
+    # The release current names, the last case's: the scenario's first release is pruned by then.
+    python = f"{names.CURRENT}/{updater.ENVIRONMENT}/bin/python"
+    asked = ["docker", "exec", "-i", "-u", "root", container, python, "-I", "-m", "claude_vm.control.handover"]
+    given = rebuilt.line(sized, tail)
+    done = subprocess.run([*asked, "restore"], input=given, capture_output=True, timeout=900, check=False)
+    said = _json(done.stdout.decode(errors="replace").strip().splitlines()[-1] if done.stdout.strip() else "")
+    if not said.get("ok"):
+        failed.append(f"the rebuild's restore: {said} {done.stderr.decode(errors='replace')[-600:]}")
+    # Read before the start: StateDirectory= chowns and chmods the folder at each start, which would hide the restore's.
+    seen = {"folder": _stat(container, names.SERVICE_STATE), "store": _stat(container, str(service_store.PATH))}
+    sh(container, f"systemctl start {names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT} {names.SERVICE_UNIT}")
+    seen |= {
+        "active": sh(container, f"systemctl is-active {names.SERVICE_UNIT}"),
+        "imported": docker(container, python, "-I", "-c", READ_IMPORTED, str(service_store.PATH), check=False),
+    }
+    owner = f"{names.SERVICE} {names.SERVICE}"
+    wanted = {"folder": f"{owner} 700", "store": f"{owner} 600", "active": "active", "imported": found.digest}
+    if seen != wanted:
+        failed.append(f"after the rebuild, the service's folder, store and unit: {seen}, not {wanted}")
+    return {"restore": said, "seen": seen}
+
+
 def verify(container: str) -> dict[str, object]:
     failed: list[str] = []
     accounts(container, failed)
@@ -1081,6 +1156,7 @@ def verify(container: str) -> dict[str, object]:
     said |= {"job": job(container, failed)}
     said |= updates(container, failed)
     said |= {"installs": installs(container, failed)}
+    said |= {"rebuilds": rebuilds(container, failed)}
     journal = ""
     if failed:
         journal = sh(container, "journalctl --no-pager -o cat -u 'aw-*' | tail -40")

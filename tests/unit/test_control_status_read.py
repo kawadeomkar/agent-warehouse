@@ -117,7 +117,7 @@ NOTHING_HELD: Mapping[str, object] = {"held": [], "blank": [], "client": False, 
 class Holder:
     """The key holder as the job's grant reaches it: each name asked kept, answered from values or a token, a name
     unset refused as a store that keeps none; each host told about kept in told, answered facts, and the VMs' password
-    keyed as keyed says it (card L46j)."""
+    keyed as keyed says it (card L46j); a method asked for a host, both of refused, is refused (card L51)."""
 
     def __init__(
         self,
@@ -125,12 +125,15 @@ class Holder:
         unset: frozenset[str] = frozenset(),
         facts: Mapping[str, object] = NOTHING_HELD,
         keyed: str = "",
+        refused: frozenset[tuple[str, str]] = frozenset(),
     ) -> None:
-        self.values, self.unset, self.facts, self.keyed = values, unset, facts, keyed
+        self.values, self.unset, self.facts, self.keyed, self.refused = values, unset, facts, keyed, refused
         self.asked: list[str] = []
         self.told: list[str] = []
 
     async def ask(self, method: str, params: Mapping[str, object]) -> dict[str, object]:
+        if (method, params.get("host")) in self.refused:
+            raise api.Refused("grant.refused")
         if method == keys_service.STATUS_FACTS:
             self.told.append(str(params["host"]))
             return dict(self.facts)
@@ -621,11 +624,13 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
 
 @pytest.mark.anyio
 async def test_a_store_keeping_no_hop_key_is_said_so_and_a_host_whose_token_is_refused_is_that_host_s_line_alone(
-    tmp_path, short
+    tmp_path, short, monkeypatch
 ) -> None:
     """Review 653's M1 and L5: a routed host whose settings carry its hop's host keys, read where the store keeps no
-    hop's key, is said to hold no key for the hop, never to keep no host key; a host whose audit token the key holder
-    refuses is that host's unread line, the job reading the others all the same; an unworked host is asked nothing."""
+    hop's key, is said to hold no key for the hop, never to keep no host key, on every system (Context.control's Linux
+    road, its refusal elsewhere test_control_job's); a host whose audit token the key holder refuses is that host's
+    unread line, the job reading the others all the same, and so is a host whose facts it refuses (review 654's L3); an
+    unworked host is asked nothing."""
     routed = {
         "opts": {},
         "reach": {"ssh_args": ""},
@@ -634,24 +639,40 @@ async def test_a_store_keeping_no_hop_key_is_said_so_and_a_host_whose_token_is_r
         "fleet": {"route": "host"},
         "hop": {"name": "lab", "host": "192.0.2.10", "host_keys": ["ssh-ed25519 AAAA"]},
     }
-    holder = Holder({store.PROBE_KEY: (short / "probe").read_text()}, frozenset({store.HOP_KEY, "audit_token@far"}))
+    unset = frozenset({store.HOP_KEY, "audit_token@far"})
+    refused = frozenset({(keys_service.STATUS_FACTS, "near")})
+    holder = Holder({store.PROBE_KEY: (short / "probe").read_text()}, unset, refused=refused)
     unworked = {status_read.UNWORKED: "its settings could not be worked out", "opts": {}}
-    given = status_read.arguments({"routed": routed, "far": routed, "unworked": unworked})
+    given = status_read.arguments({"routed": routed, "far": routed, "near": routed, "unworked": unworked})
     job, ctx = _context(tmp_path / "jobs", short, given, holder)
+    linux = ctx.control
+
+    def control(account: str, port: int = 22) -> str:
+        with monkeypatch.context() as on:
+            on.setattr(sys, "platform", "linux")
+            return linux(account, port)
+
+    ctx.control = control
     assert await status_read.work(_child(short))(ctx) == "failed"
     _ended(job, short)
-    assert sorted(holder.asked) == sorted([store.PROBE_KEY, store.HOP_KEY, "audit_token@routed", "audit_token@far"])
+    tokens = ["audit_token@routed", "audit_token@far", "audit_token@near"]
+    assert sorted(holder.asked) == sorted([store.PROBE_KEY, store.HOP_KEY, *tokens])
     said = {data["host"]: text for _kind, text, data in job.said}
     assert said["routed"].endswith("cannot make the hop its own: it holds no key for the hop"), said
     assert said["far"] == status_read.UNGIVEN.format(code="secret.unset")
+    assert said["near"] == status_read.UNGIVEN.format(code="grant.refused")
     assert said["unworked"] == "not read: its settings could not be worked out"
     assert holder.told == ["routed"]
 
 
-def test_where_sudo_asks_a_password_the_child_s_digest_is_the_vaulted_read_s(held, home, tmp_path, short, pki) -> None:
+@pytest.mark.anyio
+async def test_where_sudo_asks_a_password_the_child_s_digest_is_the_vaulted_read_s(
+    held, home, tmp_path, short, pki
+) -> None:
     """Review 653's H1: with sudo asking the VMs' password, the password's digest keyed with the host's own token (the
     key holder's status.keyed, as configure's _wanted keys it) gives the child the digest the vaulted read works out;
-    one keyed with the audit token does not, and with no keyed digest handed the child works none out."""
+    one keyed with the audit token does not, and with no keyed digest handed the child works none out. A host whose
+    digest alone the key holder refuses is its unread line, the other read all the same (review 668's L1)."""
     from claude_vm.guest import desired
 
     where = paths.home(REPO)
@@ -672,6 +693,19 @@ def test_where_sudo_asks_a_password_the_child_s_digest_is_the_vaulted_read_s(hel
     assert desired.asks(values) and holder.keyed and digests(holder.keyed) == {"alpha": vaulted}
     audit = desired.keyed(Secret("a-Password-0"), Secret(holder.values[f"audit_token@{held.host}"]))
     assert digests(audit) != {"alpha": vaulted} and digests(None) == {}
+    settings = status_given.settings(where, held.host, environ=os.environ)
+    settings["opts"] = status_given.opts(str(tmp_path / "cache"), only=API_ONLY)
+    holder.refused = frozenset({(keys_service.STATUS_KEYED, "near")})
+    given = status_read.arguments({held.host: settings, "near": settings})
+    job, ctx = _context(tmp_path / "jobs", short, given, holder, layered=layered)
+    assert await status_read.work(_child(short))(ctx) == "succeeded"
+    _ended(job, short)
+    assert sorted(holder.told) == sorted([held.host, f"keyed {held.host}", "near"])
+    said = {data["host"]: (kind, text) for kind, text, data in job.said}
+    assert said == {
+        held.host: (status_read.LANDED, ""),
+        "near": (status_read.NOT_LANDED, status_read.UNGIVEN.format(code="grant.refused")),
+    }
 
 
 @pytest.mark.anyio

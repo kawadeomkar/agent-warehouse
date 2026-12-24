@@ -24,6 +24,8 @@ from claude_vm.secret import Secret, struck_all
 from claude_vm.ssh import runner
 
 if TYPE_CHECKING:
+    import asyncio
+
     from claude_vm.guest.layer2.step import Context
 
 # §16.10
@@ -174,6 +176,21 @@ if __name__ == "__main__":
 """
 WRITTEN, NOT_THIS, ENDED, NOT_A_PIPE, NO_LINE = 0, 3, 4, 5, 6
 DONE, IN_THE_WAY, NO_UNIT, NO_ROOT = 0, 4, 7, -1
+RETURNER = """import sys, urllib.error, urllib.request
+port, seconds, address = sys.argv[1], float(sys.argv[2]), sys.stdin.readline().strip()
+if not address.startswith("http://localhost:" + port + "/callback?"):
+    sys.exit(3)
+class Kept(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *given, **named):
+        return None
+try:
+    urllib.request.build_opener(Kept, urllib.request.ProxyHandler({})).open(address, timeout=seconds).close()
+except urllib.error.HTTPError:
+    pass
+except OSError as error:
+    print(type(error).__name__)
+    sys.exit(4)
+"""
 UNIT = "system"
 SIGNED = "Login successful."
 ADDRESS = re.compile(r"[!-~]+\Z")
@@ -203,6 +220,8 @@ AS_ROOT_ALONE = "the helper's {verb} is {person}'s from {account} only as root, 
 OTHER_NOW = "the sign-in waiting there is not this one"
 NO_ANSWER = "claude ended the sign-in with no answer: its time ran out, or it was ended"
 NOT_WATCHED = "{machine}: the sign-in's outcome could not be read: {why}"
+NOT_RETURNED = "{machine}: the browser's return could not be given to claude: {why}"
+RETURN_SECONDS = 20.0
 PIPED = "{machine}: the sign-in waits on the pipe, not in a unit, as {why}"
 LEFT = "a login of Claude Code's made before this sign-in started is there, left as it is"
 
@@ -642,6 +661,64 @@ async def watch(
     if document.get("ended") is not True:
         return signin
     return await _judged(ctx, signin, _lines(document), told, python)
+
+
+async def returned(
+    ctx: Context,
+    signin: claude.Signin,
+    address: Secret,
+    *,
+    told: Callable[[claude.Signin], object] | None = None,
+    python: str = bundle.PYTHON,
+) -> claude.Signin:
+    """address, where a client's browser came back to (card L21k), held to the attempt's own callback (callback) and
+    sent by RETURNER from the machine to claude's callback on its loopback, the attempt's watch started first and
+    awaited to claude's end. An attempt not waiting in its unit, or an address not its own, is returned as it is,
+    nothing sent."""
+    if not isinstance(address, Secret):
+        raise runner.Refused("a browser's return is a Secret")
+    if signin.state != "waiting" or _invocation(signin) is None or callback(signin, address) is None:
+        return signin
+    import asyncio
+
+    ctx.job.redact(address)
+    words = [str(signin.port), str(RETURN_SECONDS)]
+    limits = runner.Limits(seconds=RETURN_SECONDS + STEP_SECONDS, silent=None)
+    watching = asyncio.ensure_future(watch(ctx, signin, told=told, python=python))
+    await asyncio.sleep(0)
+    argv = [python, "-I", "-c", RETURNER, *words]
+    try:
+        result: runner.Result | Failed = await ctx.run(argv, limits=limits, stdin=address)
+    except Failed as failed:
+        result = failed
+    except BaseException:
+        await _unwatched(watching)
+        raise
+    if isinstance(result, runner.Done) and result.status == 0:
+        return await watching
+    await _unwatched(watching)
+    if isinstance(result, Failed):
+        why = struck_all(str(result), (address,))
+        return _to(told, signin, "failed", said=NOT_RETURNED.format(machine=signin.machine, why=why))
+    await _end(ctx, signin.id, python, _invocation(signin))
+    last = result.lines[-1].strip() if isinstance(result, runner.Done) and result.lines else ""
+    why = struck_all(text.one_line(last, 100) or claude.runner_why(result), (address,))
+    return _to(told, signin, "failed", said=NOT_RETURNED.format(machine=signin.machine, why=why))
+
+
+async def _unwatched(watching: asyncio.Future[claude.Signin]) -> None:
+    """A watch returned's return did not need, cancelled and awaited, so that it tells nothing."""
+    import asyncio
+
+    watching.cancel()
+    await asyncio.gather(watching, return_exceptions=True)
+
+
+def returning(value: Secret) -> bool:
+    """Whether value has the form of where a browser comes back to, http://localhost:<port>/callback?..., not a
+    code's."""
+    said = value.reveal() if isinstance(value, Secret) else ""
+    return said.startswith("http://localhost:") and "/callback?" in said
 
 
 def callback(signin: claude.Signin, address: Secret) -> Secret | None:

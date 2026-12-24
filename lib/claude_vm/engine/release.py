@@ -1,8 +1,8 @@
 """A machine released from Claude Code, gh and Tailscale: a VM before destroy deletes it (card G14), each step caught
 and said, none stopping the deletion, its Tailscale device deleted here by the node ID held to NODE_ID under its own
-name alone; and a listed machine by `aw release` (card J13, run_machine), its marker decided first, then only the logins
-its markers record, Remote Control's units, its alias and the marker, nothing uninstalled, and the key lines of the
-controllers this fleet's record names, whatever its marker says (card J13a; §16.4)."""
+name alone; and a listed machine by `aw release` (card J13, run_machine), its marker decided first, then only the
+logins its markers record, Remote Control's units, its alias, the account aw-auto it made (card L20d), the marker,
+nothing uninstalled, and this fleet's controllers' key lines (card J13a; §16.4)."""
 
 from __future__ import annotations
 
@@ -471,7 +471,9 @@ STAGE = "release"
 FIND, MARKER_READ, UNITS_STEP, ALIAS_STEP, UNMARK = "find", "marker", "remote-control", "alias", "unmark"
 CLAUDE_STEP, KEY_STEP, GITHUB_STEP, TAILSCALE_STEP = "claude", "claude-key", "github", "tailscale"
 LINES_STEP = "key-lines"
+ACCOUNT_STEP = "automation-account"
 CONTROLLERS = "This fleet's control VMs' key lines"
+AUTOMATION = "The automation account aw-auto"
 API_KEY = "Claude Code's API key"
 SUDO = remote.SUDO
 UNITS = "/etc/systemd/system"
@@ -543,6 +545,17 @@ ASK = (
     " Control's units, and removes its SSH alias and its adoption marker, {path}{lines}: nothing is uninstalled.\nType"
     " {name} to release it, or press Enter to leave it:"
 )
+ASK_ACCOUNT = (
+    ", and, through {user}'s sudo before the marker, the automation account aw-auto{where}: its sudo rule and keys"
+    " first, then its processes, every file of it in /tmp, /var/tmp and /dev/shm, and itself with its home"
+)
+WHERE_MADE = " where agent-warehouse made one"
+DROPPED = "removed, with its home and its sudo rule ({swept} of its files swept from /tmp, /var/tmp and /dev/shm)"
+NO_ACCOUNT = "none was on it"
+NOT_OURS = "one is on it that agent-warehouse did not make, so it is left as it is"
+PASSWD = "/etc/passwd"
+PASSWD_READ = 'grep -e "^aw-auto:" -- "$1"; [ "$?" -lt 2 ]'
+ACCOUNT_LEFT = "not removed ({why}): {line} tries again"
 ASK_LINES = (
     ", and then the key lines of this fleet's {count} control VM(s) from every file its sshd reads for the account"
 )
@@ -825,6 +838,7 @@ DECLARED = Declared(
                 Step(GITHUB_STEP, "GitHub"),
                 Step(TAILSCALE_STEP, "Tailscale"),
                 Step(ALIAS_STEP, "SSH alias"),
+                Step(ACCOUNT_STEP, "automation account removed"),
                 Step(UNMARK, "marker removed"),
                 Step(LINES_STEP, "control VMs' key lines"),
             ),
@@ -842,6 +856,24 @@ class Asking:
     confirmed: bool
     terminal: bool
     agent: bool
+
+
+async def account_dropped(machine: Machine, again: Line) -> Released:
+    """The automation account removed through the person's account and its sudo (account.drop, card L20d): its rule,
+    expiry and keys first, its processes ended, its uid's files swept, userdel, all read back; failed where any is
+    left, one the product did not make left alone."""
+    from ..guest import account
+
+    found = await account.drop(
+        machine.job, machine.target, env=machine.env, password=machine.password, become_exe=machine.become_exe
+    )
+    if isinstance(found, account.Dropped):
+        return Released(AUTOMATION, DROPPED.format(swept=found.swept) if found.dropped else NO_ACCOUNT)
+    if isinstance(found, account.Refused) and found.reason == "not-the-product-s":
+        return Released(AUTOMATION, NOT_OURS)
+    assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
+    why = text.one_line(account.sentence(found), 300).rstrip(".")
+    return Released(AUTOMATION, ACCOUNT_LEFT.format(why=why, line=again), True, True)
 
 
 def _held(fleet_id: str, read: marker.Absent | marker.Fields | marker.Unreadable, name: str) -> str:
@@ -952,7 +984,9 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
     first, given = letting(fleet_id, read, way, machine=name, party=party), way
     finishing = adoption.finishing(party, read, machine=name)
     if asking.terminal and not asking.agent and not finishing and not (asking.confirmed and first.go):
-        lines = ASK_LINES.format(count=len(mine)) if mine else ""
+        named = target.automation or await _account_made(ctx.job, at, env)
+        lines = ASK_ACCOUNT.format(user=target.user, where="" if target.automation else WHERE_MADE) if named else ""
+        lines += ASK_LINES.format(count=len(mine)) if mine else ""
         question = ASK.format(held=_held(fleet_id, read, name), name=name, path=marker.PATH, lines=lines)
         answer = str(await ask.ask(ctx, question, "", machine=key)).strip(" \t")
         if answer and not confirm.names(answer, [name]):
@@ -1011,16 +1045,21 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
     ]
     walked = steps if cut_off else [*steps, last]
     done = await _stepped(ctx, key, walked)
-    after = [ALIAS_STEP, UNMARK, *([LINES_STEP] if mine else []), *([TAILSCALE_STEP] if cut_off else [])]
+    opted = [ACCOUNT_STEP] if target.automation else []
+    after = [ALIAS_STEP, *opted, UNMARK, *([LINES_STEP] if mine else []), *([TAILSCALE_STEP] if cut_off else [])]
+    unmarked = after.index(UNMARK)
     if ctx.cancelled.is_set():
         left = [step for step, _, _ in walked[len(done) :]] + after
         return _halted(ctx, key, name, again, left, bool(held.lost))
     _step(ctx, key, ALIAS_STEP)
     alias = await aliases.unlist(ctx, host, target, MATTER)
     _step(ctx, key, ALIAS_STEP, alias)
-    failed = [each.part for each in done if each.failed] + (["its SSH alias"] if alias == "failed" else [])
     if ctx.cancelled.is_set():
         return _halted(ctx, key, name, again, after[1:], bool(held.lost))
+    done += await _automation(ctx, key, machine, again, bool(target.automation))
+    failed = [each.part for each in done if each.failed] + (["its SSH alias"] if alias == "failed" else [])
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, after[unmarked:], bool(held.lost))
     _step(ctx, key, UNMARK)
     if failed and not isinstance(read, marker.Absent):
         values = {"name": name, "path": marker.PATH, "parts": " and ".join(failed), "line": again}
@@ -1035,12 +1074,12 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
             failed.append("its adoption marker")
     _step(ctx, key, UNMARK, "failed" if failed else "done")
     if ctx.cancelled.is_set():
-        return _halted(ctx, key, name, again, after[2:], bool(held.lost))
+        return _halted(ctx, key, name, again, after[unmarked + 1 :], bool(held.lost))
     if mine:
         done += await _stepped(ctx, key, [lines_step])
         failed += [each.part for each in done[-1:] if each.failed]
     if ctx.cancelled.is_set():
-        return _halted(ctx, key, name, again, after[3:] if mine else after[2:], bool(held.lost))
+        return _halted(ctx, key, name, again, after[unmarked + 1 + bool(mine) :], bool(held.lost))
     if cut_off and failed:
         _step(ctx, key, TAILSCALE_STEP)
         done.append(Released(TAILSCALE, filled(HELD, {"line": again}), True))
@@ -1053,6 +1092,22 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
     report.say(ctx, key, MATTER, LEFT_INSTALLED.format(name=name), "")
     _ended(ctx, key, f"not released whole: {', '.join(failed)}" if failed else "released", not failed)
     return EXITS["failed"] if failed else EXITS["done"]
+
+
+async def _automation(ctx: Context, key: str, machine: Machine, again: Line, opted: bool) -> list[Released]:
+    """The automation account's step before the marker's: an opted machine's dropped, another's only where its passwd
+    entry may be the product's (_account_made), nothing said where it has none or one the product did not make."""
+    if not opted and not await _account_made(machine.job, machine.target, machine.env):
+        return []
+    return await _stepped(ctx, key, [(ACCOUNT_STEP, AUTOMATION, lambda: account_dropped(machine, again))])
+
+
+async def _account_made(job: Any, target: runner.Target, env: Mapping[str, str]) -> bool:
+    """Whether target's /etc/passwd, read as its user, holds the product's aw-auto (its GECOS), or could not be read."""
+    from ..guest import account
+
+    read = await runner.run(job, target, _sh(PASSWD_READ, PASSWD), None, QUICK, dict(env))
+    return not _done(read) or account.product_made(read.lines)
 
 
 async def _stepped(

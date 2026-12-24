@@ -1,7 +1,7 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
 collected (client/saves.py); cancel as job.cancel (UNNAMED with no job); logs <job> --follow as job.follow; status,
-control, settings, vault, host, mcp and the logs' list as their client modules ask them; code run here (client/code.py);
+control, settings, vault, host, login, mcp and the logs' list as their modules ask them; code run here (client/code.py);
 any other verb refused. An agents' server asks as its agent device or is refused, and is refused code (AGENTS_CODE)."""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ REQUEST_ID: Final = "request_id"
 JOB_OWN: Final = "job."
 DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
-JOBS: Final = frozenset({"deploy", "destroy", "login"})
+JOBS: Final = frozenset({"deploy", "destroy"})
 CONTROL: Final = "control"
 MCP: Final = "mcp"
 CODE: Final = "code"
@@ -119,7 +119,9 @@ def client(
     environ: Mapping[str, str],
 ) -> int:
     """The verb run at the client of the controller record names, as its state folder in where says to reach it, a
-    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer."""
+    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer, and
+    control with no option but the bootstrap's (MAKING) where the record still hands adopted machines over
+    (handing_adopted)."""
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
@@ -129,6 +131,10 @@ def client(
 
         return bootstrap.control(run, **values)
     control.unbootstrapped(state.folder(where), record.controller, sys.stderr)
+    if verb.name == CONTROL and handing_adopted(record) and all(name in control.MAKING for name in _named(values)):
+        from claude_vm.control import bootstrap
+
+        return bootstrap.adopted_again(run, where, record, environ)
     try:
         controller = state.switch(where, record, environ.get(state.AGENT_DEVICE))
     except state.Unenrolled as unenrolled:
@@ -148,6 +154,18 @@ def client(
         return code.word(where, controller, paths.control_dir(environ), run, values, environ)
     browse = None if agents_device(controller) else control.browse
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+
+
+def handing_adopted(record: FleetRecord) -> bool:
+    """Whether record names its controller and still hands machines over to it: adopted machines a first run left
+    (card L20f), which control run again hands over at this computer (review 663's H1)."""
+    over = record.handing_over
+    return over is not None and over.controller == record.controller and bool(over.machines)
+
+
+def _named(values: Mapping[str, object]) -> list[str]:
+    """The options values gives: a run again goes to the adopted hand-over with none but the bootstrap's."""
+    return [name for name, value in values.items() if value not in (None, False, "")]
 
 
 def asked(
@@ -187,6 +205,13 @@ def asked(
         from claude_vm.control.client import hosts
 
         return hosts.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
+    if verb.name == "login":
+        from claude_vm.control.client import login
+
+        agent = agents_device(controller)
+        return login.asked(
+            controller, control_dir, plain, connect=connect, out=out, err=err, agent=agent, detach=bool(run.detach)
+        )
     job = plain.get(JOB)
     following = verb.name == "logs" and isinstance(job, str) and plain.get("follow") is True and not plain.get("save")
     if verb.name == "logs" and not following:

@@ -38,6 +38,7 @@ KEY, OTHER = _key(1), _key(2)
 ACTS = frozenset({controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET})
 LAPTOP = api.Caller(ACTS, 1000, Role.BRIDGE, "laptop1")
 PHONE = api.Caller(ACTS, 1000, Role.BRIDGE, "phone1")
+PHONE2 = api.Caller(ACTS, 1000, Role.BRIDGE, "phone2")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
 REVOKE = "device.revoke"
 REVOKER = api.Caller(ACTS | {REVOKE}, 1000, Role.BRIDGE, "laptop1")
@@ -291,7 +292,11 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         wrong = [await acts.ask(controller.ENROL, token=token, key=key) for key in (f"{KEY} me@here", "ssh-rsa AAAA")]
         enrolled = await acts.ask(controller.ENROL, token=token, key=KEY)
         again = await acts.ask(controller.ENROL, token=token, key=OTHER)
-        row = await acts.rows("SELECT kind, public_key, fingerprint FROM devices WHERE name = ?", device)
+        row = await acts.rows(
+            "SELECT kind, public_key, fingerprint, (SELECT name FROM devices AS d WHERE d.id = devices.enrolled_by) "
+            "FROM devices WHERE name = ?",
+            device,
+        )
         nodeless = await acts.ask(controller.ADD, kind="passkey", request_id="p0")
         await acts.store.write(lambda connection: connection.execute("UPDATE devices SET node = 'n1' WHERE id = 1"))
         live = _approval(await acts.ask(controller.ADD, kind="agent", request_id="a2"))
@@ -324,6 +329,13 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         editor = (await acts.ask(controller.ADD, kind="editor", request_id="e1"))["result"]
         assert isinstance(editor, dict)
         tries = [await acts.ask(controller.ENROL, token=str(editor["token"]), key=key) for key in [KEY] + ["x"] * 5]
+        phoned = "INSERT INTO devices (name, kind, node, added_at) VALUES ('phone2', 'computer', 'nPHONE2', 0)"
+        await acts.store.write(lambda connection: connection.execute(phoned))
+        keyless = _approval(await acts.ask(controller.ADD, PHONE2, kind="editor", request_id="e3"))
+        await acts.approve(keyless)
+        at_phone = (await acts.ask(controller.ADD, PHONE2, kind="editor", request_id="e3"))["result"]
+        assert isinstance(at_phone, dict)
+        unkeyed = await acts.ask(controller.ENROL, PHONE2, token=str(at_phone["token"]), key=_key(4))
         last = _approval(await acts.ask(controller.ADD, kind="editor", request_id="e2"))
         await acts.approve(last)
         expiring = (await acts.ask(controller.ADD, kind="editor", request_id="e2"))["result"]
@@ -343,7 +355,7 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     fingerprint = keyfiles.fingerprint(KEY)
     assert enrolled["result"] == {"device": device, "kind": "agent", "fingerprint": fingerprint, "pushed": True}
     assert _code(again) == controller.UNKNOWN
-    assert row == [("agent", KEY, keyfiles.fingerprint(KEY))]
+    assert row == [("agent", KEY, keyfiles.fingerprint(KEY), "laptop1")]
     assert keyfiles.bridge_line(device, KEY) in [line for lines in acts.sent[-1].values() for line in lines]
     assert acts.pushed == [1]
     assert _code(nodeless) == controller.NODELESS
@@ -354,6 +366,7 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     assert [_code(each) for each in tries] == [controller.BAD_KEY] * passkeys.ATTEMPTS + [controller.UNKNOWN]
     assert _code(expired) == controller.UNKNOWN
     assert ("device.enrol", "admitted", f"device:{device}") in audit_rows
+    assert _code(unkeyed) == controller.KEYLESS and controller.ENROLMENT[controller.KEYLESS].message.endswith("there")
 
 
 @pytest.mark.anyio
@@ -367,8 +380,11 @@ async def test_a_device_enrolled_whose_key_file_is_not_written_or_key_holder_not
         minted = (await acts.ask(controller.ADD, kind="editor", request_id="e1"))["result"]
         assert isinstance(minted, dict)
         unwritten = await acts.ask(controller.ENROL, token=str(minted["token"]), key=KEY)
-        row = await acts.rows("SELECT kind FROM devices WHERE name = ?", minted["device"])
-    assert row == [("editor",)] and acts.pushed == []
+        row = await acts.rows(
+            "SELECT kind, (SELECT name FROM devices AS d WHERE d.id = devices.enrolled_by) FROM devices WHERE name = ?",
+            minted["device"],
+        )
+    assert row == [("editor", "laptop1")] and acts.pushed == []
     if fails == "push":
         result = unwritten["result"]
         assert isinstance(result, dict) and result["device"] == minted["device"] and result["pushed"] is False
@@ -477,9 +493,11 @@ async def test_root_writes_the_first_computer_s_row_with_its_key_and_node_once_a
     async with _acts(tmp_path, fails, signed=False) as acts:
 
         def put(connection: sqlite3.Connection) -> None:
+            connection.execute("UPDATE devices SET enrolled_by = id WHERE enrolled_by IS NOT NULL")
             connection.execute("DELETE FROM devices WHERE kind = 'computer'")
             connection.execute(
-                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'agent', ?, ?, 0)",
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+                " VALUES (?, 'agent', ?, ?, 0, (SELECT min(id) FROM devices))",
                 ("agent2", third, keyfiles.fingerprint(third)),
             )
 

@@ -34,9 +34,10 @@ def taken(host: Host, identities: Iterable[str]) -> str:
 
 def keep(host: Host, identity: str) -> str:
     """The one key this computer files under identity kept in the fleet's vault, where it holds none under it: "", or
-    why it is not there. For a key a connection of the caller's run checked; none is kept with no vault's key."""
+    why it is not there. For a key a connection of the caller's run checked; none is kept with no vault's key, which a
+    controller's job says (Host.unvaulted)."""
     if host.vault_key is None:
-        return ""
+        return host.unvaulted
     try:
         here = [key.text for key in hostkeys.kept(runner.KNOWN_HOSTS, identity)]
         there = sealed.host_keys(host.home, host.vault_key).get(identity)
@@ -52,9 +53,10 @@ def keep(host: Host, identity: str) -> str:
 
 def replace(host: Host, identity: str, old: Sequence[hostkeys.Key], new: hostkeys.Key) -> str:
     """new kept in the fleet's vault under identity, a listed machine's, in place of old, the keys this computer filed
-    for it, after a person's yes to both put new in place of them here: "", or why it is not there."""
+    for it, after a person's yes to both put new in place of them here: "", or why it is not there; none is kept with
+    no vault's key, which a controller's job says (Host.unvaulted)."""
     if host.vault_key is None:
-        return ""
+        return host.unvaulted
     try:
         sealed.replace_host_keys(host.home, host.vault_key, identity, [key.text for key in old], [new.text])
     except (sealed.Refused, OSError) as error:

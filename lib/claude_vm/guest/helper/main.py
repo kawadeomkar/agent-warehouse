@@ -20,6 +20,9 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   own exit status.
 - run-hold: the add-on's run lock on the machine, taken as root and held while lines come within each lease
   (runlock.py): one JSON line an event, and the verb's own exit status.
+- account-make, account-keys, account-end, account-drop: the automation account aw-auto of an adopted machine, as root:
+  made with its rule and its keys, its keys made exact, its sessions of other keys ended, and removed whole
+  (account.py, the add-on's): one JSON line, and the verb's own exit status.
 - base-read: what layer 1's raw base check reads of the machine, its os-release's family, uname's machine and its
   userland's bits, as the account (marker.py): one JSON line.
 - keylines-connection, keylines-files, keylines-list, keylines-remove, keylines-add, keylines-only: the account's
@@ -76,6 +79,10 @@ STEPS = {
     "signin-end": ("signin", "end"),
     "signin-watch": ("signin", "watch"),
     "run-hold": ("runlock", "hold"),
+    "account-make": ("account", "make"),
+    "account-keys": ("account", "keys"),
+    "account-end": ("account", "end"),
+    "account-drop": ("account", "drop"),
 }
 VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"

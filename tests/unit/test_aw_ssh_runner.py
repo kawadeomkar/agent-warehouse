@@ -1110,6 +1110,19 @@ def test_a_machine_whose_socket_s_path_would_be_too_long_connects_alone(tmp_path
     assert runner.proxmox_host("pve.example.test", "root", CONTROL).shared
 
 
+def test_a_target_marked_alone_logs_in_by_itself_where_its_socket_fits(tmp_path) -> None:
+    # control --retire's proof (section 16.11): a login of its own, never a master's that still lives; never one that
+    # only rides, which a master alone carries.
+    target = _marked(runner.machine(IDENTITY, ADDRESS, "dev", CONTROL, known_hosts=tmp_path / "known_hosts"))
+    assert target.shared
+    for alone, said in ((False, f"ControlPath={CONTROL}/"), (True, "ControlPath=none")):
+        options = runner.options(dataclasses.replace(target, alone=alone))
+        [socket] = [word for word in options if word.startswith("ControlPath=")]
+        assert socket.startswith(said), socket
+    with pytest.raises(runner.Refused, match="logs in alone"):
+        dataclasses.replace(target, alone=True, rides=True)
+
+
 def test_the_proxmox_host_from_a_long_home_connects_alone_as_a_machine_does(stand_in, made) -> None:
     # A home so long that the hop's socket would pass what macOS binds: no master can be bound there, and the hop's is
     # opened only where the route through the host is settled, which such a home refuses (connections.LONG_HOP). So

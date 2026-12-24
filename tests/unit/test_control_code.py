@@ -38,19 +38,24 @@ def _key(seed: int) -> str:
     return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
 
 
-HELD, REVOKED, EMPTY = _key(1), _key(2), _key(3)
+HELD, REVOKED, EMPTY, OTHERS = _key(1), _key(2), _key(3), _key(4)
 FOUND = {"name": "alpha", "identity": IDENTITY, "address": "192.0.2.51", "state": "running", "user": "dev"}
 
 
 def _devices(connection: sqlite3.Connection) -> None:
-    rows = [("ed1", HELD, None), ("ed2", REVOKED, 10), ("ed3", EMPTY, None)]
-    for name, key, revoked in rows:
+    """Editors enrolled by laptop1, ed4 by laptop2 (card L21n)."""
+    for computer in ("laptop1", "laptop2"):
+        row = (computer, f"n{computer}")
+        connection.execute("INSERT INTO devices (name, kind, node, added_at) VALUES (?, 'computer', ?, 0)", row)
+    rows = [("ed1", HELD, None, 1), ("ed2", REVOKED, 10, 1), ("ed3", EMPTY, None, 1), ("ed4", OTHERS, None, 2)]
+    for name, key, revoked, by in rows:
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
-            "VALUES (?, 'editor', ?, ?, NULL, 0, ?)",
-            (name, key, keyfiles.fingerprint(key), revoked),
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by) "
+            "VALUES (?, 'editor', ?, ?, NULL, 0, ?, ?)",
+            (name, key, keyfiles.fingerprint(key), revoked, by),
         )
-    for device, machine in (("ed1", "alpha"), ("ed2", "alpha"), ("ed3", "omega"), ("ed3", "sigma")):
+    held = (("ed1", "alpha"), ("ed2", "alpha"), ("ed3", "omega"), ("ed3", "sigma"), ("ed4", "alpha"))
+    for device, machine in held:
         connection.execute(
             "INSERT INTO editor_machines (device, machine) SELECT id, ? FROM devices WHERE name = ?", (machine, device)
         )
@@ -80,9 +85,11 @@ def test_the_road_answers_only_a_machine_the_editor_key_holds_and_reads_nothing_
             await opened.write(_devices)
             made = road.operation(opened, machine, host_key)
             asked = (("alpha", HELD), ("beta", HELD), ("alpha", REVOKED), ("alpha", EMPTY), ("omega", EMPTY))
-            for name, key in (*asked, ("sigma", EMPTY), ("alpha", "ssh-ed25519 AAA")):
+            more = (("sigma", EMPTY), ("alpha", "ssh-ed25519 AAA"), ("alpha", OTHERS))
+            for name, key, by in [*((*each, "laptop1") for each in (*asked, *more)), ("alpha", OTHERS, "laptop2")]:
                 try:
-                    said.append(await made.handler({"name": name, "key": key}, api.Caller(frozenset())))
+                    caller = api.Caller(frozenset(), device=by)
+                    said.append(await made.handler({"name": name, "key": key}, caller))
                 except api.Refused as refused:
                     said.append((refused.code, refused.facts) if refused.facts else refused.code)
         return said
@@ -91,8 +98,9 @@ def test_the_road_answers_only_a_machine_the_editor_key_holds_and_reads_nothing_
     assert said[0] == {**FOUND, "host_key": _key(9), "held": ["alpha"]}
     assert said[1:5] == [road.UNKNOWN] * 4
     # test: review 650's L3 and L2, a held machine stopped is refused with its state, and a key that is no key unknown
-    assert said[5:] == [(road.STOPPED, {"state": "stopped"}), road.UNKNOWN]
-    assert (found, keyed) == (["alpha", "omega", "sigma"], [IDENTITY])
+    assert said[5:7] == [(road.STOPPED, {"state": "stopped"}), road.UNKNOWN]
+    assert said[7:] == [road.UNKNOWN, said[0]]
+    assert (found, keyed) == (["alpha", "omega", "sigma", "alpha"], [IDENTITY] * 2)
     assert road.REFUSALS[road.UNKNOWN].message.endswith("or has not read it yet")
 
 

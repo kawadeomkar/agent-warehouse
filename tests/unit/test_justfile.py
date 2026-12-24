@@ -380,7 +380,7 @@ def _pinned_core() -> str:
 
 
 def test_ansible_core_is_pinned_to_the_2_22_that_claude_md_s_layer_1_rules_are_written_for() -> None:
-    # CLAUDE.md's "Inside layer 1" says what 2.22 does (a non-boolean conditional is fatal, a registered secret is
+    # guest.md's "Inside layer 1" says what 2.22 does (a non-boolean conditional is fatal, a registered secret is
     # masked): a new minor is read against those groups, and they are changed with this line.
     assert _pinned_core() == "2.22"
 
@@ -1801,6 +1801,7 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
         "system": [run for run in runs if run == ["test", "-s", "system"]],
         "marker": [run for run in runs if run == ["test", "-s", "marker"]],
         "keeper": [run for run in runs if run == ["test", "-s", "keeper"]],
+        "account": [run for run in runs if run == ["test", "-s", "account"]],
         "job": [run for run in runs if run == ["test", "-s", "job"]],
         "controller": [run for run in runs if run == ["test", "-s", "controller"]],
     }
@@ -1896,6 +1897,17 @@ def test_test_runs_the_controller_scenario_in_molecule_and_alone(tmp_path: Path,
         assert [part for part, runs in molecule.items() if runs] == ["controller"], molecule
 
 
+# The automation account's scenario (card L20d, the add-on's): as the job's.
+@pytest.mark.parametrize(("args", "ran"), [(["molecule"], True), (["keeper"], False), (["account"], True)])
+def test_test_runs_the_account_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], ran: bool) -> None:
+    result = _just("test", *args, settings=_testing(tmp_path))
+    assert result.returncode == 0, _output(result)
+    molecule = _molecule(tmp_path)
+    assert bool(molecule["account"]) == ran, molecule
+    if args == ["account"]:
+        assert [part for part, runs in molecule.items() if runs] == ["account"], molecule
+
+
 def test_every_role_scenario_runs_one_after_another(tmp_path: Path) -> None:
     result = _just("test", "role", settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
@@ -1939,7 +1951,7 @@ def _lanes_ran(tmp_path: Path) -> dict[str, str]:
 
 def test_molecule_order_names_every_scenario_once() -> None:
     order = _evaluate("molecule_order").split()
-    scenarios = [*_evaluate("scenario_roles").split(), "system", "marker", "keeper", "job", "controller"]
+    scenarios = [*_evaluate("scenario_roles").split(), "system", "marker", "keeper", "account", "job", "controller"]
     assert sorted(order) == sorted(scenarios), order
     assert order[:2] == ["system", "marker"], order
 
@@ -1947,7 +1959,7 @@ def test_molecule_order_names_every_scenario_once() -> None:
 def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path: Path) -> None:
     result = _just("test", "molecule", "--jobs", "3", settings=[*_lanes(tmp_path), "stamp=20261106-120000"])
     assert result.returncode == 0, _output(result)
-    scenarios = [*_evaluate("scenario_roles").split(), "system", "marker", "keeper", "job", "controller"]
+    scenarios = [*_evaluate("scenario_roles").split(), "system", "marker", "keeper", "account", "job", "controller"]
     ran = _lanes_ran(tmp_path)
     assert sorted(ran) == sorted(scenarios), ran
     # Each with neither the run's log nor colour: every scenario's Ansible would write into that one file.
@@ -1958,7 +1970,8 @@ def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path:
     for scenario in scenarios:
         assert re.search(rf"^{scenario} passed in \d+ s$", said, flags=re.M), (scenario, said)
         log = tmp_path / "logs" / f"20261106-120000-test-{scenario}.log"
-        folder = scenario if scenario not in ("system", "marker", "keeper", "job", "controller") else REPO.name
+        own = ("system", "marker", "keeper", "account", "job", "controller")
+        folder = scenario if scenario not in own else REPO.name
         assert log.read_text() == f"molecule ran in {folder}\n", scenario
     # Never one after another as well.
     assert "===== molecule:" not in said

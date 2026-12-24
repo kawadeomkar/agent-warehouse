@@ -250,10 +250,16 @@ DEPLOY: Final = "deploy"
 DESTROY: Final = "destroy"
 START_SIGNIN: Final = "signin.start"
 COMPLETE_SIGNIN: Final = "signin.complete"
+CANCEL_SIGNIN: Final = "signin.cancel"
+READ_SIGNIN: Final = "signin.read"
+NOT_WAITING_SIGNIN: Final = "signin.not_waiting"
+SIGNIN_WORDS: Final = (READ_SIGNIN, NOT_WAITING_SIGNIN)
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
 EXPORT_BACKUP: Final = "backup.export"
 TAKE_MACHINE: Final = "machine.take"
+SCAN_MACHINE: Final = "machine.scan"
+PROVE_MACHINE: Final = "machine.prove"
 JOB_KINDS: Final = (
     RENEW_GITHUB,
     MINT_GITHUB,
@@ -263,10 +269,13 @@ JOB_KINDS: Final = (
     CHECK_API_KEY,
     START_SIGNIN,
     COMPLETE_SIGNIN,
+    CANCEL_SIGNIN,
     BUILD_IMAGES,
     COLLECT_IMAGES,
     EXPORT_BACKUP,
     DEPLOY,
     DESTROY,
     TAKE_MACHINE,
+    SCAN_MACHINE,
+    PROVE_MACHINE,
 )

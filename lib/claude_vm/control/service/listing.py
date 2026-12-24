@@ -58,19 +58,21 @@ async def _answer(opened: Store, folder: Path, given: Mapping[str, object], call
     at = given.get(AT)
     start = at if isinstance(at, int) else 0
     chunk = await asyncio.to_thread(jobs._tail, folder / job, start, PAGE_MOST)
-    events, after = _page(chunk, start)
+    events, after = _page(chunk, start, await opened.read(functools.partial(jobs._whole, job, caller)))
     return {"id": job, "kind": kind, "state": state, "started": started, "events": events, AT: after}
 
 
-def _page(chunk: bytes, start: int) -> tuple[list[dict[str, object]], int]:
-    """The whole lines of chunk, read from start, as events, and the byte the next page starts at: past a page with no
-    newline, so that a line longer than a page is passed over, its rest no event's and dropped as any such line is."""
+def _page(chunk: bytes, start: int, whole: bool = False) -> tuple[list[dict[str, object]], int]:
+    """The whole lines of chunk, read from start, as events, withheld unless whole (jobs.withheld), and the byte the
+    next page starts at: past a page with no newline, so that a line longer than a page is passed over, its rest no
+    event's and dropped as any such line is."""
     end = chunk.rfind(b"\n")
     if end < 0:
         return [], start + len(chunk) if len(chunk) >= PAGE_MOST else start
     events: list[dict[str, object]] = []
     for line in chunk[:end].split(b"\n"):
         notice = jobs._notice(line)
+        notice = notice if notice is None or whole else jobs.withheld(notice)
         if notice is not None:
             events.append({"seq": notice.seq, "event": dict(notice.event)})
     return events, start + end + 1

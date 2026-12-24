@@ -1,4 +1,4 @@
-"""Claude's sign-in as a resource of the service's, lib/claude_vm/control/service/signins.py, and its two jobs' work,
+"""Claude's sign-in as a resource of the service's, lib/claude_vm/control/service/signins.py, and its three jobs' work,
 lib/claude_vm/control/job/signin.py (docs/architecture/engine/11-control.md §16.11; card L27).
 
 An attempt is the service's own record: signin.start writes it `starting` with its job, all or none, and only that
@@ -26,6 +26,7 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
@@ -35,25 +36,26 @@ from test_aw_signin_claude import REFUSED, SHORT, _calls, _credentials, _setting
 from test_aw_signin_keeper import _claude, _file, _pid
 from test_control_approvals import RP, Soft
 from test_control_job import _handed, _serving
-from test_control_jobs import DEPLOY, REBUILD, _audit, _put
+from test_control_jobs import DEPLOY, REBUILD, _audit, _line, _notices, _put
 from test_processes import _until
 
 from claude_vm.control import names
 from claude_vm.control.job import main
 from claude_vm.control.job import signin as work
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, jobs, signins, store
+from claude_vm.control.service import admission, api, approvals, jobs, listing, signins, store
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.signin import claude, keeper
 from claude_vm.runs import job as base
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner as base_runner
 
 NOW = 1_000_000
 STEP = 0.01
 WAITS = 20.0
 CANARY = "l27-canary-code"
-METHODS = frozenset({signins.START, signins.COMPLETE, "deploy", jobs.FOLLOW})
+METHODS = frozenset({signins.START, signins.COMPLETE, signins.READ, signins.CANCEL, "deploy", jobs.FOLLOW})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
@@ -279,6 +281,32 @@ async def _service(
             base.drop(run)
 
 
+LAPTOP2 = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop2")
+
+
+def _another(connection: sqlite3.Connection) -> None:
+    """A second person's computer, laptop2."""
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES ('laptop2', 'computer',"
+        " 'ssh-ed25519 laptop2', 'SHA256:laptop2', 0)"
+    )
+
+
+async def _followed(service: Service, job: str, caller: api.Caller) -> Mapping[str, object]:
+    """The held attempt of the first signin event of a waiting attempt job.follow relays to caller."""
+    async with _notices() as (notices, reader):
+        following = dataclasses.replace(caller, notices=notices)
+        reply = await service.api.dispatch(api.Request(jobs.FOLLOW, {"id": job}), following)
+        assert "result" in reply, reply
+        while True:
+            line = await _line(reader)
+            params = line["params"]
+            assert isinstance(params, dict) and line["method"] == jobs.EVENT, line
+            event = params["event"]
+            if event["kind"] == signins.EVENT and event["data"][signins.HELD]["state"] == "waiting":
+                return event["data"][signins.HELD]
+
+
 def _code(reply: Mapping[str, object]) -> object:
     error = reply.get("error")
     return error["data"] if isinstance(error, dict) else reply
@@ -430,6 +458,52 @@ async def test_an_attempt_nobody_completes_is_expired_by_the_service_s_own_clock
         late = await service.ask(signins.COMPLETE, attempt=attempt, code="late#code", request_id="complete-1")
         assert _code(late) == {"code": signins.NOT_WAITING, "state": "expired"}
         assert service.keys.puts == [] and await service.rows("SELECT state FROM signins") == [("expired",)]
+
+
+@pytest.mark.anyio
+async def test_an_attempt_is_read_by_its_id_and_a_waiting_one_cancelled_ends_its_claude_and_nothing_else(
+    tmp_path: Path, short: Path, alpha: Machine
+) -> None:
+    """Card L21e: signin.read answers the attempt as every device shows it, an ID no attempt has refused; signin.cancel
+    ends a waiting attempt's claude by a job of its own, and is refused once the attempt waits no more. Review 674's
+    H1: its full page and port reach the computer whose start began it alone, by signin.read and its start's events;
+    M2: an attempt on the pipe, as the stand-in's is, shows no full page even to that computer."""
+    async with _service(tmp_path, short, alpha) as service:
+        attempt, start = await service.started()
+        waiting = await service.until(attempt, "waiting")
+        await service.store.write(_another)
+        wholes: list[bool] = []
+        reading = service.signins.read
+
+        async def read(attempt: str, whole: bool = False) -> dict[str, object] | None:
+            wholes.append(whole)
+            return await reading(attempt, whole)
+
+        service.signins.read = read  # type: ignore[method-assign]
+        for caller in (LAPTOP, LAPTOP2, api.Caller(METHODS, None, Role.SERVICE, "laptop1")):
+            shown = await service.api.dispatch(api.Request(signins.READ, {"attempt": attempt}), caller)
+            assert shown["result"] == waiting, (caller, shown)
+        agent = await service.api.dispatch(api.Request(signins.READ, {"attempt": attempt}), AGENT)
+        service.signins.read = reading  # type: ignore[method-assign]
+        assert _code(agent) == {"code": signins.UNKNOWN} and wholes == [True, False, False]
+        held = [await _followed(service, start, caller) for caller in (LAPTOP, LAPTOP2)]
+        assert f"localhost%3A{held[0]['port']}%2Fcallback" in str(held[0]["full_page"]) and type(held[0]["port"]) is int
+        assert "full_page" not in held[1] and "port" not in held[1] and held[1]["page"] == waiting["page"]
+        unknown = await service.ask(signins.READ, attempt="c" * 32)
+        assert _code(unknown) == {"code": signins.UNKNOWN}
+        pid = _pid(alpha)
+        assert pid is not None and _claude(pid)
+        reply = await service.ask(signins.CANCEL, attempt=attempt, request_id="cancel-1")
+        cancelling = reply["result"]
+        assert isinstance(cancelling, dict) and cancelling["state"] == "waiting", reply
+        ended = await service.until(attempt, "cancelled", "failed")
+        assert (ended["state"], ended["offered"]) == ("cancelled", signins.START), ended
+        await asyncio.to_thread(_until, lambda: not _claude(pid), "claude's end", WAITS)
+        (row,) = await service.rows(f"SELECT kind, state FROM jobs WHERE id = '{cancelling[signins.JOB]}'")
+        assert row == (signins.CANCEL, "succeeded")
+        again = await service.ask(signins.CANCEL, attempt=attempt, request_id="cancel-2")
+        assert _code(again) == {"code": signins.NOT_WAITING, "state": "cancelled"}
+        assert service.keys.puts == [] and service.faults == []
 
 
 # ------------------------------------------------------------------ a code, the machine's lock and the key holder ----
@@ -778,6 +852,42 @@ def test_an_event_moves_an_attempt_only_from_the_states_its_job_acts_in(state: s
     assert connection.execute("SELECT state, expires_at FROM signins").fetchall() == [(becomes, expires)]
 
 
+@pytest.mark.parametrize(
+    ("ended", "outcome"), [("cancelled", "succeeded"), ("waiting", "failed"), ("signed_in", "failed")]
+)
+def test_a_cancel_s_job_succeeds_only_where_the_keeper_ended_claude(
+    monkeypatch: pytest.MonkeyPatch, ended: str, outcome: str
+) -> None:
+    """Review 652's L2: the cancel's work ends succeeded only where the keeper's end left claude cancelled, else
+    failed, which the client then says as a cancel that missed."""
+
+    async def reached(reach: object, ctx: object) -> object:
+        return SimpleNamespace()
+
+    async def end(on: object, held: object, told: object = None) -> object:
+        return SimpleNamespace(state=ended)
+
+    monkeypatch.setattr(work, "_reached", reached)
+    monkeypatch.setattr(work.keeper, "end", end)
+    ctx = SimpleNamespace(arguments={signins.ATTEMPT: "a" * 32, signins.HELD: {"state": "waiting", "id": "a" * 32}})
+    assert asyncio.run(work._cancel(None, ctx)) == outcome
+
+
+def test_a_waiting_attempt_moves_on_only_by_its_cancel_s_job_and_that_job_is_watched_again_at_a_restart() -> None:
+    """Card L21e: a cancel's job holds a waiting attempt, whose own event alone moves it on from waiting; recover
+    watches it again as it does a start's or a complete's."""
+    connection = _kept("waiting")
+    assert signins._unsettled(connection) == []
+    signins._heard("a", "j", signins.Said("cancelled", HELD, "", 0), NOW, connection)
+    assert connection.execute("SELECT state FROM signins").fetchall() == [("waiting",)]
+    connection.execute("UPDATE jobs SET kind = ?", (signins.CANCEL,))
+    assert signins._unsettled(connection) == [("a", "j")]
+    signins._heard("a", "j", signins.Said("waiting", HELD, "", 60), NOW, connection)
+    signins._heard("a", "j", signins.Said("cancelled", HELD, "", 0), NOW, connection)
+    assert connection.execute("SELECT state, ended_at FROM signins").fetchall() == [("cancelled", NOW)]
+    assert signins._unsettled(connection) == []
+
+
 def _kept(state: str) -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:")
     connection.executescript(store.SCHEMA_1)
@@ -787,6 +897,228 @@ def _kept(state: str) -> sqlite3.Connection:
     connection.execute("INSERT INTO signins (id, machine, identity, state, job, held, said, created_at) VALUES ('a', "
                        "'alpha', 'i', ?, 'j', '{}', '', 0)", (state,))  # fmt: skip
     return connection
+
+
+def test_an_agent_reads_only_an_attempt_its_own_start_began_and_a_person_s_device_any() -> None:
+    """Review 652's M4: signin.read's rule, as an agent follows only its own jobs: agent1 reads the attempt its start
+    began, never the one a person's start began nor one another agent's start only names in another argument."""
+    connection = _kept("waiting")
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by) VALUES (?, 'agent', ?, ?, 0,"
+        " (SELECT min(id) FROM devices WHERE kind = 'computer'))",
+        ("agent2", "ssh-ed25519 agent2", "SHA256:agent2"),
+    )
+    ids = dict(connection.execute("SELECT name, id FROM devices").fetchall())
+    mine, theirs, named = "a" * 32, "b" * 32, "c" * 32
+    for job, device, given in (
+        ("s1", ids["agent1"], {signins.ATTEMPT: mine}),
+        ("s2", ids["laptop1"], {signins.ATTEMPT: theirs}),
+        ("s3", ids["agent2"], {signins.ATTEMPT: named, "note": theirs}),
+    ):
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES (?, ?, 'succeeded', "
+            "?, ?, ?, 0)",
+            (job, signins.START, device, job, json.dumps(given)),
+        )
+    other = api.Caller(METHODS, 1000, Role.BRIDGE, "agent2")
+    read = [
+        (str(caller.device), attempt)
+        for caller in (LAPTOP, AGENT, other)
+        for attempt in (mine, theirs)
+        if signins._readable(attempt, caller, connection)
+    ]
+    assert read == [("laptop1", mine), ("laptop1", theirs), ("agent1", mine)]
+
+
+PORT = 41234
+FULL = (
+    "https://claude.ai/oauth/authorize?code=true&client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A41234%2Fcallback"
+    "&state=s1"
+)
+RETURN = Secret(f"http://localhost:{PORT}/callback?code=c1&state=s1")
+
+
+def test_only_the_computer_whose_start_began_a_waiting_attempt_reads_its_full_page_and_an_address_is_a_value() -> None:
+    """Card L21k (L21e's Q3): signin.read shows a waiting attempt's full page and its callback's port to the computer
+    whose own start began it alone, never to an agent, another device or the page; and the complete takes the address
+    a browser came back to as its value beside the code, one word of that form alone."""
+    connection = _kept("waiting")
+    ids = dict(connection.execute("SELECT name, id FROM devices").fetchall())
+    mine, theirs = "a" * 32, "b" * 32
+    for job, device, attempt in (("s1", ids["laptop1"], mine), ("s2", ids["agent1"], theirs)):
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES (?, ?, 'succeeded', "
+            "?, ?, ?, 0)",
+            (job, signins.START, device, job, json.dumps({signins.ATTEMPT: attempt})),
+        )
+    page = api.Caller(METHODS, 1000, Role.BRIDGE, None)
+    whole = [
+        (str(caller.device), attempt)
+        for caller in (LAPTOP, AGENT, page)
+        for attempt in (mine, theirs)
+        if signins._begun_by(attempt, caller, "computer", connection)
+    ]
+    assert whole == [("laptop1", mine)]
+    held = {**HELD, "full_page": FULL, "port": PORT}
+    found = signins.Attempt(mine, "alpha", "i", "waiting", "s1", held, "", 0, None, None)
+    assert (found.shown(NOW, True)["full_page"], found.shown(NOW, True)["port"]) == (FULL, PORT)
+    assert "full_page" not in found.shown(NOW) and "port" not in found.shown(NOW)
+    assert "full_page" not in dataclasses.replace(found, state="signed_in").shown(NOW, True)
+    assert "full_page" not in dataclasses.replace(found, held={**held, "unit": ""}).shown(NOW, True)
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES ('c1', ?, 'succeeded', ?,"
+        " 'c1', '{}', 0)",
+        (signins.COMPLETE, ids["laptop1"]),
+    )
+    asked = [(caller, job) for caller in (LAPTOP, AGENT, page, PAGE) for job in ("s1", "s2", "c1")]
+    assert [(str(caller.device), job) for caller, job in asked if jobs._whole(job, caller, connection)] == [
+        ("laptop1", "s1")
+    ]
+    event = {"kind": signins.EVENT, "text": "t", "data": {signins.ATTEMPT: mine, signins.HELD: held}}
+    line = json.dumps({"seq": 1, **event}).encode() + b"\n"
+    kept = {name: value for name, value in held.items() if name not in ("full_page", "port")}
+    assert listing._page(line, 0, False)[0][0]["event"]["data"][signins.HELD] == kept
+    assert listing._page(line, 0, True)[0][0]["event"]["data"][signins.HELD] == held
+    assert signins.coded(RETURN.reveal()) and signins.coded("the-code#the-state")
+    for value in ("http://evil.example:1/callback?code=c", f"http://localhost:{PORT}/callback?code=c d", "x"):
+        assert not signins.coded(value), value
+
+
+@pytest.mark.parametrize("given", ["an address", "another's address", "a code"])
+def test_a_complete_given_the_browser_s_return_sends_it_on_and_one_not_the_attempt_s_own_is_refused(
+    monkeypatch: pytest.MonkeyPatch, given: str
+) -> None:
+    """Card L21k: the complete's job hands an address of the attempt's own callback to keeper.returned, succeeding only
+    where the attempt signed in; one of another port or state is refused before the machine is touched; a code goes to
+    keeper.complete as before."""
+    called: list[str] = []
+
+    async def reached(reach: object, ctx: object) -> object:
+        called.append("reached")
+        return SimpleNamespace()
+
+    async def returned(on: object, held: object, address: Secret, told: object = None) -> object:
+        called.append(f"returned {address.reveal()}")
+        return SimpleNamespace(state="signed_in")
+
+    async def complete(on: object, held: object, code: Secret, told: object = None) -> object:
+        called.append("complete")
+        return SimpleNamespace(state="waiting")
+
+    monkeypatch.setattr(work, "_reached", reached)
+    monkeypatch.setattr(work.keeper, "returned", returned)
+    monkeypatch.setattr(work.keeper, "complete", complete)
+    another = RETURN.reveal().replace("s1", "s2")
+    value = {"an address": RETURN.reveal(), "a code": "the-code#the-state"}.get(given, another)
+
+    async def take(name: str) -> Secret:
+        return Secret(value)
+
+    held = {**HELD, "full_page": FULL, "port": PORT}
+    ctx = SimpleNamespace(arguments={signins.ATTEMPT: "a" * 32, signins.HELD: held}, take=take)
+    if given == "another's address":
+        with pytest.raises(main.Refused):
+            asyncio.run(work._complete(None, ctx))
+        assert called == []
+        return
+    assert asyncio.run(work._complete(None, ctx)) == "succeeded"
+    assert called == ["reached", f"returned {value}" if given == "an address" else "complete"]
+
+
+def test_the_keeper_sends_a_return_from_the_machine_to_claude_s_callback_then_watches_the_attempt_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L21k: keeper.returned sends the attempt's own callback address, a Secret on standard input alone, by
+    RETURNER, its watch of claude's end started first (review 674's L3); one not its own, or an attempt not in its
+    unit, sends nothing; a return that reaches no listener ends the attempt failed, the address struck from its
+    words."""
+    runs: list[tuple[list[str], object]] = []
+    status = {"now": 0}
+    ended: list[str] = []
+
+    order: list[str] = []
+
+    async def run(argv: list[str], limits: object = None, stdin: object = None, **_: object) -> object:
+        runs.append((argv, stdin))
+        order.append("returned")
+        return base_runner.Done(status["now"], () if status["now"] == 0 else ("ConnectionRefusedError",), "")
+
+    async def watched(ctx: object, signin: claude.Signin, told: object = None, python: str = "") -> claude.Signin:
+        order.append("watch")
+        await asyncio.sleep(0)
+        return dataclasses.replace(signin, state="signed_in")
+
+    async def end(ctx: object, ident: str, python: str, invocation: object) -> None:
+        ended.append(ident)
+
+    monkeypatch.setattr(keeper, "watch", watched)
+    monkeypatch.setattr(keeper, "_end", end)
+    ctx = SimpleNamespace(job=SimpleNamespace(redact=lambda secret: None), run=run, machine="alpha")
+    held = work.held_of({**HELD, "full_page": FULL, "port": PORT})
+    assert asyncio.run(keeper.returned(ctx, held, RETURN)).state == "signed_in" and order == ["watch", "returned"]
+    assert runs[0][0][4:] == [str(PORT), str(keeper.RETURN_SECONDS)] and runs[0][1] is RETURN
+    assert RETURN.reveal() not in " ".join(runs[0][0])
+    other = Secret(RETURN.reveal().replace("s1", "s2"))
+    assert asyncio.run(keeper.returned(ctx, held, other)) is held and len(runs) == 1
+    piped = dataclasses.replace(held, unit="")
+    assert asyncio.run(keeper.returned(ctx, piped, RETURN)) is piped and len(runs) == 1
+    status["now"] = 4
+    failed = asyncio.run(keeper.returned(ctx, held, RETURN))
+    assert failed.state == "failed" and "ConnectionRefusedError" in failed.said and RETURN.reveal() not in failed.said
+    assert ended == [held.id]
+
+
+@pytest.mark.parametrize("address", ["its own", "another's", "its own, a proxy set"])
+def test_returner_sends_the_return_to_claude_s_callback_on_the_machine_s_loopback_and_follows_no_redirect(
+    address: str,
+) -> None:
+    """Card L21k: RETURNER, run on the machine, sends the address read from its standard input to localhost at the
+    port it is given, taking claude's redirect as the return's answer without following it, never by a proxy the
+    environment names (review 674's M3); an address of another port is refused (3) unsent. Its redirect points back
+    here, so one followed would be seen, and the proxy stood in sees what reaches it."""
+    import http.server
+    import subprocess
+    import sys
+    import threading
+
+    from servers import Server
+
+    seen: list[str] = []
+
+    class Claude(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/followed")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+    with Server(("127.0.0.1", 0), Claude) as server, Server(("127.0.0.1", 0), Claude) as proxy:
+        port, through = server.server_address[1], proxy.server_address[1]
+        for each in (server, proxy):
+            threading.Thread(target=each.serve_forever, args=(0.05,), daemon=True).start()
+        to = port + 1 if address == "another's" else port
+        given = f"http://localhost:{to}/callback?code=c1&state=s1"
+        argv = [sys.executable, "-I", "-c", keeper.RETURNER, str(port), "5"]
+        set_ = f"http://127.0.0.1:{through}" if address == "its own, a proxy set" else ""
+        env = {**os.environ, "no_proxy": "", "NO_PROXY": "", "http_proxy": set_, "HTTP_PROXY": set_}
+        ran = subprocess.run(argv, input=given + "\n", capture_output=True, text=True, timeout=30, check=False, env=env)
+        server.shutdown()
+        proxy.shutdown()
+    own = (0, ["/callback?code=c1&state=s1"])
+    assert (ran.returncode, seen) == (own if address != "another's" else (3, [])), ran.stdout
+
+
+def test_a_cancel_s_job_shows_the_attempt_it_cancels() -> None:
+    """Review 652's L4: the jobs page's attempts of a job (of_job) are those of its start, complete and cancel alike."""
+    connection = _kept("cancelled")
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES ('c', ?, 'succeeded', 'c', ?, 0)",
+        (signins.CANCEL, json.dumps({signins.ATTEMPT: "a"})),
+    )
+    assert [found.id for found in signins._of_job("c", connection) if found is not None] == ["a"]
 
 
 def test_a_code_for_an_attempt_not_waiting_and_a_start_for_no_machine_are_refused_once_the_caller_is_checked() -> None:
@@ -836,12 +1168,14 @@ def test_a_sign_in_is_started_by_a_computer_an_agent_or_the_page_and_completed_b
     None
 ):
     seats = admission.table({})
-    for seat, starts, completes in (
-        ((Role.BRIDGE, admission.Kind.COMPUTER), True, True),
-        ((Role.BRIDGE, admission.Kind.AGENT), True, False),
-        ((Role.BRIDGE, admission.Kind.EDITOR), False, False),
-        ((Role.SERVICE, None), True, True),
-        ((Role.JOB, None), False, False),
-        ((Role.ROOT, None), False, False),
+    for seat, starts, completes, reads in (
+        ((Role.BRIDGE, admission.Kind.COMPUTER), True, True, True),
+        ((Role.BRIDGE, admission.Kind.AGENT), True, False, True),
+        ((Role.BRIDGE, admission.Kind.EDITOR), False, False, False),
+        ((Role.SERVICE, None), True, True, True),
+        ((Role.JOB, None), False, False, False),
+        ((Role.ROOT, None), False, False, False),
     ):
         assert (signins.START in seats[seat], signins.COMPLETE in seats[seat]) == (starts, completes), seat
+        # card L21e: an attempt read by whoever may start one, and cancelled by whoever may complete one
+        assert (signins.READ in seats[seat], signins.CANCEL in seats[seat]) == (reads, completes), seat

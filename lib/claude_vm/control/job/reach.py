@@ -175,7 +175,7 @@ class Machines:
         if route.route_rule(where.route, dialled) == "host":
             hop, agent = await _hopped(ctx, await ctx.secret(store.HOP_KEY), where, control)
             settled, env = {**settled, "route": "host", "hop": hop}, {**env, RELAY: agent}
-        run = _run(ctx, identity, where)
+        run = run_of(ctx, identity, where.name, where.host)
         given = {option: value for option, value in where.options.items() if option.lower() != AGENT_OPTION.lower()}
         given[AGENT_OPTION] = relay
         target = await routes.controller_target(
@@ -214,14 +214,14 @@ def hop_file(home: str, name: str, host: str) -> str:
     return os.path.join(home, name.format(host=hashlib.sha256(host.encode()).hexdigest()[:HOST_DIGITS]))
 
 
-def _run(ctx: Context, identity: str, place: Place) -> Job:
+def run_of(ctx: Context, identity: str, name: str, host: str) -> Job:
+    """A base run of the job's own for the machine identity, called name, of host, in the job's home."""
     from claude_vm.runs import job as base
 
     folder = os.path.join(ctx.home, RUNS)
     made = base.create(
-        folder, "login", f"{ctx.method} {place.name}", place.host, [identity], {"kind": "detach"}, False,
-        names={identity: place.name},
-    )  # fmt: skip
+        folder, "login", f"{ctx.method} {name}", host, [identity], {"kind": "detach"}, False, names={identity: name}
+    )
     ctx.register(made)
     return made
 

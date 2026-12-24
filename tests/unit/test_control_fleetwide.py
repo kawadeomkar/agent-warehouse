@@ -27,6 +27,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from test_control_approvals import BY_COMPUTER
 
 from claude_vm.cli import mcp_backend, parse
 from claude_vm.control.keys.service import PUT
@@ -183,7 +184,8 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(
             lambda connection: connection.executemany(
-                "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?, 0)",
+                "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at, enrolled_by)"
+                f" VALUES (?, ?, ?, ?, ?, 0, {BY_COMPUTER})",
                 [
                     ("phone1", "computer", "nPHONE1", None, None),
                     ("editor1", "editor", None, "ssh-ed25519 e", "SHA256:e"),

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from test_control_approvals import BY_COMPUTER
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
@@ -98,7 +99,8 @@ class Service:
 def _put(connection: sqlite3.Connection) -> None:
     for name, kind in (("laptop1", "computer"), ("agent1", "agent")):
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, 0, {BY_COMPUTER})",
             (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
         )
 
