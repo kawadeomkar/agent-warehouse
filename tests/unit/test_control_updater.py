@@ -2760,8 +2760,13 @@ def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refu
     monkeypatch.setattr(updater, "POLL", 0.02)
     monkeypatch.setattr(updater, "READ_WAIT", 5.0)
     host.calls.clear()
+
+    def young(*words: str) -> tuple[int, str]:
+        os.utime(host.place.jobs / "r2" / service_jobs.INPUTS)
+        return host.place.systemctl(*words)
+
     with pytest.raises(updater.Refused) as unnamed:
-        _installing(host.place)
+        _installing(dataclasses.replace(host.place, systemctl=young))
     assert str(unnamed.value) == f"A job runs ({JOB}): {refused}" and host.calls.count(updater.LISTING) > 1
     monkeypatch.setattr(updater, "POLL", 0.0)
     monkeypatch.setattr(updater, "READ_WAIT", 1.0)
