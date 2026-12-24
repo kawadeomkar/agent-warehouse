@@ -3400,7 +3400,10 @@ options at each touch, so a fresh challenge after a refusal, and posts the asser
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
 said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
-ends unsigned at its expiry.
+ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
+no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
+seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at
+L43's sitting).
 
 A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over three templates and one script,
 `static/runs.js`, each served to a session's caller alone and acting as that caller through `Api.dispatch`, so the page

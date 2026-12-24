@@ -247,8 +247,26 @@ def _titled(method: str, arguments: Mapping[str, object]) -> str:
         return f"Approve {method}?"
 
 
-def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
-    """The approval's page from approval.get's result and the asking device's kind (None where it is gone), at now."""
+def now_state(fleet: screens.Fleet | None, host: str, name: str, vmid: str) -> str:
+    """The machine's state as fleet's newest read of it had it, with that read's age; screens.NOT_READ where no one
+    machine of fleet has its name and VMID (on host where given). Shown beside, never signed, since it changes."""
+    groups = () if fleet is None else fleet.groups
+    found = [
+        (group.age, one)
+        for group in groups
+        if not host or group.host == host
+        for one in group.machines
+        if one.name == name and one.vmid == vmid
+    ]
+    if len(found) != 1:
+        return screens.NOT_READ
+    age, one = found[0]
+    return f"{one.state.lower()}, {age.words[:1].lower()}{age.words[1:]}"
+
+
+def asked(result: Mapping[str, object], kind: str | None, now: float, fleet: screens.Fleet | None = None) -> Asked:
+    """The approval's page from approval.get's result and the asking device's kind (None where it is gone), at now,
+    each machine with its state as fleet's newest read had it (card L38/L10)."""
     operation = result.get("operation")
     operation = operation if isinstance(operation, Mapping) else {}
     arguments = operation.get("arguments")
@@ -259,12 +277,11 @@ def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     fields = api._fields(VERBS[verb]) if jobbed else {}
     own = {key: value for key, value in arguments.items() if (key in fields if jobbed else key not in SERVICE_OWN)}
     listed = operation.get(jobs.MACHINES)
+    rows = [one for one in (listed if isinstance(listed, list) else []) if isinstance(one, Mapping)]
     going = tuple(
-        Going(
-            screens._text(one.get("name")), host, screens._text(one.get("vmid")), "", screens._text(one.get("identity"))
-        )
-        for one in (listed if isinstance(listed, list) else [])
-        if isinstance(one, Mapping)
+        Going(name, host, vmid, now_state(fleet, host, name, vmid), screens._text(one.get("identity")))
+        for one in rows
+        for name, vmid in [(screens._text(one.get("name")), screens._text(one.get("vmid")))]
     )
     agent = kind == approvals.AGENT
     typed = verb in approvals.TYPED and approvals.CONFIRM not in arguments
@@ -396,7 +413,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         operation = result.get("operation")
         device = operation.get("device") if isinstance(operation, Mapping) else None
         kind = await page.admission.kind(device) if isinstance(device, str) else None
-        drawn_asked = asked(result, kind, clock())
+        fleet = screens.fleet(await page.api.dispatch(api.Request(screens.STATUS, {}), caller), clock())
+        drawn_asked = asked(result, kind, clock(), fleet)
         return shown(request, "approve.html", ceremony="approve", title="Approve", asked=drawn_asked, said="")
 
     return [
