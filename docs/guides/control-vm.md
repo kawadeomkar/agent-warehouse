@@ -468,10 +468,15 @@ A fleet of machines alone, whose controller runs on a machine of yours (`aw cont
 way with no host to sign in to: its plan names each machine whose key goes, and says that no pool's mark or host's
 token changes and nothing of the controller's machine is deleted. The machines take steps 3 and 4 as the VMs do, the
 marker of each set to none; at step 6 the controller's device is deleted from your tailnet, and the retire names what
-`aw control --on` left on its machine: the controller's accounts, units, folders and sshd settings, and the key
-holder's store, which holds the fleet's secrets sealed. No `aw` run removes them: reinstall that machine's system to be
-rid of them. Since nothing deletes the controller there, a retire whose telling it fails stops before step 5, and run
-again tells it first.
+`aw control --on <machine>` left there: the controller's accounts, folders, units and packages, the key holder's store,
+which holds the fleet's secrets sealed, the expired `aw-bootstrap` account, the apt sources it added, sshd's settings
+for its own two accounts, and Tailscale. No `aw` run removes them: reinstall that machine's system to be rid of them.
+A fleet with Proxmox hosts whose controller runs on a machine of yours is retired the same way at step 6. Since nothing
+deletes the controller there, a retire whose telling it fails stops before step 5, and run again tells it first; so
+does any retire of a fleet of machines alone, even from a computer that only joined its controller. If it can never be
+told (its machine is gone, or this computer's device was revoked), type the controller's ID when the retire asks, as
+your word that it is gone or stopped for good: the retire then goes on, and says that it was not told, so keep it
+stopped until that machine's system is reinstalled.
 
 Until the fleet's record says it has no control VM (step 3), `aw control --retire --give-up` gives the retire up: the
 controller's hold is lifted, and it runs as before. Once the hand-back has released the controller's store to this

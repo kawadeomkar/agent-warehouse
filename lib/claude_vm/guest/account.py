@@ -1,8 +1,8 @@
-"""The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's
-helper (card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys
-made exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
-words and counts (`outcome`), said by `sentence`. L20f's hand-over and L25's retire and take-over call them too;
-`control --on` makes its bootstrap account aw-bootstrap alike (`bootstrap`, card L20g)."""
+"""The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's helper
+(card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys made
+exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
+words and counts (`outcome`), said by `sentence`. `control --on` makes its bootstrap account aw-bootstrap alike
+(`bootstrap`, card L20g); the retire ends one key's sessions on the person's own account alike (`sessions`, L96)."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ ACCOUNT = "aw-auto"
 COMMENT = "agent-warehouse automation"
 MAKE, KEYS, END, DROP = "account-make", "account-keys", "account-end", "account-drop"
 BOOTSTRAP, BOOTSTRAP_MAKE = "aw-bootstrap", "bootstrap-make"
+SESSIONS = "sessions-end"
 LIMITS = runner.Limits(seconds=60)
 KEYS_MOST = 64
 LATE = 9
@@ -37,7 +38,7 @@ IN_THE_WAY = frozenset(
 )
 FAILED = frozenset(
     {"sshd", "useradd", "password", "visudo", "rule-unread", "log", "ss", "unlogged", "left", "processes", "expire"}
-    | {"expiry", "userdel", "unseen", "unaudited", "shared", *errno.errorcode.values()}
+    | {"expiry", "userdel", "unseen", "unaudited", "shared", "unowned", *errno.errorcode.values()}
 )
 BAD = frozenset({"bad-request", "not-root"})
 WHY = {
@@ -69,6 +70,8 @@ WHY = {
     " so it ended no session",
     "unaudited": "{left} of the logins to end carry no one audit session id of the account's (pam_loginuid), on their"
     " connection or in their logind session, so their processes cannot be told and it ended none",
+    "unowned": "the login it ran from carries no loginuid (pam_loginuid) of an account, so whose sessions to end cannot"
+    " be told and it ended none",
     "shared": "{left} of the logins to end share their processes with the caller's, with another account's or with"
     " another login an sshd of theirs serves, so it did not end them",
     "expiry": "the account's expiry, set by a release that stopped, could not be taken off",
@@ -112,7 +115,7 @@ class Keyed:
 
 @dataclasses.dataclass(frozen=True)
 class Ended:
-    """account-end's: how many of the account's sessions were ended."""
+    """account-end's and sessions-end's: how many of the account's sessions were ended."""
 
     ended: int
 
@@ -163,11 +166,12 @@ def _done(verb: str, line: Mapping[str, object]) -> Outcome:
         BOOTSTRAP_MAKE: {"made", "changed", "removed", "left"},
         KEYS: {"changed", "removed", "left"},
         END: {"ended"},
+        SESSIONS: {"ended"},
         DROP: {"dropped", "swept"} if "swept" in line else {"dropped"},
     }
     if set(line) != shapes[verb]:
         return NotReached(BAD_ANSWER)
-    if verb == END:
+    if verb in (END, SESSIONS):
         ended = _count(line["ended"])
         return Ended(ended) if ended is not None else NotReached(BAD_ANSWER)
     if verb == DROP:
@@ -343,6 +347,25 @@ async def end(
         raise runner.Refused(f"account-end is given at most {KEYS_MOST} fingerprints, as ssh-keygen -l prints them")
     asked = {"keep" if keep is not None else "end": prints}
     return await _verb(END, job, target, asked, env, password, python, become_exe, limits, started)
+
+
+async def sessions(
+    job: Job,
+    target: runner.Target,
+    fingerprint: str,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+) -> Outcome:
+    """The sessions of the key fingerprint on target's own account ended through its sudo, as end ends aw-auto's, never
+    the caller's own nor another key's: the retire's on a machine with no aw-auto (card L96)."""
+    if not isinstance(fingerprint, str) or not ssh_keys.FINGERPRINT.fullmatch(fingerprint):
+        raise runner.Refused("sessions-end is given one fingerprint, as ssh-keygen -l prints it")
+    return await _verb(SESSIONS, job, target, {"key": fingerprint}, env, password, python, become_exe, limits, started)
 
 
 async def drop(

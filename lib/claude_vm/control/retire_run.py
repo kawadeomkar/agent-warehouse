@@ -84,11 +84,10 @@ UNMARKED_ALONE: Final = (
 TOKENS_ALONE: Final = (
     "No host's token is made again: the fleet has no Proxmox host, so the retired controller held no token of one."
 )
-ON_MACHINE: Final = (
-    "The controller {name} runs on your machine {address}, not on a Proxmox host, so the retire deletes nothing there:"
-    " told it is retired, it admits no job. What control --on made there stays until you remove it: the accounts"
-    " {accounts}, their units, folders and sshd settings, and the key holder's store in {store}, which holds the"
-    " fleet's secrets sealed. No aw run takes them out: reinstall that machine's system to be rid of them."
+ON_PLAN: Final = (
+    "The controller {controller} runs on your machine, not on a Proxmox host: nothing of that machine is deleted but"
+    " its tailnet device, whatever this plan says of a control VM, and the retire says last what is left there for you"
+    " to remove."
 )
 UNRECORDED_ALONE: Final = (
     "No record of the controller's machine is kept here ({record}), so the retire cannot name it: remove the controller"
@@ -103,7 +102,7 @@ TWICE: Final = (
     "error: a VM named {name} is in the fleet's pool on {first} and on {host}, and a retire takes each VM once by its"
     " name: rename or remove one, then run {retire} again; nothing was handed back or changed"
 )
-ASKED: Final = "Type the fleet's ID, {fleet}, to retire the control VM {controller} (anything else stops here)"
+ASKED: Final = "Type the fleet's ID, {fleet}, to retire the controller {controller} (anything else stops here)"
 DECLINED: Final = "Nothing was retired: what was typed is not the fleet's ID, {fleet}."
 NO_FOLDER: Final = "this computer holds no client folder for the controller {controller} ({why})"
 PROMPT: Final = "The controller's passphrase: "
@@ -228,24 +227,30 @@ class Here:
 
     async def _opened(self) -> list[Host]:
         import asyncio
+
+        if not self.hosts:
+            for place in self.places:
+                self.hosts.append(self.stack.enter_context(await asyncio.to_thread(self._open, place)))
+        return self.hosts
+
+    def _open(self, place: Any) -> Any:
+        """place's host opened as a run opens it (engine/fleet.py's open_for_run): retire.Refused where it is not."""
         import contextlib
 
         from ..engine import fleet
         from ..fleet import sealed
 
-        if not self.hosts:
-            for place in self.places:
-                try:
-                    host = await asyncio.to_thread(
-                        fleet.open_for_run, self.home, place.reached, (), self.environ, aside=contextlib.nullcontext
-                    )
-                except (fleet.Refused, sealed.Refused, ValueError) as refused:
-                    raise retire.Refused(_sentence(refused)) from None
-                self.hosts.append(self.stack.enter_context(host))
-        return self.hosts
+        try:
+            return fleet.open_for_run(self.home, place.reached, (), self.environ, aside=contextlib.nullcontext)
+        except (fleet.Refused, sealed.Refused, ValueError) as refused:
+            raise retire.Refused(_sentence(refused)) from None
 
     def first(self) -> Host:
-        """The current host opened, for the tailnet's API (release.api_of): the import's vault holds its keys."""
+        """The current host, for the tailnet's API (release.api_of), opened here where no step of this run opened the
+        hosts, as a run begun with the list empty (review 742's H1): the import's vault holds its keys."""
+        if not self.hosts:
+            for place in self.places:
+                self.hosts.append(self.stack.enter_context(self._open(place)))
         if not self.hosts:
             raise retire.Refused("error: the fleet's hosts are opened after the hand-back's import alone")
         return self.hosts[0]
@@ -334,7 +339,7 @@ class Here:
         if pending and not hosts:
             for name in pending:
                 await asyncio.to_thread(done, name)
-                told.append(retire.GONE.format(name=name))
+                told.append(retire_machines.GONE.format(name=name))
         elif pending:
             told.extend(await self._unkeyed(hosts[0], pending, keys, done))
         return tuple(told)
@@ -454,7 +459,7 @@ class Alone:
     async def removed(self) -> str:
         import asyncio
 
-        from . import bootstrap, names, retire_hosts
+        from . import bootstrap, retire_hosts
         from .client import state
 
         folder = state.folder(self.home)
@@ -465,12 +470,9 @@ class Alone:
             raise retire.Refused(str(refusal)) from None
         if kept is None:
             return UNRECORDED_ALONE.format(record=record)
-        if kept["host"]:
-            vm = retire_hosts.HOSTLESS_VM.format(name=kept["name"], vmid=kept["vmid"], host=kept["host"])
-        else:
-            address = str(kept["address"]).partition("/")[0]
-            filled = {"accounts": ", ".join(names.ACCOUNTS), "store": names.KEYS_STATE}
-            vm = ON_MACHINE.format(name=kept["name"], address=address, **filled)
+        if not kept["host"]:
+            return await asyncio.to_thread(retire_hosts.on_machine, self.home, kept, record, self.api)
+        vm = retire_hosts.HOSTLESS_VM.format(name=kept["name"], vmid=kept["vmid"], host=kept["host"])
         return f"{vm} {await asyncio.to_thread(retire_hosts._device, kept, record, self.api)}"
 
 
@@ -575,6 +577,8 @@ def control(run: Any, home: Home, values: Mapping[str, object], environ: Mapping
 async def _retired(
     ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]
 ) -> int:
+    import asyncio
+
     from ..runs import ask
 
     try:
@@ -590,7 +594,9 @@ async def _retired(
             adopted = await made.over.adopted()
             plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
             made.over.plan = plan
-        say(_planned(plan, made.alone))
+        on = not made.alone and await asyncio.to_thread(_on_machine, home)
+        hosted_on = f" {ON_PLAN.format(controller=plan.controller)}" if on else ""
+        say(_planned(plan, made.alone) + hosted_on)
         if adopted:
             say("\n".join((MACHINES, *(each.said for each in adopted))))
         typed = await ask.ask(ctx, ASKED.format(fleet=plan.fleet, controller=plan.controller), "")
@@ -598,13 +604,32 @@ async def _retired(
             said = DECLINED.format(fleet=plan.fleet)
             ctx.decline(said)
             return EXITS["refused"]
-        ended = await retire.retired(home, plan, made.held, made.admin, made.over, say=say, removes=not made.alone)
+
+        async def word(question: str) -> str:
+            return str(await ask.ask(ctx, question, ""))
+
+        parties = (made.held, made.admin, made.over)
+        ended = await retire.retired(home, plan, *parties, say=say, removes=not (on or made.alone), word=word)
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status
     finally:
         made.close()
     return ended.status
+
+
+def _on_machine(home: Home) -> bool:
+    """Whether bootstrap.json keeps the controller on a machine, with no host (control --on's), in a fleet with a host:
+    the retire deletes nothing of it, so its tell is owed (retired's removes; review 740's H1). False where it is not
+    read, which step 10 refuses as L25e did (review 742's L3)."""
+    from . import bootstrap
+    from .client import state
+
+    try:
+        kept = bootstrap.recorded(state.folder(home))
+    except bootstrap.Refused:
+        return False
+    return kept is not None and not kept["host"]
 
 
 def _planned(plan: retire.Plan, alone: bool = False) -> str:

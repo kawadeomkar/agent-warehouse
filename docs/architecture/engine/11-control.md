@@ -1469,11 +1469,22 @@ pool lists twice (`TWICE_ONE`). A fleet of machines alone (card L95: no host's f
 `alone` gives none) retires the same way with no host: `retire_run.py`'s `Alone` stands for the administrators, no
 pool's mark or host's token to change (each said: `UNMARKED_ALONE`, `TOKENS_ALONE`), `Here` lists no pool, the vault is
 opened by the listed machines' settings (`engine/fleet.py`'s `alone_key`) and the tailnet's API by the fleet opened
-with no Proxmox host (`open_machines`), and the plan says it in its own words (`PLAN_ALONE`). Step 10 deletes nothing of
-the machine `control --on` put the controller on: it names it with what is left there for the person to remove
-(`ON_MACHINE`: the controller's accounts, units, folders, sshd settings and the key holder's store), and deletes its
-tailnet device by its node's ID as a control VM's. Since nothing removes that controller, a tell that fails is owed
-(`retired`'s `removes`): the run ends 2 before step 9, its client folder kept, and a run again tells it first.
+with no Proxmox host (`open_machines`), and the plan says it in its own words (`PLAN_ALONE`). Wherever
+`bootstrap.json` keeps the controller with no host (`control --on`'s, in any fleet: `retire_run.py`'s `_on_machine`,
+review 740's H1), step 10 deletes nothing of that machine: both administrators name it with what is left there for the
+person to remove (`retire_hosts.py`'s `on_machine`, `ON_MACHINE`: everything `on.py`'s plan names it changes, and the
+account `aw-bootstrap` the hand-over expired), and delete its tailnet device by its node's ID as a controller's; a
+hosted fleet's plan says so too (`ON_PLAN`). A `bootstrap.json` not read is taken as no such record there, so it
+stops a hosted retire at step 10 alone, as before (review 742's L3). Since nothing removes that controller, nor any
+controller of a fleet of machines alone, whatever its client folder keeps (a computer that joined it keeps no
+`bootstrap.json`; review 742's M1), a tell that fails is owed there (`retired`'s `removes`, false): the run says so
+(`UNTOLD_OWED`), and while a machine is left it ends there. Once none is, the retire asks for the controller's ID typed
+as the person's word that it is gone or stopped for good (`UNTOLD_ASKED`, as the take-over's X76; review 740's M1),
+since a tell can never succeed where its machine is gone or this computer's device is revoked. Typed, the word is kept
+in `retire.json` (`WORD`), no run tells it again, and `ON_MACHINE` says it was not told; anything else ends the run 2
+(`UNTOLD_KEPT`), its client folder kept, and a run again tells it or asks again. A hosted fleet with no `bootstrap.json`
+still takes a failed tell as `UNTOLD_REMOVED` and step 10's `UNRECORDED_VM` (L25c's). Step 10's tailnet API opens the
+fleet's hosts where no step of the run did, as a run begun with the list empty (`Here.first`; review 742's H1).
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
 `BY_FLAG` routes to beside `--import` alone (rule `init.5` refuses it without; an empty `--import` beside it is
@@ -1528,9 +1539,12 @@ and said) with the read job's lines of this fleet naming the retired controllers
 one's (L84's `keylines.read_lines`: reviews 718's M1, 729's L8), and where the product's `aw-auto` is there, read from
 passwd as release reads it (`release.account_made`) and never from `machines.yml`'s `automation` now (review 729's
 H1), `aw-auto`'s keys made the person's (`account.exact`, the files outside its home said as deploy says them) and its
-sessions of the retired key ended (`account.end`); those on the owner's account last until they close. Then the marker,
+sessions of the retired key ended (`account.end`), those on the owner's account then lasting until they close; where
+it is not there, the retired key's sessions on the owner's account are ended through its sudo (`account.sessions`, the
+helper's `sessions-end`: card L96), a refusal said and the machine kept on the list. Then the marker,
 the owner's lines and `aw-auto`'s keys read back (X76: a step in flight that lands after the rewrite keeps it on the
-list, `LANDED`, and one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`), and it
+list, `LANDED`, one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`, and an `aw-auto`
+made there since the first read of passwd, `AUTO_MADE`, review 737's L1, which the retire again takes), and it
 leaves the list. A machine whose marker another party wrote is left whole, both values said with where a line of the
 retired key still stands on it, and stays on the list; a run left with such machines alone ends with J6's refusal,
 exit 3, until it is taken out of `machines.yml`, when the retire again takes it off the list as a machine gone from
@@ -1735,7 +1749,7 @@ file files none under its identity, and only then kept in the vault; a key filed
 filing refuses it before the vault keeps it, said with the secrets written (`UNFILED`, review 694's L1). A known-hosts
 file that cannot be read at the compare is `UNREAD`, nothing written. Run again (the hand-back made again after the
 hold), it writes the same. Standalone, last: the client folder goes whole (the controller's address, this computer's
-keys to it and to its saves, `bootstrap.json`, `retire.json`), so a control VM's export collected here opens only with
+keys to it and to its saves, `bootstrap.json`, `retire.json`), so a controller's export collected here opens only with
 the recovery key; an agents' server registered with an agent device is named, since every run now leaves the device
 aside, with `aw mcp`, which registers it again, its options the person's (`tests/unit/test_control_retire_admin.py`).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,

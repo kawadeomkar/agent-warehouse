@@ -61,7 +61,7 @@ UNFILED: Final = (
 )
 STANDALONE: Final = (
     "This computer is the fleet's alone again: the retired controller's client folder {folder} is gone, its key to the"
-    " controller's saves with it, so a control VM's export collected here opens only with the recovery key now."
+    " controller's saves with it, so a controller's export collected here opens only with the recovery key now."
 )
 AGENTS_LEFT: Final = (
     " The agents' server registered here gives its runs the retired controller's agent device {devices}, which every"
