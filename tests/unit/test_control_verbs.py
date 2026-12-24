@@ -773,7 +773,12 @@ def test_with_no_reach_deploy_destroy_and_the_images_open_hosts_from_what_the_se
     assert isinstance(deploying, verbs.Deploy)
     assert isinstance(getattr(deploying.opened, "__self__", None), opening.Fleet)
     assert deploying.opted is github.opted_now
-    for kind, made in ((names.BUILD_IMAGES, images.Build), (names.COLLECT_IMAGES, images.Collect)):
+    kinds = (
+        (names.BUILD_IMAGES, images.Build),
+        (names.COLLECT_IMAGES, images.Collect),
+        (names.READ_POOLS, images.Pools),
+    )
+    for kind, made in kinds:
         worked = job_main.WORK[kind]
         assert isinstance(worked, made) and isinstance(getattr(worked.hosts, "__self__", None), opening.Fleet)
 

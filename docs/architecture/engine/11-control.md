@@ -2652,7 +2652,14 @@ With a controller the golden image rides on no deploy: `lib/claude_vm/control/jo
 the scheduler's `keep` and `drop`: `names.BUILD_IMAGES` each day for each host, the row named by a digest of the host's name, which is longer than a row's may be, and `names.COLLECT_IMAGES` each
 hour for every host, each a job of its own, granted the change token and nothing else, a build its own host's alone and
 a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
-no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
+no row, so a fleet that could not be read is never taken for every host gone. Those rows and the status read's wait for the pool's
+mark to name this controller (L43's fourth round, cards L19c and L66): a hand-over's import names it in the
+controller's record before the computer's last step names it in the mark, so until then the service (`main.rows`,
+`_marked`) keeps the row `images.POOL_ROW` alone, of kind `names.READ_POOLS` every `POOL_PERIOD` (120 s), granted as a
+collection is; its job (`images.Pools`) reads each host's mark (`engine/fleet.py`'s `unnamed`), says one naming no
+control VM yet, the record naming this one, as a wait (`images.UNNAMED`) and succeeds, and fails where a mark refuses
+this controller otherwise. Its close where it succeeded with no wait said puts the rows at once, due now, and drops its
+own; the status read's row kept is that read made already, so a start after reads no pool for it. A build alone may sign through the relay
 (`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key's public line beside the person's keys
 (`images.Opened.keys`, from `key.public`, below); its route
 (`routes.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key

@@ -1337,6 +1337,26 @@ def marked(host: Host, controller: str | None = None) -> None:
     _marked(host, comment, controller)
 
 
+def unnamed(host: Host) -> bool:
+    """Whether host's pool's mark is this fleet's naming no control VM where the record, as the service handed it,
+    names this one: the wait a hand-over's last step ends by naming it (card L43's fourth round, §16.11). False where
+    marked lets the run; else Refused as marked."""
+    try:
+        comment = _pool(host).comment
+    except (ProxmoxError, TransportError) as error:
+        raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
+    handed = host.home.handed
+    try:
+        found = mark.parse(comment)
+    except mark.Refused:
+        found = None
+    if found is not None and handed is not None and (found.fleet, found.controller) == (host.fleet.fleet, mark.NONE):
+        if host.fleet.controller == handed.controller:
+            return True
+    _marked(host, comment)
+    return False
+
+
 def _marked(host: Host, comment: str, controller: str | None = None) -> None:
     handed = host.home.handed
     own = controller if controller is not None else None if handed is None else handed.controller

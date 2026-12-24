@@ -21,6 +21,7 @@ from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     import asyncio
+    import sqlite3
     from pathlib import Path
 
     import uvicorn
@@ -379,6 +380,7 @@ def granting() -> Mapping[str, Granting]:
         names.COMPLETE_GITHUB_APP: github_manifest.grant,
         names.BUILD_IMAGES: images.grant,
         names.COLLECT_IMAGES: images.grant,
+        names.READ_POOLS: images.grant,
         names.EXPORT_BACKUP: backup.grant,
         names.RETIRE_HANDED: backup.grant,
         names.DEPLOY: verbs.grant,
@@ -535,7 +537,7 @@ def parts(
         import asyncio
 
         told.ended(job_id, state)
-        for each in (_untook(made, read, job_id), _reread(made, scheduler, job_id)):
+        for each in (_untook(made, read, job_id), _reread(made, scheduler, job_id), _named(whole, job_id, state)):
             task = asyncio.create_task(each)
             watching.add(task)
             task.add_done_callback(watching.discard)
@@ -592,7 +594,7 @@ def parts(
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
         *(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
-            for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
+            for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES, names.READ_POOLS)
         ),
         held.then(
             verbs.operation(
@@ -685,7 +687,8 @@ def parts(
         push_key=push.public(key) if key is not None and told.on else None,
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, told, watching)
-    return Parts(opened, trail, keys, made, scheduler, record, *parted)
+    whole = Parts(opened, trail, keys, made, scheduler, record, *parted)
+    return whole
 
 
 async def handed(read: Fleet, opened: Store) -> Mapping[str, object] | None:
@@ -865,6 +868,38 @@ async def _reread(made: Jobs, scheduler: Scheduler, job: str) -> None:
         _fault("schedule")(job, error)
 
 
+async def _named(made: Parts, job: str, state: str) -> None:
+    """Card L43's fourth round: the rows put again (rows) once a pool read's job has succeeded, so the rows a pool's
+    mark held are due once it names this controller; another kind's or end passed over, a fault said."""
+    from claude_vm.control.service import schedule
+
+    try:
+        if state == schedule.SUCCEEDED and await made.jobs.kind(job) == names.READ_POOLS:
+            await rows(made)
+    except Exception as error:
+        _fault("rows")(job, error)
+
+
+async def _marked(made: Parts) -> bool:
+    """Whether every host's pool's mark is known to name this controller (card L43's fourth round): the status read's
+    row is kept, put only once it was, or the newest pool read succeeded with no mark said to name none."""
+    from claude_vm.control.job import images, status_read
+    from claude_vm.control.service import schedule
+
+    if status_read.ROW in await made.store.read(schedule.named):
+        return True
+    newest = await made.store.read(_newest_pool_read)
+    if newest is None or newest[1] != schedule.SUCCEEDED:
+        return False
+    return not await _unread(made.jobs, newest[0], images.UNNAMED)
+
+
+def _newest_pool_read(connection: sqlite3.Connection) -> tuple[str, str] | None:
+    """The pool read's job that ended last started, its ID and state (a job's ID is random, never in order)."""
+    query = "SELECT id, state FROM jobs WHERE kind = ? AND ended_at IS NOT NULL ORDER BY rowid DESC LIMIT 1"
+    return connection.execute(query, (names.READ_POOLS,)).fetchone()
+
+
 def _approved_of(asked: Mapping[str, object]) -> set[object]:
     """The identities of the machines a job's inputs say its approval named (verbs.APPROVED)."""
     from claude_vm.control.job import verbs
@@ -980,8 +1015,9 @@ async def _renewing(made: Parts) -> bool:
 async def rows(made: Parts) -> list[str]:
     """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
     read, the renewal's where it can succeed (renews, else it is dropped), and the status read's and each host's
-    images' where there is a host, none where there is not; with the machines the App mints for read, a mint's for each
-    and none for a machine gone. The names put."""
+    images' where there is a host and its pool's mark names this controller, else the pool read's alone until it does
+    (_marked), none where there is no host; a mint's for each machine the App mints for, none for one gone. The
+    names put."""
     from claude_vm.control.job import github, github_app, images, status_read
 
     scheduler, now = made.scheduler, made.scheduler.clock()
@@ -992,10 +1028,14 @@ async def rows(made: Parts) -> list[str]:
             put.append(github.ROW)
     elif hosts is not None:
         await scheduler.remove(github.ROW)
-    if hosts:
+    if hosts and await _marked(made):
         if await status_read.put(scheduler, now):
             put.append(status_read.ROW)
         put += await images.put(scheduler, now, hosts)
+        await scheduler.remove(images.POOL_ROW)
+    elif hosts:
+        if await scheduler.keep(images.POOL_ROW, names.READ_POOLS, {}, due_at=now, period=images.POOL_PERIOD):
+            put.append(images.POOL_ROW)
     elif hosts is not None:
         await scheduler.drop(STATUS_ROWS, [])
         await scheduler.drop(IMAGES_ROWS, [])

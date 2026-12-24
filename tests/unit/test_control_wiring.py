@@ -519,6 +519,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.COMPLETE_GITHUB_APP: {},
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
+        names.READ_POOLS: {},
         names.EXPORT_BACKUP: {},
         names.RETIRE_HANDED: {jobs.ASKER: "laptop"},
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
@@ -547,6 +548,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.COMPLETE_GITHUB_APP: (names.COMPLETE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
+        names.READ_POOLS: (names.READ_POOLS, images.CONTROLLER),
         names.EXPORT_BACKUP: (names.EXPORT_BACKUP, backup.TARGET),
         names.RETIRE_HANDED: (names.RETIRE_HANDED, "laptop"),
         names.DEPLOY: (names.DEPLOY, "lab"),
@@ -946,6 +948,76 @@ async def test_each_start_makes_the_status_read_due_at_once_its_operation_and_pe
     assert (kept, due) == ((later, status_read.PERIOD), (5000, status_read.PERIOD))
 
 
+@pytest.mark.anyio
+async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_finds_the_mark_naming_this_controller(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L43's fourth round (L19c, L66): a hand-over's import names the controller before the computer names the pool's
+    mark, so the status read's and the images' rows wait, the pool read's alone kept, while a pool read finds a mark
+    naming no control VM yet or fails, the rows put again at each change alike; once one finds each naming it, its close
+    puts them due now, the pool read's gone.
+    A status read's row kept is a mark read already, so a start after needs no pool read."""
+    held, fleet = Keyholder(), Fleet()
+    outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
+
+    async def pools(ctx: job.Context) -> str:
+        outcome, unnamed = next(outcomes)
+        if unnamed:
+            ctx.emit(images.UNNAMED, "lab", images.WAITS.format(host="lab"))
+        return outcome
+
+    waiting = {images.POOL_ROW}
+    hosts = {status_read.ROW, images.build_row("lab"), images.COLLECT_ROW}
+    units = Units(short, held, {**job.WORK, names.READ_POOLS: pools})
+    async with (
+        _serving(short / "keys.sock", held.connected),
+        _service(tmp_path, short, units, fleet, monkeypatch) as made,
+    ):
+        made.scheduler.clock = lambda: 5000
+        put = await main.rows(made)
+        held_rows = (waiting | hosts) & {name for name, *_ in await _schedules(made)}
+        seen = [(None, sorted(set(put) & (waiting | hosts)), held_rows)]
+        for request in ("p1", "p2", "p3"):
+            reply = await made.api.dispatch(api.Request(names.READ_POOLS, {jobs.REQUEST_ID: request}), CALLER)
+            ended = await _ended(made, str(reply["result"]["id"]))
+            await _watched(made, hosts if request == "p3" else set())
+            again = sorted(set(await main.rows(made)) & (waiting | hosts))
+            seen.append((ended, again, (waiting | hosts) & {name for name, *_ in await _schedules(made)}))
+        due = await made.store.read(functools.partial(_due, status_read.ROW))
+        await _pool_read(made, "0000000000000009", "failed")
+        again = await main.rows(made)
+        kept = (waiting | hosts) & {name for name, *_ in await _schedules(made)}
+    assert seen == [
+        (None, [images.POOL_ROW], waiting),
+        ("succeeded", [], waiting),
+        ("failed", [], waiting),
+        ("succeeded", [], hosts),
+    ]
+    assert due == (5000, status_read.PERIOD) and again == [] and kept == hosts
+
+
+async def _watched(made: main.Parts, rows: set[str]) -> None:
+    """Every task the jobs' close started ended, and rows the schedules hold, or WAITS spent."""
+    for _ in range(int(WAITS / STEP)):
+        names_held = {name for name, *_ in await _schedules(made)}
+        if not made.watching and rows <= names_held:
+            return
+        await asyncio.sleep(STEP)
+
+
+async def _pool_read(made: main.Parts, ident: str, state: str = "succeeded") -> None:
+    """A pool read's job ended in state, no mark said to name none: succeeded, as a hand-over's end leaves it."""
+    await made.store.write(
+        lambda connection: connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+            "VALUES (?, ?, ?, ?, '{}', 1, 1)",
+            (ident, names.READ_POOLS, state, f"r-{ident}"),
+        )
+    )
+    (made.jobs.folder / ident).mkdir()
+    (made.jobs.folder / ident / jobs.EVENTS).write_text("")
+
+
 def _due(name: str, connection: sqlite3.Connection) -> tuple[int, int]:
     return connection.execute("SELECT due_at, period FROM schedules WHERE name = ?", (name,)).fetchone()
 
@@ -992,6 +1064,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         )
         marks = await _marks(made)
         empty = await _schedules(made)
+        await _pool_read(made, "0000000000000002")
         fleet.hosted = ["lab"]
         await _changed(fleet)
         first = await _schedules(made)
@@ -1149,6 +1222,7 @@ async def test_the_start_outlives_a_send_refused_keeps_an_unread_host_s_dismissa
         (tmp_path / "jobs" / ident).mkdir()
         unread = {"seq": 1, "kind": status_read.NOT_LANDED, "machine": None, "text": "lab is unread", "data": {}}
         (tmp_path / "jobs" / ident / jobs.EVENTS).write_text(json.dumps(unread) + "\n")
+        await _pool_read(made, "0000000000000003")
         await main.started(made)
         watches = set(made.watching)
         await asyncio.sleep(0.45)

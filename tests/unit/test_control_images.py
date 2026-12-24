@@ -676,6 +676,35 @@ def test_an_image_job_changes_nothing_on_a_pool_whose_mark_is_not_its_control_vm
     assert 9300 not in lab.vms() and lab.writes() != []
 
 
+def test_a_pool_read_says_a_mark_naming_no_control_vm_yet_succeeds_where_one_names_this_and_fails_for_another(
+    lab: Lab,  # noqa: F811
+) -> None:
+    """L43's fourth round (L19c, L66): the pool read (images.Pools) of a mark of this fleet naming no control VM, the
+    record naming this one, succeeds, the wait said and told (UNNAMED); of one naming this controller, untold; of one
+    naming another control VM, or a pool that cannot be read, fails, said. It writes nothing."""
+    read = names.READ_POOLS
+    ended = []
+    for controller in (mark.NONE, CONTROLLER, OTHER):
+        mark_pool(lab.base, FLEET_ID, controller=controller)
+        ctx = Ctx(read)
+        found = asyncio.run(images.Pools(_opened(lab.host))(ctx))  # type: ignore[arg-type]
+        ended.append((found, ctx.said(images.UNNAMED), ctx.said()))
+    _pve(lab.base, "PUT", "fake/refuse", suffix="pools", methods="GET")
+    ctx = Ctx(read)
+    found = asyncio.run(images.Pools(_opened(lab.host))(ctx))  # type: ignore[arg-type]
+    ended.append((found, [], [text[:30] for text in ctx.said()]))
+    assert ended[:2] == [
+        (images.SUCCEEDED, [images.WAITS.format(host="lab")], []),
+        (images.SUCCEEDED, [], []),
+    ], ended
+    (failed, untold, [said]), last = ended[2], ended[3]
+    assert failed == images.FAILED and untold == [] and said.startswith(images.UNREAD_POOL.format(why="")), said
+    assert OTHER in said and last == (images.FAILED, [], [images.UNREAD_POOL.format(why="")[:30]]), last
+    assert lab.writes() == []
+    with pytest.raises(images.Failed, match="takes no arguments"):
+        asyncio.run(images.Pools(_opened(lab.host))(Ctx(read, {"host": "lab"})))  # type: ignore[arg-type]
+
+
 def test_the_collection_job_deletes_the_goldens_past_their_age_and_the_build_vms_left(
     lab: Lab,  # noqa: F811
     monkeypatch,
