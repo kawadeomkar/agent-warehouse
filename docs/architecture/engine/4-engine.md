@@ -792,8 +792,9 @@ members with one UUID, both; and a template.
   host, and for a deploy that would create no name another host's alias records and none Proxmox takes for no VM (the
   client's `VM_NAME`). A deploy that would create is a changing run: asked without `change`, it is refused. A changing
   run then reads the pool's mark by `mark.py`'s rule before anything else. Named, each is the one member of its name: a
-  name two members carry is refused, one none carries is `Missing`, or for a deploy that would create, a name to
-  create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
+  name two members carry is refused, one none carries but a member's differs from only in case is refused naming that
+  member (`fleet.CASED`, card L37: host names, SSH aliases and tailnet names ignore case, so it would collide there),
+  one none carries otherwise is `Missing`, or for a deploy that would create, a name to create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
   after a host, one whose name another carries and, changing, one it may not change each left out and said, and given
   with the line that says it (`Requested.left`). A deploy that would create refuses a VM of a new name outside the pool
   wherever the token may read `/vms` (`VM.Audit`), with its sentence, a clone in flight there said as one, and says

@@ -330,6 +330,16 @@ def test_a_name_given_that_no_member_carries_is_missing_but_for_a_deploy_that_cr
     assert [target.name for target in found.targets] == ["alpha"] and found.new == ("delta",)
 
 
+def test_a_name_a_member_s_differs_from_only_in_case_is_refused_before_anything_is_made(fake) -> None:
+    """Card L37, found live at L43's sitting: a deploy named L43-m1 from the page, with l43-m1 in the fleet, made a
+    second VM, which host names, SSH aliases and tailnet names take for the same. The deploy refuses it, naming the VM
+    it collides with, at fleet.requested, before anything is made, a computer's and a controller's job alike."""
+    for how in ({"create": True}, {}):
+        sentence = _refused("Alpha", **how)
+        assert sentence.startswith("Alpha is no VM of the pool aw-fleet on pve, but the VM alpha differs"), sentence
+    assert [target.name for target in _requested("alpha", create=True).targets] == ["alpha"]
+
+
 def test_a_name_two_members_carry_is_refused_named_and_left_out_fleet_wide(fake) -> None:
     for vmid in (9013, 9014):
         _vm(fake, vmid, "delta")

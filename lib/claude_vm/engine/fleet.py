@@ -87,7 +87,7 @@ import math
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from .. import checks
 from ..fleet import hosts, machines, mark, overrides, paths, sealed, vaultkey
@@ -852,11 +852,19 @@ def _every(
     return candidates, lines, left
 
 
+CASED: Final = (
+    "{name} is no VM of the pool {pool} on {host}, but the VM {other} differs from it only in case, and host names, SSH"
+    " aliases and tailnet names ignore case, so nothing was made: name it {other} to change that VM, or choose a name"
+    " no VM carries in any case"
+)
+
+
 def _by_name(
     host: Host, everyone: Sequence[Target], names: Sequence[str], create: bool
 ) -> tuple[list[Target], list[str]]:
     """The one VM of the pool each name names, in the order given; and the names no member carries, which a deploy that
-    would create makes (Missing for any other run). Refused for a name two members carry, or a build VM's."""
+    would create makes (Missing for any other run). Refused for a name two members carry, a build VM's, or one no
+    member carries that a member's differs from only in case (CASED, card L37)."""
     targets: list[Target] = []
     new: list[str] = []
     for name in dict.fromkeys(names):
@@ -869,8 +877,11 @@ def _by_name(
             )
         if carry and ownership.image_vm(_read(carry[0])):
             raise NotOwned(refusal(carry[0]))
+        alike = sorted({each.name for each in everyone if each.name and each.name.casefold() == name.casefold()})
         if carry:
             targets.append(carry[0])
+        elif alike:
+            raise Refused(said(CASED, {"name": name, "other": alike[0], "pool": host.pool, "host": host.name}))
         else:
             new.append(name)
     if new and not create:
