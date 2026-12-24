@@ -1,7 +1,7 @@
 """The adopted machines' share of control --retire and of a take-over (card L25e, §16.11): each machine machines.yml
 lists judged by its marker before the yes (`judged`), the person's login proved before the record (`proved`), and after
 it, machine by machine, its marker rewritten to none, the retired controller's lines out of every file sshd reads, its
-sessions ended (the automation account's where it is there, else the owner's: card L96) and all read back (`finished`),
+sessions ended (the owner's, and the automation account's where it is there: card L96) and all read back (`finished`),
 each through the owner's account and its sudo (`Reached`, `reached`)."""
 
 from __future__ import annotations
@@ -33,9 +33,9 @@ WAYS: Final = (LISTED, UNREACHED, LEFT)
 PLANNED: Final = {
     LISTED: (
         "{name}: its marker names the control VM {controller}: after the record, its marker is rewritten to none, the"
-        " control VM's key lines go from every file sshd reads, its sessions of that key end (on the automation account"
-        " {account} where the machine has that account, those on your account then lasting until they close; else on"
-        " your account, through its sudo), and all is read back."
+        " control VM's key lines go from every file sshd reads, the sessions of each key taken out end (on your"
+        " account, through its sudo, and on the automation account {account} where the machine has that account), and"
+        " all is read back."
     ),
     UNREACHED: (
         "{name}: it cannot be reached now from this computer ({why}): it goes on the retire's list unchanged, open to"
@@ -111,6 +111,16 @@ UNENDED: Final = (
     "{name}: the retired control VM's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
     " {retire} run again goes on from it."
 )
+UNCLOSED: Final = (
+    "{name}: the retired control VM's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
+    " every run of {retire} stops there until those logins are closed: close them first, then {retire} run again"
+    " finishes it."
+)
+UNOWNED: Final = (
+    "{name}: the retired control VM's sessions on {account} were not ended ({why}); it stays on the retire's list, and"
+    " no run of {retire} finishes it while its logins carry no loginuid (pam_loginuid in sshd's PAM stack)."
+)
+REPEATED: Final = {"unlogged": UNCLOSED, "unowned": UNOWNED}
 LANDED: Final = (
     "{name}: its marker says {seen} again once the retired control VM's sessions ended, a step of its in flight landing"
     " after the rewrite: it stays on the retire's list, and {retire} run again finishes it."
@@ -135,7 +145,7 @@ FINISHED: Final = (
 )
 OWNER: Final = "the owner's account"
 BOTH: Final = f"the owner's account and the automation account {account.ACCOUNT}"
-ENDED: Final = "{count} session(s) of its key on {account} ended."
+ENDED: Final = "{count} session(s) of its keys on {account} ended."
 UNOPENED: Final = "error: the machines machines.yml lists are not read ({why}): nothing was changed on any of them"
 
 
@@ -171,7 +181,7 @@ class Machine(Protocol):
 
     async def end(self, fingerprints: Sequence[str]) -> account.Outcome: ...
 
-    async def close(self, fingerprint: str) -> account.Outcome: ...
+    async def close(self, fingerprints: Sequence[str]) -> account.Outcome: ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -301,9 +311,9 @@ async def _taken(
     each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
 ) -> tuple[list[str], bool] | str:
     """The retired controller's lines taken out of each's files, then, where the product's automation account is
-    there (made, whatever machines.yml says now: review 729's H1), its keys made the person's and its sessions of the
-    key ended, else the owner's account's sessions of the key ended (card L96): what is said of it and whether that
-    account is there, or the sentence it stopped with."""
+    there (made, whatever machines.yml says now: review 729's H1), its keys made the person's and its sessions of each
+    key taken out ended, and the owner's account's too (card L96): what is said of it and whether that account is
+    there, or the sentence it stopped with."""
     from . import machines
 
     login = await _login(each)
@@ -312,6 +322,7 @@ async def _taken(
     made = await each.made()
     taking, read, mixed = _ours(login, fleet, controller, key, readers)
     told: list[str] = []
+    prints = (key.fingerprint, *sorted((taking | set(read.fingerprints)) - {key.fingerprint}))
     if taking or read.fingerprints:
         recorded = tuple(sorted(taking - {key.fingerprint}))
         given = keylines.Given(recorded) if recorded else None
@@ -332,18 +343,22 @@ async def _taken(
         if isinstance(keyed, str):
             return keyed
         told.extend(_outside(each.name, keyed.left))
-        ended = await each.end((key.fingerprint,))
+        ended = await each.end(prints)
         if not isinstance(ended, account.Ended):
-            assert isinstance(ended, (account.Refused, account.SudoRefused, account.NotReached))
-            return _filled(UNENDED, name=each.name, account=account.ACCOUNT, why=account.sentence(ended).rstrip("."))
+            return _unended(each.name, account.ACCOUNT, ended)
         told.append(ENDED.format(count=ended.ended, account=account.ACCOUNT))
-        return told, made
-    closed = await each.close(key.fingerprint)
+    closed = await each.close(prints)
     if not isinstance(closed, account.Ended):
-        assert isinstance(closed, (account.Refused, account.SudoRefused, account.NotReached))
-        return _filled(UNENDED, name=each.name, account=OWNER, why=account.sentence(closed).rstrip("."))
+        return _unended(each.name, OWNER, closed)
     told = [line for line in told if line != keylines.STILL_OPEN]
     return [*told, ENDED.format(count=closed.ended, account=OWNER)], made
+
+
+def _unended(name: str, held: str, found: account.Outcome) -> str:
+    """What is said where held's sessions were not ended: UNCLOSED or UNOWNED for a refusal every run repeats."""
+    assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
+    sentence = REPEATED.get(found.reason, UNENDED) if isinstance(found, account.Refused) else UNENDED
+    return _filled(sentence, name=name, account=held, why=account.sentence(found).rstrip("."))
 
 
 async def _exact(each: Machine) -> account.Keyed | str:
@@ -366,8 +381,8 @@ async def _one(
     each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
 ) -> tuple[str, bool, bool]:
     """One machine of step 8 in order: its marker compared and rewritten to none where it names the retired
-    controller, the lines out and the key's sessions ended, the automation account's where it is there, else the
-    owner's (_taken), then all read back: what is said, whether it leaves the list, and whether it stays for a marker
+    controller, the lines out and their keys' sessions ended, the owner's and the automation account's where it is
+    there (_taken), then all read back: what is said, whether it leaves the list, and whether it stays for a marker
     another party wrote."""
     import datetime
 
@@ -557,9 +572,9 @@ class Reached:
         on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
         return await account.end(self.job, self.target, ending=fingerprints, **on)
 
-    async def close(self, fingerprint: str) -> account.Outcome:
+    async def close(self, fingerprints: Sequence[str]) -> account.Outcome:
         on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
-        return await account.sessions(self.job, self.target, fingerprint, **on)
+        return await account.sessions(self.job, self.target, fingerprints, **on)
 
 
 @asynccontextmanager
