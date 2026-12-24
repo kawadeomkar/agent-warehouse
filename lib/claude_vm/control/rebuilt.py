@@ -203,12 +203,13 @@ def _source(path: Path, most: int) -> bytes:
 
 def controller_of(where: Home, record: FleetRecord) -> state.Controller:
     """The controller record names, as this computer's client folder reaches it; Refused where record names none, hands
-    the fleet over still, or the folder does not reach it."""
+    the fleet over still to a controller it does not name (a list to the one it names, machines to prove, passes: card
+    L99a), or the folder does not reach it."""
     from claude_vm.control.client import state
     from claude_vm.fleet import record as records
     from claude_vm.fleet.record import NONE
 
-    if record.handing_over is not None:
+    if record.handing_over is not None and record.handing_over.controller != record.controller:
         raise Refused(HANDING.format(file=records.path(where), controller=record.handing_over.controller))
     if record.controller == NONE:
         raise Refused(UNCONTROLLED.format(file=records.path(where)))

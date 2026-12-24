@@ -322,13 +322,13 @@ def _closing(home: Home, found: records.FleetRecord) -> records.Controller | Non
 def planned(home: Home, listed: Callable[[], Sequence[str]], *, environ: Mapping[str, str] | None = None) -> Plan:
     """The retire's plan from home's record: FRESH where it names a control VM (its VMs those listed gives), LISTED
     where its retire is under way, CLOSING where a retired controller's client folder is left. Refused (exit 1) where
-    there is no record, a hand-over or an earlier retire's list is under way, no key is kept for it, a fresh one's
-    fleet settings set no vm_ssh_public_keys (KEYLESS), or there is none."""
+    there is no record, a hand-over to a controller it does not name (card L99a) or an earlier retire's list is under
+    way, no key is kept for it, a fresh one's fleet settings set no vm_ssh_public_keys (KEYLESS), or there is none."""
     found = records.read(home)
     file = _file(home)
     if found is None:
         raise Refused(UNRECORDED.format(file=file), EXITS["refused"])
-    if found.handing_over is not None:
+    if found.handing_over is not None and found.handing_over.controller != found.controller:
         raise Refused(HANDING.format(file=file, controller=found.handing_over.controller), EXITS["refused"])
     keyed = {each.controller: each.key for each in found.controllers}
     if found.controller != records.NONE:
@@ -370,9 +370,9 @@ def _listed_keys(home: Home, fleet_key: str, environ: Mapping[str, str] | None) 
 
 
 def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
-    """Step 7's record: controller none, the controller kept as retired with its key line (J13a) and the VMs and
-    machines on the retire's list (J16), the machines kept in retire.json too (ADOPTED), written once; as it is where
-    that retire is under way. Refused where it names another."""
+    """Step 7's record: controller none, the controller kept as retired with its key line (J13a), the VMs and
+    machines on the retire's list (J16), the machines kept in retire.json too (ADOPTED), and no hand-over list left to
+    it (card L99a), written once; as it is where that retire is under way. Refused where it names another."""
     found = records.read(home)
     file = _file(home)
     if found is None:
@@ -391,6 +391,7 @@ def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
         _keep(home, plan.controller, **{ADOPTED: list(plan.machines)})
     listing = records.Retiring(plan.controller, names) if names else None
     changed = dataclasses.replace(found, controller=records.NONE, controllers=named, retiring=listing)
+    changed = dataclasses.replace(changed, handing_over=None)
     records.write(home, changed)
     return changed
 

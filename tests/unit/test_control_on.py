@@ -106,8 +106,10 @@ def test_every_plan_says_the_second_copy_and_the_person_and_what_is_weaker_on_ad
     assert "control VM on Proxmox" in on.SECOND and "at a terminal" in on.PERSON and "never learnt" in on.UNREACHED
     assert "beside one that runs" in on.SECOND and "control --rebuild" in on.SECOND and "take-over" not in on.SECOND
     assert "passkey it cannot give" in on.PERSON and "control" not in on.UNREACHED.replace("controller", "")
-    assert on.said_plainly(["pi"], rebuilding=True) == [on.PERSON, on.WEAKER_ONE.format(names="pi"), on.REPROVED]
-    assert "never learnt" not in on.REPROVED and "(control reviewed), control proves each again" in on.REPROVED
+    assert on.said_plainly(["pi"], rebuilding=True) == [on.PERSON, on.WEAKER_ONE.format(names="pi"), on.REPROVED_ONE]
+    assert on.said_plainly(["pi", "box"], rebuilding=True)[-1] == on.REPROVED
+    for reproved in (on.REPROVED, on.REPROVED_ONE):
+        assert "never learnt" not in reproved and "control reviewed, which ends the devices' review, then" in reproved
     at = ("192.0.2.20/24", "192.0.2.1", "192.0.2.1")
     plan = bootstrap.Plan("nuc", "pve", 9000, "agents", "local-lvm", "scsi0", "aw-control", *at, False)
     told = bootstrap.lines(plan, 120, vms=("alpha",), adopted=("pi",))

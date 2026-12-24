@@ -211,6 +211,11 @@ def client(
             return _worse(status, there)
         return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, repair=offer)
     status = asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+    if verb.name == CONTROL and values.get(control.WORD) == control.REVIEWED and status == EXITS["done"]:
+        if handing_adopted(record) and not agents_device(controller):
+            from claude_vm.control import bootstrap
+
+            return bootstrap.adopted_again(run, where, record, environ)
     if verb.name == LOGS and values.get(JOB) is None:
         from claude_vm.control.client import logs
 
@@ -278,7 +283,8 @@ def _worse(here: int, there: int) -> int:
 
 def handing_adopted(record: FleetRecord) -> bool:
     """Whether record names its controller and still hands machines over to it: adopted machines a first run left
-    (card L20f), which control run again hands over at this computer (review 663's H1)."""
+    (card L20f) or a rebuild listed to prove again, which control run again hands over at this computer (review 663's
+    H1), and control reviewed once it ends a rebuild's review (card L99a)."""
     over = record.handing_over
     return over is not None and over.controller == record.controller and bool(over.machines)
 

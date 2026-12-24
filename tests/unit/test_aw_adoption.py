@@ -1143,6 +1143,7 @@ HANDING_OVER = {
     "claude_vm.control.client.remote.client": [
         "adopting.run(where, record, controller, run, values, environ)",
         "bootstrap.adopted_again(run, where, record, environ)",
+        "bootstrap.adopted_again(run, where, record, environ)",
         "bootstrap.control(run, **values)",
         "retire_run.control(run, where, values, environ)",
     ],
@@ -1152,7 +1153,7 @@ HANDING_OVER = {
         "asyncio.to_thread(bootstrap._off, home, controller.id, name)",
     ],
     "claude_vm.control.adopted.handed": [
-        "_machine(home, plan.fleet, controller, reach, read, expect, checking=checking, owed=judged.owed)",
+        "_machine(home, plan.fleet, controller, reach, read, marker.token(read), checking=checking)",
         "asyncio.to_thread(bootstrap._dropped, home, plan.controller)",
         "asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, line, reader)",
         "asyncio.to_thread(init.mark_copied, home, marks.Mark(plan.fleet, plan.controller), whence)",

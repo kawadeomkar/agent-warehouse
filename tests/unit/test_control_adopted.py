@@ -590,9 +590,10 @@ def test_a_checked_machine_s_failed_proof_keeps_its_line_and_the_record_names_th
     assert ended.status == EXITS["failed"] and adopted.KEPT in ended.said[0]
     assert (kept.lines, kept.acts, kept.writes, proved.writes) == ([PERSON, OURS], ["add"], 0, 0)
     found = _record(home)
-    assert (found.controller, found.handing_over) == (CONTROLLER, None)
+    assert (found.controller, found.handing_over) == (CONTROLLER, records.HandingOver(CONTROLLER, ("kept",)))
     assert [(each.controller, each.key) for each in found.controllers] == [(CONTROLLER, f"{KEY.type} {KEY.data}")]
-    assert ended.said[-1].endswith(f"(its controller, {CONTROLLER}, {adopted.WHENCE})"), ended.said
+    assert ended.said[-2].endswith(f"(its controller, {CONTROLLER}, {adopted.WHENCE})"), ended.said
+    assert ended.said[-1] == adopted._still(("kept",)), "card L99a: it stays on the list until proved, as UNPROVED says"
 
 
 def test_a_machine_the_list_holds_while_the_record_names_the_controller_comes_off_only_once_proved_again(
@@ -600,8 +601,8 @@ def test_a_machine_the_list_holds_while_the_record_names_the_controller_comes_of
 ) -> None:
     """Card L99a: after a rebuild the record names the controller and lists each adopted machine, whose marker and key
     line name it already: one proved comes off the list, nothing rewritten; one whose proof fails and one the
-    controller cannot scan stay on it (the first hand-over drops a machine checked, as above), the run naming them
-    with control run again; a run again that reaches them empties the list."""
+    controller cannot scan stay on it, the run naming them with control run again; a run again that reaches them
+    empties the list."""
     names = ("proved", "shut", "unseen")
     proved, shut, unseen = (_box(name, lines=[PERSON, OURS], data=_marked(name, CONTROLLER)) for name in names)
     shut.shut, unseen.seen = "Permission denied (publickey).", False
@@ -625,6 +626,33 @@ def test_a_machine_the_list_holds_while_the_record_names_the_controller_comes_of
     assert ended.status == EXITS["done"], ended.said
     assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
     assert [(box.writes, box.data) for box in boxes.values()] == [(0, _marked(name, CONTROLLER)) for name in names]
+
+
+def test_a_machine_checked_at_a_first_run_leaves_the_list_only_once_proved_and_the_hand_over_then_finishes(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L99a (review 743's L1, L20f's): at a first run, the record naming no controller, a machine whose marker
+    names it already goes on, or stays on, the record's list until its proof, as one handed over does, so one whose
+    proof fails stays there, as UNPROVED says; a run again that proves each finishes the hand-over."""
+    held, loose = (_box(name, lines=[PERSON, OURS], data=_marked(name, CONTROLLER)) for name in ("held", "loose"))
+    fresh = _box("fresh")
+    held.shut = loose.shut = "Permission denied (publickey)."
+    boxes = _boxes(held, loose, fresh)
+    _stand_in(monkeypatch, boxes)
+    first = dataclasses.replace(records.first(FLEET), handing_over=records.HandingOver(CONTROLLER, ("held",)))
+    home, overs = _home(tmp_path, first), _overs(tmp_path, boxes)
+    plan, ended = _run(home, Ctl(boxes), overs)
+    assert _ways(plan) == {"held": adopted.CHECK, "loose": adopted.CHECK, "fresh": adopted.HAND}
+    assert ended.status == EXITS["failed"] and _record(home).handing_over == records.HandingOver(
+        CONTROLLER, ("held", "loose")
+    ), ended.said
+    assert [each.endswith("it stays on the hand-over's list.") for each in ended.said[:2]] == [True, True]
+    assert ended.said[-1] == adopted._still(("held", "loose")) and fresh.writes == 1
+    held.shut = loose.shut = ""
+    plan, ended = _run(home, Ctl(boxes), overs)
+    assert ended.status == EXITS["done"], ended.said
+    assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
+    assert [box.data for box in (held, loose)] == [_marked(name, CONTROLLER) for name in ("held", "loose")]
 
 
 def test_a_marker_changed_after_the_plan_is_left_unwritten_and_the_line_added_taken_out(tmp_path, monkeypatch):

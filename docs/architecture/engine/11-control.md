@@ -843,10 +843,17 @@ device, passkey and recovery key are the export's (a host added since has its to
 no store, computer, passkey, approvers or saves step and no VM is handed over. No export carries an adopted machine's
 host key (card L99), so the last step puts each machine this computer's `machines.yml` lists on the record's hand-over
 list (`bootstrap._owed`, written with the record naming the controller, after the pools' marks), its key line and marker
-standing, and says so (`REPROVING`, the plan before the yes `on.REPROVED`): the rebuilt controller's review admits no
-job, so once `aw control reviewed` ends it, `aw control` at this computer proves each again as a run again of the
-adopted machines' hand-over (below), and one not reached stays on the list for the next (card L99a,
-`tests/unit/test_control_bootstrap.py`). The `restore` step (`handover.py`'s
+standing, and says so (`REPROVING`, the plan before the yes `on.REPROVED`, and NEXT STEPS); it names each machine only
+the export's `machines.yml` lists (`bootstrap._theirs`, from the restore's folder), which this computer cannot reach,
+with what to do (`THEIRS`: its entry copied here before the review ends, as the next send of this computer's file
+otherwise drops it from the controller's copy; proving such a machine from elsewhere is card L98's). The rebuilt
+controller's review admits no job, so `aw control reviewed`, once it has ended the review, goes on to prove each as a
+run again of the adopted machines' hand-over (below, `client/remote.py`), one not reached staying on the list for
+`aw control` run again; a run before the review is refused at its first scan or send, nothing changed, with the
+review's sentence that names `aw control reviewed` (`handing.Reviewing`, `transport.told`). A list to the controller
+the record names shuts no road back: the rebuild run again after a stop, a rebuild of a controller lost again, the
+take-over and the retire each pass it (`rebuilt.controller_of`, `take_over.planned`, `retire.planned`), the retire's and
+the take-over's record dropping it (`retire._recorded`) (card L99a, `tests/unit/test_control_bootstrap.py`). The `restore` step (`handover.py`'s
 `restored`) takes its JSON line, then exactly the document's, the packed store's and the fleet's folder's archive's
 bytes it names (`rebuilt.framed`, the archive within `export.MOST_TOTAL`), the folder read back alone (`export.folder_read`) and checked by `fleet_of` against
 the request's controller before anything is done, and orders review 609's M2: the key holder first, its `keys.json` written where it keeps no store (a marker, `imported`, naming the
@@ -1845,7 +1852,7 @@ that runs, a control VM on Proxmox included, a lost one rebuilt from its export 
 own plan leaves to its own words; "only a person" is a person at a terminal, where an agent can type what is asked but
 give no passkey) and, where `machines.yml` lists machines, what point 10 leaves on them: their root writes their marker;
 the last step hands each over (below), one not reached staying on the list for a run again (a rebuild's plan says
-instead that each is proved again once its review ends, `REPROVED`, card L99a); and a computer that never
+instead that each is proved again once its review ends, `REPROVED`, one as one, card L99a); and a computer that never
 learnt of the controller still changes one until it is handed over, nothing it holds telling it so (the plan names the
 ways its record is brought up, never `control`).
 
@@ -2001,9 +2008,10 @@ against the text the controller took last, the approval's ID and its page's link
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take where the controller
 imported this computer's export (after a rebuild, which imported none, `LISTED_WHOLE` alone). A machine the list holds
-while the record names the controller (`adopted.Judged`'s `owed`: a rebuild's, card L99a) stays on it until it is proved:
-one whose marker names the controller already has its key line found and the controller's scan and proof made, which
-files its host key, and only then comes off; one not reached stays; while the list is not
+already (`adopted.Judged`'s `owed`, set at any run, a first one's or a run again's, as after a rebuild: card L99a)
+stays on it until it is proved, and one whose marker names the controller already goes on it alike, at a first run
+too: its key line is found and the controller's scan and proof made, which files its host key, and only then does it
+come off, so one whose proof fails stays, as `UNPROVED` says; one not reached stays; while the list is not
 empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`, `LEFT_TO_HAND_ONE` for one machine, as `adopted.py`'s `STILL` and `STILL_ONE`), since its reaches open the
 vault. The
 scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
