@@ -456,9 +456,10 @@ def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
     with _held(place):
         _listening(place)
         wait = request.get("wait", False)
-        head = f"{waited} " if (waited := _idle(place, wait)) else ""
+        waited = _idle(place, wait)
+        head = f"{said} " if (said := _waited(waited)) else ""
         if request["request"] == "update":
-            return {"ok": True, "said": head + update(place, request["version"], wait)}
+            return {"ok": True, "said": update(place, request["version"], wait, waited)}
         if request["request"] == "reboot":
             _act(place, "reboot")
             return {"ok": True, "said": f"{head}The controller reboots."}
@@ -1008,8 +1009,8 @@ def _jobs(place: Place) -> list[str]:
 def _methods(place: Place, running: list[str]) -> tuple[dict[str, set[str | None]], bool]:
     """Each unit of running and the methods of the jobs whose folder under place.jobs names it in its unit file, as
     their inputs say them (None: unsaid), none where no folder names it yet ({None} each where the folders are not
-    read); and whether a folder names no unit yet but a status read (the starter writes the unit file once the unit
-    has answered). Every file the service's account's."""
+    read); and whether a folder names no unit yet but a status read whose inputs are younger than NAMING (the starter
+    writes the unit file once the unit has answered). Every file the service's account's."""
     methods: dict[str, set[str | None]] = {unit: set() for unit in running}
     try:
         entries = list(os.scandir(place.jobs))
@@ -1022,10 +1023,18 @@ def _methods(place: Place, running: list[str]) -> tuple[dict[str, set[str | None
             said = _owned(place, folder / JOB_INPUTS).get("method")
             method = said if isinstance(said, str) else None
             if unit is None:
-                starting = starting or method == names.READ_STATUS
+                starting = starting or (method == names.READ_STATUS and _young(folder / JOB_INPUTS))
             else:
                 methods[unit].add(method)
     return methods, starting
+
+
+def _young(path: Path) -> bool:
+    """Whether path was written less than NAMING seconds ago."""
+    try:
+        return time.time() - os.lstat(path).st_mtime < NAMING
+    except OSError:
+        return False
 
 
 def _owned(place: Place, path: Path) -> dict[str, Any]:
@@ -1051,19 +1060,26 @@ def _template(unit: str) -> str:
     return f"{head}@.{rest.rpartition('.')[2]}" if at else unit
 
 
-def _idle(place: Place, wait: bool, deadline: float | None = None, tail: str = ASK_AGAIN) -> str:
-    """Once no job runs, an empty sentence where wait is true, else the one that says how long the updater waited for
-    the service's own status read (_waits); Refused, naming the jobs with tail, where one runs that _waits refuses, or
-    still runs at deadline: WAIT seconds from now where wait is true and none is given, READ_WAIT where it is false."""
-    started, seen, waited = time.monotonic(), dict[str, float](), False
+def _idle(
+    place: Place, wait: bool, deadline: float | None = None, tail: str = ASK_AGAIN, seen: dict[str, float] | None = None
+) -> float | None:
+    """Once no job runs, the seconds waited for the service's own status read (_waits) where wait is false and one ran,
+    else None; Refused, naming the jobs with tail, where one runs that _waits refuses, or still runs at deadline: WAIT
+    seconds from now where wait is true and none is given, READ_WAIT where false; seen the units' first sightings."""
+    started, seen, waited = time.monotonic(), {} if seen is None else seen, False
     deadline = started + (WAIT if wait else READ_WAIT) if deadline is None else deadline
     while running := _jobs(place):
         _waits(place, running, (wait, deadline), seen, tail)
         waited = True
         time.sleep(POLL)
-    if wait or not waited:
-        return ""
-    return f"Waited {time.monotonic() - started:.0f} s for the controller's status read to end."
+    return None if wait or not waited else time.monotonic() - started
+
+
+def _waited(*seconds: float | None) -> str:
+    """The one sentence that says how long the updater waited for the service's own status read, seconds added up; an
+    empty one where it waited for none."""
+    waits = [each for each in seconds if each is not None]
+    return f"Waited {sum(waits):.0f} s for the controller's status read to end." if waits else ""
 
 
 def _waits(
@@ -1086,19 +1102,20 @@ def _waits(
         raise Refused(f"A job runs ({named}, the controller's status read, still after {READ_WAIT:g} s): {tail}")
 
 
-def _drained(place: Place, wait: bool) -> str:
-    """Once a listing made with the job socket stopped finds no job, the socket left stopped, what _idle said; while one
-    runs that _waits allows, the socket started again and the jobs waited for with it open, then stopped and listed
-    again, all within WAIT (READ_WAIT where wait is false). Refused otherwise, the socket started again first."""
+def _drained(place: Place, wait: bool) -> float | None:
+    """Once a listing made with the job socket stopped finds no job, the socket left stopped, the seconds _idle waited,
+    added up; while one runs that _waits allows, the socket started again and the jobs waited for with it open, then
+    stopped and listed again, all within WAIT (READ_WAIT where wait is false). Refused otherwise, the socket started."""
     deadline, stopped, seen = time.monotonic() + (WAIT if wait else READ_WAIT), True, dict[str, float]()
-    said = ""
+    said: float | None = None
     try:
         _act(place, "stop", names.JOB_SOCKET_UNIT)
         while running := _jobs(place):
             _waits(place, running, (wait, deadline), seen)
             stopped = False
             _act(place, "start", names.JOB_SOCKET_UNIT)
-            said = _idle(place, wait, deadline) or said
+            if (waited := _idle(place, wait, deadline, seen=seen)) is not None:
+                said = waited + (said or 0.0)
             stopped = True
             _act(place, "stop", names.JOB_SOCKET_UNIT)
     except Exception as error:
@@ -1133,12 +1150,12 @@ def _act(place: Place, *words: str) -> None:
         raise Refused(f"systemctl {' '.join(words)} ended with exit {status}: {_plain(said) or 'it said nothing'}.")
 
 
-def update(place: Place, version: str, wait: bool = False) -> str:
+def update(place: Place, version: str, wait: bool = False, waited: float | None = None) -> str:
     """version switched to, from the release kept or a fresh clone of its tag, its plan applied and its units restarted
-    onto it, the store put back where it reads an earlier format, and no release a unit runs from pruned; Refused where
-    it is older than the release that runs and not kept, or fails a check, a release it fetched removed where its plan
-    is refused. The job socket is stopped for the last job check (_drained) until the units' reload, and started however
-    it ends. An update cut short is PENDING, and the next one finishes it."""
+    onto it, the store put back where it reads an earlier format, and no release a unit runs from pruned, said after
+    the seconds waited for reads here and before (waited); Refused where older than the release that runs and not kept,
+    or failing a check, a release it fetched removed where its plan is refused. The job socket is stopped for the last
+    job check (_drained) until the units' reload, and started however it ends. A cut-short update is PENDING."""
     running = _record(place.current)
     if running is None:
         raise Refused(f"{place.current} names no release the updater installed: nothing is changed.")
@@ -1168,7 +1185,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
         raise
     _marked(place, before, version)
     try:
-        waited = _drained(place, wait)
+        drained = _drained(place, wait)
     except Exception:
         if pending is None:
             (place.releases / PENDING).unlink(missing_ok=True)
@@ -1192,7 +1209,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
             if each.name not in running:
                 _removed(each)
         said = f"{version} runs; {before} is kept to go back to."
-    said = f"{waited} {said}" if waited else said
+    said = f"{told} {said}" if (told := _waited(waited, drained)) else said
     return said if unopened is None else f"{said} {unopened}"
 
 
@@ -1330,7 +1347,7 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
                 "An update was cut short here, which only the controller's own update finishes once the hand-over"
                 " opens it: nothing is installed."
             )
-        waited = _idle(place, False, tail=UNINSTALLED) if running is not None else ""
+        waited = _waited(_idle(place, False, tail=UNINSTALLED)) if running is not None else ""
         version, here = request["version"], Path(scratch)
         if running is not None and running["version"] != version and not _newer(version, running["version"]):
             version = running["version"]

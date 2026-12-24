@@ -1703,13 +1703,13 @@ def _asked(container: str, mode: str, given: str) -> dict[str, Any]:
 
 def _unwaited(said: object) -> object:
     """said, an updater's answer, without what its wait for the service's own status read adds (card L88a): the
-    member waited and the sentence its words begin with."""
+    member waited and each sentence its words begin with."""
     if not isinstance(said, dict):
         return said
     kept = {key: value for key, value in said.items() if key != "waited"}
     words = kept.get("said")
-    if isinstance(words, str) and words.startswith("Waited ") and WAITED_END in words:
-        kept["said"] = words.partition(WAITED_END)[2]
+    while isinstance(words, str) and words.startswith("Waited ") and WAITED_END in words:
+        words = kept["said"] = words.partition(WAITED_END)[2]
     return kept
 
 

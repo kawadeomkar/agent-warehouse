@@ -2701,8 +2701,8 @@ def _job(host: Host, job: str, unit: str, method: str) -> Path:
 
 
 def _installing(place: updater.Place) -> str:
-    """first's look at the jobs (card L88a): what _idle says, without wait, in an install's words."""
-    return updater._idle(place, False, tail=updater.UNINSTALLED)
+    """first's look at the jobs (card L88a): what _idle waited, without wait, in an install's words."""
+    return updater._waited(updater._idle(place, False, tail=updater.UNINSTALLED))
 
 
 def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refuses_at_once(
@@ -2710,14 +2710,17 @@ def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refu
 ) -> None:
     """Card L88a, in process (_idle without wait, as first, serve and patch call it): a unit whose job's folder says
     names.READ_STATUS is waited for, its end said, and so is one no folder names yet while a read's folder names no
-    unit yet, until it is named (NAMING); any other job, a unit unnamed with no read starting or still unnamed at
-    NAMING, a unit a second folder names for another method, or files not the service's account's refuse at once; a
-    read past READ_WAIT is refused naming it. The copies of the starter's names, the bounds and no seat admitting a
-    person to the read's method held."""
+    unit yet and is younger than NAMING, until it is named; any other job, a unit unnamed with no read starting, or
+    one still unnamed NAMING after its first sighting, a unit a second folder names for another method, or files not
+    the service's account's refuse; a read past READ_WAIT is refused naming it. The copies of the starter's names, the
+    bounds, the service's record bound and no seat of admission.table admitting anyone to the read's method held."""
     assert updater.READ_WAIT == status_read.DEADLINE_MOST + units.STOP and updater.NAMING == units.START
     assert (updater.JOB_UNIT_FILE, updater.JOB_INPUTS) == (starter.UNIT, service_jobs.INPUTS)
-    seats = [*admission.ROLES.values(), *admission.KINDS.values(), admission.PAGE]
-    assert not any(names.READ_STATUS in seat.own for seat in seats)
+    assert updater.KEYS_LINE >= service_jobs.RECORD_MOST
+    made = types.SimpleNamespace(operation=lambda method, verb, _: api.Operation(method, verb, _noop_handler))
+    read = status_read.operation(made, _noop_handler)  # type: ignore[arg-type]
+    seats = admission.table({read.method: read})
+    assert read.method == names.READ_STATUS and not any(names.READ_STATUS in methods for methods in seats.values())
     monkeypatch.setattr(updater, "POLL", 0.0)
     monkeypatch.setattr(updater, "READ_WAIT", 1.0)
     monkeypatch.setattr(updater, "NAMING", 1.0)
@@ -2753,7 +2756,23 @@ def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refu
     host.listed[:] = [[(JOB, "activating")]]
     with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({JOB}): {refused}")):
         _installing(host.place)
+    monkeypatch.setattr(updater, "NAMING", 0.2)
+    monkeypatch.setattr(updater, "POLL", 0.02)
+    monkeypatch.setattr(updater, "READ_WAIT", 5.0)
+    host.calls.clear()
+    with pytest.raises(updater.Refused) as unnamed:
+        _installing(host.place)
+    assert str(unnamed.value) == f"A job runs ({JOB}): {refused}" and host.calls.count(updater.LISTING) > 1
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    monkeypatch.setattr(updater, "READ_WAIT", 1.0)
     monkeypatch.setattr(updater, "NAMING", 1.0)
+    os.utime(host.place.jobs / "r2" / service_jobs.INPUTS, (0, 0))
+    host.listed[:] = [[(JOB, "activating")], []]
+    host.calls.clear()
+    with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({JOB}): {refused}")):
+        _installing(host.place)
+    assert host.calls.count(updater.LISTING) == 1
+    os.utime(host.place.jobs / "r2" / service_jobs.INPUTS)
     listings = [0]
 
     def answered(*words: str) -> tuple[int, str]:
@@ -2771,6 +2790,35 @@ def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refu
         _installing(host.place)
     assert str(outlasted.value) == f"A job runs ({READ}, the controller's status read, still after 0.05 s): {refused}"
     assert host.calls.count(updater.LISTING) > 1
+
+
+def _noop_handler(*_: object) -> None:
+    """A handler that is never called."""
+
+
+def test_an_update_without_wait_says_in_one_sentence_first_that_it_waited_for_the_service_s_status_read(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L88a: an update asked without wait while the service's own status read runs at its first look, then at
+    both its looks, answers with one waited sentence first, then the update's own words; the controller scenario's
+    driver takes off every waited sentence an answer begins with."""
+    host = forge.host
+    for tag in ("v1.0.0", "v1.1.0", "v1.2.0"):
+        forge.release(tag, 1)
+    forge.install("v1.0.0")
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    _job(host, "r1", READ, names.READ_STATUS)
+    waited = "Waited 0 s for the controller's status read to end."
+    host.listed[:] = [[(READ, "active")], [], []]
+    first = host.ask(request="update", version="v1.1.0")
+    host.listed[:] = [[(READ, "active")], [], [(READ, "active")], [(READ, "active")], [], []]
+    both = host.ask(request="update", version="v1.2.0")
+    assert first == {"ok": True, "said": f"{waited} v1.1.0 runs; v1.0.0 is kept to go back to."}
+    assert both == {"ok": True, "said": f"{waited} v1.2.0 runs; v1.1.0 is kept to go back to."}
+    twice = {"ok": True, "said": f"{waited} {waited} v1.2.0 runs.", "waited": waited}
+    unwaited = _driver()._unwaited
+    assert unwaited(first)["said"] == "v1.1.0 runs; v1.0.0 is kept to go back to."
+    assert unwaited(twice) == {"ok": True, "said": "v1.2.0 runs."}
 
 
 def test_a_request_and_an_update_s_drain_without_wait_wait_for_the_service_s_status_read_alone(
@@ -2792,11 +2840,15 @@ def test_a_request_and_an_update_s_drain_without_wait_wait_for_the_service_s_sta
     assert restarted == {"ok": True, "said": f"{waited} {names.SERVICE_UNIT} is restarted."}
     assert deploying == {"ok": False, "said": f"A job runs ({DEPLOY}): {updater.ASK_AGAIN}"}
     socket = names.JOB_SOCKET_UNIT
-    host.listed[:] = [[(READ, "active")], [(READ, "active")], [], []]
+    host.listed[:] = [[(READ, "active")], [(READ, "active")], [], [(READ, "active")], [(READ, "active")], [], []]
     host.calls.clear()
-    assert updater._drained(host.place, False) == waited
+    monkeypatch.setattr(updater, "POLL", 0.2)
+    drained = updater._drained(host.place, False)
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    assert drained is not None and drained >= 0.4
     acts = [words for words in host.calls if words[-1:] == (socket,)]
-    assert [words[0] for words in acts] == ["stop", "start", "stop"]
+    assert [words[0] for words in acts] == ["stop", "start", "stop", "start", "stop"]
+    assert (updater._waited(None, None), updater._waited(0.4, None, 0.7)) == ("", waited.replace("0 s", "1 s"))
     host.listed[:] = [[(DEPLOY, "active")]]
     host.calls.clear()
     with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({DEPLOY}): {updater.ASK_AGAIN}")):

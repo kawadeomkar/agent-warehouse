@@ -1178,8 +1178,10 @@ the service's own status read (card L88a), which it waits for, `READ_WAIT` at mo
 unit's stop), its answer then saying it waited (`updater._idle`): a running unit is a read where each job folder
 under `names.JOBS_STATE` whose `unit.json` names it holds `inputs.json` naming `names.READ_STATUS`, both the service's
 account's, a method the scheduler alone asks, as no seat of `admission.table` holds it; a unit no `unit.json` names
-yet (the starter writes it once the unit has answered) is looked at again, `NAMING` at most, its unit's start bound. A
-read still running at the bound, or any other job beside it, is refused as before, nothing installed; installs git
+yet (the starter writes it once the unit has answered) is looked at again, `NAMING` at most from its first sighting,
+its unit's start bound, but only while a read's folder names no unit yet and its `inputs.json` is younger than
+`NAMING` (a read whose start failed leaves such a folder for retention). A read still running at the bound, or any
+other job beside it, is refused as before, nothing installed; installs git
 where the machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get
 update`, then
 git alone, noninteractive, dpkg's lock waited for up to `APT_LOCK`, a failure said in apt's words naming git); checks a
@@ -1341,8 +1343,8 @@ controller is not marked handed over, the updater's `bridged` installs the relea
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
 the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
 after which `first` is refused and a release is reached by `control --update` alone (review 560's M1); `first`'s
-wait for the service's own status read is this step's and the `name` step's too, its sentence heading the step's
-words (card L88a). Then the
+wait for the service's own status read is this step's and the `name` step's too: this step's words begin with its
+sentence, and the `name` step's carry it after the name (card L88a). Then the
 bootstrap account's sudo rule is taken out of each file that may hold it (`handover.RULES`): `--on`'s own,
 `names.BOOTSTRAP_RULE`, and cloud-init's `/etc/sudoers.d/90-cloud-init-users`, where a control VM Proxmox made has it
 (review 701's M2, card L83). Only that account's lines go (its rules and cloud-init's heading of them), another
@@ -3424,9 +3426,10 @@ waits, or is refused, while an instance of `names.JOB_UNIT` is in any state but 
 the switch with the job socket (`names.JOB_SOCKET_UNIT`) stopped for that last listing alone: where a job still runs
 then, the socket is started again and the jobs waited for with it open, a start meanwhile admitted, then stopped and
 listed again, all within `WAIT`, which an update that never drains ends at, refused with the socket started and nothing
-marked. A request without `wait` (the service's carry it; the scenario's and `patch`'s second look do not) waits so for
-the service's own status read alone, `READ_WAIT` at most, at both looks, and says so first in its answer, as `first`
-does (card L88a, `updater._waits`); any other job refuses it at once. Found idle, it stays stopped until the plan's
+marked. A request without `wait` (the service's carry it; the scenario's does not) waits so for the service's own
+status read alone, `READ_WAIT` at most, at both looks, and says so first in its answer in one sentence, the seconds
+added up, as `first` does (card L88a, `updater._waits`, `updater._waited`); any other job refuses it at once.
+`patch`'s second look waits the same way without saying so. Found idle, it stays stopped until the plan's
 units are reloaded and restarted, and is started again however the
 update ends, a failure too: a job started between that last listing and the reload would run the older release's code
 and then, after its stop, the newer one's `ExecStopPost` (X21). A job that runs is untouched by the socket's stop; a
