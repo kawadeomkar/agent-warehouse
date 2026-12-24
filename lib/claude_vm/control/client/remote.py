@@ -62,6 +62,10 @@ NOT_YET: Final = "error: {command} is not built yet at a client of the controlle
 UNKNOWN: Final = "error: the controller {controller}, release {release}, does not run {command}: nothing was run"
 REFUSED: Final = "error: the controller refused {command}: {message}"
 HELD: Final = "error: the controller refused {command}: {message} (job {holder} holds it)"
+UNTYPED: Final = (
+    "error: a destroy at a controller needs the names typed: run it at a terminal, or add --confirm=<names>, as {line}"
+    " does: nothing was asked of the controller {controller}"
+)
 TEMPLATE_BUILT: Final = (
     "error: the controller refused {command}: job {holder}, the golden image's build on {host}, holds that host's base"
     " template while it may build it again; it ends by itself, and {command} runs once it has"
@@ -387,6 +391,12 @@ def asked(
     if verb.name not in JOBS and not following and verb.name != CANCEL:
         print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
+    names = plain.get("names")
+    if verb.name == "destroy" and plain.get("confirm") is None and names and not agents_device(controller):
+        typed = _typed(controller, [str(name) for name in cast("list[object]", names)], plain, err)
+        if isinstance(typed, int):
+            return typed
+        plain = {**plain, "confirm": typed}
     made: list[transport.Session] = []
 
     def reopen() -> transport.Session:
@@ -701,6 +711,27 @@ def _unreached(controller: state.Controller, lost: transport.Lost) -> str:
 
 def _again(job: str) -> Line:
     return Line("logs", {JOB: job, "follow": True})
+
+
+def _typed(controller: state.Controller, names: list[str], plain: Mapping[str, object], err: IO[str]) -> str | int:
+    """A person's destroy at a controller, which takes the names as typed (approvals' confirm): asked at the terminal,
+    as a computer's destroy_confirm "names" asks, and held to names; with no terminal, refused before any call, saying
+    --confirm (card L88/L21, found live at L43's sitting)."""
+    from claude_vm.engine import destroy
+    from claude_vm.runs import ask
+
+    if ask.terminal() is None:
+        line = Line("destroy", {"names": names, "confirm": ",".join(names)}, host_flag="")
+        print(printer.said(UNTYPED, {"line": line, "controller": controller.controller}), file=err)
+        return EXITS["refused"]
+    host = plain.get("host")
+    print(destroy.question(names, host if isinstance(host, str) else "", "names"), end=" ", file=err, flush=True)
+    answer = sys.stdin.readline()
+    why = destroy.answered(answer, names, "names")
+    if why is not None:
+        print(destroy.DECLINED + why, file=err)
+        return EXITS["refused"]
+    return answer.strip()
 
 
 def agents_device(controller: state.Controller) -> bool:

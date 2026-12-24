@@ -492,10 +492,49 @@ def test_a_destroy_collects_each_save_its_job_said_once_it_ends_and_a_deploy_col
     notice = {"jsonrpc": "2.0", "method": follow.EVENT, "params": {"id": JOB, "seq": 2, "event": said}}
     for verb in ("destroy", "deploy"):
         session = Fake([_event(1), notice, _ended("succeeded")], answers={verb: {"id": JOB, "state": "running"}})
-        got, _, err, _ = _asked(tmp_path, verb, {"names": ["alpha"]}, session)
+        got, _, err, _ = _asked(tmp_path, verb, {"names": ["alpha"], "confirm": "alpha"}, session)
         assert (got, err) == (EXITS["done"], ""), err
     [(saved, root)] = handed
     assert saved == [said] and root.name == ".sessions"
+
+
+def test_a_destroy_at_a_client_asks_the_names_typed_at_a_terminal_and_with_none_is_refused_naming_confirm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L88/L21, found live at L43's sitting: a destroy at a client asked nothing and sent no confirm, and the
+    controller refused it with no word of --confirm. At a terminal it asks the names, holds them to the names given and
+    sends them as confirm, never asking where --confirm was given; with stdin /dev/null it is refused before any call,
+    naming --confirm, as the controller's own confirm.needed does."""
+    from claude_vm.control.service import approvals
+    from claude_vm.runs import ask
+
+    def destroyed() -> Fake:
+        return Fake([_event(1), _ended("succeeded")], answers={"destroy": {"id": JOB, "state": "running"}})
+
+    with open(os.devnull) as nothing:
+        monkeypatch.setattr(sys, "stdin", nothing)
+        got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha", "beta"]}, destroyed())
+    line = "aw destroy alpha beta --confirm alpha,beta"
+    assert (got, opened) == (EXITS["refused"], []) and err == printer.said(
+        remote.UNTYPED,
+        {"line": Line("destroy", {"names": ["alpha", "beta"], "confirm": "alpha,beta"}, host_flag="")}
+        | {"controller": CONTROLLER},
+    ) + "\n", err
+    assert "--confirm=<names>" in err and line in err
+    monkeypatch.setattr(ask, "terminal", lambda: 0)
+    sent = []
+    for typed in ("beta, alpha\n", "alpha\n"):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(typed))
+        session = destroyed()
+        got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha", "beta"]}, session)
+        sent.append((got, [given.get("confirm") for method, given in session.calls if method == "destroy"]))
+        assert "Type their names to continue:" in err, err
+    assert sent == [(EXITS["done"], ["beta, alpha"]), (EXITS["refused"], [])], sent
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    session = destroyed()
+    assert _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, session)[0] == EXITS["done"]
+    assert [given.get("confirm") for method, given in session.calls if method == "destroy"] == ["alpha"]
+    assert "--confirm=<names>" in approvals.REFUSALS["confirm.needed"].message
 
 
 def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_is_refused_unasked(
@@ -526,7 +565,7 @@ def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_
     tmp_path: Path,
 ) -> None:
     held = transport.Answered("lock.held", "a lock the request takes is held by another run", {"holder": JOB})
-    got, _, err, _ = _asked(tmp_path, "destroy", {"names": ["a"]}, Fake([], answers={"destroy": held}))
+    got, _, err, _ = _asked(tmp_path, "destroy", {"names": ["a"], "confirm": "a"}, Fake([], answers={"destroy": held}))
     assert got == EXITS["refused"]
     assert err == "error: the controller refused aw destroy: a lock the request takes is held by another run" + (
         f" (job {JOB} holds it)\n"
@@ -579,14 +618,14 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
         return True
 
     session = Fake([_event(1), _ended("succeeded")], answers={"destroy": REQUIRED, "approval.read": [PENDING, GIVEN]})
-    got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"]}, session, browse)
+    got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, session, browse)
     assert got == EXITS["done"] and out == "step: step 1\n" and opened == [PAGE]
     assert err.splitlines()[0] == control.OPENED.format(approval=APPROVAL, controller=CONTROLLER, link=PAGE)
     assert [method for method, _ in session.calls] == ["destroy", "approval.read", "approval.read", follow.FOLLOW]
     gone = transport.Lost("gone")
     flaky = [gone] * (follow.TRIES - 1) + [PENDING] + [gone] * (follow.TRIES - 1) + [GIVEN]
     session = Fake([_event(1), _ended("succeeded")], answers={"destroy": REQUIRED, "approval.read": flaky})
-    got, out, _, opened_again = _asked(tmp_path, "destroy", {"names": ["alpha"]}, session)
+    got, out, _, opened_again = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, session)
     assert (got, out, len(opened_again)) == (EXITS["done"], "step: step 1\n", 1 + 2 * (follow.TRIES - 1))
     named = {"approval": APPROVAL, "controller": CONTROLLER}
     lost = Fake([], answers={"destroy": REQUIRED, "approval.read": transport.Lost("gone")})
@@ -597,7 +636,7 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
         (None, EXITS["failed"], remote.WAIT_LOST),
     ):
         stopped = lost if answers is None else Fake([], answers={"destroy": REQUIRED, "approval.read": answers})
-        got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"]}, stopped)
+        got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, stopped)
         line = printer.said(last, {**named, "list": Line("logs", host_flag=""), "why": "gone"})
         assert (got, out, err.splitlines()[-1]) == (status, "", line)
         assert err.splitlines()[0] == control.LINKED.format(link=PAGE, **named)
@@ -639,7 +678,7 @@ def test_a_start_whose_answer_is_lost_or_interrupted_is_asked_again_with_its_req
     assert err == follow.CANCELLING.format(job=JOB) + "\n"
     assert interrupted.calls[0][1][remote.REQUEST_ID] == then.calls[0][1][remote.REQUEST_ID]
     lost = Fake([], answers={"destroy": transport.Lost("gone")})
-    got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha"]}, [lost])
+    got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, [lost])
     assert len(opened) == follow.TRIES + 1
     assert got == EXITS["failed"] and "Nothing was asked" not in err
     assert err == (

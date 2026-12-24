@@ -77,7 +77,11 @@ REFUSALS: Final = MappingProxyType(
             " that, and so does a copy: where neither of the first is so, revoke it and enrol a new one",
         ),
         "confirm.agent": api.Error(api.LIVE, "an agent's request carries no typed names: a person types them"),
-        "confirm.needed": api.Error(api.LIVE, "the machines' names, as a person typed them, are needed"),
+        "confirm.needed": api.Error(
+            api.LIVE,
+            "the machines' names, as a person typed them, are needed: run the destroy at a terminal, which asks them,"
+            " or add --confirm=<names>",
+        ),
         "confirm.differs": api.Error(api.LIVE, "the names typed are not the machines the operation reaches"),
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
         NOT_READ: api.Error(
