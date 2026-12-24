@@ -1474,13 +1474,17 @@ with no Proxmox host (`open_machines`), and the plan says it in its own words (`
 review 740's H1), step 10 deletes nothing of that machine: both administrators name it with what is left there for the
 person to remove (`retire_hosts.py`'s `on_machine`, `ON_MACHINE`: everything `on.py`'s plan names it changes, and the
 account `aw-bootstrap` the hand-over expired), and delete its tailnet device by its node's ID as a controller's; a
-hosted fleet's plan says so too (`ON_PLAN`). Since nothing removes that controller, a tell that fails is owed
-(`retired`'s `removes`, false there): the run says so (`UNTOLD_OWED`), and while a machine is left it ends there.
-Once none is, the retire asks for the controller's ID typed as the person's word that it is gone or stopped for good
-(`UNTOLD_ASKED`, as the take-over's X76; review 740's M1), since a tell can never succeed where its machine is gone,
-this computer's device is revoked or no client folder is held. Typed, the word is kept in `retire.json` (`WORD`), no
-run tells it again, and `ON_MACHINE` says it was not told; anything else ends the run 2 (`UNTOLD_KEPT`), its client
-folder kept, and a run again tells it or asks again.
+hosted fleet's plan says so too (`ON_PLAN`). A `bootstrap.json` not read is taken as no such record there, so it
+stops a hosted retire at step 10 alone, as before (review 742's L3). Since nothing removes that controller, nor any
+controller of a fleet of machines alone, whatever its client folder keeps (a computer that joined it keeps no
+`bootstrap.json`; review 742's M1), a tell that fails is owed there (`retired`'s `removes`, false): the run says so
+(`UNTOLD_OWED`), and while a machine is left it ends there. Once none is, the retire asks for the controller's ID typed
+as the person's word that it is gone or stopped for good (`UNTOLD_ASKED`, as the take-over's X76; review 740's M1),
+since a tell can never succeed where its machine is gone or this computer's device is revoked. Typed, the word is kept
+in `retire.json` (`WORD`), no run tells it again, and `ON_MACHINE` says it was not told; anything else ends the run 2
+(`UNTOLD_KEPT`), its client folder kept, and a run again tells it or asks again. A hosted fleet with no `bootstrap.json`
+still takes a failed tell as `UNTOLD_REMOVED` and step 10's `UNRECORDED_VM` (L25c's). Step 10's tailnet API opens the
+fleet's hosts where no step of the run did, as a run begun with the list empty (`Here.first`; review 742's H1).
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
 `BY_FLAG` routes to beside `--import` alone (rule `init.5` refuses it without; an empty `--import` beside it is

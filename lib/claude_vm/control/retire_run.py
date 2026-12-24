@@ -227,24 +227,30 @@ class Here:
 
     async def _opened(self) -> list[Host]:
         import asyncio
+
+        if not self.hosts:
+            for place in self.places:
+                self.hosts.append(self.stack.enter_context(await asyncio.to_thread(self._open, place)))
+        return self.hosts
+
+    def _open(self, place: Any) -> Any:
+        """place's host opened as a run opens it (engine/fleet.py's open_for_run): retire.Refused where it is not."""
         import contextlib
 
         from ..engine import fleet
         from ..fleet import sealed
 
-        if not self.hosts:
-            for place in self.places:
-                try:
-                    host = await asyncio.to_thread(
-                        fleet.open_for_run, self.home, place.reached, (), self.environ, aside=contextlib.nullcontext
-                    )
-                except (fleet.Refused, sealed.Refused, ValueError) as refused:
-                    raise retire.Refused(_sentence(refused)) from None
-                self.hosts.append(self.stack.enter_context(host))
-        return self.hosts
+        try:
+            return fleet.open_for_run(self.home, place.reached, (), self.environ, aside=contextlib.nullcontext)
+        except (fleet.Refused, sealed.Refused, ValueError) as refused:
+            raise retire.Refused(_sentence(refused)) from None
 
     def first(self) -> Host:
-        """The current host opened, for the tailnet's API (release.api_of): the import's vault holds its keys."""
+        """The current host, for the tailnet's API (release.api_of), opened here where no step of this run opened the
+        hosts, as a run begun with the list empty (review 742's H1): the import's vault holds its keys."""
+        if not self.hosts:
+            for place in self.places:
+                self.hosts.append(self.stack.enter_context(self._open(place)))
         if not self.hosts:
             raise retire.Refused("error: the fleet's hosts are opened after the hand-back's import alone")
         return self.hosts[0]
@@ -588,8 +594,8 @@ async def _retired(
             adopted = await made.over.adopted()
             plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
             made.over.plan = plan
-        on = await asyncio.to_thread(_on_machine, home)
-        hosted_on = f" {ON_PLAN.format(controller=plan.controller)}" if on and not made.alone else ""
+        on = not made.alone and await asyncio.to_thread(_on_machine, home)
+        hosted_on = f" {ON_PLAN.format(controller=plan.controller)}" if on else ""
         say(_planned(plan, made.alone) + hosted_on)
         if adopted:
             say("\n".join((MACHINES, *(each.said for each in adopted))))
@@ -603,7 +609,7 @@ async def _retired(
             return str(await ask.ask(ctx, question, ""))
 
         parties = (made.held, made.admin, made.over)
-        ended = await retire.retired(home, plan, *parties, say=say, removes=not on, word=word)
+        ended = await retire.retired(home, plan, *parties, say=say, removes=not (on or made.alone), word=word)
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status
@@ -613,15 +619,16 @@ async def _retired(
 
 
 def _on_machine(home: Home) -> bool:
-    """Whether bootstrap.json keeps the controller on a machine, with no host (control --on's): the retire deletes
-    nothing of it, so its tell is owed (retired's removes), in any fleet (review 740's H1). retire.Refused unread."""
+    """Whether bootstrap.json keeps the controller on a machine, with no host (control --on's), in a fleet with a host:
+    the retire deletes nothing of it, so its tell is owed (retired's removes; review 740's H1). False where it is not
+    read, which step 10 refuses as L25e did (review 742's L3)."""
     from . import bootstrap
     from .client import state
 
     try:
         kept = bootstrap.recorded(state.folder(home))
-    except bootstrap.Refused as refusal:
-        raise retire.Refused(str(refusal)) from None
+    except bootstrap.Refused:
+        return False
     return kept is not None and not kept["host"]
 
 
