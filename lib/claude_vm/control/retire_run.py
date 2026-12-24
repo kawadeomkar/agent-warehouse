@@ -476,10 +476,12 @@ class Alone:
         return f"{vm} {await asyncio.to_thread(retire_hosts._device, kept, record, self.api)}"
 
 
-def _alone(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
-    """The parties of a fleet of machines alone (card L95): Bridged, Alone, and Here over no host (its administrators
-    none), the vault opened by the listed machines' settings (engine/fleet.py's alone_key) and the tailnet's API by
-    the fleet opened with no Proxmox host (open_machines). retire.Refused where those settings are not read."""
+def _alone_parts(
+    ctx: Context, home: Home, environ: Mapping[str, str], say: Callable[[str], None], again: Line = retire.RETIRE
+) -> tuple[Callable[[], Secret], Alone, Admin]:
+    """A fleet of machines alone's (card L95): the vault's key by the listed machines' settings (engine/fleet.py's
+    alone_key), Alone over the tailnet's API by the fleet opened with no Proxmox host (open_machines), and an
+    administrator of no host, each naming again. retire.Refused where those settings are not read."""
     from functools import partial
 
     from ..engine import fleet as fleets
@@ -501,9 +503,16 @@ def _alone(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, st
         except (opened.Refused, sealed.Refused, ValueError) as error:
             raise retire.Refused(_sentence(error)) from None
 
-    none = retire_hosts.Admin(home, (), retire_hosts.signing_in(ctx), key, api, say=say)
+    none = retire_hosts.Admin(home, (), retire_hosts.signing_in(ctx), key, api, say=say, again=again)
+    return key, Alone(home, api), none
+
+
+def _alone(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
+    """The parties of a fleet of machines alone (card L95): Bridged, Alone, and Here over no host (_alone_parts).
+    retire.Refused where its settings are not read."""
+    key, alone, none = _alone_parts(ctx, home, environ, say)
     here = Here(ctx, home, plan, (), none, environ, vault_key=key)
-    return Made(_held(home, plan.controller, environ, say), Alone(home, api), here, here.close, alone=True)
+    return Made(_held(home, plan.controller, environ, say), alone, here, here.close, alone=True)
 
 
 def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:

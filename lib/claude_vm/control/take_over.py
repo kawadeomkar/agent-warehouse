@@ -92,6 +92,17 @@ OLD_UNCHECKED: Final = (
 OLD_UNKEPT: Final = (
     "This computer keeps no record of the control VM ({record}): nothing checks that it is down but the ID you type."
 )
+OLD_UNKEPT_ALONE: Final = (
+    "This computer keeps no record of the controller ({record}): nothing checks that it is down but the ID you type."
+)
+OLD_ON: Final = (
+    "The controller {name} runs on the machine {address}, not on a Proxmox host: nothing checks that it is down but the"
+    " ID you type, so stop it there for good first."
+)
+OLD_ON_LEFT: Final = (
+    "The controller {name} on the machine {address} is neither read nor changed: the ID you typed is your word that it"
+    " is stopped for good, and {retire} says what is left there once the take-over is done."
+)
 OLD_STEP: Final = "check that the control VM is down"
 OLD_RUNS: Final = (
     "error: the control VM (VMID {vmid}) runs on {node} of the host {host}: a fleet is taken back only from a control"
@@ -152,17 +163,88 @@ FINISHED_MACHINES: Final = (
     "{retire} also takes back the adopted machines {names} on its list before it deletes the control VM: each marker"
     " rewritten to none and that control VM's key lines out of every file sshd reads."
 )
+PLAN_ALONE: Final = (
+    "The take-over gives the fleet {fleet}, of machines alone, back to this computer from the controller {controller},"
+    " which does not answer, with its export {file}. Say yes only where that controller is dead, or its machine's owner"
+    " stopped it for good, and never start it, or a copy of it, again. The fleet has no Proxmox host, so no host is"
+    " signed in to or changed."
+)
+STEPS_ALONE: Final = (
+    "In order: the export's secrets into this computer's vault; each adopted machine machines.yml lists judged by its"
+    " marker, read with no vault; the fleet's record names no controller, and keeps {controller} as retired, with each"
+    " machine whose marker names it on the retire's list. No pool's mark or host's token is changed and no key is put"
+    " on a machine: {retire} then takes the controller's key out of each machine on its list. Lost: whatever the"
+    " controller changed since the export, its devices, passkeys, approvals, schedule, audit trail and jobs' history."
+)
+ASKED_ALONE: Final = (
+    "Type the controller's ID, {controller}, to say it is dead or stopped for good (anything else stops here)"
+)
+DECLINED_ALONE: Final = "Nothing was taken over: what was typed is not the controller's ID, {controller}."
+RECORDED_ALONE: Final = (
+    "{file} names no controller now, and keeps {controller} as retired and not told, with {machines} adopted"
+    " machine(s) of the fleet on the retire's list."
+)
+FINISHED_ALONE: Final = (
+    "The fleet is this computer's again. {retire} takes back the adopted machines on its list, deletes the dead"
+    " controller's tailnet device, says what is left where it ran, and makes this computer standalone; never start"
+    " that controller again."
+)
+FINISHED_MACHINES_ALONE: Final = (
+    "On its list: {names}, each marker to be rewritten to none and that controller's key lines taken out of every file"
+    " sshd reads."
+)
+PLAN_AGAIN_ALONE: Final = (
+    "The take-over from the controller {controller} is past its record: the fleet {fleet}, of machines alone, is this"
+    " computer's, and what is left of it goes on."
+)
+MACHINES_LEFT_ALONE: Final = (
+    "The adopted machines {names} stay on the retire's list, and {retire} takes them back from that controller."
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class Words:
+    """The take-over's sentences, a hosted fleet's or a fleet of machines alone's (card L95a): the plan, its steps, the
+    question and its decline, the record, the end and its machines, the plan past the record and its machines."""
+
+    plan: str
+    steps: str
+    asked: str
+    declined: str
+    recorded: str
+    finished: str
+    machines: str
+    again: str
+    left: str
+
+
+WORDS: Final = {
+    False: Words(PLAN, STEPS, ASKED, DECLINED, RECORDED, FINISHED, FINISHED_MACHINES, PLAN_AGAIN, MACHINES_LEFT),
+    True: Words(
+        PLAN_ALONE,
+        STEPS_ALONE,
+        ASKED_ALONE,
+        DECLINED_ALONE,
+        RECORDED_ALONE,
+        FINISHED_ALONE,
+        FINISHED_MACHINES_ALONE,
+        PLAN_AGAIN_ALONE,
+        MACHINES_LEFT_ALONE,
+    ),
+}
 
 
 @dataclasses.dataclass
 class Made:
     """The take-over's parties for one run: rekeyed(vms, key), this computer's key put on vms (_rekeyed: the worst exit
-    status and each host's init --rekey line for the VMs left), and what closes what they opened."""
+    status and each host's init --rekey line for the VMs left), what closes what they opened, and whether the fleet is
+    of machines alone (card L95a)."""
 
     admin: retire.Admin
     over: Taken
     rekeyed: Callable[[Sequence[str], str], Awaitable[tuple[int, tuple[Line, ...]]]]
     close: Callable[[], None]
+    alone: bool = False
 
 
 class Taken(Protocol):
@@ -213,8 +295,9 @@ class Here(retire_run.Here):
 
     async def kept_down(self) -> str:
         """The control VM bootstrap.json keeps read as its host's administrator, refused while it runs, then set not to
-        start at boot (rebuilt.standing and unbooted, in the take-over's words; review 726's M4): what is said of it.
-        retire.Refused where it runs, is not read or written, or its record is not read."""
+        start at boot (rebuilt.standing and unbooted, in the take-over's words; review 726's M4), a controller it keeps
+        on a machine left as it is (OLD_ON_LEFT, card L95a): what is said of it. retire.Refused where it runs, is not
+        read or written, or its record is not read."""
         import asyncio
 
         from . import bootstrap, rebuilt
@@ -226,7 +309,10 @@ class Here(retire_run.Here):
         except bootstrap.Refused as refusal:
             raise retire.Refused(str(refusal), EXITS["refused"]) from None
         if kept is None:
-            return OLD_UNKEPT.format(record=folder / bootstrap.RECORD)
+            return (OLD_UNKEPT if self.places else OLD_UNKEPT_ALONE).format(record=folder / bootstrap.RECORD)
+        if not kept["host"]:
+            on = {"name": kept["name"], "address": str(kept["address"]).partition("/")[0], "retire": retire.RETIRE}
+            return printer.said(OLD_ON_LEFT, on)
         old = rebuilt.Old(int(kept["vmid"]), str(kept["mark"]), str(kept["host"]))
         filled = {"name": kept["name"], "vmid": old.vmid, "host": old.host}
         place = next((each for each in self.places if each.host == old.host), None)
@@ -287,12 +373,28 @@ async def _rekeyed(ctx: Context, here: Here, vms: Sequence[str], key: str) -> tu
     return max(statuses), tuple(lines)
 
 
+def _alone(
+    ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None], again: Line
+) -> Made:
+    """A fleet of machines alone's parties (card L95a): retire_run.Alone for the administrators and Here over no host
+    (retire_run._alone_parts), each refusal naming again, and no VM to key (_keyless). retire.Refused where its
+    settings are not read."""
+    key, alone, none = retire_run._alone_parts(ctx, home, environ, say, again)
+    here = Here(ctx, home, plan, (), none, environ, again, key)
+    return Made(alone, here, _keyless, here.close, alone=True)
+
+
+async def _keyless(_vms: Sequence[str], _key: str) -> tuple[int, tuple[Line, ...]]:
+    """Made's rekeyed where the fleet has no Proxmox host to key a VM through: done, no line."""
+    return EXITS["done"], ()
+
+
 def _made(
     ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None], again: Line
 ) -> Made:
     """The real parties: retire_hosts.Admin over every host of the fleet (bootstrap.places) not left behind
-    (retire.behind), signed in at the run's terminal, and Here, each refusal naming again. retire.Refused where the
-    fleet's hosts are not read."""
+    (retire.behind), signed in at the run's terminal, and Here, each refusal naming again; a fleet of machines alone's
+    (_alone). retire.Refused where the fleet's hosts are not read."""
     from functools import partial
 
     from ..engine import release
@@ -300,9 +402,11 @@ def _made(
     from . import bootstrap, retire_hosts
 
     try:
-        found = bootstrap.places(environ)
+        found = bootstrap.places(environ, alone=True)
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         raise retire.Refused(retire_run._sentence(error), EXITS["refused"]) from None
+    if not found:
+        return _alone(ctx, home, plan, environ, say, again)
     left = retire.behind(home, plan.controller)
     every = tuple(each for each in found if each.host not in left)
     here: list[Here] = []
@@ -406,10 +510,11 @@ def shown(home: Home, environ: Mapping[str, str]) -> list[str]:
     return lines
 
 
-def old_planned(home: Home, environ: Mapping[str, str], controller: str) -> str:
+def old_planned(home: Home, environ: Mapping[str, str], controller: str, alone: bool = False) -> str:
     """What the plan says of the control VM bootstrap.json keeps: read on its host where the run reaches that host,
-    else that the ID typed is the only check that it is down (review 726's M4). retire.Refused where its record or the
-    hosts are not read."""
+    else that the ID typed is the only check that it is down (review 726's M4), a controller it keeps on a machine said
+    as one, and a fleet of machines alone's in its words (card L95a). retire.Refused where its record or the hosts are
+    not read."""
     from ..fleet import hosts
     from . import bootstrap
     from .client import state
@@ -421,7 +526,9 @@ def old_planned(home: Home, environ: Mapping[str, str], controller: str) -> str:
     except (bootstrap.Refused, hosts.Refused) as error:
         raise retire.Refused(retire_run._sentence(error), EXITS["refused"]) from None
     if kept is None:
-        return OLD_UNKEPT.format(record=folder / bootstrap.RECORD)
+        return (OLD_UNKEPT_ALONE if alone else OLD_UNKEPT).format(record=folder / bootstrap.RECORD)
+    if not kept["host"]:
+        return OLD_ON.format(name=kept["name"], address=str(kept["address"]).partition("/")[0])
     filled = {"name": kept["name"], "vmid": kept["vmid"], "host": kept["host"]}
     reached = kept["host"] in names and kept["host"] not in retire.behind(home, controller)
     return (OLD_CHECKED if reached else OLD_UNCHECKED).format(**filled)
@@ -488,36 +595,36 @@ async def _taken(
     environ: Mapping[str, str],
     say: Callable[[str], None],
 ) -> int:
-    """The plan said with the hosts, the control VM's ID typed, then taken over the real or stood-in parties: the exit
-    status."""
+    """The real or stood-in parties made, then the plan said in their fleet's words with the hosts, the controller's ID
+    typed, and taken over by them: the exit status."""
     import asyncio
 
     from ..runs import ask
 
     export, _, again = given
     try:
-        lines = await asyncio.to_thread(shown, home, environ)
-        old = await asyncio.to_thread(old_planned, home, environ, plan.controller)
-    except retire.Refused as refused:
-        say(refused.sentence)
-        return refused.status
-    if plan.stage == retire.FRESH:
-        filled = {"fleet": plan.fleet, "controller": plan.controller, "file": export}
-        say("\n".join([PLAN.format(**filled), *lines, old, STEPS.format(**filled)]))
-    else:
-        for line in again_planned(home, plan):
-            say(line)
-    typed = await ask.ask(ctx, ASKED.format(controller=plan.controller), "")
-    if str(typed).strip() != plan.controller:
-        said = DECLINED.format(controller=plan.controller)
-        ctx.decline(said)
-        return EXITS["refused"]
-    try:
         made = PARTS(ctx, home, plan, environ, say, again)
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status
     try:
+        words = WORDS[made.alone]
+        try:
+            lines = await asyncio.to_thread(shown, home, environ)
+            old = await asyncio.to_thread(old_planned, home, environ, plan.controller, made.alone)
+        except retire.Refused as refused:
+            say(refused.sentence)
+            return refused.status
+        if plan.stage == retire.FRESH:
+            filled = {"fleet": plan.fleet, "controller": plan.controller, "file": export, "retire": retire.RETIRE}
+            say("\n".join([words.plan.format(**filled), *lines, old, printer.said(words.steps, filled)]))
+        else:
+            for line in again_planned(home, plan, made.alone):
+                say(line)
+        typed = await ask.ask(ctx, words.asked.format(controller=plan.controller), "")
+        if str(typed).strip() != plan.controller:
+            ctx.decline(words.declined.format(controller=plan.controller))
+            return EXITS["refused"]
         return await taken(home, plan, made, given, key, say=say)
     finally:
         made.close()
@@ -541,6 +648,7 @@ async def taken(
 
     export, passphrase, again = given
     file = records.path(home)
+    words = WORDS[made.alone]
     try:
         kept = await asyncio.to_thread(retire._kept, home, plan.controller)
         if plan.stage == retire.FRESH or not (kept.get(retire.MARKED) and kept.get(retire.TOKENS)):
@@ -564,7 +672,7 @@ async def taken(
             plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
             await asyncio.to_thread(retire._recorded, home, plan)
             counted = {"vms": len(plan.vms), "machines": len(plan.machines)}
-            say(RECORDED.format(file=file, controller=plan.controller, **counted))
+            say(words.recorded.format(file=file, controller=plan.controller, **counted))
         if not kept.get(retire.MARKED):
             for line in await retire.unmarked(home, plan, made.admin, say, again):
                 say(line)
@@ -585,9 +693,9 @@ async def taken(
         return status
     machines, _ = await asyncio.to_thread(_split, home, (*plan.vms, *plan.machines))
     names = {"retire": retire.RETIRE, "names": ", ".join(machines)}
-    say(printer.said(FINISHED, names))
+    say(printer.said(words.finished, names))
     if machines:
-        say(printer.said(FINISHED_MACHINES, names))
+        say(printer.said(words.machines, names))
     return EXITS["done"]
 
 
@@ -604,14 +712,15 @@ def _split(home: Home, names: Sequence[str]) -> tuple[list[str], list[str]]:
     return retire_machines.among(names, listed)
 
 
-def again_planned(home: Home, plan: retire.Plan) -> tuple[str, ...]:
+def again_planned(home: Home, plan: retire.Plan, alone: bool = False) -> tuple[str, ...]:
     """The plan said again past the take-over's record, a line each: the VMs left to key, and the adopted machines on
-    the list, which control --retire takes back (review 729's L3)."""
+    the list, which control --retire takes back (review 729's L3); a fleet of machines alone's in its words (L95a)."""
+    words = WORDS[alone]
     machines, vms = _split(home, plan.vms)
     filled = {"controller": plan.controller, "fleet": plan.fleet, "vms": ", ".join(vms) or NONE_LISTED}
     named = {"names": ", ".join(machines), "retire": retire.RETIRE}
-    again = (printer.said(MACHINES_LEFT, named),) if machines else ()
-    return (PLAN_AGAIN.format(**filled), *again)
+    again = (printer.said(words.left, named),) if machines else ()
+    return (words.again.format(**filled), *again)
 
 
 def _said(sentence: str, status: int = EXITS["refused"]) -> int:

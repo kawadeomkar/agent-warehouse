@@ -1003,13 +1003,16 @@ processes cannot be seen (`unseen`: no `CAP_SYS_PTRACE` in its effective set, un
 called over ssh, no line of `ss`'s held by its own sshd). So a take-over never stops at a login it could not see or end,
 and never ends another's. What a login started outside its id is not ended: a unit started through `systemd-run` and a
 service. A login logind gave no session of its own (its sshd started by hand from another's login) is ended by its id
-alone, and the other's session is never touched. `sessions-end` (card L96), given one fingerprint (`key`), ends that
-key's logins on the caller's own account, the one its login's `loginuid` names (which `sudo` keeps; none is `unowned`),
-the same way: the retire's on an adopted machine with no `aw-auto`, through the owner's account and the vault's `sudo`
+alone, and the other's session is never touched. `sessions-end` (card L96), given fingerprints (`keys`), ends those
+keys' logins on the caller's own account, the one its login's `loginuid` names (which `sudo` keeps; none is `unowned`),
+the same way: the retire's on every adopted machine it takes, through the owner's account and the vault's `sudo`
 (`account.sessions`). There a login is often no key's: a login whose own sshd logged `Accepted password` or
 `Accepted keyboard-interactive` is told as no key's, and a logind session of another `SERVICE=` than `sshd` (a
 console's, a desktop's) is none to end; a login of another key, or of none, is never ended, and one whose key cannot be
-told still refuses the whole (`unlogged`). A key passed as one part of several methods (`AuthenticationMethods`) is told
+told still refuses the whole (`unlogged`), naming each such login, at most 8, by its connection's peer
+(`<address> port <n>`), else its logind session's scope, else its audit session id (review 741's L4): a certificate's,
+a gssapi or hostbased login, or one whose `Accepted` line the journal no longer holds, refuses every run until it is
+closed. A key passed as one part of several methods (`AuthenticationMethods`) is told
 by the line of the method that finished the login. `account-drop` removes it whole: never from its own session
 (`own-session`); first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts out every
 key, one outside the home too) and its keys emptied; then logind's sessions of it ended (`loginctl terminate-user`)
