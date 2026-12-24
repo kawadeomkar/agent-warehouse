@@ -251,6 +251,9 @@ class Fleet:
     async def widens(self, text: str) -> tuple[str, ...]:
         return ()
 
+    async def listed_digest(self) -> str:
+        return ""
+
     def holds(self, identity: str) -> bool | None:
         return None
 

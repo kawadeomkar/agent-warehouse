@@ -390,8 +390,11 @@ class Over:
         self.world.step("listed")
         return tuple(vm for vm in self.world.vms if vm not in self.world.gone)
 
-    async def joined(self) -> retire.Joined:
+    async def joined(self, held: bool = False) -> retire.Joined:
         return retire.Joined()
+
+    async def relisted(self) -> str:
+        return ""
 
     async def unkeyed(
         self, vms: Sequence[str], found: Sequence[keys.Key], done: Callable[[str], None]

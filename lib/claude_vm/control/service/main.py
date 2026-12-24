@@ -232,6 +232,8 @@ class Fleet(Protocol):
 
     async def widens(self, text: str) -> tuple[str, ...]: ...
 
+    async def listed_digest(self) -> str: ...
+
     async def changed(self) -> None: ...
 
 
@@ -334,6 +336,9 @@ class Unopened:
 
     async def widens(self, text: str) -> tuple[str, ...]:
         return ()
+
+    async def listed_digest(self) -> str:
+        return ""
 
     async def changed(self) -> None:
         import asyncio
@@ -651,7 +656,9 @@ def parts(
         *waiting.operations(),
         *tasks.operations(),
         *told.operations(),
-        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting),
+        *retiring.operations(
+            opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting, listed=read.listed_digest
+        ),
         retiring.lift(approving, opened, keys.owed),
         retiring.rekey(approving, opened, keys.owed, keys.rekey_approved),
     )

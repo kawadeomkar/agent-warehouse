@@ -1,8 +1,8 @@
-"""The adopted machines' share of control --retire and of a take-over (card L25e, §16.11): each machine machines.yml
-lists judged by its marker before the yes (`judged`), the person's login proved before the record (`proved`), and after
-it, machine by machine, its marker rewritten to none, the retired controller's lines out of every file sshd reads, its
-sessions ended (the owner's, and the automation account's where it is there: card L96) and all read back (`finished`),
-each through the owner's account and its sudo (`Reached`, `reached`)."""
+"""The adopted machines' share of control --retire and of a take-over (cards L25e, L98, §16.11): each one machines.yml
+or the export's copy lists judged by its marker before the yes (`judged`), the person's login proved before the record
+(`proved`), and after it, one by one, its marker rewritten to none, the retired controller's lines out of every file
+sshd reads, its sessions ended (the owner's, and the automation account's where it is there: card L96) and all read
+back (`finished`), each through the owner's account and its sudo (`Reached`, `reached`)."""
 
 from __future__ import annotations
 
@@ -66,8 +66,20 @@ JOINED: Final = (
 )
 UNJOINED: Final = (
     "error: the controller's machines.yml lists {names}, which yours does not, and this computer cannot reach {them}"
-    " now ({why}): nothing was recorded; list {them} in machines.yml here as the controller's copy does, with {their}"
-    " host key filed here, and run {retire} again"
+    " now ({why}): nothing was recorded, and the controller was not held; list {them} in machines.yml here as the"
+    " controller's copy does, and {retire} run again takes {them} as yours ({deploy} files {their} host key here where"
+    " this computer holds none)"
+)
+UNJOINED_HELD: Final = (
+    "error: the controller's machines.yml lists {names}, which yours does not, and this computer cannot reach {them}"
+    " now ({why}): nothing was recorded, but the controller stays held, which refuses {deploy}: {give_up} lifts the"
+    " hold; then list {them} in machines.yml here as the controller's copy does, and {retire} run again takes {them}"
+    " as yours ({deploy} files {their} host key here where this computer holds none)"
+)
+JOINED_WAY: Final = (
+    "{name} is listed by the controller's machines.yml alone, not by yours: list it in machines.yml here as that copy"
+    " does and run {retire} again, and it is yours from then on; taking it out of machines.yml then takes it off the"
+    " retire's list, a line of the retired controller's key it may still hold left there."
 )
 JOINED_UNREAD: Final = (
     "error: the controller's machines.yml the export carries is not read ({why}): nothing was recorded, and {retire}"
@@ -100,6 +112,10 @@ LEFT_STANDING: Final = (
 UNLISTED: Final = (
     "{name}: its key lines were not read ({why}), so whether a line of the retired controller {controller}'s key stands"
     " on it is not known."
+)
+LEFT_UNLISTED: Final = (
+    "{name}: its key lines were not read ({why}), so whether a line of the retired controller {controller}'s key stands"
+    " on it is not known; the retire reads it no more, so look there by hand (review 746's L1)."
 )
 GONE: Final = (
     "{name} is no machine machines.yml lists now, so it is taken off the retire's list; nothing was read on it, so a"
@@ -159,7 +175,10 @@ FINISHED: Final = (
 OWNER: Final = "the owner's account"
 BOTH: Final = f"the owner's account and the automation account {account.ACCOUNT}"
 ENDED: Final = "{count} session(s) of its keys on {account} ended."
-UNOPENED: Final = "error: the machines machines.yml lists are not read ({why}): nothing was changed on any of them"
+UNOPENED: Final = (
+    "error: the machines machines.yml or the controller's copy lists are not read ({why}): nothing was changed on any"
+    " of them"
+)
 
 
 class Machine(Protocol):
@@ -234,6 +253,12 @@ def seen(read: marker.Absent | marker.Fields | marker.Unreadable) -> str:
 
 def _filled(sentence: str, **values: object) -> str:
     return printer.said(sentence, {"retire": RETIRE, **values})
+
+
+def way_off(name: str) -> str:
+    """The way off the retire's list of name, a machine the controller's machines.yml alone lists (JOINED_WAY, review
+    746's H2)."""
+    return _filled(JOINED_WAY, name=name)
 
 
 async def judged(
@@ -318,18 +343,21 @@ async def _standing(
     return [*lines, *(f"{at} ({account.ACCOUNT})" for at in _at(auto, taking | set(read.fingerprints)))], ""
 
 
-def _stands(name: str, controller: str, standing: tuple[list[str], str], sentence: str = STANDING) -> str:
+def _stands(
+    name: str, controller: str, standing: tuple[list[str], str], sentence: str = STANDING, unlisted: str = UNLISTED
+) -> str:
     """sentence filled with where a line of the retired controller's key stands on name, then why lines were not read
-    (UNLISTED); "" where neither."""
+    (unlisted); "" where neither."""
     lines, why = standing
     stands = sentence.format(name=name, controller=controller, lines=", ".join(lines)) if lines else ""
-    return " ".join(filter(None, (stands, UNLISTED.format(name=name, controller=controller, why=why) if why else "")))
+    return " ".join(filter(None, (stands, unlisted.format(name=name, controller=controller, why=why) if why else "")))
 
 
 def _passed(each: Machine, controller: str, standing: tuple[list[str], str]) -> str:
     """What is said after the record of a machine the plan left (its marker another's): where a line of the retired
-    controller's key stands on it, and that lines were not read; "" where none stands."""
-    return _stands(each.name, controller, standing, LEFT_STANDING)
+    controller's key stands on it, and that lines were not read, which it is not again (LEFT_UNLISTED); "" where none
+    stands."""
+    return _stands(each.name, controller, standing, LEFT_STANDING, LEFT_UNLISTED)
 
 
 def _unremoved(name: str, why: str) -> str:
@@ -490,12 +518,13 @@ async def finished(
     stopping: Callable[[], bool] = lambda: False,
     passed: Sequence[Machine] = (),
     seen: Callable[[str], None] = lambda _: None,
+    joined: Collection[str] = (),
 ) -> Finished:
     """Step 8 for each machine, in turn (_one): done(name) once it is finished, so it leaves the retire's list; the
-    read job's lines of controller and readers (the record's retired controllers) taken out with the key's. A machine
-    not reached, a marker not written or a line left keeps its place, said; one whose marker another party wrote is
-    left whole and named among refused. Then each of passed, the machines the plan left, read alone, a line of the key
-    there said, then seen(name) (review 737's M1). Refused, machines.RETIRE_STOPPED, once stopping (review 729's L9)."""
+    read job's lines of controller and readers taken out with the key's. One not reached, not written or with a line
+    left keeps its place, said, with its way off where joined (casefold) names it; one another party marked is left
+    whole, among refused. Then each of passed, the plan's left, read alone and said, read or not, then seen(name)
+    (review 737's M1). Refused, machines.RETIRE_STOPPED, once stopping (review 729's L9)."""
     import asyncio
 
     from . import machines as vms
@@ -506,7 +535,7 @@ async def finished(
         if stopping():
             raise Refused(vms.RETIRE_STOPPED)
         line, off, other = await _one(each, fleet, controller, key, readers)
-        said.append(line)
+        said.append(line if off or each.name.casefold() not in joined else f"{line} {way_off(each.name)}")
         if other:
             refused.append(each.name)
         if off:
@@ -535,16 +564,19 @@ def _handed(home: Home, text: str) -> Home:
     return dataclasses.replace(home, handed=fleet_paths.Handed(text, "", "", lambda host: overrides.read(home, host)))
 
 
-def joined_names(home: Home, text: str) -> tuple[str, ...]:
-    """The machines text, the imported export's machines.yml (retire.JOINED), lists that home's does not, by name in
-    text's order: none where text is "" (review 729's M2). machines.Refused (fleet/machines.py's) where either is."""
+def export_names(home: Home, text: str, vms: Sequence[str] = ()) -> tuple[str, ...]:
+    """The machines text, the imported export's machines.yml (retire.JOINED), lists, read with the fleet's VMs vms, by
+    name in its order: none where text is "" (review 746's L6). machines.Refused (fleet/machines.py's) where refused."""
     from ..fleet import machines as listed_machines
 
-    if not text:
-        return ()
+    return tuple(each.name for each in listed_machines.load(_handed(home, text), vms=list(vms))) if text else ()
+
+
+def joined_names(home: Home, text: str, vms: Sequence[str] = ()) -> tuple[str, ...]:
+    """The machines text lists (export_names) that home's does not, by name in text's order (review 729's M2).
+    machines.Refused (fleet/machines.py's) where either is refused."""
     own = {each.casefold() for each in listed_names(home)}
-    found = listed_machines.load(_handed(home, text), vms=())
-    return tuple(each.name for each in found if each.name.casefold() not in own)
+    return tuple(name for name in export_names(home, text, vms) if name.casefold() not in own)
 
 
 def among(names: Collection[str], listed: Collection[str]) -> tuple[list[str], list[str]]:

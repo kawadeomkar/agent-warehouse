@@ -474,6 +474,18 @@ class Opened:
 
         return await asyncio.to_thread(self._relist, text)
 
+    async def listed_digest(self) -> str:
+        """The SHA-256 of the fleet's machines.yml as an export carries it (export.listed_digest), "" where there is
+        none or it is not read: what the retire's hold answers beside the hand-back's digest (review 746's L5)."""
+        import asyncio
+
+        from claude_vm.fleet import export
+
+        try:
+            return await asyncio.to_thread(export.listed_digest, self.home)
+        except (ValueError, OSError):
+            return ""
+
     async def widens(self, text: str) -> tuple[str, ...]:
         """The machines text, a computer's machines.yml, would give a party the fleet's copy does not (controls.widened,
         card L44c): none where no fleet is opened or the reader takes text not, which relist refuses."""

@@ -19,6 +19,7 @@ import asyncio
 import dataclasses
 import datetime
 import functools
+import hashlib
 import os
 import sqlite3
 import threading
@@ -52,7 +53,7 @@ from test_control_retire import (
     _retiring,
 )
 
-from claude_vm.control import machines, retire, retire_run
+from claude_vm.control import bootstrap, machines, retire, retire_run
 from claude_vm.control.client import control as later
 from claude_vm.control.client import remote, state
 from claude_vm.control.service import api, attention, holder, jobs, retiring
@@ -633,6 +634,9 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
     assert lifted == device and left == (None, None, None, False), left
 
 
+LISTING = "m:\n  address: 192.0.2.10\n  user: dev\n"
+
+
 def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
     """Machine m listed in where's machines.yml, its marker naming fleet and CONTROLLER, reached as its stand-in: the
     product line and the read job's lines of CONTROLLER and of SECOND, retired before it (review 718's M1)."""
@@ -642,7 +646,7 @@ def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
 
     from claude_vm.control import retire_machines
 
-    (paths.fleet_dir(where) / "machines.yml").write_text("m:\n  address: 192.0.2.10\n  user: dev\n")
+    (paths.fleet_dir(where) / "machines.yml").write_text(LISTING)
     data = marker.render("m", datetime.date(2026, 11, 19), fleet, controller=CONTROLLER)
     product = f"{FLEET_KEY} agent-warehouse:fleet={fleet}:controller={CONTROLLER}"
     reads = [
@@ -695,6 +699,9 @@ def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controlle
         settings.write_text(f"{kept}vm_ssh_public_keys: [{_line(9, 'me@desk')!r}]\n")
         boxes = _adopted(monkeypatch, where, made.fleet) if adopted else {}
         handed = handed_back(tmp_path / "handed.age", _saves_key(where), {}, token=made.secret)
+        if adopted:
+            # The controller holds this machines.yml already, so the retire sends none (review 746's M2).
+            bootstrap._listed_taken(state.folder(where), hashlib.sha256(LISTING.encode()).hexdigest())
         world = World(where, vms={}, sshkeys={}, digest=HANDED[handed])
         logins: list[str] = []
 

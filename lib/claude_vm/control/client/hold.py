@@ -81,7 +81,9 @@ def held(
             answer, method = _asked(session, retiring.HOLD, controller, again), retiring.HOLD
             continue
         if not jobs:
-            return retire.Hold(HELD.format(controller=controller), str(answer["digest"]))
+            listed = answer.get("listed")
+            listed = listed if isinstance(listed, str) else None
+            return retire.Hold(HELD.format(controller=controller), str(answer["digest"]), listed)
         if jobs != waited:
             waited = jobs
             say(WAITING.format(controller=controller, count=len(jobs), jobs=", ".join(jobs[:SHOWN_MOST])))

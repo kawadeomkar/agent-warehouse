@@ -1617,17 +1617,31 @@ from the retire's record and the take-over's) and read in the step 8 of whicheve
 empty or not, after a take-over or a stop between the record and step 8, nothing written: a line of the retired key
 standing there on the owner's account, and on `aw-auto` where passwd shows that account there (read through the
 owner's sudo, `keylines.list`'s `person`), is said, or why those lines were not read, and the machine is dropped from
-`retire.json` once read (reviews 729's M1 and 737's M1). A run stopping in step 8 says `machines.RETIRE_STOPPED`.
+`retire.json` once read or said unread, the words saying the retire reads it no more (`retire_machines.LEFT_UNLISTED`;
+reviews 729's M1, 737's M1 and 746's L1); one no `machines.yml` lists now is dropped unread. A run stopping in step 8
+says `machines.RETIRE_STOPPED`.
 **A joined computer's machines** (card L98, review 729's M2). A computer that `control --join` joined keeps a
 `machines.yml` of its own, and a machine adopted at another computer of the fleet may be on the controller's alone. The
-import keeps the export's `machines.yml` in `retire.json` (`handback.opened`, `retire.Imported`'s `machines`,
-`retire.JOINED`), and each machine only it lists is judged after the import as this computer's are, by its marker
-(`retire_run.Here.joined`, reached at the export's entry: `retire_machines.reached`'s `joined`): one naming the
-retired controller goes on the one record beside this computer's machines, one another's is left and read after the
-record as above, and one not reached refuses the retire or the take-over before the record, nothing changed on any
-machine (`retire_machines.UNJOINED`: list it here, its host key filed here, and run again). From then on it is a
-machine of the retire's like any listed here (`retire_run.Here._listed_machines`, `take_over._split`).
-`aw status` says the machines still on the list (`status_pool.Listed`, `mode.left`). The take-over judges the machines
+retire first sends this computer's `machines.yml` where the controller's copy is another (`retire_run.Here.relisted`,
+L99a's `bootstrap._relisted`, before the first export; `retire_run.UNRELISTED` where it is not sent: review 746's M2).
+The import keeps the export's `machines.yml` in `retire.json` (`handback.opened`, `retire.Imported`'s `machines`,
+`retire.JOINED`), read with the fleet's VMs, so a name that is also a VM is refused (`retire_machines.export_names`,
+review 746's L6), and each machine only it lists is judged right after the first import, before the hold, as this
+computer's are, by its marker (`retire_run.Here.joined`, reached at the export's entry: `retire_machines.reached`'s
+`joined`, which the proof before the record passes too: review 746's H1 and M1), and judged again after the hold: one
+naming the retired controller goes on the one record beside this computer's machines, one another's is left and read
+after the record as above, and one not reached refuses the retire before the record, nothing changed on any machine
+(`retire_machines.UNJOINED`: nothing held; list it here, `deploy` filing its host key, and run again;
+`UNJOINED_HELD` after the hold names `--give-up`, which lifts it). A take-over never refuses so: such a machine goes
+on its list as it is, its way off said (review 746's H3). The hold answers the digest of the controller's
+`machines.yml` beside the hand-back's (`service/opened.py`'s `listed_digest`, `retiring.operations`' `listed`), and a
+change to it alone takes the import again (`retire._changed`: review 746's L5). From then on it is a machine of the
+retire's (`retire_run.Here._listed_machines`, `take_over._split`), and once this computer's `machines.yml` lists it,
+it is this computer's for good (`retire.MINE` in `retire.json`): taken out again, the retire takes it off the list as
+`GONE` (review 746's H2). Until then each sentence that keeps it on the list (not reached, another's marker, a line
+left) names that way off (`retire_machines.JOINED_WAY`). `aw status` says the machines still on the list that this
+computer's `machines.yml` lists (`status_pool.Listed`, `mode.left`), not yet one only the export's lists (review 746's
+L2: a card of its own). The take-over judges the machines
 after the typed ID in its own words (`judged`'s `TAKING`) and lists them in its record with no rekey
 (`take_over.Taken.adopted`), counting and naming them apart from the VMs it keys, and `aw control --retire` finishes
 them as above (`tests/unit/test_control_retire_machines.py`).

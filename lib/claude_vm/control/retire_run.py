@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Final
 from ..fleet import record as records
 from ..guest import keys as ssh_keys
 from ..schema import printer
-from ..schema.words import EXITS
+from ..schema.words import EXITS, Line
 from ..text import one_line
 from . import retire
 
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from ..fleet.opened import Host
     from ..fleet.paths import Home
     from ..runs.attached import Context
-    from ..schema.words import Line
     from ..secret import Secret
     from . import retire_machines
     from .client import bridged, state
@@ -32,6 +31,10 @@ if TYPE_CHECKING:
 
 MATTER: Final = "vm"
 GIVE_UP: Final = "give_up"
+UNRELISTED: Final = (
+    "error: {why}; the export would carry the controller's copy, a stale one, so nothing was held or asked of any"
+    " machine, and {retire} run again sends it (review 746's M2)"
+)
 ALONE: Final = "error: --retire takes no other option but --give-up: nothing was asked"
 GIVE_UP_ALONE: Final = "error: --give-up gives up a retire, so it goes with --retire alone: nothing was asked"
 NO_TERMINAL: Final = (
@@ -161,10 +164,10 @@ class _Unreached:
 
 class Here:
     """retire.Over at this computer over places, each host of the fleet: the plan's VMs listed as each host's
-    administrator before the import (planned), each host opened as a run opens it after it (the import's vault),
-    and machines.proved, listed and unkeyed across them, each machines.Refused a retire.Refused (review 665's M3),
-    naming again as the run that goes on (the take-over's, card L25d); the adopted machines machines.yml lists, by
-    retire_machines.py's acts, the vault opened by vault_key once imported (card L25e)."""
+    administrator before the import (planned), each host opened as a run opens it after it (the import's vault), and
+    machines.proved, listed and unkeyed across them, each machines.Refused a retire.Refused (review 665's M3), naming
+    again as the run that goes on (the take-over's, card L25d); the adopted machines machines.yml or the export's copy
+    lists, by retire_machines.py's acts, the vault opened by vault_key once imported (cards L25e, L98)."""
 
     def __init__(
         self,
@@ -284,16 +287,26 @@ class Here:
         return text if isinstance(text, str) else ""
 
     def _joined(self) -> tuple[str, ...]:
-        """The machines only the imported export's machines.yml lists (review 729's M2); retire.Refused,
-        JOINED_UNREAD, where it is not read."""
+        """The machines only the imported export's machines.yml lists (review 729's M2), read with the plan's VMs before
+        the record (whose list holds machines too: review 746's L6), but those this computer's has listed since
+        (retire.MINE: its own from then on, review 746's H2); retire.Refused, JOINED_UNREAD, where it is not read."""
         from ..fleet import machines as listed_machines
         from . import retire_machines
 
         try:
-            return retire_machines.joined_names(self.home, self._joined_text())
+            vms = self.plan.vms if self.plan.stage == retire.FRESH else ()
+            found = retire_machines.export_names(self.home, self._joined_text(), vms)
         except listed_machines.Refused as refused:
             filled = {"why": one_line(str(refused), 300).removeprefix("error: ").rstrip("."), "retire": self.again}
             raise retire.Refused(printer.said(retire_machines.JOINED_UNREAD, filled)) from None
+        kept = retire._kept(self.home, self.plan.controller).get(retire.MINE)
+        mine = {each.casefold() for each in kept if isinstance(each, str)} if isinstance(kept, list) else set()
+        own = {each.casefold() for each in self._own_machines()}
+        listed = [name for name in found if name.casefold() in own and name.casefold() not in mine]
+        if listed:
+            retire._keep(self.home, self.plan.controller, **{retire.MINE: [*sorted(mine), *listed]})
+        held = own | mine | {name.casefold() for name in listed}
+        return tuple(name for name in found if name.casefold() not in held)
 
     def _listed_machines(self) -> tuple[str, ...]:
         return (*self._own_machines(), *self._joined())
@@ -309,10 +322,11 @@ class Here:
         async with retire_machines.reached(self.ctx, self.home, names, self.environ, None) as found:
             return await retire_machines.judged(found, self.plan.fleet, self.plan.controller, taking=taking)
 
-    async def joined(self, taking: bool = False) -> retire.Joined:
+    async def joined(self, taking: bool = False, held: bool = False) -> retire.Joined:
         """Each machine only the imported export's machines.yml lists, adopted at another computer of the fleet, judged
-        after the import as adopted judges machines.yml's (review 729's M2). retire.Refused, UNJOINED, nothing recorded,
-        where one is not reached."""
+        after the import as adopted judges machines.yml's (review 729's M2). One not reached goes on a take-over's list,
+        its way off said (review 746's H3); a retire is refused, UNJOINED (UNJOINED_HELD once held), nothing recorded.
+        """
         import asyncio
 
         from . import retire_machines
@@ -324,15 +338,33 @@ class Here:
         async with retire_machines.reached(self.ctx, self.home, names, self.environ, None, text) as found:
             judged = await retire_machines.judged(found, self.plan.fleet, self.plan.controller, taking=taking)
         unreached = [each for each in judged if each.way == retire_machines.UNREACHED]
-        if unreached:
+        if unreached and not taking:
             one = len(unreached) == 1
             why = "; ".join(f"{each.name}: {each.why}" for each in unreached)
             filled = {"names": ", ".join(each.name for each in unreached), "why": why, "retire": self.again}
             filled |= {"them": "it" if one else "them", "their": "its" if one else "their"}
-            raise retire.Refused(printer.said(retire_machines.UNJOINED, filled))
+            deploy = Line("deploy", {"names": [each.name for each in unreached]}, host_flag="")
+            filled |= {"give_up": Line("control", {"retire": True, GIVE_UP: True}, host_flag=""), "deploy": deploy}
+            sentence = retire_machines.UNJOINED_HELD if held else retire_machines.UNJOINED
+            raise retire.Refused(printer.said(sentence, filled))
+        way = {each.name: retire_machines.way_off(each.name) for each in unreached}
+        said = tuple(" ".join(filter(None, (each.said, way.get(each.name, "")))) for each in judged)
         listed = tuple(each.name for each in judged if each.on_list)
         passed = tuple(each.name for each in judged if not each.on_list)
-        return retire.Joined((retire_machines.JOINED, *(each.said for each in judged)), listed, passed)
+        return retire.Joined((retire_machines.JOINED, *said), listed, passed)
+
+    async def relisted(self) -> str:
+        """This computer's machines.yml sent to the controller where its copy is another (bootstrap._relisted), before
+        the retire's first export, so the export's list is not a stale one (review 746's M2): what is said of it."""
+        import asyncio
+
+        from . import bootstrap
+
+        try:
+            return await asyncio.to_thread(bootstrap._relisted, self.home, self.plan.controller, self.environ)
+        except bootstrap.Refused as refused:
+            filled = {"why": one_line(str(refused), 600).removeprefix("error: ").rstrip("."), "retire": self.again}
+            raise retire.Refused(printer.said(UNRELISTED, filled)) from None
 
     def _key(self) -> Secret | None:
         """The vault's key once imported; retire.Refused where it is not opened (review 729's L2)."""
@@ -350,7 +382,8 @@ class Here:
 
         adopted, vms = retire_machines.among(vms, await asyncio.to_thread(self._listed_machines))
         key = await asyncio.to_thread(self._key) if adopted else None
-        async with retire_machines.reached(self.ctx, self.home, adopted, self.environ, key) as reached:
+        text = await asyncio.to_thread(self._joined_text)
+        async with retire_machines.reached(self.ctx, self.home, adopted, self.environ, key, text) as reached:
             found: dict[str, retire.Proof] = {each.name: each for each in await retire_machines.proved(reached)}
         for host in await self._opened():
             pending = [name for name in vms if name not in found]
@@ -390,8 +423,9 @@ class Here:
     async def _finished(
         self, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
     ) -> tuple[str, ...]:
-        """Step 8 for the adopted machines names (retire_machines.finished), those left whole kept for refused, and the
-        machines the plan left (_passed) read, each dropped once read (review 737's M1)."""
+        """Step 8 for the adopted machines names (retire_machines.finished), those left whole kept for refused, a joined
+        one's way off said (review 746's H2), and the machines the plan left (_passed) read, each dropped once read or
+        said unread (review 737's M1)."""
         import asyncio
 
         from . import retire_machines
@@ -402,11 +436,12 @@ class Here:
         mine = {name.casefold() for name in names}
         passed = [name for name in await asyncio.to_thread(self._passed) if name.casefold() not in mine]
         text = await asyncio.to_thread(self._joined_text)
+        joined = {name.casefold() for name in await asyncio.to_thread(self._joined)}
         async with retire_machines.reached(self.ctx, self.home, [*names, *passed], self.environ, key, text) as reached:
             listed = list(filter(lambda each: each.name.casefold() in mine, reached))
             left = list(filter(lambda each: each.name.casefold() not in mine, reached))
             stopping = self.ctx.stopping.is_set
-            more = {"readers": readers, "stopping": stopping, "passed": left, "seen": self._seen}
+            more = {"readers": readers, "stopping": stopping, "passed": left, "seen": self._seen, "joined": joined}
             found = await retire_machines.finished(listed, **named, **more)
         self.left_whole[:] = found.refused
         return found.said

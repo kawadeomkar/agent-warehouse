@@ -744,6 +744,25 @@ def test_a_relist_widens_a_machine_by_one_added_or_a_user_automation_or_repos_it
 
 
 @pytest.mark.anyio
+async def test_the_fleet_s_machines_yml_digest_is_what_the_retire_s_hold_answers(tmp_path: Path) -> None:
+    """Review 746's L5: Opened.listed_digest, which the retire's hold answers (main.py's wiring), is the SHA-256 of the
+    fleet's machines.yml as an export carries it, "" where there is none."""
+    from claude_vm.fleet import machines
+
+    where = opened.home(tmp_path / "fleet")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    record.write(where, record.first(record.new_id()))
+    text = "pi:\n  address: 192.0.2.40\n  user: me\n"
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        fleet = opened.Opened(where, kept, status_read.Documents(tmp_path / "jobs"))
+        none = await fleet.listed_digest()
+        (paths.fleet_dir(where) / machines.FILE).write_text(text)
+        found = await fleet.listed_digest()
+    assert (none, found) == ("", hashlib.sha256(text.encode()).hexdigest())
+
+
+@pytest.mark.anyio
 async def test_a_relist_that_widens_waits_for_a_person_s_approval_by_its_request_and_one_that_narrows_goes_through(
     tmp_path: Path,
 ) -> None:

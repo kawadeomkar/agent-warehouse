@@ -44,6 +44,7 @@ GONE_: Final = "gone"
 UNREACHED_: Final = "unreached"
 ADOPTED: Final = "machines"
 JOINED: Final = "joined"
+MINE: Final = "joined_listed"
 PASSED: Final = "passed"
 WORD: Final = "untold"
 RETIRE: Final = Line("control", {"retire": True}, host_flag="")
@@ -197,10 +198,12 @@ class Rekeyed:
 
 @dataclasses.dataclass(frozen=True)
 class Hold:
-    """The controller held, its jobs drained, read again: what it said and the digest of its store as it holds it."""
+    """The controller held, its jobs drained, read again: what it said, the digest of its store as it holds it, and
+    that of its machines.yml (export.listed_digest), None where its answer gives none (review 746's L5)."""
 
     said: str
     digest: str
+    listed: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -284,7 +287,9 @@ class Over(Protocol):
 
     async def listed(self) -> tuple[str, ...]: ...
 
-    async def joined(self) -> Joined: ...
+    async def joined(self, *, held: bool = False) -> Joined: ...
+
+    async def relisted(self) -> str: ...
 
     async def unkeyed(
         self, vms: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
@@ -484,11 +489,11 @@ async def _keyed(
 
 
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
-    """Steps 4 to 6 before the hold (X76's order), each kept as done, none of them before it again once held; then the
-    hold, the import again where the hand-back's digest changed, the saves, step 6 for a VM of the plan a drained job
-    made (the retire's own job: the card's step 2), the VMs listed again and each login proved again, the machines'
-    with them (card L25e), and those only the export's machines.yml lists judged (Over.joined): the plan the record
-    takes, every VM of it keyed. Refused where a login is not proved or a VM appeared since the plan (APPEARED)."""
+    """Steps 4 to 6 before the hold (X76's order; machines.yml sent before the first export, the export's machines
+    judged after it: review 746's M1, M2), none again once held; then the hold, the import again where the hand-back
+    changed (_changed), the saves, step 6 for a VM a drained job made, the VMs and machines proved again and the
+    export's judged again (Over.joined): the plan the record takes, every VM of it keyed. Refused where a login is not
+    proved or a VM appeared since the plan (APPEARED)."""
     import asyncio
 
     kept = await asyncio.to_thread(_kept, home, plan.controller)
@@ -496,19 +501,23 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     done: dict[str, str] = {**found} if isinstance(found, dict) else {}
     if not kept.get(HELD):
         if EXPORTED not in kept:
+            sent = await over.relisted()
+            if sent:
+                say(sent)
             await _imported(home, plan, held, over, say)
+        await over.joined()
         await _keyed(home, plan, held, over, done, say)
         if plan.machines:
             await _proved(over, plan.machines, lambda _: None)
     hold = await held.hold()
     say(hold.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{HELD: True})
-    if hold.digest != (await asyncio.to_thread(_kept, home, plan.controller)).get(EXPORTED):
+    if _changed(hold, await asyncio.to_thread(_kept, home, plan.controller)):
         await _imported(home, plan, held, over, say)
     say(await held.synced())
     await _keyed(home, plan, held, over, done, say)
     await _unappeared(plan, over)
-    joined = await over.joined()
+    joined = await over.joined(held=True)
     for line in joined.said:
         say(line)
     plan = dataclasses.replace(plan, machines=(*plan.machines, *joined.listed), passed=(*plan.passed, *joined.passed))
@@ -516,6 +525,16 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     kept_vms = [vm for vm in plan.vms if vm in proved or done.get(vm) == UNREACHED_]
     machines = await _proved(over, plan.machines, say) if plan.machines else ()
     return dataclasses.replace(plan, vms=tuple(kept_vms), machines=machines)
+
+
+def _changed(hold: Hold, kept: Mapping[str, object]) -> bool:
+    """Whether the hand-back hold names is not the one imported: its store's digest, or its machines.yml's where the
+    hold gives one (review 746's L5)."""
+    import hashlib
+
+    text = kept.get(JOINED)
+    listed = hashlib.sha256(text.encode()).hexdigest() if isinstance(text, str) and text else ""
+    return hold.digest != kept.get(EXPORTED) or (hold.listed is not None and hold.listed != listed)
 
 
 async def _unappeared(plan: Plan, over: Over) -> None:
