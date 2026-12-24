@@ -1,7 +1,8 @@
 """The adopted machines' share of control --retire and of a take-over (card L25e, §16.11): each machine machines.yml
 lists judged by its marker before the yes (`judged`), the person's login proved before the record (`proved`), and after
 it, machine by machine, its marker rewritten to none, the retired controller's lines out of every file sshd reads, its
-sessions ended and all read back (`finished`), each through the owner's account and its sudo (`Reached`, `reached`)."""
+sessions ended (the automation account's where it is there, else the owner's: card L96) and all read back (`finished`),
+each through the owner's account and its sudo (`Reached`, `reached`)."""
 
 from __future__ import annotations
 
@@ -32,9 +33,9 @@ WAYS: Final = (LISTED, UNREACHED, LEFT)
 PLANNED: Final = {
     LISTED: (
         "{name}: its marker names the control VM {controller}: after the record, its marker is rewritten to none, the"
-        " control VM's key lines go from every file sshd reads, its sessions of that key on the automation account"
-        " {account} end where the machine has that account (those on your account last until they close), and all is"
-        " read back."
+        " control VM's key lines go from every file sshd reads, its sessions of that key end (on the automation account"
+        " {account} where the machine has that account, those on your account then lasting until they close; else on"
+        " your account, through its sudo), and all is read back."
     ),
     UNREACHED: (
         "{name}: it cannot be reached now from this computer ({why}): it goes on the retire's list unchanged, open to"
@@ -119,6 +120,11 @@ AUTO_LANDED: Final = (
     " ended, a step of that control VM's in flight landing: they are yours alone again, it stays on the retire's list,"
     " and {retire} run again ends those sessions and finishes it."
 )
+AUTO_MADE: Final = (
+    "{name}: the automation account {account} was made there once its lines were read, a step of the retired control"
+    " VM's in flight landing: it stays on the retire's list, and {retire} run again makes its keys yours and ends its"
+    " sessions of that control VM's key."
+)
 STANDS: Final = (
     "{name}: a line of the retired control VM's key still stands at {lines} once taken out; it stays on the retire's"
     " list, and {retire} run again goes on from it."
@@ -137,7 +143,8 @@ class Machine(Protocol):
     """One adopted machine as this computer reaches it, by the person's key at the owner's account, each act as that
     account and, where it asks, its sudo: the key lines listed by a login of its own (J17), its marker read (J5) and
     compared and written (L20), lines taken out (J17), and the automation account's keys made the
-    person's and its sessions of some keys ended (L20d), where the product's automation account is there (made)."""
+    person's and its sessions of some keys ended (L20d), where the product's automation account is there (made); else
+    the owner's account's sessions of one key ended (close, card L96)."""
 
     @property
     def name(self) -> str: ...
@@ -163,6 +170,8 @@ class Machine(Protocol):
     async def exact(self) -> account.Outcome: ...
 
     async def end(self, fingerprints: Sequence[str]) -> account.Outcome: ...
+
+    async def close(self, fingerprint: str) -> account.Outcome: ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -293,7 +302,8 @@ async def _taken(
 ) -> tuple[list[str], bool] | str:
     """The retired controller's lines taken out of each's files, then, where the product's automation account is
     there (made, whatever machines.yml says now: review 729's H1), its keys made the person's and its sessions of the
-    key ended: what is said of it and whether that account is there, or the sentence it stopped with."""
+    key ended, else the owner's account's sessions of the key ended (card L96): what is said of it and whether that
+    account is there, or the sentence it stopped with."""
     from . import machines
 
     login = await _login(each)
@@ -327,7 +337,13 @@ async def _taken(
             assert isinstance(ended, (account.Refused, account.SudoRefused, account.NotReached))
             return _filled(UNENDED, name=each.name, account=account.ACCOUNT, why=account.sentence(ended).rstrip("."))
         told.append(ENDED.format(count=ended.ended, account=account.ACCOUNT))
-    return told, made
+        return told, made
+    closed = await each.close(key.fingerprint)
+    if not isinstance(closed, account.Ended):
+        assert isinstance(closed, (account.Refused, account.SudoRefused, account.NotReached))
+        return _filled(UNENDED, name=each.name, account=OWNER, why=account.sentence(closed).rstrip("."))
+    told = [line for line in told if line != keylines.STILL_OPEN]
+    return [*told, ENDED.format(count=closed.ended, account=OWNER)], made
 
 
 async def _exact(each: Machine) -> account.Keyed | str:
@@ -350,8 +366,9 @@ async def _one(
     each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
 ) -> tuple[str, bool, bool]:
     """One machine of step 8 in order: its marker compared and rewritten to none where it names the retired
-    controller, the lines out and the sessions ended (_taken), then the marker and the lines read back: what is said,
-    whether it leaves the list, and whether it stays for a marker another party wrote."""
+    controller, the lines out and the key's sessions ended, the automation account's where it is there, else the
+    owner's (_taken), then all read back: what is said, whether it leaves the list, and whether it stays for a marker
+    another party wrote."""
     import datetime
 
     name = each.name
@@ -392,9 +409,9 @@ async def _read_back(
     made: bool,
 ) -> tuple[str, bool, bool]:
     """each read again after its sessions ended (X76: a step in flight may land after the rewrite): its marker naming
-    none of the retired controller, no line of its key standing for the owner's account and, where the automation
-    account is (made), its keys the person's alone (account.exact again changing nothing: review 729's L1), it leaves
-    the list."""
+    none of the retired controller, no line of its key standing for the owner's account, no automation account made
+    since the first read (review 737's L1) and, where it is (made), its keys the person's alone (account.exact again
+    changing nothing: review 729's L1), it leaves the list."""
     name = each.name
     again = await each.read()
     if isinstance(again, marker.NotReached):
@@ -408,6 +425,8 @@ async def _read_back(
     standing = _at(login, taking | set(read.fingerprints))
     if standing:
         return _filled(STANDS, name=name, lines=", ".join(standing)), False, False
+    if not made and await each.made():
+        return _filled(AUTO_MADE, name=name, account=account.ACCOUNT), False, False
     if made:
         keyed = await _exact(each)
         if isinstance(keyed, str):
@@ -537,6 +556,10 @@ class Reached:
     async def end(self, fingerprints: Sequence[str]) -> account.Outcome:
         on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
         return await account.end(self.job, self.target, ending=fingerprints, **on)
+
+    async def close(self, fingerprint: str) -> account.Outcome:
+        on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
+        return await account.sessions(self.job, self.target, fingerprint, **on)
 
 
 @asynccontextmanager

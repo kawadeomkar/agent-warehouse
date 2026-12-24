@@ -21,7 +21,7 @@ signed tag, so it holds the same files. A verb's sources keep the names a module
 verb's sources alone: the probe's five for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the
 checkouts' writer, `export`, a save's list, `present`, layer 1's states, the adoption marker's four (its read, write
 and removal, and layer 1's base read), an account's key lines' four, and the four of Claude's sign-in kept on the
-machine, the add-on's, and the automation account's four), that file, after what it imports (`NEEDS`: the key lines'
+machine, the add-on's, and the accounts' six), that file, after what it imports (`NEEDS`: the key lines'
 reading half, `keylines_read.py`, which the account's verbs read too, and the marker's, `marker_read.py`, both of
 which the probe carries too; and the walk from `/` to a folder of root's, `walk.py`, that the marker's verbs and the
 run lock's share), so that the probe's script, held to reads, carries no writer. run-hold reads its standard input's
@@ -117,6 +117,7 @@ OWN = {
     "account-end": ("account.py", "account"),
     "account-drop": ("account.py", "account"),
     "bootstrap-make": ("account.py", "account"),
+    "sessions-end": ("account.py", "account"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

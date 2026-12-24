@@ -1539,9 +1539,12 @@ and said) with the read job's lines of this fleet naming the retired controllers
 one's (L84's `keylines.read_lines`: reviews 718's M1, 729's L8), and where the product's `aw-auto` is there, read from
 passwd as release reads it (`release.account_made`) and never from `machines.yml`'s `automation` now (review 729's
 H1), `aw-auto`'s keys made the person's (`account.exact`, the files outside its home said as deploy says them) and its
-sessions of the retired key ended (`account.end`); those on the owner's account last until they close. Then the marker,
+sessions of the retired key ended (`account.end`), those on the owner's account then lasting until they close; where
+it is not there, the retired key's sessions on the owner's account are ended through its sudo (`account.sessions`, the
+helper's `sessions-end`: card L96), a refusal said and the machine kept on the list. Then the marker,
 the owner's lines and `aw-auto`'s keys read back (X76: a step in flight that lands after the rewrite keeps it on the
-list, `LANDED`, and one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`), and it
+list, `LANDED`, one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`, and an `aw-auto`
+made there since the first read of passwd, `AUTO_MADE`, review 737's L1, which the retire again takes), and it
 leaves the list. A machine whose marker another party wrote is left whole, both values said with where a line of the
 retired key still stands on it, and stays on the list; a run left with such machines alone ends with J6's refusal,
 exit 3, until it is taken out of `machines.yml`, when the retire again takes it off the list as a machine gone from

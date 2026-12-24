@@ -10,7 +10,9 @@ helper's readers of ss's connections, of the journal's and auth.log's lines and 
 a connection taken by the uid of the sshd holding it and its key by the line that sshd logged as root, one of no
 logged key refusing the ending (unlogged); each login ended by its audit session id, a closing logind session's too,
 one that stays said (left), one sharing its processes with another or the caller refused (shared), as one with no id
-(unaudited) and an ending that cannot see sshd's processes (unseen); the drop's grant taken away before its processes,
+(unaudited) and an ending that cannot see sshd's processes (unseen); sessions-end (card L96) ending the caller's own
+account's logins of one key alone, a password's login and a desktop's session kept, none where no loginuid; the drop's
+grant taken away before its processes,
 its logins' root processes ended too, and its sweep before userdel; a rule visudo refuses never put in place;
 each answer held to its shape and said; configure's machine reached as the account for the system layer, the keys and
 the marker, and as the person for layer 2, the home and the alias; at a controller, the read job's line put on the
@@ -95,7 +97,7 @@ def test_the_account_is_one_name_one_rule_and_one_comment_and_its_script_carries
     assert verb.RULE_LINE == b"aw-auto ALL=(ALL:ALL) NOPASSWD: ALL\n" and verb.RULE == "90-aw-auto"
     assert verb.COMMENT == "agent-warehouse automation" and verb.PASSWORD == "*"
     assert verb.SWEPT == ("/tmp", "/var/tmp", "/dev/shm")
-    for name in (account.MAKE, account.KEYS, account.END, account.DROP):
+    for name in (account.MAKE, account.KEYS, account.END, account.DROP, account.SESSIONS):
         packed = bundle.sources(name)
         assert "account" in packed and "ansible.module_utils.keylines_read" in packed, sorted(packed)
         assert not {"marker", "keylines", "runlock"} & set(packed), sorted(packed)
@@ -316,12 +318,12 @@ ACCOUNT_S = (HERE, ("192.0.2.9", "40000"))
 SERVED = (HERE, ("192.0.2.9", "40007"))
 
 
-def _ending(monkeypatch, stubborn: set[int]) -> SimpleNamespace:
+def _ending(monkeypatch, stubborn: set[int], name: str = "aw-auto") -> SimpleNamespace:
     """end's seams, a world of audit session ids (alive) to pids: the account's login 7 at 40000 (its sshd 300 and 301,
     root's 721 through sudo, 722, a forward of 301's) and its closing session 12 of another key, 731 and root's 732;
     a closing session 13 of the kept key (741); the person's at 40001 (8) and from 40000 to another address (10); the
-    caller's own at 40004 (9); another service's. Each pid ends on SIGTERM but those stubborn ignore, and on SIGKILL but
-    999; what was sent is said."""
+    caller's own at 40004 (9); another service's; sshd's lines of the account name. Each pid ends on SIGTERM but those
+    stubborn ignore, and on SIGKILL but 999; what was sent is said."""
     every = {ACCOUNT_S: {300, 301}, (HERE, ("192.0.2.9", "40001")): {320, 321}}
     every[(HERE, ("192.0.2.9", "40004"))] = {330, 331}
     every[(("2001:db8::1", "8080"), ("2001:db8::5", "40003"))] = set()
@@ -333,8 +335,9 @@ def _ending(monkeypatch, stubborn: set[int]) -> SimpleNamespace:
     uids |= {343: 1000, 344: 1000}
     sessions = [(1500, 300, "session-7.scope"), (1000, 320, "session-8.scope"), (1500, 330, "session-9.scope")]
     sessions += [(1500, 260, "session-c12.scope"), (1500, 270, "session-13.scope"), (1500, 275, "session-c16.scope")]
-    lines = [(300, _accepted(1, 40000)), (250, _accepted(2, 40001)), (260, _accepted(3, 1)), (270, _accepted(2, 2))]
-    lines += [(340, _accepted(2, 40007)), (265, _accepted(3, 3)), (266, _accepted(3, 4)), (275, _accepted(3, 5))]
+    lines = [(300, _accepted(1, 40000, name)), (250, _accepted(2, 40001, name)), (260, _accepted(3, 1, name))]
+    lines += [(270, _accepted(2, 2, name)), (340, _accepted(2, 40007, name)), (265, _accepted(3, 3, name))]
+    lines += [(266, _accepted(3, 4, name)), (275, _accepted(3, 5, name))]
     scopes: dict[str, int | set[int]] = {"session-7.scope": 7, "session-8.scope": 8, "session-9.scope": 9}
     scopes |= {"session-c12.scope": 12, "session-13.scope": 13, "session-c16.scope": set()}
     world = SimpleNamespace(sent=[], alive=alive, every=every, own={331, 330, 1}, capable=True, ssh=False)
@@ -361,7 +364,7 @@ def _ending(monkeypatch, stubborn: set[int]) -> SimpleNamespace:
     monkeypatch.setattr(verb, "ancestors", lambda pid: world.own)
     monkeypatch.setattr(verb, "_connections", still)
     monkeypatch.setattr(verb, "_audits", lambda: {pid: aid for aid, pids in alive.items() if aid for pid in pids})
-    monkeypatch.setattr(verb, "_logind", lambda: sessions)
+    monkeypatch.setattr(verb, "_logind", lambda **_: sessions)
     monkeypatch.setattr(verb, "_scoped", scoped)
     loginuids = {pid: 1000 if aid in (8, 10) else 1500 for aid, pids in alive.items() if aid for pid in pids}
     world.loginuids = loginuids
@@ -457,6 +460,50 @@ def test_the_helper_ends_nothing_of_a_login_it_cannot_tell_apart_or_see_and_kill
         assert world.sent and all(number == verb.signal.SIGTERM for _, number in world.sent) and 344 in world.alive[7]
         world.sent.clear()
     assert stopped.value.line["error"] == error and world.sent == [], stopped.value.line
+
+
+def test_sessions_end_ends_the_caller_s_own_account_s_logins_of_one_key_alone_told_by_sshd_s_log(
+    monkeypatch, tmp_path
+) -> None:
+    """Card L96: on the caller's own account (me, its login's loginuid), the logins of the one key asked end, told by
+    the lines its sshd logged; another key's login (12, 13), a login by a password (its sshd logged Accepted password)
+    and a desktop's logind session (another SERVICE than sshd, no line of sshd's) stay, and the caller's own; read from
+    logind's folder as the verb reads it. A login carrying no loginuid ends none (unowned)."""
+    real, caller = verb._logind, verb._caller
+    world = _ending(monkeypatch, set(), name="me")
+    password = (HERE, ("192.0.2.9", "40010"))
+    world.every[password] = {380, 381}
+    world.alive[14], world.alive[15] = {380, 381}, {391}
+    world.loginuids |= {380: 1500, 381: 1500, 391: 1500}
+    uids = {300: 0, 301: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500, 350: 0, 351: 1000, 380: 0, 381: 1500, 391: 1500}
+    monkeypatch.setattr(verb, "_uid_of", uids.get)
+    world.scopes["session-c20.scope"] = 15
+    lines = [(300, _accepted(1, 40000, "me")), (260, _accepted(3, 1, "me")), (270, _accepted(2, 2, "me"))]
+    lines += [(380, "Accepted password for me from 192.0.2.9 port 40010 ssh2"), (275, _accepted(3, 5, "me"))]
+    monkeypatch.setattr(verb, "_log", lambda pids: lines)
+    folder = tmp_path / "sessions"
+    folder.mkdir()
+    services = {"session-c20.scope": "gdm-password"}
+    for number, (uid, leader, scope) in enumerate([*world.sessions, (1500, 390, "session-c20.scope")]):
+        service = services.get(scope, verb.SSHD_SERVICE)
+        text = f"UID={uid}\nLEADER={leader}\nCLASS=user\nSCOPE={scope}\nSERVICE={service}\n"
+        (folder / str(number)).write_text(text)
+    monkeypatch.setattr(verb, "_logind", lambda **given: real(str(folder), **given))
+    monkeypatch.setattr(verb, "_caller", lambda: (1500, "me"))
+    assert verb.sessions(_print(1)) == {"ended": 1}
+    assert sorted(pid for pid, _ in world.sent) == [300, 301, 721, 722], world.sent
+    assert world.alive[7] == set() and world.alive[12] == {731, 732} and world.alive[13] == {741}
+    assert world.alive[14] == {380, 381} and world.alive[15] == {391} and world.alive[9] == {330, 331}
+    said = lines[3][1]
+    assert verb.accepted(said, "me") is None and verb.accepted(said, "me", unkeyed=True) == (("192.0.2.9", "40010"), "")
+    proc = tmp_path / "proc"
+    (proc / "self").mkdir(parents=True)
+    (proc / "self" / "loginuid").write_text("0")
+    assert caller(str(proc)) == (0, pwd.getpwuid(0).pw_name)
+    (proc / "self" / "loginuid").write_text(str(verb.UNSET))
+    with pytest.raises(verb.Stop) as stopped:
+        caller(str(proc))
+    assert (stopped.value.status, stopped.value.line) == (verb.FAILED, {"error": "unowned"})
 
 
 def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(monkeypatch, tmp_path) -> None:
@@ -671,6 +718,8 @@ def test_the_helper_s_verbs_refuse_what_they_do_not_take_and_never_run_unless_ro
         assert verb.main(name, asked) == verb.BAD
     for name, asked in (("end", {"keep": [], "end": []}), ("drop", {"odd": 1}), ("odd", {}), ("bootstrap", {})):
         assert verb.main(name, asked) == verb.BAD
+    for asked in ({"key": "odd"}, {"key": [_print(1)]}, {"key": _print(1), "end": []}, {}):
+        assert verb.main("sessions", asked) == verb.BAD
     assert set(capsys.readouterr().out.splitlines()) == {'{"error": "bad-request"}'}
 
 
@@ -685,6 +734,9 @@ ANSWERS = [
     (account.BOOTSTRAP_MAKE, _answer(0, {"made": True, "changed": ["account"], "removed": 0, "left": 0}),
      account.Made(True, ("account",), 0, 0)),
     (account.END, _answer(0, {"ended": 2}), account.Ended(2)),
+    (account.SESSIONS, _answer(0, {"ended": 1}), account.Ended(1)),
+    (account.SESSIONS, _answer(5, {"error": "unowned"}), account.Refused(5, "unowned")),
+    (account.SESSIONS, _answer(0, {"ended": 1, "left": 0}), None),
     (account.DROP, _answer(0, {"dropped": True, "swept": 3}), account.Dropped(True, 3)),
     (account.DROP, _answer(0, {"dropped": False}), account.Dropped(False)),
     (account.MAKE, _answer(4, {"error": "not-the-product-s"}), account.Refused(4, "not-the-product-s")),
@@ -739,6 +791,7 @@ def test_each_stop_is_said_and_what_a_verb_is_given_is_held_before_anything_star
         account.end(None, own, keep=[], ending=[], env={}, password=None),  # type: ignore[arg-type]
         account.end(None, own, keep=["odd"], env={}, password=None),  # type: ignore[arg-type]
         account.drop(None, own, env={}, password=None),  # type: ignore[arg-type]
+        account.sessions(None, own, "odd", env={}, password=None),  # type: ignore[arg-type]
     ):
         with pytest.raises(account.runner.Refused):
             asyncio.run(call)
