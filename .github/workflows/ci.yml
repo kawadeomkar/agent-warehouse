@@ -269,10 +269,13 @@ jobs:
   # since 2026-12-21), is tried again: runners-1 reads the run's jobs once the
   # engine's have ended and lists each half no try has run, and engine-2 runs
   # those alone, as the engine job runs them (its steps are the same list,
-  # by the anchor); runners-2 and engine-3 once more. A half that ran is never
-  # tried again, whatever it did. The reading is one step, which CI result
-  # takes too, to name each half that never got a runner; it needs to read
-  # the run's jobs and nothing more. !cancelled() runs them after a half that
+  # by the anchor); runners-2 and engine-3 once more. No runner is a job
+  # cancelled with no step run, and only such a half is tried again: one that
+  # ran is never, whatever it did, nor one that ended otherwise with no step.
+  # The reading is one step, which CI result takes too, to name each half
+  # that never got a runner; it reads the run's jobs through the API, with
+  # the token given actions: read alone, which reads every run of the
+  # repository's and writes nothing. !cancelled() runs them after a half that
   # got no runner, whose job GitHub marks cancelled, and never in a run that
   # was cancelled (tests/unit/test_ci.py holds the tries and the reading).
   runners-1:
@@ -301,11 +304,14 @@ jobs:
               | $half + {half: ($half.half | tonumber), ran: ((.steps | length) > 0), conclusion}]
             | group_by([.os, .python, .half])
             | map({os: .[0].os, python: .[0].python, half: .[0].half, tries: length,
-                ran: any(.[]; .ran), failed: any(.[]; .ran and .conclusion != "success")})' \
+                ran: any(.[]; .ran), failed: any(.[]; .ran and .conclusion != "success"),
+                norunner: all(.[]; (.ran | not) and .conclusion == "cancelled"),
+                ended: ([.[].conclusion] | unique | join(", "))})' \
             "$RUNNER_TEMP/jobs.json" > "$RUNNER_TEMP/halves.json"
           jq -r '.[] | "Engine tests (\(.os), Python \(.python), \(.half)/2): "
-            + (if (.ran | not) then "no runner" elif .failed then "failed" else "passed" end) + " (tries: \(.tries))"' "$RUNNER_TEMP/halves.json"
-          echo "again=$(jq -c 'map(select(.ran | not) | {os, python, half})' "$RUNNER_TEMP/halves.json")" >> "$GITHUB_OUTPUT"
+            + (if .ran then (if .failed then "failed" else "passed" end) elif .norunner then "no runner"
+              else "did not start, \(.ended)" end) + " (tries: \(.tries))"' "$RUNNER_TEMP/halves.json"
+          echo "again=$(jq -c 'map(select(.norunner) | {os, python, half})' "$RUNNER_TEMP/halves.json")" >> "$GITHUB_OUTPUT"
 
   engine-2:
     name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2, try 2)
@@ -578,11 +584,14 @@ jobs:
   # included - and lets jobs be split or renamed without a settings change. Not
   # the canary, which may fail on purpose, nor the trials, which run by hand
   # alone. A cancelled or failed job fails it, but the engine's tries: each of
-  # the engine's halves is held whole instead, by the reading of the run's jobs
-  # the tries above read, to have run and passed at one try. A half no try got
-  # a runner for fails it too, named in the run's summary and as an error, with
-  # how many tries it waited: none of its tests ran, which no test's failure
-  # says.
+  # the engine's halves, every one the matrix makes (HALVES, its count), is
+  # held instead by the reading of the run's jobs the tries above read, to
+  # have run and passed at one try. The owner's word of 2026-12-24 ("Name it,
+  # don't fail"): a macOS half no try got a runner for does not fail it; it is
+  # named in the run's summary and as a warning, with its tries, since none of
+  # its tests ran. An Ubuntu half with no runner, a half that did not start
+  # for another reason, and in a cancelled run every half no runner took, fail
+  # it, each named so.
   # always() runs it whatever its jobs did; the gate alone skips it, on a pull
   # request of the repository's own from stack/ onto stack/, where no job runs.
   result:
@@ -600,15 +609,20 @@ jobs:
       - name: Every job of the gate passed or was skipped
         env:
           NEEDS: ${{ toJSON(needs) }}
+          CANCELLED: ${{ cancelled() }}
+          HALVES: 6
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          halves="$RUNNER_TEMP/halves.json"
-          jq -r '.[] | select(.ran | not) | "Engine tests (\(.os), Python \(.python), \(.half)/2) got no runner (tries: \(.tries)):"
-            + " GitHub found no hosted runner for it, and none of its tests ran"' "$halves" > "$RUNNER_TEMP/unrun.txt"
-          jq -r '.[] | select(.ran and .tries > 1) | "Engine tests (\(.os), Python \(.python), \(.half)/2) ran at try \(.tries)"
-            + ", after GitHub found no runner for it"' "$halves" >> "$GITHUB_STEP_SUMMARY"
-          cat "$RUNNER_TEMP/unrun.txt" >> "$GITHUB_STEP_SUMMARY"
-          sed 's/^/::error title=No runner::/' "$RUNNER_TEMP/unrun.txt"
+          jq --argjson cancelled "$CANCELLED" 'map("Engine tests (\(.os), Python \(.python), \(.half)/2)" as $name
+            | if .ran then {ok: (.failed | not), say: (if .tries > 1 and (.failed | not)
+                then "\($name) ran at try \(.tries), after GitHub found no runner for it" else null end)}
+              elif $cancelled then {ok: false, say: "\($name) was cancelled with the run before a runner took it"}
+              elif .norunner then {ok: (.os | startswith("macos-")), level: (if .os | startswith("macos-") then "warning" else "error" end),
+                say: "\($name) got no runner (tries: \(.tries)): GitHub found no hosted runner for it, and none of its tests ran"}
+              else {ok: false, level: "error", say: "\($name) did not start (\(.ended), tries: \(.tries))"} end)' \
+            "$RUNNER_TEMP/halves.json" > "$RUNNER_TEMP/verdict.json"
+          jq -r '.[] | .say // empty' "$RUNNER_TEMP/verdict.json" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.[] | select(.level) | "::\(.level)::\(.say)"' "$RUNNER_TEMP/verdict.json"
           echo "$NEEDS" | jq -e 'with_entries(select(.key | test("^engine(-[0-9]+)?$") | not))
             | all(.[]; .result == "success" or .result == "skipped")' > /dev/null
-          jq -e 'length > 0 and all(.[]; .ran and (.failed | not))' "$halves" > /dev/null
+          jq -e --argjson halves "$HALVES" 'length == $halves and all(.[]; .ok)' "$RUNNER_TEMP/verdict.json" > /dev/null
