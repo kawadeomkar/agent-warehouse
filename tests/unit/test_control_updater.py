@@ -2781,6 +2781,7 @@ def test_a_request_and_an_update_s_drain_without_wait_wait_for_the_service_s_sta
     the job socket stopped, waits for a read with the socket open again, then stops it, says so and goes on, and is
     refused for a deploy's job with the socket started again."""
     monkeypatch.setattr(updater, "POLL", 0.0)
+    monkeypatch.setattr(updater, "READ_WAIT", 1.0)
     _job(host, "r1", READ, names.READ_STATUS)
     _job(host, "d1", DEPLOY, names.DEPLOY)
     waited = "Waited 0 s for the controller's status read to end."
