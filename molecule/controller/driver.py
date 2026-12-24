@@ -1550,6 +1550,16 @@ MADE_START = (
 )
 LISTED_SECONDS = 600
 WAITED_END = " s for the controller's status read to end. "
+# card L93: the status read's row made due by the store, once a read listing the VM has landed, so that a read starts
+# after the read job's account is made on it
+DUE = (
+    "import sqlite3, sys, time\n"
+    "from claude_vm.control.service import store\n"
+    "with sqlite3.connect(store.PATH, timeout=30) as connection:\n"
+    "    due = (int(time.time()), sys.argv[1])\n"
+    "    found = connection.execute('UPDATE schedules SET due_at = ? WHERE name = ?', due)\n"
+    "print(found.rowcount)\n"
+)
 ASKING = (
     "import json, secrets, subprocess, sys, time\n"
     "key, account, seconds, mode, given = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]\n"
@@ -1577,13 +1587,15 @@ ASKING = (
     "elif mode == 'follow':\n"
     "    job = given\n"
     "elif mode == 'status':\n"
+    "    name, _, after = given.partition(' ')\n"
     "    for ident in range(2, int(seconds) + 2):\n"
     "        sent(ident, 'status', {})\n"
     "        said['shown'] = answer(ident)\n"
     "        hosts = (said['shown'].get('result') or {}).get('hosts') or {}\n"
     "        vms = [vm for each in hosts.values() for vm in (each.get('report') or {}).get('vms') or ()]\n"
-    "        if any(vm.get('name') == given for vm in vms):\n"
-    "            said['read'] = (said['shown'].get('result') or {}).get('read_job')\n"
+    "        newest = (said['shown'].get('result') or {}).get('read_job')\n"
+    "        if any(vm.get('name') == name for vm in vms) and not (after and newest == after):\n"
+    "            said['read'] = newest\n"
     "            break\n"
     "        time.sleep(1)\n"
     "else:\n"
@@ -1765,7 +1777,8 @@ def _made(container: str, base: str, seen: dict[str, Any], failed: list[str]) ->
 def _asked(container: str, mode: str, given: str) -> dict[str, Any]:
     """DEPLOYER's session over the bridge (ASKING): a method asked (mode ask, given its JSON), an approval's job read
     (mode approved, given its ID) or a job's ID given (mode follow), then the job followed to its end; or status asked
-    each second, LISTED_SECONDS at most, till its newest read lists the VM named given (mode status)."""
+    each second, LISTED_SECONDS at most, till its newest read lists the VM named given, a read other than the one
+    named after a space in given where one is (mode status)."""
     seconds = str(LISTED_SECONDS) if mode == "status" else "900"
     session = ("python3", "-I", "-c", ASKING, DEPLOYER_KEY, names.BRIDGE, seconds, mode, given)
     return _json(docker(container, *session, check=False, seconds=1000))
@@ -1816,8 +1829,9 @@ def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> d
     VM gone from the fake; its host key unfiled from the key holder once gone; its release logging out the VM's own
     Tailscale node, never the control VM's, its device left to delete by hand (the fleet holds no API credential); and
     the person's alias left for their next aw code. The service knows the VM a request names from its newest status
-    read, which the deploy's end made due (card L88): that read is waited for, LISTED_SECONDS at most, and nothing of
-    the store is written."""
+    read, which the deploy's end made due (card L88): that read is waited for, LISTED_SECONDS at most, nothing of the
+    store written; then the read made due again (DUE) and the next one, started after _reader_made, reads inside the
+    VM (card L93)."""
     from claude_vm.control.keys import relay
     from claude_vm.engine import aliases
 
@@ -1825,6 +1839,13 @@ def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> d
     if not read.get("read"):
         shown = (read.get("shown") or {}).get("result") or read
         failed.append(f"no status read listing {MADE} landed within {LISTED_SECONDS} s of the deploy's end: {shown}")
+        return {"read": read}
+    first = str(read["read"])
+    due = docker(container, _current_python(), "-I", "-c", DUE, names.READ_STATUS, user=names.SERVICE, check=False)
+    read = _asked(container, "status", f"{MADE} {first}")
+    if due.strip() != "1" or not read.get("read"):
+        shown = (read.get("shown") or {}).get("result") or read
+        failed.append(f"no status read after {first}, made due ({due}), landed within {LISTED_SECONDS} s: {shown}")
         return {"read": read}
     report = ((((read.get("shown") or {}).get("result") or {}).get("hosts") or {}).get(HOST) or {}).get("report") or {}
     vm = next((one for one in report.get("vms") or () if one.get("name") == MADE), None)

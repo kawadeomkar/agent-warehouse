@@ -944,8 +944,8 @@ its account `aw-reader`, its rule as `visudo` and `sudo -l` read it and its one 
 word; the same line and rule are put where the stand-in's `sshd` and `sudo` read them, with the installed helper, as
 configure's system layer installs it. Once a status read listing the VM has landed, within ten minutes and with nothing
 of the store written (the service knows the machines a request names from its newest read; card L88, review 728's L2),
-and a read started after that account was made has landed, its report reads inside that VM, with no line of it unread
-(card L93); a destroy of that VM asked the same way, its name typed, waits for an
+and then, the status read's row made due again in the store, a read started after that account was made has landed,
+its report reads inside that VM, with no line of it unread (card L93, review 739's M1); a destroy of that VM asked the same way, its name typed, waits for an
 approval, which the computer's passkey kept from the passkeys step gives on the page; its job then ends `succeeded`
 (review 713's M-b): the VM gone from the fake, its host key unfiled from the key holder, its release logging out the
 VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node, its sudo rule and no `tailscaled`
