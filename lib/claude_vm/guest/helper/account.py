@@ -1,8 +1,8 @@
 """The helper's verbs account-make, -keys, -end and -drop, as root: the automation account aw-auto of an adopted machine
-made (bootstrap-make: control --on's aw-bootstrap alike, card L20g), its password field `*`, its sudo rule checked by
-visudo; its keys exact over every file sshd -T names; its logins of other keys ended, each by its audit session id, and
-read back; removed whole, its rule and keys first, then its processes and its uid's files (card L20d, X73; §16.10).
-Each prints one JSON line and exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10."""
+made (bootstrap-make: aw-bootstrap alike, card L20g), its password field `*`, its sudo rule checked by visudo; its keys
+exact over every file sshd -T names; its logins of other keys ended by audit session id and read back (sessions-end: the
+caller's own account's of one key, card L96); removed whole, rule and keys first, then processes and files (card L20d,
+X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10."""
 
 from __future__ import annotations
 
@@ -54,6 +54,10 @@ OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
 ACCEPTED = re.compile(r"Accepted publickey for (\S+) from (\S+) port ([0-9]{1,5}) ssh2: \S+ (SHA256:[A-Za-z0-9+/]{43})")
+UNKEYED = re.compile(
+    r"Accepted (?:password|keyboard-interactive(?:/[a-z]+)?) for (\S+) from (\S+) port ([0-9]{1,5}) ssh2"
+)
+SSHD_SERVICE = "sshd"
 MAPPED = "::ffff:"
 JOURNAL = "/run/systemd/journal"
 JOURNALS = ("/usr/bin/journalctl", "/bin/journalctl")
@@ -469,18 +473,34 @@ def auth_lines(text: str) -> list[tuple[int, str]]:
     return found
 
 
-def prints_of(lines: Iterable[tuple[int, str]], held: Mapping[Connection, set[int]]) -> dict[Connection, str]:
-    """Each held connection's key, by (local, peer): the fingerprint of the latest whole line of the account's key login
-    from its peer that one of its own sshd processes logged."""
+def accepted(message: str, account: str = ACCOUNT, unkeyed: bool = False) -> tuple[Endpoint, str] | None:
+    """sshd's whole line of account's login: its peer and its key's fingerprint, "" for a password's or
+    keyboard-interactive's where unkeyed (card L96); None for any other line."""
+    hit = ACCEPTED.fullmatch(message.rstrip())
+    if hit is not None and hit.group(1) == account:
+        return (_address(hit.group(2)), hit.group(3)), hit.group(4)
+    hit = UNKEYED.fullmatch(message.rstrip()) if unkeyed else None
+    if hit is not None and hit.group(1) == account:
+        return (_address(hit.group(2)), hit.group(3)), ""
+    return None
+
+
+def prints_of(
+    lines: Iterable[tuple[int, str]],
+    held: Mapping[Connection, set[int]],
+    account: str = ACCOUNT,
+    unkeyed: bool = False,
+) -> dict[Connection, str]:
+    """Each held connection's key, by (local, peer): the fingerprint of the latest whole line of account's login from
+    its peer that one of its own sshd processes logged (accepted)."""
     found: dict[Connection, str] = {}
     for pid, message in lines:
-        hit = ACCEPTED.fullmatch(message.rstrip())
-        if hit is None or hit.group(1) != ACCOUNT:
+        hit = accepted(message, account, unkeyed)
+        if hit is None:
             continue
-        peer = (_address(hit.group(2)), hit.group(3))
         for connection, pids in held.items():
-            if connection[1] == peer and pid in pids:
-                found[connection] = hit.group(4)
+            if connection[1] == hit[0] and pid in pids:
+                found[connection] = hit[1]
     return found
 
 
@@ -572,13 +592,15 @@ def theirs(
     }
 
 
-def leader_prints(lines: Iterable[tuple[int, str]], leaders: set[int]) -> dict[int, str]:
-    """Each leader's key: the fingerprint of the latest whole line of the account's key login that it logged."""
+def leader_prints(
+    lines: Iterable[tuple[int, str]], leaders: set[int], account: str = ACCOUNT, unkeyed: bool = False
+) -> dict[int, str]:
+    """Each leader's key: the fingerprint of the latest whole line of account's login that it logged (accepted)."""
     found: dict[int, str] = {}
     for pid, message in lines:
-        hit = ACCEPTED.fullmatch(message.rstrip())
-        if hit is not None and hit.group(1) == ACCOUNT and pid in leaders:
-            found[pid] = hit.group(4)
+        hit = accepted(message, account, unkeyed)
+        if hit is not None and pid in leaders:
+            found[pid] = hit[1]
     return found
 
 
@@ -636,32 +658,36 @@ def _audits(proc: str = "/proc") -> dict[int, int]:
     return found
 
 
-def session_fields(text: str, every: bool = False) -> tuple[int, int, str] | None:
+def session_fields(text: str, every: bool = False, service: str | None = None) -> tuple[int, int, str] | None:
     """A logind session file's (UID, LEADER, SCOPE) where its CLASS is user, or every is; None for another class (a
-    user manager's is manager) or where UID or LEADER is not a number."""
+    user manager's is manager), for another SERVICE than service where it is given, or where UID or LEADER is not a
+    number."""
     fields = {key: value for key, _, value in (line.partition("=") for line in text.splitlines())}
     uid, leader = fields.get("UID", ""), fields.get("LEADER", "")
     if (fields.get("CLASS") != USER and not every) or not (uid.isdigit() and leader.isdigit()):
         return None
+    if service is not None and fields.get("SERVICE") != service:
+        return None
     return int(uid), int(leader), fields.get("SCOPE", "")
 
 
-def _logind(folder: str = LOGIND, every: bool = False) -> list[tuple[int, int, str]]:
-    """Each logind session of the user class (of any, every), closing ones too, whatever its name (a number or c<N>):
-    (its UID, its LEADER, its SCOPE); its file alone read, never a FIFO beside it (<name>.ref), which would wait."""
+def _logind(folder: str = LOGIND, every: bool = False, service: str | None = None) -> list[tuple[int, int, str]]:
+    """Each logind session of the user class (of any, every; of service alone where given), closing ones too, whatever
+    its name (a number or c<N>): (its UID, its LEADER, its SCOPE); its file alone read, never a FIFO beside it
+    (<name>.ref), which would wait."""
     found = []
     try:
         names = sorted(os.listdir(folder))
     except OSError:
         return found
     for name in names:
-        fields = _session_file(f"{folder}/{name}", every)
+        fields = _session_file(f"{folder}/{name}", every, service)
         if fields is not None:
             found.append(fields)
     return found
 
 
-def _session_file(path: str, every: bool = False) -> tuple[int, int, str] | None:
+def _session_file(path: str, every: bool = False, service: str | None = None) -> tuple[int, int, str] | None:
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
@@ -669,7 +695,7 @@ def _session_file(path: str, every: bool = False) -> tuple[int, int, str] | None
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             return None
-        return session_fields(_read_all(descriptor, 65536).decode("utf-8", "replace"), every)
+        return session_fields(_read_all(descriptor, 65536).decode("utf-8", "replace"), every, service)
     except OSError:
         return None
     finally:
@@ -771,17 +797,50 @@ def end(prints: frozenset[str], keeping: bool) -> dict[str, object]:
     its audit session id, from its connection's sshd (uid, (local, peer)) or its logind session's leader, closing too;
     its key by the line that sshd logged. Every process of each sent SIGTERM, then read back (_over). Stop, FAILED,
     where sshd's processes cannot be seen, a key or an id cannot be told, a login shares, or one stays."""
-    own, uid = ancestors(os.getpid()), _owned().pw_uid
+    return _end(prints, keeping, _owned().pw_uid, ACCOUNT)
+
+
+def _caller(proc: str = "/proc") -> tuple[int, str]:
+    """The caller's own account, its uid and name: its login's loginuid, which sudo keeps; Stop, FAILED (unowned),
+    where its login carries none or no account has it."""
+    try:
+        with open(f"{proc}/self/loginuid", "rb") as file:
+            uid = audit_of(file.read(32).decode("ascii", "replace"))
+        if uid is not None:
+            return uid, pwd.getpwuid(uid).pw_name
+    except (OSError, KeyError):
+        pass
+    raise Stop(FAILED, {"error": "unowned"})
+
+
+def sessions(fingerprint: str) -> dict[str, object]:
+    """The caller's own account's logins of the key fingerprint ended as end ends aw-auto's (card L96): a login by a
+    password or keyboard-interactive told as no key's, and a logind session of another service than sshd's (a
+    console's, a desktop's) none to end; never another key's."""
+    uid, account = _caller()
+    return _end(frozenset({fingerprint}), False, uid, account, unkeyed=True, service=SSHD_SERVICE)
+
+
+def _end(
+    prints: frozenset[str],
+    keeping: bool,
+    uid: int,
+    account: str,
+    unkeyed: bool = False,
+    service: str | None = None,
+) -> dict[str, object]:
+    own = ancestors(os.getpid())
     open_now = _connections()
     if not _capable() or (_over_ssh(own) and not any(pids & own for pids in open_now.values())):
         raise Stop(FAILED, {"error": "unseen"})
     audits = _audits()
     held = theirs(open_now, own, uid)
-    sessions = sessions_of(_logind(), _scoped(), audits, _loginuids(), uid)
-    led = [(login, leader) for login, leader in sessions if leader not in own]
+    opened = sessions_of(_logind(service=service), _scoped(), audits, _loginuids(), uid)
+    led = [(login, leader) for login, leader in opened if leader not in own]
     leaders = {leader for _, leader in led}
     lines = _log({pid for pids in held.values() for pid in pids} | leaders) if held or led else []
-    found = logins_of(held, prints_of(lines, held), led, leader_prints(lines, leaders), audits)
+    keys = prints_of(lines, held, account, unkeyed)
+    found = logins_of(held, keys, led, leader_prints(lines, leaders, account, unkeyed), audits)
     named = chosen({login: told for login, (told, _) in found.items()}, prints, keeping)
     bare = [login for login in named if not isinstance(login, int)]
     if bare:
@@ -1056,9 +1115,9 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object) -> int:
-    """verb, make, bootstrap (make of BOOTSTRAP), keys, end or drop, run as root under DEADLINE with what it was asked:
-    make's, bootstrap's and keys' {"keys": [lines]}, end's {"keep": [fingerprints]} or {"end": [...]}, drop's {}: its
-    exit status, after its one line."""
+    """verb, make, bootstrap (make of BOOTSTRAP), keys, end, drop or sessions, run as root under DEADLINE with what it
+    was asked: make's, bootstrap's and keys' {"keys": [lines]}, end's {"keep": [fingerprints]} or {"end": [...]},
+    drop's {}, sessions' {"key": fingerprint}: its exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
     if not isinstance(asked, dict):
@@ -1080,6 +1139,9 @@ def main(verb: str, asked: object) -> int:
             return _answered(DONE, end(prints, "keep" in asked))
         if verb == "drop" and asked == {}:
             return _answered(DONE, drop())
+        key = asked.get("key")
+        if verb == "sessions" and set(asked) == {"key"} and isinstance(key, str) and FINGERPRINT.fullmatch(key):
+            return _answered(DONE, sessions(key))
     except Stop as stop:
         return _answered(stop.status, stop.line)
     except OSError as error:

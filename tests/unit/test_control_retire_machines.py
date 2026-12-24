@@ -4,9 +4,10 @@
 In this process, each machine one of the test's own (`Box`, retire_machines.Machine's acts on a list of key lines and a
 marker): the judgement before the yes; the person's login proved; step 8 machine by machine (the marker rewritten to
 none by the compare-and-write, the retired controller's lines out, aw-auto's keys made the person's and its sessions of
-the key ended where the product's aw-auto is there, all read back), and what keeps a machine on the list: unreached, a
-marker another party wrote (left whole, a line of the key there said), changed since read, a step in flight landing
-after the rewrite, a file left. A mixed
+the key ended where the product's aw-auto is there, else the owner's account's sessions of the key ended through its
+sudo (card L96), all read back), and what keeps a machine on the list: unreached, a marker another party wrote (left
+whole, a line of the key there said), changed since read, a step in flight landing after the rewrite, a file left, a
+sudo refused. A mixed
 fleet through retire_run.py's Here, its VMs stood in at machines.py's seam: the plan names each machine before the yes,
 the one record lists both, step 8 empties it, and a stop at each step leaves each machine to one party at most, the
 retire again finishing. J16's open point: a machine a typed name finished, and one machines.yml no longer lists, leave
@@ -92,9 +93,11 @@ def _read_line(seed: int, fleet: str = FLEET, controller: str = CONTROLLER) -> s
 class Box:
     """A machine of the test's own: the owner's account's key lines, its marker, the product's aw-auto where there (its
     lines, None where there is none, the files outside its home its sshd reads, and the sessions of each key open
-    there), whether it is reached, what happens to it (a marker changed under the swap, a step in flight landing after
-    the removal or on aw-auto after its sessions ended, a file or a read line left, aw-auto's keys refused, an sshd
-    naming an AuthorizedKeysCommand) and its acts in order."""
+    there), the sessions of each key open on the owner's account (owned), whether it is reached and its lines read,
+    what happens to it (a marker changed under the swap, a step in flight landing after the removal, on aw-auto after
+    its sessions ended or making aw-auto after the removal, a file or a read line left, aw-auto's keys refused or a file
+    of them removed at each exact (strays), the owner's sudo refused, an sshd naming an AuthorizedKeysCommand) and its
+    acts in order."""
 
     name: str
     lines: list[str]
@@ -102,6 +105,11 @@ class Box:
     auto: list[str] | None = None
     outside: int = 0
     sessions: set[str] = dataclasses.field(default_factory=set)
+    owned: set[str] = dataclasses.field(default_factory=set)
+    refused: bool = False
+    strays: list[int] = dataclasses.field(default_factory=list)
+    unlisted: bool = False
+    auto_made: bool = False
     on: bool = True
     auto_lands: bool = False
     command: bool = False
@@ -130,7 +138,7 @@ class Box:
         return self.auto is not None
 
     async def listed(self) -> keylines.Listed | keylines.NotReached:
-        if not self.on:
+        if not self.on or self.unlisted:
             return keylines.NotReached("ssh: connect to host: Connection timed out")
         found = []
         for number, each in enumerate(self.lines, 1):
@@ -172,6 +180,9 @@ class Box:
         count, self.lines = len(self.lines) - len(kept), kept
         if self.lands:
             self.data, self.lands = _marked(self.name), False
+        if self.auto_made:
+            self.auto, self.auto_made = [PERSON, PRODUCT], False
+            self.sessions.add(KEY.fingerprint)
         self.step("remove")
         return keylines.Removed((keylines.File(WORD, "removed", count=count),), keylines.SSHD)
 
@@ -180,7 +191,7 @@ class Box:
             return account.Refused(5, "sshd")
         changed, self.auto = self.auto != [PERSON], [PERSON]
         self.step("exact")
-        return account.Keyed(changed, 0, self.outside)
+        return account.Keyed(changed, self.strays.pop(0) if self.strays else 0, self.outside)
 
     async def end(self, fingerprints: Sequence[str]) -> account.Outcome:
         ended = len(self.sessions & set(fingerprints))
@@ -189,6 +200,14 @@ class Box:
             self.auto, self.auto_lands = [*(self.auto or ()), PRODUCT], False
             self.sessions.add(KEY.fingerprint)
         self.step("end")
+        return account.Ended(ended)
+
+    async def close(self, fingerprint: str) -> account.Outcome:
+        if self.refused:
+            return account.SudoRefused("a password is required")
+        ended = len(self.owned & {fingerprint})
+        self.owned -= {fingerprint}
+        self.step("close")
         return account.Ended(ended)
 
 
@@ -228,7 +247,8 @@ def test_each_machine_is_judged_by_its_marker_before_the_yes_and_nothing_is_chan
     said = {each.name: each.said for each in judged}
     assert "Connection timed out" in said["off"] and "control --retire run again finishes it" in said["off"], said
     assert f"fleet {OTHER}, controller {CONTROLLER}" in said["theirs"] and "changes nothing" in said["theirs"]
-    assert f"{account.ACCOUNT} end where the machine has that account (those on your account last" in said["ours"]
+    lasting = "those on your account then lasting until they close; else on your account, through its sudo"
+    assert f"{account.ACCOUNT} where the machine has that account, {lasting}" in said["ours"], said
     assert all(not each.acts for each in boxes.values())
 
 
@@ -249,10 +269,13 @@ def test_the_person_s_login_is_proved_and_a_machine_off_is_told_apart_from_one_t
 
 def test_step_8_rewrites_the_marker_takes_the_lines_out_ends_aw_auto_s_sessions_and_reads_back() -> None:
     """plain keeps your line, the owner's and another fleet's product line, and loses the retired controller's and
-    another key's naming the record's IDs in the product's form; opted's aw-auto holds your keys alone, the controller's
-    session there ended and yours kept; both markers name none, written once, keeping the adopted day; each leaves."""
+    another key's naming the record's IDs in the product's form; with no aw-auto, the controller's session on your
+    account is ended and yours kept, and no session is said to last (card L96); opted's aw-auto holds your keys alone,
+    the controller's session there ended and yours kept, those on your account said to last; both markers name none,
+    written once, keeping the adopted day; each leaves."""
     theirs = f"{_line(140)} agent-warehouse:fleet={OTHER}:controller={CONTROLLER}"
-    plain = _box("plain", lines=[PERSON, STRANGER, PRODUCT, PROBE, theirs])
+    owned = {KEY.fingerprint, OWN.fingerprint}
+    plain = _box("plain", lines=[PERSON, STRANGER, PRODUCT, PROBE, theirs], owned=owned)
     opted = _box("opted", auto=[PERSON, PRODUCT], sessions={KEY.fingerprint, OWN.fingerprint})
     found, done = _finish(_boxes(plain, opted))
     assert done == ["plain", "opted"] and found.refused == (), found
@@ -261,10 +284,12 @@ def test_step_8_rewrites_the_marker_takes_the_lines_out_ends_aw_auto_s_sessions_
         assert marker.parse(each.data).adopted == DAY and each.acts.count("swap") == 1
         assert not each.holding()
     assert plain.lines == [PERSON, STRANGER, theirs]
-    assert opted.auto == [PERSON] and opted.sessions == {OWN.fingerprint}
-    assert plain.acts == ["swap", "remove"] and opted.acts == ["swap", "remove", "exact", "end", "exact"], opted.acts
-    assert found.said[0].startswith("plain: taken back from the control VM") and keylines.STILL_OPEN in found.said[0]
-    assert f"1 session(s) of its key on {account.ACCOUNT} ended" in found.said[1], found.said
+    assert opted.auto == [PERSON] and opted.sessions == {OWN.fingerprint} and plain.owned == {OWN.fingerprint}
+    assert plain.acts == ["swap", "remove", "close"] and opted.acts == ["swap", "remove", "exact", "end", "exact"]
+    plain_said, opted_said = found.said
+    assert plain_said.startswith("plain: taken back from the control VM") and keylines.STILL_OPEN not in plain_said
+    assert "1 session(s) of its key on the owner's account ended" in plain_said, found.said
+    assert f"1 session(s) of its key on {account.ACCOUNT} ended" in opted_said and keylines.STILL_OPEN in opted_said
 
 
 def test_aw_auto_keeps_a_machine_listed_until_it_holds_no_line_of_the_key_whatever_machines_yml_says() -> None:
@@ -277,7 +302,7 @@ def test_aw_auto_keeps_a_machine_listed_until_it_holds_no_line_of_the_key_whatev
     bare = _box("bare")
     found, done = _finish(_boxes(box, bare))
     assert done == ["bare"] and "keys were not made yours alone" in found.said[0] and box.holding(), found.said
-    assert bare.acts == ["swap", "remove"] and "and the automation account" not in found.said[1], found.said
+    assert bare.acts == ["swap", "remove", "close"] and "and the automation account" not in found.said[1], found.said
     box.shut = False
     found, done = _finish(_boxes(box))
     assert done == [] and "keys changed again once its sessions of the retired control VM's key ended" in found.said[0]
@@ -289,13 +314,16 @@ def test_aw_auto_keeps_a_machine_listed_until_it_holds_no_line_of_the_key_whatev
 
 def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_said_the_others_finished() -> None:
     """Root wrote another fleet into theirs: nothing taken from it, both values said with where the retired
-    controller's line stands (review 729's M1), refused and on the list; the others finish. Off: not reached, said, on
-    the list. A run stopping stops at machines.py's RETIRE_STOPPED (review 729's L9)."""
+    controller's line stands (review 729's M1), refused and on the list, and into hidden, whose lines are not read: that
+    said; the others finish. Off: not reached, said, on the list. A run stopping stops at machines.py's RETIRE_STOPPED
+    (review 729's L9). A machine the plan left whose lines are not read is said so (review 737's L2)."""
     theirs = _box("theirs", data=_marked("theirs", marker.NONE, OTHER))
-    found, done = _finish(_boxes(_box("a"), theirs, _box("off", on=False)))
-    assert done == ["a"] and found.refused == ("theirs",)
+    hidden = _box("hidden", data=_marked("hidden", marker.NONE, OTHER), unlisted=True)
+    found, done = _finish(_boxes(_box("a"), theirs, _box("off", on=False), hidden))
+    assert done == ["a"] and found.refused == ("theirs", "hidden")
     assert theirs.acts == [] and theirs.lines == [PERSON, PRODUCT]
-    said = dict(zip(("a", "theirs", "off"), found.said, strict=True))
+    said = dict(zip(("a", "theirs", "off", "hidden"), found.said, strict=True))
+    assert "hidden: its key lines were not read (ssh: connect to host: Connection timed out)" in said["hidden"], said
     assert f"fleet {OTHER}, controller none" in said["theirs"] and f"fleet {FLEET}" in said["theirs"], said
     assert "machines.yml" in said["theirs"] and "Connection timed out" in said["off"]
     assert "the retired control VM's key stands on it at .ssh/authorized_keys:2" in said["theirs"], said
@@ -303,6 +331,10 @@ def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_sa
     with pytest.raises(retire.Refused) as stopped:
         asyncio.run(retire_machines.finished([_box("late")], **named, stopping=lambda: True))
     assert stopped.value.sentence == machines.RETIRE_STOPPED
+    away = _box("away", data=_marked("away", CONTROLLER, OTHER), unlisted=True)
+    passed = asyncio.run(retire_machines.finished([], **named, passed=[away])).said
+    why = "ssh: connect to host: Connection timed out"
+    assert passed == (retire_machines.UNLISTED.format(name="away", controller=CONTROLLER, why=why),), passed
 
 
 @pytest.mark.parametrize(
@@ -314,6 +346,9 @@ def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_sa
         ({"auto": [PERSON, PRODUCT], "shut": True}, "keys were not made yours alone"),
         ({"unread": True, "lines": [PERSON, PRODUCT, _read_line(144)]}, "still stands at .ssh/authorized_keys:2"),
         ({"data": b"not a marker\n"}, "reads as no marker (content)"),
+        ({"refused": True}, "sessions on the owner's account were not ended (sudo did not run it as root: a password"),
+        ({"auto": [PERSON], "strays": [0, 1]}, "keys changed again once its sessions of the retired control VM's key"),
+        ({"auto_made": True}, "the automation account aw-auto was made there once its lines were read"),
     ],
     ids=[
         "changed under the swap",
@@ -322,6 +357,9 @@ def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_sa
         "aw-auto refused",
         "a read line left",
         "a marker unreadable",
+        "the owner's sudo refused",
+        "a file of aw-auto's removed at the read-back",
+        "aw-auto made in flight",
     ],
 )
 def test_what_keeps_a_machine_on_the_list_is_said_and_the_retire_again_goes_on(given, expected) -> None:
@@ -331,7 +369,7 @@ def test_what_keeps_a_machine_on_the_list_is_said_and_the_retire_again_goes_on(g
     box = _box("m", **given)
     found, done = _finish(_boxes(box))
     assert done == [] and expected in found.said[0] and found.refused == (), found.said
-    box.stuck = box.shut = box.differs = box.unread = False
+    box.stuck = box.shut = box.differs = box.unread = box.refused = False
     if given.get("differs") or "data" in given:
         box.data = _marked("m")
     _, again = _finish(_boxes(box))
@@ -341,13 +379,14 @@ def test_what_keeps_a_machine_on_the_list_is_said_and_the_retire_again_goes_on(g
 
 def test_a_machine_a_typed_name_finished_leaves_the_list_and_a_mixed_key_is_said() -> None:
     """J16's open point: a machine whose marker names none and whose files hold no line of the retired controller
-    leaves the list with nothing written; a key with the product's line and a plain line of another key's form stays,
-    said MIXED."""
-    typed = _box("typed", lines=[PERSON], data=_marked("typed", marker.NONE))
+    leaves the list with nothing written, its sessions of the key on your account ended all the same (card L96); a key
+    with the product's line and a plain line of another key's form stays, said MIXED."""
+    typed = _box("typed", lines=[PERSON], data=_marked("typed", marker.NONE), owned={KEY.fingerprint})
     mixed_line = f"{_line(208)} agent-warehouse:fleet={FLEET}:controller={CONTROLLER}"
     mixed = _box("mixed", lines=[PERSON, mixed_line, f"{_line(208)} me@other"])
     found, done = _finish(_boxes(typed, mixed))
-    assert done == ["typed", "mixed"] and typed.acts == [] and typed.data == _marked("typed", marker.NONE)
+    assert done == ["typed", "mixed"] and typed.acts == ["close"] and typed.data == _marked("typed", marker.NONE)
+    assert typed.owned == set() and "1 session(s) of its key on the owner's account ended" in found.said[0], found.said
     assert "a line naming the retired controller was left at .ssh/authorized_keys:2" in found.said[1], found.said
 
 
@@ -359,7 +398,7 @@ def test_step_8_takes_the_read_job_s_line_out_with_the_product_line_of_the_recor
     both = _box("both", lines=[PERSON, PRODUCT, _read_line(144), _read_line(146, FLEET, SECOND), *stays])
     found, done = _finish(_boxes(both), readers=(SECOND,))
     assert done == ["both"] and found.refused == (), found
-    assert both.lines == [PERSON, *stays] and both.acts == ["swap", "remove"], both.lines
+    assert both.lines == [PERSON, *stays] and both.acts == ["swap", "remove", "close"], both.lines
     assert found.said[0].startswith("both: taken back from the control VM"), found.said
 
 
@@ -432,7 +471,7 @@ def _open(world: World, boxes: dict[str, Box]) -> list[str]:
     return [name for name in named if name.casefold() not in listed]
 
 
-STOPS = ("record", "m swap", "m remove", "n swap", "n remove", "n exact", "n end")
+STOPS = ("record", "m swap", "m remove", "m close", "n swap", "n remove", "n exact", "n end")
 
 
 @pytest.mark.parametrize("stop", STOPS)
@@ -445,7 +484,7 @@ def test_a_mixed_fleet_s_retire_stopped_anywhere_leaves_each_machine_to_one_part
     once."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
-    boxes = _boxes(_box("m"), _box("n", auto=[PERSON, PRODUCT], sessions={KEY.fingerprint}))
+    boxes = _boxes(_box("m", owned={KEY.fingerprint}), _box("n", auto=[PERSON, PRODUCT], sessions={KEY.fingerprint}))
     _seam(monkeypatch, world, boxes)
     written = retire._recorded
     if stop == "record":
@@ -467,7 +506,7 @@ def test_a_mixed_fleet_s_retire_stopped_anywhere_leaves_each_machine_to_one_part
     assert ended.status == EXITS["done"], ended
     assert records.read(world.home) == _retiring()
     assert all(marker.parse(box.data) == marker.Fields(FLEET, marker.NONE) for box in boxes.values())
-    assert not any(box.holding() for box in boxes.values()) and boxes["n"].sessions == set()
+    assert not any(box.holding() for box in boxes.values()) and boxes["n"].sessions == boxes["m"].owned == set()
     assert all(box.acts.count("swap") == 1 for box in boxes.values()), [box.acts for box in boxes.values()]
 
 
@@ -635,7 +674,9 @@ def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and
     this computer's offered key stood in for ssh -G, sshd -T for a stand-in's): the product's line and the read job's
     out (review 718's M1), your line and another fleet's read job's kept byte for byte, the marker none with its
     adopted day, the machine off the list; run again, nothing left to take. Whether the product's aw-auto is there is
-    read from its passwd, as release reads it, never from machines.yml (review 729's H1)."""
+    read from its passwd, as release reads it, never from machines.yml (review 729's H1); with none, the retired key's
+    sessions on your account are asked to end through your sudo (account.sessions stood in: its verb is held in
+    test_aw_automation_account.py, card L96)."""
     import test_control_adopted as adopted_tests
     from aw_machine import target
     from test_aw_keylines import _sshd
@@ -672,6 +713,13 @@ def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and
     passwd = tmp_path / "passwd"
     passwd.write_text("root:x:0:0:root:/root:/bin/sh\n")
     monkeypatch.setattr(release, "PASSWD", str(passwd))
+    closes: list[tuple[str, object, object]] = []
+
+    async def closing(_job: object, _at: object, fingerprint: str, **more: object) -> account.Outcome:
+        closes.append((fingerprint, more["password"], more["become_exe"]))
+        return account.Ended(0)
+
+    monkeypatch.setattr(account, "sessions", closing)
     reached = retire_machines.Reached("m", job, target(one), env, None)
     fleet = adopted_tests.FLEET
     listed = asyncio.run(reached.listed())
@@ -682,6 +730,7 @@ def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and
         found = asyncio.run(retire_machines.finished([reached], **named))
         assert done == ["m"] and found.refused == (), found
     assert path.read_text() == f"{adopted_tests.PERSON}\n{theirs}\n"
+    assert closes == [(adopted_tests.KEY.fingerprint, None, "sudo")] * 2, closes
     assert marker.parse(name.read_bytes()) == marker.Fields(fleet, marker.NONE)
     assert marker.parse(name.read_bytes()).adopted == marker.parse(adopted_tests._marked("m")).adopted
     passwd.write_text(f"aw-auto:x:998:998:{account.COMMENT}:/home/aw-auto:/bin/sh\n")
