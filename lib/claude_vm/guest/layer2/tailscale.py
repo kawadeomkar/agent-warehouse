@@ -690,11 +690,11 @@ class VpnJoin:
         )
         # §16.10
         found = await settle(ctx, want, found)
+        self.seen[ctx.machine] = found.login_seen
         if found.signed_in:
             await mark(ctx, want, found.node_key)
             found = dataclasses.replace(found, joined_text=found.node_key)
         elif isinstance(result, runner.Unreachable):
-            self.seen[ctx.machine] = found.login_seen
             raise Failed(
                 f"{want.name} was not reached while Tailscale's key was sent, so whether it was used is not known, and"
                 " Tailscale is not signed in there now: the key is not sent again in this run."

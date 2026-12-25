@@ -41,7 +41,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Generator, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Generator, Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -841,7 +841,6 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
     clock = [0.0]
     granted: list[tuple[str, Mapping[str, object]]] = []
     stopped: list[str] = []
-    early: list[asyncio.Future[bool]] = []
 
     async def show(unit: str) -> tuple[str, str]:
         return shown.get(unit, ("inactive", ""))
@@ -852,9 +851,6 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
 
     def grants(method: str, arguments: Mapping[str, object]) -> tuple[str, str]:
         granted.append((method, arguments))
-        if redeemed:
-            # a cancel while the start is under way: a stop of the unit, never a line the job reads as its grant (474 F)
-            early.append(asyncio.ensure_future(units_.cancel(JOB, "a person")))
         return names.READ_STATUS, "lab"
 
     stand_in, keys = JobUnit(answer, [tmp_path / "result", tmp_path / "events"], redeemed), Keyholder(order)
@@ -877,7 +873,6 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
     if answer is None:
         assert (opened, stand_in.got, stopped) == ([], [{"id": JOB}], [])
         return
-    assert [await each for each in early] == ([True] if redeemed else [])
     # the grant from what the service admitted, never from the inputs a job could have put in their place (470 H2)
     assert granted == [(KIND, {"target": "lab"})]
     # with the machines the service handed it, by identity, fixed in the grant as it is opened (review 640's H1)
@@ -886,7 +881,7 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
     assert stand_in.got[:2] == [{"id": JOB}, {"grant": GRANT}]
     assert ("grant.close" in order) == (not redeemed)
     # a unit that answered and then failed its start is stopped: nothing runs that the service said did not (470 L6)
-    assert stopped == [UNIT]
+    assert stopped == ([] if redeemed else [UNIT])
     assert json.loads((state / JOB / starter.UNIT).read_text()) == {"unit": UNIT, "invocation": INVOCATION}
     if redeemed:
         assert stand_in.got[2:] == [{"cancel": one_line(by, main.BY_MOST)}]
@@ -894,10 +889,10 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
         shown[UNIT] = ("deactivating", INVOCATION)
         assert await again.alive(JOB)
         # a service started again holds no connection of the job's: its cancel stops the job's unit (470 M4)
-        assert await again.cancel(JOB, "a person") and stopped == [UNIT, UNIT]
+        assert await again.cancel(JOB, "a person") and stopped == [UNIT]
         # but never a unit of that name that runs another invocation (474 D)
         shown[UNIT] = ("active", "1f" * 16)
-        assert not await again.cancel(JOB, "a person") and stopped == [UNIT, UNIT]
+        assert not await again.cancel(JOB, "a person") and stopped == [UNIT]
         assert not await again.alive(JOB)
 
 
@@ -912,6 +907,82 @@ async def _started(units_: starter.Units, refused: str | None, by: str, stand_in
         if len(stand_in.got) > 2:
             break
         await asyncio.sleep(0.01)
+
+
+async def _cancelled_at(
+    at: str, folder: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[list[bool], list[str], list[dict[str, object] | None]]:
+    """A start through a stand-in unit, a cancel asked at its await at: what each cancel said, the units stopped and
+    what the job read on its connection."""
+    loop = asyncio.get_running_loop()
+    state = folder / "jobs"
+    (state / JOB).mkdir(parents=True)
+    state.chmod(starter.JOBS_MODE)
+    stopped: list[str] = []
+    sent: list[bool] = []
+
+    async def show(unit: str) -> tuple[str, str]:
+        return ("active", INVOCATION) if unit == UNIT and not stopped else ("inactive", "")
+
+    async def stop(unit: str) -> bool:
+        stopped.append(unit)
+        return True
+
+    units_ = starter.Units(
+        folder=state, path=short / f"{at}.sock", keys=short / "keys.sock", show=show, stop=stop,
+        grants=lambda method, arguments: (names.READ_STATUS, "lab"),
+    )  # fmt: skip
+
+    async def cancelled() -> None:
+        sent.append(await units_.cancel(JOB, "a person"))
+
+    def threaded(function: Callable[..., object], point: str) -> Callable[..., object]:
+        def gated(*args: object) -> object:
+            found = function(*args)
+            if point == at:
+                asyncio.run_coroutine_threadsafe(cancelled(), loop).result(10)
+            return found
+
+        return gated
+
+    def awaited(function: Callable[..., Awaitable[object]], point: str) -> Callable[..., Awaitable[object]]:
+        async def gated(*args: object) -> object:
+            if point == at:
+                await cancelled()
+            return await function(*args)
+
+        return gated
+
+    monkeypatch.setattr(starter, "_handshake", threaded(starter._handshake, "handshake"))
+    monkeypatch.setattr(starter, "_kept", threaded(starter._kept, "kept"))
+    monkeypatch.setattr(units_, "_opened", awaited(units_._opened, "opened"))
+    monkeypatch.setattr(units_, "_answer", awaited(units_._answer, "answer"))
+    stand_in = JobUnit({"unit": UNIT, "invocation": INVOCATION}, [folder / "result", folder / "events"])
+    try:
+        with _threaded(short / f"{at}.sock", stand_in.connected):
+            async with _serving(short / "keys.sock", Keyholder([]).connected):
+                await units_.start(JOB, state / JOB, KIND, {"target": "lab"})
+                for _ in range(500):
+                    if len(stand_in.got) > 2:
+                        break
+                    await asyncio.sleep(0.01)
+                units_._forget(JOB)
+    finally:
+        monkeypatch.undo()
+    return sent, stopped, stand_in.got
+
+
+@pytest.mark.anyio
+async def test_a_cancel_during_a_start_reaches_the_job_after_its_grant(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 2026-12-24's O2: a Ctrl-C in the first seconds after aw destroy or aw deploy at a controller. A cancel
+    asked at each await of Units.start, the handshake's before the service knows the unit, is sent: kept, and written
+    on the job's connection once its grant is redeemed (never before it, which the job would read as its grant), so the
+    job ends cancelled by its own ladder, and its unit is never stopped under a start that then fails."""
+    read = [{"id": JOB}, {"grant": GRANT}, {"cancel": "a person"}]
+    for at in ("handshake", "kept", "opened", "answer"):
+        assert await _cancelled_at(at, tmp_path / at, short, monkeypatch) == ([True], [], read), at
 
 
 @pytest.mark.anyio

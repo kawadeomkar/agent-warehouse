@@ -166,6 +166,7 @@ class Units:
         self.clock = clock
         self.held: dict[str, Held] = {}
         self.until: dict[str, float] = {}
+        self.asked: dict[str, str | None] = {}
 
     async def start(
         self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
@@ -174,7 +175,19 @@ class Units:
         the machines the service handed it by identity, a renewal's); NotStarted, the connection closed, where its unit
         does not answer, answers with no unit's name or no files for its result and events, or does not redeem its
         grant; a unit that answered is stopped, a grant opened closed; Refused BUSY, the job alive no longer, where the
-        job socket is stopped (the updater's switch). A cancel goes on the connection only once it is redeemed."""
+        job socket is stopped (the updater's switch). A cancel asked meanwhile is sent once it redeems."""
+        # test: tests/unit/test_control_job.py::test_a_cancel_during_a_start_reaches_the_job_after_its_grant
+        self.asked[job] = None
+        try:
+            await self._start(job, folder, method, arguments, hosts)
+        finally:
+            by = self.asked.pop(job, None)
+        if by is not None:
+            await self._sent(self.held[job], by)
+
+    async def _start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...]
+    ) -> None:
         import asyncio
 
         self.until[job] = self.clock() + self.pending
@@ -234,10 +247,14 @@ class Units:
         return False
 
     async def cancel(self, job: str, by: str) -> bool:
-        """A stop asked of the job by by: on its connection, or, where the service holds none (it started again since,
-        or the start is under way), its unit stopped while it still runs the job's invocation; whether it was sent."""
+        """A stop asked of the job by by: kept for its connection while its start is under way, on its connection, or,
+        where the service holds none (it started again since), its unit stopped while it still runs the job's
+        invocation; whether it was sent or kept."""
         import asyncio
 
+        if job in self.asked:
+            self.asked[job] = self.asked[job] or by
+            return True
         held = self.held.get(job)
         if held is None:
             held = await asyncio.to_thread(_found, self.folder / job)
@@ -250,6 +267,11 @@ class Units:
             except (RuntimeError, OSError):
                 return False
             return invocation == held.invocation and state not in ENDED and await self.stop(held.unit)
+        return await self._sent(held, by)
+
+    @staticmethod
+    async def _sent(held: Held, by: str) -> bool:
+        assert held.writer is not None
         held.writer.write(job_main.framed({"cancel": one_line(by, job_main.BY_MOST)}))
         try:
             await held.writer.drain()

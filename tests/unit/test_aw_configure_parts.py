@@ -20,6 +20,7 @@ and github_projects' own steps, gh's sign-in runs, the checkouts end skipped wit
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import threading
@@ -180,17 +181,16 @@ def _logged_out(machine: Machine) -> None:
         (fake / name).unlink(missing_ok=True)
     for name, content in {"state": "NeedsLogin", "prefs-loggedout": "true", "prefs-wantrunning": "false"}.items():
         (fake / name).write_text(content)
-    (machine.home / "markers" / tailscale.JOINED).unlink()
+    (machine.home / "markers" / tailscale.JOINED).unlink(missing_ok=True)
 
 
-def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale", secrets=None):
+def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale", secrets=None, stop=None):
     where = paths.home(REPO)
     given = {"vpn": vpn, "tailscale_marker_dir": str(machine.home / "markers")}
 
     async def body():
-        ctx = SimpleNamespace(
-            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
-        )
+        cancelled = asyncio.Event() if stop is None else stop
+        ctx = SimpleNamespace(job=job, cancelled=cancelled, stopping=threading.Event(), emit=job.emit, shield=_open)
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             run = {name: overrides.Value(name, value, overrides.RUN) for name, value in given.items()}
             kept = MappingProxyType({name: Secret(value) for name, value in (secrets or {}).items()})
@@ -311,11 +311,13 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     record = made.record(vmid)
     assert (record.stage, record.keyed, record.joined) == ("finished", True, ("tailscale",))
     assert parts.joins[-1].seen == {machine.identity: True}
-    # With its digest (card F28), nothing read of it here.
-    assert called == [(("tailscale",), {"stage": "finished", "keyed": True, "converged": (record.converged, "")})]
+    # The join at once, before step 7 (review 2026-12-24's O3), then the stage with its digest (card F28), nothing read
+    # of it here.
+    finished = {"stage": "finished", "keyed": True, "converged": (record.converged, "")}
+    assert called == [(("tailscale",), {}), (("tailscale",), finished)]
     assert len(record.converged) == 64 and record.present == ""
-    # The record's one write, between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
-    assert len(made.writes(sent)) == 3 and made.record(vmid).job == ""
+    # The record's two writes, between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
+    assert len(made.writes(sent)) == 4 and made.record(vmid).job == ""
     assert "Host delta" in config.read_text()
     again = len(heard)
     sent = len(made.sent())
@@ -478,6 +480,54 @@ def test_the_vault_s_fleet_secrets_are_struck_from_a_run_of_layer_2_s_parts_alon
     assert all(canary not in json.dumps(event.data) + event.text for event in heard)
     record = job.folder / jobs.RECORD
     assert not record.exists() or canary not in record.read_text()
+
+
+@pytest.mark.parametrize(
+    ("at", "stopping"),
+    [
+        ("marker", False),
+        # the run's stop ending the step's wait after the key, which no later step of the run sees
+        ("marker", True),
+        ("home", False),
+    ],
+)
+def test_a_used_key_s_join_is_recorded_before_a_later_step_fails(
+    made, job, heard, parts, monkeypatch, at, stopping
+) -> None:
+    """Review 2026-12-24's O3: the key joins a VM once, as its record in Proxmox keeps, never the VM's word. Once the
+    key is used and Tailscale reports a login, the join is in the record before anything else can fail or stop the
+    run: the join's marker write failing (as tailscale set may, after the login is read) or the run's stop ending it,
+    or step 7's home failing (as the read job's account, the still read and the record's own write may), so a VM whose
+    root logs Tailscale out is never sent the key again."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    (machine.root_home / ".tailscale-fake").symlink_to(machine.home / ".tailscale-fake")
+    key, stop = {"tailscale_auth_key": KEYS["good"]}, asyncio.Event()
+    marked, home = tailscale.mark, configure.Configuring._home
+
+    async def failing_mark(ctx, want, content) -> None:
+        if content.startswith("nodekey:"):
+            if stopping:
+                stop.set()
+                raise asyncio.CancelledError
+            raise step.Failed("the marker could not be written")
+        await marked(ctx, want, content)
+
+    async def failing_home(self, reached) -> None:
+        raise configure.Failed("delta: getent did not answer")
+
+    if at == "marker":
+        monkeypatch.setattr(tailscale, "mark", failing_mark)
+    else:
+        monkeypatch.setattr(configure.Configuring, "_home", failing_home)
+    with contextlib.suppress(asyncio.CancelledError):
+        _configured(job, machine, configure.Plan.read(), secrets=key, stop=stop)
+    assert _calls(machine).count(ON_STDIN) == 1 and made.record(vmid).joined == ("tailscale",), _reports(heard)
+    monkeypatch.setattr(tailscale, "mark", marked)
+    monkeypatch.setattr(configure.Configuring, "_home", home)
+    _logged_out(machine)
+    _configured(job, machine, configure.Plan.read(), secrets=key)
+    assert _calls(machine).count(ON_STDIN) == 1, _calls(machine)
 
 
 def test_joined_before_is_the_record_s_so_a_logged_out_node_that_joined_is_never_sent_the_key_again(
