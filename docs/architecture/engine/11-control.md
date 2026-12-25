@@ -675,7 +675,12 @@ automation account is configured at a controller the same way (`Configuring._cha
 which alone holds the fleet key after the hand-over, never again as vm_user, which holds none (card L43's third round);
 and once the VM is taken (`aw control take`, the service's `layer.TAKEN`), common's include that gives the automation
 account `vm_ssh_public_keys` is skipped (`common_automation_user_taken`, handed by `wiring.role_variables`' `taken`), so
-the take's "fleet key alone" holds after every configure. Where `aw-auto` is
+the take's "fleet key alone" holds after every configure. A destroy at a controller takes the same rule (card L88, with
+F23 and L20d; `destroy.through`): it reaches a VM whose record names an automation account as that account, and its save
+(`export.save`, its `tar` run as vm_user through `remote.person_command`, so the files stay vm_user's) and its release
+(`release.Machine`'s `person`) act as vm_user through that account's sudo; nothing logs in as vm_user, and a refused
+login's words name the account tried and the fleet key (`destroy.FLEET_KEY_REFUSED`), never the ssh-agent of a computer.
+At a computer nothing changes. Where `aw-auto` is
 not made whole as itself there is no second try (`deploy._automated`). A machine the key holder files no key of is never a first use
 here, `--check`'s neither: it is refused with the way a computer of the fleet hands it over
 (`deploy.UNKEYED_AT_CONTROLLER`, its ruling (5)), and one whose key changed is said with a release and a hand-over

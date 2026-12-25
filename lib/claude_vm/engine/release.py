@@ -107,8 +107,9 @@ class Released:
 @dataclasses.dataclass(frozen=True)
 class Machine:
     """One VM as its release reaches it: the run's job, its Target, the environment of every child, its name, its
-    Tailscale machine name (tailscale_hostname), the run's Password for it, its sudo by its path (become_exe) and what
-    its sentences call it (kind: a VM, or a machine machines.yml lists)."""
+    Tailscale machine name (tailscale_hostname), the run's Password for it, its sudo by its path (become_exe), what
+    its sentences call it (kind: a VM, or a machine machines.yml lists) and the account its acts not as root are made
+    as through that sudo where its Target logs in as another (person, a controller's, card L88)."""
 
     job: Any
     target: runner.Target
@@ -118,13 +119,16 @@ class Machine:
     password: remote.Password | None = None
     become_exe: str = remote.SUDO
     kind: str = "VM"
+    person: str = ""
 
     async def run(
         self, words: Sequence[str], as_root: bool = False, limits: runner.Limits = QUICK
     ) -> runner.Result | remote.NotRun:
-        """words run once on the machine, as its user or as root (remote.run_as_root): a NotRun's said, its sentence."""
+        """words run once on the machine, as its user or as root (remote.run_as_root), as person through the user's sudo
+        where one is given (a controller's reach of a VM's automation account): a NotRun's said, its sentence."""
         if not as_root:
-            return await runner.run(self.job, self.target, list(words), None, limits, dict(self.env))
+            given = remote.person_command(words, self.person, self.become_exe) if self.person else list(words)
+            return await runner.run(self.job, self.target, given, None, limits, dict(self.env))
         env, password = dict(self.env), self.password
         found = await remote.run_as_root(
             self.job, self.target, list(words), None, limits, env, password=password, become_exe=self.become_exe
