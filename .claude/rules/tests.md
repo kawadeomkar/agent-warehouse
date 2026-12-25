@@ -18,8 +18,12 @@ engine's and the rest, and a reviewer holds a change to them.
   import-linter's, once it is a pin) or Pyrefly's types in `pyproject.toml`; what a test's process may write, start or
   bind is `engine_guard`'s (`tests/unit/aw_kit.py`), an audit hook once it installs one. Until those land, the scanners
   that stand in for them stay, and no new one is written. A road a reviewer finds is closed by narrowing the API - an
-  argument made keyword-only, one chokepoint - never by a new row in a scan.
-- **A scanner that must stay keeps one planted case it fails, and no list of spellings.**
+  argument made keyword-only, one chokepoint - never by a new row in a scan. A checker holds only the roads it is
+  seen to fail on: Pyrefly passes a required keyword once a default is added to it or the call carries it through
+  `**`, so a scan that holds such a rule stays, with a planted case of each road the checker misses.
+- **A scanner that must stay keeps one planted case of each road it walks, and no list of spellings beyond them.**
+  Each word or form it is written to catch is a road of its own: a pattern that loses one alternative passes every
+  row but that one's.
 - **No test copies a product table**, a file list, hashes, exact argv or a list of the standard library's modules.
   The invariant over the table is the test: no two options share a spelling, every verb that changes something locks.
 - **A sentence is asserted only where its wording is the contract**: a line the wiki quotes, a NEXT STEPS or retry
