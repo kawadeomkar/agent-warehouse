@@ -423,9 +423,10 @@ def current(container: str, failed: list[str]) -> None:
 
 
 def pushes(container: str, failed: list[str]) -> None:
-    """Open point 17 (L43's round 5): the push's signing key the role made, root's at 0600, the same after the side
-    effect's two runs as the converge left it, a P-256 key under its name sealed to the host's key, which the service's
-    unit imports and the running service holds and reads, saying no word of a missing key."""
+    """Open point 17 (L43's round 5), the last case: the push's signing key the role made, root's at 0600, the same
+    after the side effect's two runs, a P-256 key under its name sealed to the host's key, which the service's unit
+    imports and, restarted once /run is shared as systemd shares a machine's (in a container it does not, and a unit's
+    credentials go into a mount no one sees), holds and reads, saying no word of a missing key."""
     if (found := _stat(container, names.PUSH_CREDENTIAL)) != f"{names.ROOT} {names.ROOT} 600":
         failed.append(f"the push's signing key: {found}")
     if sh(container, f"sha256sum --quiet -c {PUSH_KEPT} && echo same") != "same":
@@ -439,11 +440,13 @@ def pushes(container: str, failed: list[str]) -> None:
     imported = sh(container, f"systemctl show {names.SERVICE_UNIT} -p ImportCredential --value")
     if names.PUSH_CREDENTIAL_NAME not in imported.split():
         failed.append(f"{names.SERVICE_UNIT} imports {imported!r}, not the push's signing key")
-    _wait(container, f"systemctl start {names.SERVICE_UNIT} && systemctl is-active {names.SERVICE_UNIT}", "active", 20)
+    sh(container, f"mount --make-rshared /run && systemctl restart {names.SERVICE_UNIT}")
+    _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active", 20)
     held = f"/run/credentials/{names.SERVICE_UNIT}/{names.PUSH_CREDENTIAL_NAME}"
     if sh(container, f"test -s {held} && echo held") != "held":
         failed.append(f"the running service holds no push key at {held}")
-    said = sh(container, f"journalctl -u {names.SERVICE_UNIT} -o cat --no-pager | grep -c 'no push is made'")
+    run = sh(container, f"systemctl show {names.SERVICE_UNIT} -p InvocationID --value")
+    said = sh(container, f"journalctl _SYSTEMD_INVOCATION_ID={run} -o cat --no-pager | grep -c 'no push is made'")
     if said != "0":
         failed.append(f"the service said it makes no push {said} times")
 
@@ -2758,7 +2761,6 @@ def verify(container: str) -> dict[str, object]:
     owned(container, failed)
     running(container, failed)
     current(container, failed)
-    pushes(container, failed)
     sshd(container, failed)
     said = bridge(container, failed)
     said |= {"jump": jump(container, failed)}
@@ -2769,6 +2771,7 @@ def verify(container: str) -> dict[str, object]:
     said |= {"installs": installs(container, failed)}
     said |= {"handed over": handed_over(container, failed)}
     said |= {"rebuilds": rebuilds(container, failed)}
+    pushes(container, failed)
     journal = ""
     if failed:
         journal = sh(container, "journalctl --no-pager -o cat -u 'aw-*' | tail -40")
