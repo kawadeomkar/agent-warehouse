@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import hashlib
 import json
 import os
 import shutil
@@ -50,6 +51,13 @@ from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 FLEET = "7c9e6679-7425-40de-944c-e07fc1f90ae7"
 OTHER = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+DELIVERED = "ghu_delivered0000000000000000000000000"
+DELIVERED_DIGEST = hashlib.sha256(DELIVERED.encode()).hexdigest()
+GH_OTHER = "ghe.example.com:\n    oauth_token: kept\n    user: someone\n"
+GH_HOSTS = (
+    f"github.com:\n    users:\n        octocat:\n            oauth_token: {DELIVERED}\n    git_protocol: https\n"
+    f"    oauth_token: {DELIVERED}\n    user: octocat\n{GH_OTHER}"
+)
 SECOND = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
 
 
@@ -876,10 +884,26 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             assert "Permission denied (publickey)" in refused_login.why, refused_login
             offered(made["beta"], PERSON)
             named = {"fleet": FLEET, "controller": CONTROLLER}
+            # test: finding 35 of card L43: the gh login the controller delivered goes, never by gh auth logout
+            for each in made.values():
+                (each.home / ".config" / "gh").mkdir(parents=True, exist_ok=True)
+                (each.home / ".config" / "gh" / "fake-token").write_text(f"{DELIVERED}\n")
+                (each.home / ".config" / "gh" / "hosts.yml").write_text(GH_HOSTS)
+                (each.home / ".config" / "agent-warehouse").mkdir(parents=True, exist_ok=True)
+                (each.home / ".config" / "agent-warehouse" / "gh-login").write_text(f"{DELIVERED_DIGEST}\n")
             said = asyncio.run(machines.unkeyed(ctx, host, ("alpha", "beta"), (key,), done.append, **named))
             assert done == ["alpha", "beta"] and unread == ["aw", "dev"], (said, unread)
             assert said[0].startswith(machines.REMOVED.format(name="alpha", account="aw")), said
             assert said[1].startswith(machines.REMOVED.format(name="beta", account="dev")), said
+            for name, each in made.items():
+                gh = each.home / ".config" / "gh"
+                assert (gh / "hosts.yml").read_text() == GH_OTHER and not (gh / "fake-token").exists(), name
+                assert not (each.home / ".config" / "agent-warehouse" / "gh-login").exists(), name
+                assert "auth logout" not in (gh / "calls.log").read_text(), name
+                again = Line("login", {"names": [name], "only": "github"}, host_flag="")
+                marker = ".config/agent-warehouse/gh-login"
+                gone = printer.said(machines.GH_GONE, {"person": "dev", "marker": marker, "line": again, "name": name})
+                assert gone in said[list(made).index(name)], said
             kept = f"{PERSON}\n{ANOTHER}\n{MIXED}\n{PLAIN}\n"
             assert (made["alpha"].home / ".ssh" / "authorized_keys").read_text() == kept
             assert machines.MIXED.format(name="alpha", lines=".ssh/authorized_keys:5") in said[0], said

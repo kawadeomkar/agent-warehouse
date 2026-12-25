@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from . import retire_machines
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
+RUN: Final = "take-over"
 ALONE: Final = (
     "error: --take-over asks for the control VM's ID typed at a terminal, so it takes no --confirm, --list or"
     " --no-prompt: nothing was asked"
@@ -410,6 +411,7 @@ def _made(
         waits=waits,
         say=say,
         again=again,
+        run=RUN,
     )
     here.append(Here(ctx, home, plan, every, admin, environ, again, key))
 

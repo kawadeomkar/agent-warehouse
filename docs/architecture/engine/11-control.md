@@ -1253,8 +1253,9 @@ refuses to), and before the yes the host's token is read from the computer's vau
 vault`). After the yes the store's passphrase is
 asked hidden twice at the terminal, and only then, with the login still open, the status reads' read-only token is made
 as the administrator (`outside.audit_token`: `outside.AUDIT` of the host's token user, with privilege separation,
-`PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, it is deleted first
-with every grant naming it and made again, so that a stopped run leaves no secret good that nothing keeps and no
+`PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, each grant naming
+it is taken away (`acl_delete`: Proxmox's token delete leaves a token's grants in `user.cfg` and warns of them on every
+read), then it is deleted and made again, so that a stopped run leaves no secret good that nothing keeps and no
 setting or grant of another's is taken). The read settings name that token (`status_given.settings`' `token_id`), and
 the key holder keeps its secret as `audit_token@<host>`. Step 5, `store`: the store made with the passphrase
 (`slot.add passphrase`) or, where it is made, opened by it (`unlock`, a passphrase that does not open it refused, the
@@ -1525,8 +1526,14 @@ by that listing. The read job's account `aw-reader` a controller made on the VM,
 removed next by its writer's verb (`machines._reader_dropped`: the helper's `reader-drop`, read back, refusing an
 `aw-reader` agent-warehouse did not make; card L93, [§16.10](10-guest.md)), and a VM where it is not removed stays on
 the list, said (`UNREMOVED`; `FOREIGN_READER` for one not the product's, whose way on is to remove or rename that
-account, as the retire cannot tell a person's own from one whose comment changed, review 739's L4);
-the hop key's line is its writer's to take out. Then the controller is told it is retired
+account, as the retire cannot tell a person's own from one whose comment changed, review 739's L4).
+Last, the gh login the controller delivered (card L21l) is taken out (`machines._gh_dropped`, card L43's finding 35):
+where the marker `~/.config/agent-warehouse/gh-login` records the token gh holds for vm_user, github.com's entry is
+taken out of gh's `hosts.yml` in place (`github.UNSTORE`) and the marker removed, never by `gh auth logout` and with
+nothing revoked, and read back, said with `aw login <vm> --only github`; a marker whose token gh holds no longer goes
+alone, a login of the person's own (another digest) stays, and a VM where it is not taken out stays on the list
+(`GH_KEPT`), since the client's next configure would sign that login out as the product's own by its marker. The hop
+key's line is its writer's to take out. Then the controller is told it is retired
 (`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
 lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
 none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run
@@ -1869,13 +1876,14 @@ administrator is signed in once for the run at the run's terminal (`signing_in`:
 bootstrap's), its login renewed before each step and asked again where it ran out (`EXPIRED`), and its privileges read
 on `/` before the step's first call (`bootstrap.lacking` over `privileges.CONTROL_CALLS`: `pool_marked`'s rows for the
 mark, `token_again`'s and `unaudited`'s for the tokens, `REMOVE_CALLS` on the control VM's host); a sign-in left,
-refused or lacking a privilege refuses the step, what was done kept (`UNSIGNED`, `LOGIN_LOST`, `LACKING`). The tokens
+refused or lacking a privilege refuses the step, what was done kept (`UNSIGNED`, `LOGIN_LOST`, `LACKING`); each of
+these sentences names the run it is in, the retire's or the take-over's (`Admin`'s `run`). The tokens
 (step 9): this computer's vault is opened first, so that nothing is made again where its secret cannot be sealed
 (`UNVAULTED`); then on each host the token the fleet runs on (`host.yml`'s `token_user!token_id`) is made again
 (`pve/outside.py`'s `token_again`, Proxmox's regenerate: its grants kept, every earlier secret, the controller's copies
 with it, refused from then on), its new secret sealed at once as `token@<host>`, and the status reads' token
-(`<user>!audit`, whose secret the controller alone held and no vault row keeps) deleted with every grant naming it
-(`unaudited`), one gone already said. A secret made again and not sealed is said (`UNKEPT`): runs are refused at that
+(`<user>!audit`, whose secret the controller alone held and no vault row keeps) deleted, each grant naming it taken
+away first (`unaudited`, by `acl_delete`), one gone already said. A secret made again and not sealed is said (`UNKEPT`): runs are refused at that
 host until the retire run again makes it anew. The control VM (step 10): the one `bootstrap.json` keeps is deleted at
 its host as `--replan`'s removal deletes it (`bootstrap.removed`, its sentences the retire's), its protection turned off
 and stopped first; one no guest of its host's now, or a guest at its VMID that carries none of its mark, is said as

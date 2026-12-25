@@ -20,7 +20,9 @@ that rule with its last files. What is left of it:
 `lib/claude_vm/cli/main.py`'s `main` with its own path first and then the words typed, which 16.3 reads. A person
 starts it with the launcher at the checkout's top, `aw` (16.3). `--version` alone answers with one line, `aw from the
 checkout <path>`. The path is worked out from `tools/aw`'s own path and from nothing else, and a checkout has no
-version number of its own.
+version number of its own. A Ctrl-C that reaches `main`, at deploy's question or in a verb that does not end it itself
+(the take-over's first reach, card L43's finding 36), ends the run cancelled, exit 130, with nothing more said and no
+traceback (`tests/unit/test_aw_cli_printer.py`).
 
 Beside the subpackages, `lib/claude_vm/secret.py` holds what the engine wraps a secret in as soon as it reads one: a
 `Secret`, which `repr`, `str`, an f-string, `format` and a log line show as a mark, which refuses to be pickled or

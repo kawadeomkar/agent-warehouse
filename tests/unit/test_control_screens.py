@@ -77,6 +77,7 @@ HREFS = {
     "/delete?names=web&host=nuc",
     "/new",
     "/runs",
+    "/operations",
 }
 
 
@@ -352,7 +353,16 @@ async def test_every_value_a_machine_supplied_reaches_the_page_as_one_escaped_li
         assert "<img src=x" not in whole and "&lt;img src=x onerror=&#34;go()&#34;&gt;" in whole
         said = _read(whole)
         shell = {"/static/page.css", "/static/manifest.webmanifest", "/static/icon-192.png"}
-        assert said.hrefs == {"/control", *shell, "/vm/pve/alpha", screens.REMOTE_CONTROL, "/new", "/runs"}
+        # test: finding 33 of card L43: the fleet's header links All operations, which a Home Screen app has no bar for
+        assert said.hrefs == {
+            "/control",
+            *shell,
+            "/vm/pve/alpha",
+            screens.REMOTE_CONTROL,
+            "/new",
+            "/runs",
+            "/operations",
+        }
         assert "aw deploy alpha --only configure" in said.copies
         one = (await shown.page("/vm/pve/alpha")).text
         said, keys = _read(one), status_inputs.ways("alpha", "")["keys"]

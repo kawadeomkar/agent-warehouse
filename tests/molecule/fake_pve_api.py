@@ -93,7 +93,9 @@ user's unless given; comment), which answers info, value - the token's
 secret, a UUID - and full-tokenid; PUT on the same path changes privsep,
 expire and comment, deletes the comment, and with regenerate=1 makes a new
 secret, answering the token's info with value and full-tokenid; DELETE takes
-the token and every ACL entry naming it. A token made
+the token alone, every ACL entry naming it kept, as Proxmox keeps it in user.cfg
+and warns of it on every read (X77a's sitting, card L43's finding 34), so GET
+/access/acl still lists it. A token made
 so is accepted with its own secret alone, until its expire if it has one.
 What exists is listed whole to whoever asks, as an administrator sees it:
 GET /access/roles (roleid, privs comma-joined, special for Proxmox's own),
@@ -1982,10 +1984,8 @@ class Handler(BaseHTTPRequestHandler):
         if made is None:
             return self._refused("updating token info failed", f"no such token '{tokenid}' for user '{userid}'")
         if method == "DELETE":
-            # As delete_token: the token, and every ACL entry that names it.
+            # As delete_token: the token alone, its ACL entries left behind (card L43's finding 34).
             del TOKENS[full_id]
-            for entry in [entry for entry in ACL if entry[1:3] == ("token", full_id)]:
-                del ACL[entry]
             return self._reply(200, None)
         deleted = split_list(params.get("delete"))
         if any(key != "comment" for key in deleted):

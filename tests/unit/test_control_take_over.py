@@ -532,6 +532,10 @@ def test_a_take_over_runs_over_two_hosts_at_the_fake_proxmox_and_keeps_the_contr
         recorded(nuc.base, (9013,))
 
     monkeypatch.setattr(retire, "_recorded", joined)
+    user = pve.token.partition("!")[0]
+    audit = f"{user}!{outside.AUDIT}"
+    _pve(pve.base, "POST", f"access/users/{user}/token/{outside.AUDIT}")
+    _pve(pve.base, "PUT", "access/acl", path="/", roles=outside.AUDITOR, tokens=audit)
     typed = {"decline": "nuc"}
     asked = _asking(monkeypatch, typed)
     said = _reports(monkeypatch)
@@ -551,6 +555,7 @@ def test_a_take_over_runs_over_two_hosts_at_the_fake_proxmox_and_keeps_the_contr
     assert "the host nuc does not answer" in text and f"{_again(export)} run again goes on once it answers" in text
     assert sum(question.endswith(bootstrap.LEAVE) for question in asked) == 1 and logins.count("nuc") >= 2
     assert take_over.OLD_CHECKED.format(name="control-dead", vmid=9020, host="pve") in " ".join(said)
+    assert retire_hosts.SIGNING_IN.format(host="pve", run=take_over.RUN, step=retire_run.LIST_STEP) in said
     assert "(VMID 9020) runs on pve of the host pve" in runs and f"{_again(export)} run again" in " ".join(runs.split())
     config = _pve(pve.base, "GET", "nodes/pve/qemu/9020/config")["data"]
     assert str(config["onboot"]) == "0" and "is stopped and set not to start at boot" in text
@@ -564,6 +569,10 @@ def test_a_take_over_runs_over_two_hosts_at_the_fake_proxmox_and_keeps_the_contr
     assert nuc.secret not in vault.values()
     for each in (pve, nuc):
         assert mark.parse(_comment(each.base, pki)) == mark.Mark(pve.fleet, mark.NONE)
+    # test: finding 34 of card L43: the audit token's grants go before it, as Proxmox's token delete leaves them
+    users = _pve(pve.base, "GET", "access/users", full="1")["data"]
+    assert audit not in {f"{each['userid']}!{one['tokenid']}" for each in users for one in each.get("tokens") or ()}
+    assert [entry for entry in _pve(pve.base, "GET", "access/acl")["data"] if entry["ugid"] == audit] == []
     found = records.read(where)
     assert found is not None and found.retiring is not None
     assert sorted(found.retiring.machines) == ["alpha", "beta", "gamma"]

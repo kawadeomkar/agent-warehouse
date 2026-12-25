@@ -351,6 +351,13 @@ class Administrator(Proxmox):
         key, whom = _subject(subject)
         self._administer("PUT", "access/acl", {"path": path, "roles": _roleid(role), key: whom})
 
+    def acl_delete(self, path: str, role: str, subject: str) -> None:
+        """PUT access/acl with delete: role taken from subject, a user's ID or a token's full ID, on path."""
+        if not (isinstance(path, str) and ACL_PATH.fullmatch(path)):
+            raise ValueError("an ACL path is / or its parts, each a name Proxmox gives")
+        key, whom = _subject(subject)
+        self._administer("PUT", "access/acl", {"path": path, "roles": _roleid(role), key: whom, "delete": 1})
+
     def token_make(self, userid: str, name: str, comment: str, privsep: bool = True) -> Token:
         """POST access/users/<userid>/token/<name>: the token, its secret, which Proxmox says once, a Secret at once."""
         return self._mint("POST", userid, name, {"privsep": int(bool(privsep)), "comment": _comment(comment)})
@@ -361,7 +368,7 @@ class Administrator(Proxmox):
         return self._mint("PUT", userid, name, {"regenerate": 1})
 
     def token_delete(self, userid: str, name: str) -> None:
-        """DELETE access/users/<userid>/token/<name>: the token, and every grant naming it."""
+        """DELETE access/users/<userid>/token/<name>: the token alone, its grants left in user.cfg (acl_delete)."""
         self._administer("DELETE", self._token_path(userid, name))
 
     @staticmethod

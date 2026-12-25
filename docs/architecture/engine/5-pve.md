@@ -620,10 +620,11 @@ sends only what is missing, so that a second run sends no write.
   The password, the code and the ticket go only in a form's or a header's value, and are struck from Proxmox's words.
 - **The writes**, each `Proxmox`'s refusal by status (401 or 403 `Denied`, any other `Refused`): `pool_make` and
   `pool_comment` (`POST` and `PUT /pools`), `role_make` and `role_append` (`append=1`: nothing taken away),
-  `user_make`, `acl_set` (a role for a user or a token on a path, propagating), `token_make` (with privilege
-  separation unless told; its secret, which Proxmox says once, a `Secret` at once, in a `Token`), `token_regenerate`
-  (a new secret, the old one refused from then, the token's settings and grants kept) and `token_delete` (its grants
-  with it). A create answers nothing. Each value is held to the form Proxmox gives it before anything is sent.
+  `user_make`, `acl_set` (a role for a user or a token on a path, propagating), `acl_delete` (`delete=1`: that role
+  taken away), `token_make` (with privilege separation unless told; its secret, which Proxmox says once, a `Secret` at
+  once, in a `Token`), `token_regenerate` (a new secret, the old one refused from then, the token's settings and grants
+  kept) and `token_delete` (the token alone: Proxmox leaves its grants in `user.cfg` and warns of each on every read,
+  so `outside` takes them away first with `acl_delete`). A create answers nothing. Each value is held to the form Proxmox gives it before anything is sent.
 - **The reads that say what exists**, each a frozen record: `roles()` (a role's privileges, and whether it is
   Proxmox's own), `users()` (`GET /access/users?full=1`: a user's comment and its tokens, each with its comment,
   privilege separation and expire), `acl()` (each entry's path, role, kind and subject) and the client's `pool` (its

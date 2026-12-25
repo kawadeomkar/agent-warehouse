@@ -130,6 +130,20 @@ print("digest", hashlib.sha256(token.encode()).hexdigest() if token else "none")
 '"""
 FORGET = 'rm -f -- "$HOME/$1"'
 DIGEST = re.compile(r"[0-9a-f]{64}")
+# §16.11
+UNSTORE = """f="${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml"
+[ -e "$f" ] && grep -q "^github[.]com:" "$f" || exit 0
+umask 077
+python3 -I -c '
+import sys
+inside = False
+for line in sys.stdin:
+    if line.strip() and not line[:1].isspace():
+        inside = line.rstrip() == "github.com:"
+    if not inside:
+        sys.stdout.write(line)
+' < "$f" > "$f.aw" && mv -f -- "$f.aw" "$f"
+"""
 
 
 def _sh(script: str, *words: str) -> list[str]:

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block shape %}main{% endblock %}
 {% block main %}
+<p class="small"><a href="/">Fleet</a></p>
 <header class="ph"><h1>Settings</h1><label class="switch"><input type="checkbox" id="show-commands">Show commands</label></header>
 <p class="sub muted small">The fleet's settings the controller keeps, one value for every host. Each host's own and this computer's are set at a terminal.</p>
 {% if notice %}<p class="warnline">{{ notice }}</p>{% endif %}

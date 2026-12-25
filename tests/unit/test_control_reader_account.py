@@ -17,6 +17,10 @@ from claude_vm.guest import account, reader
 from claude_vm.ssh import runner
 
 
+async def _none() -> tuple[str, tuple[str, ...]]:
+    return "", ()
+
+
 def test_step_8_removes_aw_reader_from_each_vm_after_its_keys_and_keeps_a_vm_where_it_is_not_removed(
     monkeypatch,
 ) -> None:
@@ -47,6 +51,7 @@ def test_step_8_removes_aw_reader_from_each_vm_after_its_keys_and_keeps_a_vm_whe
     monkeypatch.setattr(machines, "_logged_in", logged_in)
     monkeypatch.setattr(machines.keylines, "remove", remove)
     monkeypatch.setattr(account, "reader_drop", dropped)
+    monkeypatch.setattr(machines, "_gh_dropped", lambda *_: _none())
     ctx = SimpleNamespace(job=None, stopping=SimpleNamespace(is_set=lambda: False))
     host = SimpleNamespace(environ={}, password=None, pool="p", name="pve")
     told = asyncio.run(machines.unkeyed(ctx, host, ("a", "b", "c", "d"), (), done.append, fleet="f", controller="c"))

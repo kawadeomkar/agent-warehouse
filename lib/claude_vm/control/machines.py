@@ -65,6 +65,15 @@ READ_UNTAKEN: Final = (
     "The controller's status does not read {person} on {name} ({why}), so no read account is made there."
 )
 READER_GONE: Final = "The read job's account {account}, its rule and its key line are removed, read back so."
+GH_GONE: Final = (
+    "The gh login the retired controller delivered is taken out of {person}'s gh, and its marker ~/{marker} with it,"
+    " with no sign-out and nothing revoked: {line} signs {name} in to GitHub again."
+)
+GH_STALE: Final = "gh holds no login on {name} now, and the marker ~/{marker} a delivery left is removed."
+GH_KEPT: Final = (
+    "{name}: the gh login the retired controller delivered was not taken out ({why}); it stays on the retire's list,"
+    " and control --retire run again goes on from it."
+)
 RETIRE_GONE: Final = (
     "{name} is no VM of the fleet's pools now (the pool {pool} on the host {host} read last), so it is taken off the"
     " retire's list."
@@ -501,11 +510,75 @@ async def unkeyed(
         if kept_by:
             told.append(kept_by)
             continue
+        gh_kept, gh_gone = await _gh_dropped(ctx, host, found[0], name)
+        if gh_kept:
+            told.append(gh_kept)
+            continue
         kept = (MIXED.format(name=name, lines=", ".join(mixed)),) if mixed else ()
-        said = (REMOVED.format(name=name, account=found[0].account), *removed.said(name), *kept, *gone)
+        said = (REMOVED.format(name=name, account=found[0].account), *removed.said(name), *kept, *gone, *gh_gone)
         told.append(" ".join(said))
         await asyncio.to_thread(done, name)
     return tuple(told)
+
+
+async def _gh_dropped(ctx: Context, host: Host, reached: runner.Target, name: str) -> tuple[str, tuple[str, ...]]:
+    """Step 8's gh act on VM name (card L43's finding 35): where the marker gh-login records the token gh holds for
+    vm_user, github.com's entry taken out of gh's hosts.yml and the marker removed, never gh auth logout nor a revoke; a
+    marker whose token gh no longer holds removed alone; read back. As _reader_dropped: (the line that keeps name on
+    the list, or "", and what is said)."""
+    from ..engine import release
+    from ..guest.layer2 import github as gh_step
+    from ..schema.words import Line
+
+    person = host.user or reached.account
+    password = remote.Password(lambda: host.password)
+    on = release.Machine(
+        ctx.job,
+        reached,
+        dict(host.environ),
+        name,
+        "",
+        password,
+        SUDO,
+        person="" if person == reached.account else person,
+    )
+
+    async def said(script: str, *words: str) -> tuple[str, ...] | str:
+        found = await on.run(["sh", "-c", script, "sh", *words])
+        if isinstance(found, runner.Done) and found.status == 0:
+            return tuple(found.lines)
+        return found.said if isinstance(found, remote.NotRun) else gh_step._failure(found)
+
+    def kept(why: str) -> tuple[str, tuple[str, ...]]:
+        return GH_KEPT.format(name=name, why=one_line(why, 300)), ()
+
+    def digest(lines: tuple[str, ...]) -> str:
+        return dict(each.split(" ", 1) for each in lines if " " in each).get("digest", "")
+
+    marked = await said(release.READ, gh_step.MARKER)
+    if isinstance(marked, str):
+        return kept(f"its marker ~/{gh_step.MARKER} could not be read: {marked}")
+    if not "".join(marked).strip():
+        return "", ()
+    stored = await said(gh_step.STORED)
+    if isinstance(stored, str) or not (digest(stored) == "none" or gh_step.DIGEST.fullmatch(digest(stored))):
+        return kept(f"the token gh holds could not be read: {stored if isinstance(stored, str) else 'no digest'}")
+    if digest(stored) not in ("none", "".join(marked).strip()):
+        return "", ()
+    stale = digest(stored) == "none"
+    for step in (
+        ((release.FORGET, gh_step.MARKER),) if stale else ((gh_step.UNSTORE,), (release.FORGET, gh_step.MARKER))
+    ):
+        done = await said(*step)
+        if isinstance(done, str):
+            return kept(done)
+    after = await said(gh_step.STORED)
+    if isinstance(after, str) or digest(after) != "none":
+        return kept("gh holds a token for github.com still, read back")
+    if stale:
+        return "", (GH_STALE.format(name=name, marker=gh_step.MARKER),)
+    again = Line("login", {"names": [name], "only": "github"}, host_flag="")
+    return "", (printer.said(GH_GONE, {"person": person, "marker": gh_step.MARKER, "line": again, "name": name}),)
 
 
 async def _reader_dropped(ctx: Context, host: Host, reached: runner.Target, name: str) -> tuple[str, tuple[str, ...]]:
