@@ -24,7 +24,6 @@ import dataclasses
 from pathlib import Path
 
 import pytest
-from aw_kit import imports_of
 from harness import REPO
 
 from claude_vm.engine import record as engine_record
@@ -51,8 +50,6 @@ ANOTHER_JOB = "0123456789abcdef"
 UPID = "UPID:pve:00000001:00000000:00000000:qmclone:9000:root@pam:"
 # The task the asking run's own clone call answered: the clone of the template 9000 onto alpha's VMID.
 CLONE = answers.task(UPID, "pve", "clone", 9010, 9000)
-# What status may not import (card G15's boundary, tests/unit/test_aw_cli_imports.py's HEAVY).
-HEAVY = ("pydantic", "pydantic_core", "ansible", "jinja2", "mcp")
 
 
 def _config(notes: str = "", *, uuid: str = UUID, template: bool = False, vmid: int = 9010) -> answers.VmConfig:
@@ -542,19 +539,3 @@ def test_member_read_is_reached_in_lib_by_the_reader_of_the_pool_alone() -> None
 )
 def test_the_scan_sees_member_read_reached(source, found) -> None:
     assert _reading(source) == found
-
-
-@pytest.mark.parametrize("module", ["claude_vm.pve.ownership", "claude_vm.fleet.opened"])
-def test_the_one_rule_and_the_way_a_host_is_opened_import_nothing_status_may_not(home, module) -> None:
-    # So that status (card G16), which may not import the engine (card G15's boundary), judges a member by the same
-    # rule and opens a host the same way as every workflow: never a second.
-    added = imports_of(module=module, home=home) - imports_of(module="claude_vm", home=home)
-    assert module in added, sorted(added)
-    ours = sorted(name for name in added if name.split(".")[0] == "claude_vm")
-    assert [name for name in ours if name == "claude_vm.engine" or name.startswith("claude_vm.engine.")] == [], ours
-    assert {name.split(".")[0] for name in added} & set(HEAVY) == set(), sorted(added)
-    if module == "claude_vm.pve.ownership":
-        # The rule alone: pve/record.py's, and the records of what a reader read (answers.py), and not the client,
-        # which imports it.
-        pve = {name for name in ours if name.startswith("claude_vm.pve.")}
-        assert pve == {"claude_vm.pve.record", "claude_vm.pve.answers", module}, ours

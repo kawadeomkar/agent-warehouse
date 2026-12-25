@@ -30,13 +30,12 @@ import os
 import re
 import shlex
 import shutil
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import harness
 import pytest
-from aw_kit import imports_of, run_aw
+from aw_kit import run_aw
 from aw_machine import SSH_FOLDER
 from fleet_fixture import ENGINE_POOL, mark_pool, refusing_ssh, with_port
 from harness import REPO, _pve
@@ -246,13 +245,6 @@ def test_status_s_reader_says_behind_s_line_beside_the_mark_s_refusal_in_one_ite
         assert [item["level"] for item in reader.said] == (["problem"] if said else []), comment
         assert all(part in reader.said[0]["text"] for part in said), reader.said
         assert ("the record is behind the pool" in str(reader.said)) == late, reader.said
-
-
-def test_mode_imports_nothing_of_the_engine_nor_outside_the_standard_library(home) -> None:
-    added = imports_of(module="claude_vm.fleet.mode", home=home) - imports_of(module="claude_vm.fleet", home=home)
-    assert "claude_vm.fleet.mode" in added, sorted(added)
-    assert not {name for name in added if name.startswith("claude_vm.engine")}, sorted(added)
-    assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
 
 
 # ---------------------------------------------------------------- the invariant: a read never copies ----

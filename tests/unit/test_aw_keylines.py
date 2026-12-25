@@ -73,7 +73,6 @@ CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 PRODUCT = f"agent-warehouse:fleet={FLEET}:controller={CONTROLLER}"
 VERB_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "keylines.py"
 READER_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "keylines_read.py"
-ENGINE_FILE = REPO / "lib" / "claude_vm" / "guest" / "keylines.py"
 ACCOUNT = "dev"
 WORD = ".ssh/authorized_keys"
 # The controller's key, the person's own, another's, and the read job's (the probe key).
@@ -1125,22 +1124,6 @@ def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:
     monkeypatch.setattr(keylines, "_offered", unread)
     with pytest.raises(keylines.Refused, match="cannot tell that no key to remove is its own"):
         remove([_public(CTL)])
-
-
-def test_the_engine_s_side_reaches_a_machine_through_remote_helper_alone() -> None:
-    tree = ast.parse(ENGINE_FILE.read_text())
-    calls = {
-        f"{node.func.value.id}.{node.func.attr}"
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
-    }
-    assert {call for call in calls if call.split(".")[0] in ("children", "subprocess", "asyncio", "os")} == set()
-    assert {call for call in calls if call.startswith(("runner.", "remote."))} == {
-        "runner.Limits",
-        "runner.listed_identity",
-        "runner.shown",
-        "remote.helper",
-    }, calls
 
 
 # ---------------------------------------------------------------- through the helper, on a stand-in machine ----

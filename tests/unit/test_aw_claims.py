@@ -244,30 +244,22 @@ def test_under_refuse_a_run_stands_back_from_another_computer_s_line_and_take_ov
 
 def test_the_refusal_s_take_over_line_run_as_printed_takes_the_vm_over(made, tmp_path) -> None:
     """The line a refusal offers is the run's own, --start among its options, with --take-over: run as printed, it
-    starts the stopped VM and takes the other computer's line away (review 138, finding 1)."""
-    _stopped_vm(made)
-    theirs = _theirs(made, tmp_path)
-    ran = made.deploy("delta", "--start", "--set", "machine_claims=refuse")
-    _ok(ran, 2)
-    words = _printed(_said(ran), "deploy")
-    assert words == ["deploy", "delta", "--only", "provision", "--start", "--take-over"], words
-    ran = _run(made, words)
-    _ok(ran)
-    assert f"{theirs.said()} was recorded on it, and --take-over put this run's line in its place" in _said(ran)
-    assert made.status(FIRST) == "running" and made.record(FIRST).job == ""
-
-
-def test_a_refusal_names_each_set_its_take_over_line_leaves_out_and_never_its_value(made, tmp_path) -> None:
-    """The printer never prints a --set value, so the line leaves --set out and the refusal names each setting to give
-    again, by name alone: a repair given proxmox_vm_force_update for this one run (review 147, finding 1)."""
+    starts the stopped VM and takes the other computer's line away (review 138, finding 1). The printer never prints a
+    --set value, so the line leaves --set out and the refusal names each setting to give again, by name alone: a repair
+    given proxmox_vm_force_update for this one run (review 147, finding 1)."""
     _stopped_vm(made)
     theirs = _theirs(made, tmp_path)
     ran = made.deploy("delta", "--start", "--set", "proxmox_vm_force_update=true", "--set", "machine_claims=refuse")
     _ok(ran, 2)
     said = _said(ran)
     assert "takes it over; give it its --set values again: " in said and _named(said) == ["proxmox_vm_force_update"]
-    assert "proxmox_vm_force_update=true" not in said and made.record(FIRST).job == theirs.line()
-    assert _printed(said, "deploy") == ["deploy", "delta", "--only", "provision", "--start", "--take-over"]
+    assert "proxmox_vm_force_update=true" not in said
+    words = _printed(said, "deploy")
+    assert words == ["deploy", "delta", "--only", "provision", "--start", "--take-over"], words
+    ran = _run(made, words)
+    _ok(ran)
+    assert f"{theirs.said()} was recorded on it, and --take-over put this run's line in its place" in _said(ran)
+    assert made.status(FIRST) == "running" and made.record(FIRST).job == ""
 
 
 def test_the_take_over_line_repeats_every_option_the_run_was_given() -> None:

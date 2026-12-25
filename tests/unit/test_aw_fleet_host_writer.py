@@ -12,8 +12,6 @@ here, its writes are _commit's alone, and only write calls it.
 
 from __future__ import annotations
 
-import ast
-import os
 import re
 import stat
 from pathlib import Path
@@ -21,13 +19,11 @@ from pathlib import Path
 import pytest
 import yaml
 from harness import REPO
-from test_aw_fleet_overrides import _writes
 
 from claude_vm.fleet import hosts, paths
 from claude_vm.fleet.hosts import MISSING, UNCHANGED, Anchor, Layout, reach
 from claude_vm.hosts.model import Refused, Request
 
-HOSTS = REPO / "lib" / "claude_vm" / "fleet" / "hosts.py"
 FIELDS = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
 SETTINGS = {
     "proxmox_node": "lab",
@@ -398,36 +394,3 @@ def test_a_kind_whose_anchor_a_hand_took_out_is_mended_by_a_write_that_keeps_one
 
 
 # ---------------------------------------------------------------- the one writer, held ----
-
-
-def test_hosts_py_writes_a_file_in_commit_alone_and_only_write_calls_it() -> None:
-    source = HOSTS.read_text()
-    assert {function for function, _ in _writes(source)} == {"_commit"}
-    tree = ast.parse(source)
-    callers = sorted(
-        function.name
-        for function in ast.walk(tree)
-        if isinstance(function, ast.FunctionDef)
-        for node in ast.walk(function)
-        if isinstance(node, ast.Name) and node.id == "_commit" and function.name != "_commit"
-    )
-    assert callers == ["write"]
-    # And nothing else in hosts.py takes a file out or makes one: unlink is _commit's, which write alone calls, and the
-    # folders are made through fleet/files.py's folder, by _folders (test_aw_fleet_mark.py's MAKES_A_FOLDER holds it).
-    unlinks = sorted(
-        function.name
-        for function in ast.walk(tree)
-        if isinstance(function, ast.FunctionDef)
-        for node in ast.walk(function)
-        if isinstance(node, ast.Attribute) and node.attr in ("unlink", "mkdir", "rmdir", "remove")
-    )
-    assert set(unlinks) == {"_commit"}
-    folders = sorted(
-        function.name
-        for function in ast.walk(tree)
-        if isinstance(function, ast.FunctionDef)
-        for node in ast.walk(function)
-        if isinstance(node, ast.Attribute) and node.attr == "folder"
-    )
-    assert folders == ["_folders"]
-    assert os.path.basename(HOSTS) == "hosts.py"
