@@ -1105,3 +1105,81 @@ def test_a_verb_naming_no_vm_is_asked_of_the_controller_in_values_its_operation_
             decoded = api._decode(operation, {**sent, remote.REQUEST_ID: "0" * 32})
             assert decoded.get("names") == form.get("names"), (name, form, decoded)
             assert "default_vm" not in sent and ("names" in sent) is ("names" in form), (name, form, sent)
+
+
+# ------------------------------------------------- every option of every client verb ----
+
+# test: what each verb a client asks of its controller is typed with, before an option of it: the words it needs.
+# control's and mcp's options at a client, the controller's administration and an agent device's enrolment, are each
+# held by their own files (test_control_controller.py, test_control_agents.py).
+TYPED = {
+    "deploy": ["alpha"], "destroy": ["alpha", "--confirm", "alpha"], "login": ["alpha"], "logs": ["3f9a0c1e7b2d4a68"],
+    "vault": ["github_token"], "host": ["pve"], "settings": ["github_auth"], "status": [],
+}  # fmt: skip
+# test: an option given with none of its verb's words, or with words beside it, to be taken at all; a value of its own.
+ALONE = {
+    ("host", "json"), ("host", "for_"), ("host", "host"), ("vault", "list"), ("vault", "rotate"), ("settings", "all"),
+    ("settings", "changed"), ("settings", "json"),
+}  # fmt: skip
+BESIDE = {("logs", "save"): ["--follow"], ("host", "for_"): ["--json"], ("host", "host"): ["--json"]}
+VALUE = {("destroy", "confirm"): "alpha", ("settings", "value"): "true", ("host", "for_"): "alpha"}
+# test: the controller's answer a verb is given where an option shows only in how the answer is said.
+# A job's verb is answered held, so the run ends once it has asked, never following a job.
+HELD = transport.Answered("lock.held", "a lock the request takes is held by another run", {"holder": JOB})
+ANSWERS: dict[str, dict[str, object]] = {
+    "vault": {"vault": {"secrets": [], "hosts": []}}, "deploy": {"deploy": HELD}, "destroy": {"destroy": HELD},
+}  # fmt: skip
+# test: the options a client refuses by design, each saying so, nothing asked: card L92 found login's --only among
+# them, refused at once as "not built yet", as the handler read it by another name than its field.
+REFUSED = {
+    ("login", "host"), ("login", "take_over"), ("login", "set"), ("login", "detach"), ("settings", "host"),
+    ("vault", "host"), ("vault", "remove"), ("vault", "rotate"), ("host", "remove"), ("host", "json"), ("host", "for_"),
+    ("host", "host"),
+}  # fmt: skip
+
+
+def _client_options() -> list[tuple[str, str]]:
+    from claude_vm.schema import check
+
+    return [
+        (name, option.long)
+        for name in sorted(TYPED)
+        for option in check.options_of(VERBS[name])
+        if option.long is not None and option.help is not None
+    ]
+
+
+@pytest.mark.parametrize(("verb", "spelled"), _client_options())
+def test_every_option_of_every_client_verb_typed_changes_what_its_controller_is_asked_or_is_refused_by_design(
+    tmp_path: Path, verb: str, spelled: str
+) -> None:
+    """Card L92, found live at L43's sitting: `aw login <vm> --only github` at a client was refused at once as not built
+    yet, as the handler read --only by another name than the field the parser hands it by. Each option of each verb a
+    client asks of its controller, typed through the real parser (parse.read) and asked through remote.asked of a
+    session stood in: the run with it differs from the run without it, in what the controller is asked or what is
+    said, and is no "not built yet"; or it is one of REFUSED, refused by design, saying so, and nothing asked."""
+    from claude_vm.cli import parse
+    from claude_vm.schema import check
+    from claude_vm.schema.patterns import PATTERNS
+
+    [option] = [each for each in check.options_of(VERBS[verb]) if each.long == spelled]
+    key = (verb, option.field)
+    example = VALUE.get(key) or option.example or (PATTERNS[option.pattern].examples[0] if option.pattern else "")
+    given = [f"--{spelled}", example] if option.kind in ("value", "repeatable") else [f"--{spelled}"]
+    words = [*([] if key in ALONE else TYPED[verb]), *BESIDE.get(key, [])]
+    if key == ("destroy", "confirm"):
+        words = ["alpha"]
+    values = parse.read([verb, *words, *given]).values
+    assert values.get(option.field) is not None, values
+    without = {name: value for name, value in values.items() if name != option.field}
+    ran = []
+    for each in (values, without):
+        session = Fake([], answers=ANSWERS.get(verb, {}))
+        status, out, err, _ = _asked(tmp_path, verb, each, session)
+        ran.append((status, out, err, session.calls))
+    (status, _, err, calls), unchanged = ran
+    if key in REFUSED:
+        assert status == EXITS["refused"] and not calls, (status, err)
+        assert f"--{spelled}" in err or "controller" in err, err
+    else:
+        assert "is not built yet" not in err and ran[0] != unchanged, (status, err, calls)

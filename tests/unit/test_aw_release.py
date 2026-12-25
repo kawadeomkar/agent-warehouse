@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import searched_for
-from aw_machine import Machine, also_takes, ssh_stand_in
+from aw_machine import Machine, _made_up_key, also_takes, offered, ssh_stand_in
 from fleet_fixture import Template
 from harness import FAKES, REPO, _executable, _pve, _start, _stop, _text
 from pki import proxmox_pki
@@ -278,12 +278,18 @@ def test_a_controller_s_destroy_reaches_a_vm_as_its_record_s_automation_account_
     fleet key, which a take leaves on the record's automation account alone, so every such destroy failed at its save.
     At a controller it reaches the VM as that account, as configure does, and saves vm_user's sessions and releases it
     as vm_user through that account's sudo, its tar vm_user's; nothing logs in as vm_user. At a computer nothing
-    changes. Where the account lets the fleet key nowhere in, the words name that account and the fleet key."""
+    changes. Where the account lets the fleet key nowhere in, the words name that account and the fleet key. Each
+    login's account and key are read from the stand-in's log, the key offered checked against authorized_keys."""
     alpha = _signed_in(stand, monkeypatch)
     _sessions(alpha.home)
     _record(fake, ALPHA, name="alpha", automation="aw-auto")
     if at != "unkeyed":
         also_takes(stand.root, alpha, "aw-auto")
+    key, line = tmp_path / "fleet-key", f"{_made_up_key()} fleet"
+    (alpha.home / ".ssh").mkdir(exist_ok=True)
+    with (alpha.home / ".ssh" / "authorized_keys").open("a") as keys:
+        keys.write(f"{line}\n")
+    offered(alpha, line)
     acted: list[tuple[str, str]] = []
     tars: list[list[str]] = []
     holding = runner.hold
@@ -316,12 +322,13 @@ def test_a_controller_s_destroy_reaches_a_vm_as_its_record_s_automation_account_
     monkeypatch.setattr(export, "save", save)
     secrets = {"tailscale_api_token": API_TOKEN, "github_token": GH_TOKEN}
     saving = {"save": True, "sessions": tmp_path / "saved", "most": 1024**3}
-    ended = _released(("alpha",), job, secrets, controller=at != "computer", **saving)
+    keyed = {"claude_ssh_identity_file": str(key)}
+    ended = _released(("alpha",), job, secrets, keyed, controller=at != "computer", **saving)
     if at == "unkeyed":
         [(_, text, _)] = _ends(heard)
-        assert ended == EXITS["failed"] and ALPHA in fake.listed(), text
+        assert ended == EXITS["failed"] and ALPHA in fake.listed(), (ended, text)
         assert "let in no fleet key as aw-auto, the account this controller logs in as there" in text, text
-        assert "ssh-agent" not in text and _logins(alpha) == {"aw-auto"}, text
+        assert "ssh-agent" not in text and _logins(alpha) == {("aw-auto", f"IdentityFile={key}")}, text
         return
     assert ended == EXITS["done"], _ends(heard)
     assert ALPHA not in fake.listed()
@@ -334,7 +341,7 @@ def test_a_controller_s_destroy_reaches_a_vm_as_its_record_s_automation_account_
     ]
     logs_in, person = ("aw-auto", alpha.account) if at == "controller" else (alpha.account, "")
     assert saved_as == [(logs_in, person)] and acted and set(acted) == {(logs_in, person)}, (saved_as, acted)
-    assert _logins(alpha) == {logs_in}, _logins(alpha)
+    assert _logins(alpha) == {(logs_in, f"IdentityFile={key}")}, _logins(alpha)
     as_person = [each for each in ran if each[:3] == ["sudo", "-n", "-u"]]
     assert {each[3] for each in as_person} == ({person} if person else set()), as_person
     assert not person or any("logout" in each for each in as_person), as_person
@@ -344,12 +351,14 @@ def test_a_controller_s_destroy_reaches_a_vm_as_its_record_s_automation_account_
     ), words
 
 
-def _logins(made: Machine) -> set[str]:
-    """Each account made's stand-in ssh was asked to log in as (its -l), from its calls.log."""
+def _logins(made: Machine) -> set[tuple[str, str]]:
+    """Each account made's stand-in ssh was asked to log in as (its -l) with the key it named (its IdentityFile
+    option), from its calls.log."""
     found = set()
     for line in (made.directory / "calls.log").read_text().splitlines():
         argv = json.loads(line)["argv"]
-        found |= {argv[at + 1] for at, word in enumerate(argv[:-1]) if word == "-l"}
+        named = [word.replace('"', "") for word in argv if word.startswith("IdentityFile=")] or ["no IdentityFile"]
+        found |= {(argv[at + 1], named[-1]) for at, word in enumerate(argv[:-1]) if word == "-l"}
     return found
 
 

@@ -389,7 +389,7 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
 ) -> None:
     values, configures, settings, status, how = CASES[case]
-    Links(monkeypatch, configures=configures)
+    links = Links(monkeypatch, configures=configures)
     provisioned, plans = create.provisioned, []
 
     async def kept(ctx: object, host: object, chosen: object, plan: create.Plan, **more: object) -> object:
@@ -416,6 +416,9 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
         if case == FIRST:
             a_minute_on(clock)
         there = _at_the_controller(values, _host(**settings), case, **given, stop=stop if how.get("stop") else None)
+    # test: card L21a (finding 18), what ran: a controller's job opens no window, a stage that needs the person's
+    # computer, where the computer's same deploy below may
+    assert links.windows == [], links.windows
     stop.clear()
     here = _at_a_computer(
         monkeypatch, tmp_path, values, _host(**settings), case, **given, stop=stop if how.get("stop") else None

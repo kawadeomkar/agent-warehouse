@@ -22,7 +22,7 @@ import contextlib
 import dataclasses
 import json
 import re
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -178,7 +178,9 @@ async def _gate(
 
 
 @contextlib.asynccontextmanager
-async def _screens(tmp_path: Path, code_seconds: int = 120) -> AsyncIterator[Screens]:
+async def _screens(
+    tmp_path: Path, code_seconds: int = 120, read: Callable[[], Awaitable[Sequence[str] | None]] | None = None
+) -> AsyncIterator[Screens]:
     folder = tmp_path / "jobs"
     folder.mkdir()
     starter = Starter()
@@ -194,7 +196,7 @@ async def _screens(tmp_path: Path, code_seconds: int = 120) -> AsyncIterator[Scr
         return await listed.handler(given, caller)
 
     async def hosts() -> list[str]:
-        return list(fleet)
+        return list(fleet) if read is None else list(await read() or ())
 
     async def machines(verb: str, arguments: Mapping[str, object]) -> list[approvals.Machine]:
         named = arguments.get("names")
@@ -269,18 +271,31 @@ def _hrefs(body: str) -> list[str]:
 async def test_the_new_vm_form_offers_the_hosts_the_deploy_takes_never_the_listed_machines_section(
     tmp_path: Path,
 ) -> None:
-    """Card L37, found live at L43's sitting: the status read's hosts hold the listed machines' section, `machines`,
-    which sorts first, so the form opened on it and Create with its defaults was refused deploy.host_unknown. The
-    form lists the hosts of the fleet the deploy's ask reads (page.hosts), so its default is one the deploy takes."""
-    async with _screens(tmp_path) as screens:
-        screens.fleet[:] = ["pve"]
-        screens.reported.clear()
-        screens.reported.update({"machines": {}, "pve": {}})
-        opened = await screens.get("/new")
-        offered = re.findall(r'<option value="([^"]*)"( selected)?>', opened.text)
-        request = re.search(r'name="request_id" value="([0-9a-f]{32})"', opened.text)
-        assert offered == [("pve", " selected")] and request is not None, offered
-        created = await screens.post("/new", _form(name="delta", host=offered[0][0], request_id=request[1]))
+    """Card L37, found live at L43's sitting (finding 16): the status read's hosts hold the listed machines' section,
+    `machines`, which sorts first, so the form opened on it and Create with its defaults was refused
+    deploy.host_unknown. Over a real opened fleet (service/opened.py) whose machines.yml lists a machine, the status
+    read's hosts as it asks them (Fleet.fresh) and the deploy's (Fleet.hosts) each its own producer's: the form offers
+    the deploy's hosts, its default one the deploy takes, and Create with the form's defaults is let in."""
+    import test_control_opened as fleets
+
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import opened as opened_fleet
+    from claude_vm.fleet import paths
+
+    where = fleets._home(tmp_path / "fleet")
+    (paths.fleet_dir(where) / "machines.yml").write_text("pi:\n  address: pi.example.net\n  user: pi\n")
+    async with await store.Store.open(tmp_path / "fleet.sqlite") as kept:
+        fleet = await opened_fleet.at(kept, status_read.Documents(tmp_path / "read"), tmp_path / "fleet", {})
+        hosts, read = list(await fleet.hosts() or ()), set(await fleet.fresh())
+        assert "machines" in read and "machines" not in hosts and hosts, (read, hosts)
+        async with _screens(tmp_path, read=fleet.hosts) as screens:
+            screens.reported.clear()
+            screens.reported.update(dict.fromkeys(sorted(read), {}))
+            shown = await screens.get("/new")
+            offered = re.findall(r'<option value="([^"]*)"( selected)?>', shown.text)
+            request = re.search(r'name="request_id" value="([0-9a-f]{32})"', shown.text)
+            assert [host for host, _ in offered] == hosts and offered[0][1] == " selected" and request, offered
+            created = await screens.post("/new", _form(name="delta", host=offered[0][0], request_id=request[1]))
     assert "No host of the fleet" not in created.text and created.status_code == 303, created.text
 
 
