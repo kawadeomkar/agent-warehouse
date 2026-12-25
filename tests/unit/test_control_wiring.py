@@ -251,6 +251,9 @@ class Fleet:
     async def widens(self, text: str) -> tuple[str, ...]:
         return ()
 
+    async def listed_digest(self) -> str:
+        return ""
+
     def holds(self, identity: str) -> bool | None:
         return None
 
@@ -457,8 +460,8 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
 ) -> None:
     """parts refuses an operation whose kind the job's table or the grants lack, naming it, before anything is started;
     with both whole every kind's operation is there, the job's table, the grants and the kinds are one list, each kind's
-    grant is its own for its target, the opt-in reaches the renewal and the mint, and with no reach each kind refuses
-    before anything is read."""
+    grant is its own for its target, the opt-in reaches the renewal and the mint, the retire's hold answers the fleet's
+    listed_digest (review 748's L3), and with no reach each kind refuses before anything is read."""
 
     deploys: list[Mapping[str, object]] = []
 
@@ -499,6 +502,10 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     for kind in (names.EXPORT_BACKUP, names.RETIRE_HANDED):
         reading = getattr(getattr(whole.jobs.plans[kind].inputs, "__self__", None), "folder", None)
         assert getattr(reading, "__func__", None) is Fleet.folder, kind
+    holding = whole.api.operations[retiring.HOLD].handler
+    holding = holding.args[0] if isinstance(holding, functools.partial) else holding
+    answered = inspect.getclosurevars(holding).nonlocals["answered"]
+    assert inspect.getclosurevars(answered).nonlocals["listed"].__func__ is Fleet.listed_digest
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},

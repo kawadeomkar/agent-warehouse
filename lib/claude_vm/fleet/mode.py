@@ -2,7 +2,7 @@
 mode, and the one line a read says where the record is behind the mark (docs/architecture/engine/9-fleet.md §16.9).
 
 Pure: each caller reads the pool's comment and writes fleet.json through record.py's writer. Standard library only,
-with mark.py and record.py; nothing of claude_vm.engine, so that status may call `behind`."""
+with mark.py, record.py and the printer; nothing of claude_vm.engine, so that status may call `behind`."""
 
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING
 
 from claude_vm.fleet import mark as marks
 from claude_vm.fleet import record as records
+from claude_vm.schema.printer import said
+from claude_vm.schema.words import Line
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Sequence
 
 ANOTHER = (
     "error: the pool's mark names the fleet {mark}, where this computer's record ({file}) is the fleet {record}'s:"
@@ -63,6 +65,18 @@ BEHIND = {
 LEFT = (
     "this computer's retire of the control VM {controller} has still to finish {names}: control --retire run again at"
     " this computer finishes it"
+)
+# §16.11
+JOINED = "joined"
+# §16.11
+MINE = "joined_listed"
+RETIRE = Line("control", {"retire": True}, host_flag="")
+# §16.11
+JOINED_WAY = (
+    "{name} is listed by the controller's machines.yml alone, not by yours: list it in machines.yml here, copying its"
+    " entry from machines.yml in the fleet's folder at the computer that adopted it, and run {retire} again, and it is"
+    " yours from then on; taking it out of machines.yml then takes it off the retire's list, a line of the retired"
+    " controller's key it may still hold left there."
 )
 
 
@@ -143,3 +157,21 @@ def left(record: records.FleetRecord, among: Collection[str] | None = None) -> s
     if retire is None or not names:
         return None
     return LEFT.format(controller=retire.controller, names=", ".join(names))
+
+
+def way_off(name: str) -> str:
+    """The way off the retire's list of name, a machine the controller's machines.yml alone lists (JOINED_WAY, review
+    746's H2)."""
+    return said(JOINED_WAY, {"retire": RETIRE, "name": name})
+
+
+def joined(record: records.FleetRecord, exported: Sequence[str], held: Collection[str]) -> list[str]:
+    """The way off (way_off) of each of exported, the machines the export's machines.yml lists (JOINED), on record's
+    retire's list that held, this computer's machines.yml's and its own since (MINE), does not name, each in any case,
+    in exported's order: none outside a retire (card L98b)."""
+    if not isinstance(record, records.FleetRecord):
+        raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
+    retire = record.retiring
+    listed = set() if retire is None else {one.casefold() for one in retire.machines}
+    own = {one.casefold() for one in held}
+    return [way_off(one) for one in exported if one.casefold() in listed and one.casefold() not in own]

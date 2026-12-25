@@ -1492,7 +1492,8 @@ MACHINE_HOST = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiN4f9MRQK2rmbAW1oyWLUf6tfX
 @dataclasses.dataclass
 class _Adopted:
     """An adopted machine of the test's own (adopted.Reach) and the controller's two acts on it: its marker, its
-    account's key lines, the controller's key handed in (key), and whether the controller's login is shut out."""
+    account's key lines, the controller's key handed in (key), whether the controller's login is shut out, and whether
+    it answers at all (gone: off for good, review 748's H1)."""
 
     name: str
     data: bytes
@@ -1501,12 +1502,15 @@ class _Adopted:
     stops: bool = False
     key: object = None
     held: tuple[str, ...] = (MACHINE_HOST,)
+    gone: bool = False
 
     def keyed(self) -> list[str]:
         return [each for each in self.lines if getattr(self.key, "data", "") in each]
 
     async def read(self) -> object:
-        return _read_mark(self.data)
+        from claude_vm.guest import marker
+
+        return marker.NotReached("ssh: connect to host: Connection timed out") if self.gone else _read_mark(self.data)
 
     async def add(self) -> object:
         from claude_vm.guest import keylines
@@ -4390,7 +4394,7 @@ RESTORED = {
 }
 LOGIN = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
 REBUILT_AT = {"address": "192.0.2.66/24", "gateway": "192.0.2.1"}
-OLDER_LIST = b"older:\n  address: 192.0.2.77\n  user: pi\n"
+OLDER_LIST = b"{}\n"
 
 
 def _lost(
@@ -4398,8 +4402,9 @@ def _lost(
 ) -> tuple[Path, Path, object]:
     """A controller handed over at tmp_path/first (over host and two, where given), its control VM then stopped, its
     computer's folder, fleet and vault key copied into tmp_path/again, and an export of a controller that holds this
-    computer's device and the fleet's folder whose record names it (card L78) with a list older than this computer's
-    (listing, else), sealed to its key to the saves: the client folder, the export and the key."""
+    computer's device and the fleet's folder whose record names it (card L78) with a list older than this computer's,
+    naming no machine this one does not, which the rebuild would hold on its list (card L98) (listing, else), sealed
+    to its key to the saves: the client folder, the export and the key."""
     from test_control_restore import _store
 
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, LOGIN, engine_guard, two=two, **REBUILT_AT)
@@ -4566,8 +4571,11 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     computer's machines.yml lists and names one only the export's does with what to do; control before the review
     names control reviewed, and control reviewed proves each, its key filed, names one it does not reach, a stop
     leaving the rest listed; a run again finishes, taking nothing; machines.yml is never sent, being the export's.
-    Review 745: a second reviewed names control (L4); the review's end sends a narrower file and holds a wider one for
-    its approval (L9); THEIRS names the deploy that files a key (L6); the take runs as the record kept it (L7)."""
+    Review 745: a second reviewed names control (L4); the review's end holds a wider file for its approval (L9); THEIRS
+    names the deploy that files a key (L6); the take runs as the record kept it (L7). Card L98: far, only the export's,
+    stays on the list and the controller's copy, a narrower file unsent, until listed here, then proved; once a run
+    sees it listed here it is this computer's, so never reached and taken out, it leaves as UNLISTED_NOW (review 748's
+    H1)."""
     from claude_vm.cli import status_pool
     from claude_vm.control.client import handing, transport
     from claude_vm.control.job import prove
@@ -4657,7 +4665,7 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     said = capsys.readouterr()
     assert status == 0 and reached == [], said.err
     assert on.REPROVED in _yes(questions) and on.UNREACHED not in _yes(questions)
-    assert listed(again) == record.HandingOver(controller, every)
+    assert listed(again) == record.HandingOver(controller, (*every, "far"))
     assert "aw control reviewed ends the review and goes on to prove each again from here" in said.out, said.out
     theirs = "The adopted machine far is on the export's machines.yml but not on this computer's"
     left = _next_steps(said.out)
@@ -4706,15 +4714,41 @@ def test_a_rebuilt_controller_names_each_adopted_machine_and_its_review_s_end_pr
     assert taken.UNIMPORTED.split(",")[0] not in out + err and control.LISTED_SENT not in out + err and sent == []
     assert [made[name].data for name in whole] == [data[name] for name in whole]
     narrow, wide = tmp_path / "narrow", tmp_path / "wide"
-    for fork, text in ((narrow, HERE_LIST), (wide, EXPORT_LIST + "  repos: [app]\n")):
-        _copied(third, fork)
+    for fork, text, start in ((narrow, HERE_LIST, again), (wide, EXPORT_LIST + "  repos: [app]\n", third)):
+        _copied(start, fork)
         (paths.fleet_dir(_home(fork)) / fleet_machines.FILE).write_text(text)
     status, out, err = run(narrow, word="reviewed")
-    assert status == 0 and sent == [HERE_LIST] and control.LISTED_SENT in " ".join(out.split()), out + err
-    assert listed(narrow) is None, err
+    kept = control.LISTED_KEPT_ONE.format(names="far", control="aw control")
+    assert status == control.EXITS["failed"] and sent == [] and kept in " ".join((out + err).split()), out + err
+    assert listed(narrow) == record.HandingOver(controller, ("far",)), err
+    bare = tmp_path / "bare"
+    _copied(narrow, bare)
+    (paths.fleet_dir(_home(bare)) / fleet_machines.FILE).write_text("{}\n")
+    status, out, err = run(bare)
+    assert status == control.EXITS["failed"] and sent == [] and kept in " ".join(err.split()), out + err
+    assert listed(bare) == record.HandingOver(controller, ("far",)), err
+    added = tmp_path / "added"
+    _copied(narrow, added)
+    (paths.fleet_dir(_home(added)) / fleet_machines.FILE).write_text(EXPORT_LIST)
+    status, out, err = run(added)
+    assert status == 0 and listed(added) is None and sent == [] and control.HANDED_WHOLE in out, out + err
+    assert control._waiting(_home(added)) == () and control.recorded(client_state.folder(_home(added)))["theirs"] == []
+    lost = tmp_path / "lost"
+    _copied(fourth, lost)
+    made["far"].gone = True
+    status, out, err = run(lost)
+    assert status == control.EXITS["failed"] and listed(lost) == record.HandingOver(controller, ("far",)), out + err
+    assert control.recorded(client_state.folder(_home(lost)))["theirs"] == [] and sent == [], out + err
+    out_here = tmp_path / "out-here"
+    _copied(lost, out_here)
+    (paths.fleet_dir(_home(out_here)) / fleet_machines.FILE).write_text(HERE_LIST)
+    status, out, err = run(out_here)
+    unlisted = "far: machines.yml lists it no longer, so it is taken off the hand-over's list"
+    assert status == 0 and listed(out_here) is None and sent == [HERE_LIST] and unlisted in out + err, out + err
+    sent.clear()
     held_for.append(True)
     status, out, err = run(wide, word="reviewed")
-    assert status == control.EXITS["failed"] and sent[1:] == [EXPORT_LIST + "  repos: [app]\n"], out + err
+    assert status == control.EXITS["failed"] and sent == [EXPORT_LIST + "  repos: [app]\n"], out + err
     assert "which waits for a person's approval (a1): approve it at" in " ".join(err.split()), err
     assert listed(wide) == listed(third), err
 

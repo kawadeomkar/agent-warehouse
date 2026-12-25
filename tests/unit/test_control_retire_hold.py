@@ -364,6 +364,39 @@ ALPHA = ("j1", ["template:pve", "vm:pve/alpha", "vms:pve"])
 BETA = ("j2", ["machine:agent-warehouse-beta"])
 
 
+@pytest.mark.anyio
+async def test_the_hold_answers_the_digest_of_the_controller_s_machines_yml_beside_the_hand_back_s(tmp_path) -> None:
+    """Review 746's L5: given listed, the hold and the drained read answer the digest of the fleet's machines.yml
+    beside the store's; a failing read of it refuses as the store's does."""
+    listing = ["a" * 64]
+
+    async def listed() -> str:
+        if not listing:
+            raise OSError("machines.yml was not read")
+        return listing[0]
+
+    async def act(*_: object) -> None:
+        pass
+
+    async with _service(tmp_path) as service:
+        operations = retiring.operations(service.store, act, Holder().digest, clock=lambda: 500, listed=listed)
+        served = api.Api("3.1.0", operations)
+        held = await _ask(served, retiring.HOLD)
+        listing.clear()
+        refused = await _ask(served, retiring.DRAINED)
+    result = held["result"]
+    assert isinstance(result, dict) and (result["digest"], result["listed"]) == (DIGEST, "a" * 64), held
+    assert _code(refused) == retiring.UNREAD
+
+
+def test_the_computer_takes_the_hold_s_digest_of_the_controller_s_machines_yml() -> None:
+    """Review 746's L5 at the computer: the last answer's listed digest is the Hold's, None where it gives none."""
+    found, _, _ = _held(Session({**_answer(), "listed": "b" * 64}))
+    assert found == retire.Hold(hold.HELD.format(controller="ctl"), DIGEST, "b" * 64)
+    found, _, _ = _held(Session(_answer()))
+    assert found == retire.Hold(hold.HELD.format(controller="ctl"), DIGEST, None)
+
+
 def test_the_computer_asks_until_the_jobs_end_and_takes_the_last_answer_s_digest() -> None:
     """B3 at the computer: held with two jobs open, each named once with the machines it locks while the computer waits,
     then again when one ends; drained, the hold is asked once more, cancelling the sign-ins left waiting (said), and

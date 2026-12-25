@@ -243,6 +243,8 @@ class Taken(Protocol):
 
     async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]: ...
 
+    async def joined(self, taking: bool = False, *, vms: Sequence[str] | None = None) -> retire.Joined: ...
+
 
 Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None], Line], Made]
 
@@ -646,12 +648,18 @@ async def taken(
             if retire.EXPORTED not in kept:
                 imported = await made.over.taken_in(export, passphrase, again)
                 say(imported.said)
-                await asyncio.to_thread(retire._keep, home, plan.controller, **{retire.EXPORTED: imported.digest})
+                exported = {retire.EXPORTED: imported.digest, retire.JOINED: imported.machines}
+                await asyncio.to_thread(retire._keep, home, plan.controller, **exported)
             plan = dataclasses.replace(plan, vms=await made.over.planned())
             adopted = await made.over.adopted(taking=True)
             if adopted:
                 say("\n".join((retire_run.MACHINES, *(each.said for each in adopted))))
-            plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
+            joined = await made.over.joined(taking=True, vms=plan.vms)
+            if joined.said:
+                say("\n".join(joined.said))
+            machines = (*(each.name for each in adopted if each.on_list), *joined.listed)
+            passed = (*(each.name for each in adopted if not each.on_list), *joined.passed)
+            plan = dataclasses.replace(plan, machines=machines, passed=passed)
             await asyncio.to_thread(retire._recorded, home, plan)
             counted = {"vms": len(plan.vms), "machines": len(plan.machines)}
             say(words.recorded.format(file=file, controller=plan.controller, **counted))
@@ -673,7 +681,7 @@ async def taken(
         for line in lines or (Line("init", {"rekey": ",".join(plan.vms)}),):
             say(printer.said(UNKEYED, {"line": line, "again": again}))
         return status
-    machines, _ = await asyncio.to_thread(_split, home, (*plan.vms, *plan.machines))
+    machines, _ = await asyncio.to_thread(_split, home, (*plan.vms, *plan.machines), plan.controller)
     names = {"retire": retire.RETIRE, "names": ", ".join(machines)}
     say(printer.said(words.finished, names))
     if machines:
@@ -681,14 +689,16 @@ async def taken(
     return EXITS["done"]
 
 
-def _split(home: Home, names: Sequence[str]) -> tuple[list[str], list[str]]:
-    """names split into the adopted machines machines.yml lists and the VMs (retire_machines.among); all VMs where
-    machines.yml is not read."""
+def _split(home: Home, names: Sequence[str], controller: str) -> tuple[list[str], list[str]]:
+    """names split into the adopted machines machines.yml lists, or the export of controller's that retire.json keeps
+    does (review 729's M2), and the VMs (retire_machines.among); all VMs where machines.yml is not read."""
     from ..fleet import machines
     from . import retire_machines
 
+    text = retire._kept(home, controller).get(retire.JOINED)
     try:
         listed = retire_machines.listed_names(home)
+        listed += retire_machines.joined_names(home, text if isinstance(text, str) else "")
     except machines.Refused:
         listed = ()
     return retire_machines.among(names, listed)
@@ -698,7 +708,7 @@ def again_planned(home: Home, plan: retire.Plan, alone: bool = False) -> tuple[s
     """The plan said again past the take-over's record, a line each: the VMs left to key, and the adopted machines on
     the list, which control --retire takes back (review 729's L3); a fleet of machines alone's in its words (L95a)."""
     words = WORDS[alone]
-    machines, vms = _split(home, plan.vms)
+    machines, vms = _split(home, plan.vms, plan.controller)
     filled = {"controller": plan.controller, "fleet": plan.fleet, "vms": ", ".join(vms) or NONE_LISTED}
     named = {"names": ", ".join(machines), "retire": retire.RETIRE}
     again = (printer.said(MACHINES_LEFT, named),) if machines else ()

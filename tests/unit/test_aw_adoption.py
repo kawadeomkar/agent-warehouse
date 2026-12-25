@@ -1126,12 +1126,12 @@ HANDING_OVER = {
         "adopted_over(ctx, home, controller, environ, opened, say=say, pool=pool)",
         "asyncio.to_thread(_marked, home, controller, False, left, f'{key.type} {key.data}', probe)",
         "asyncio.to_thread(_marked, home, controller, True)",
-        "asyncio.to_thread(_marked, home, controller, True, owed)",
+        "asyncio.to_thread(_marked, home, controller, True, (*owed, *theirs))",
         "partial(_handed, folder, home, controller)",
     ],
     "claude_vm.control.bootstrap.adopted_over": [
         "adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock, reader=reader)",
-        "asyncio.to_thread(_unlisted, home, controller, listed)",
+        "asyncio.to_thread(_unlisted, home, controller, [*listed, *waiting])",
     ],
     "claude_vm.control.client.adopting.AtClient.handed": [
         "adopted.one(self.home, decision, read, self.relayed, over, say=say, lock=unlocked)",

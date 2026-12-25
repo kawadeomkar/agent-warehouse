@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from ..fleet import mark as marks
+from ..fleet import mode
 from ..fleet import record as records
 from ..guest import keys as ssh_keys
 from ..schema import printer
@@ -43,8 +44,11 @@ PROVED: Final = "proved"
 GONE_: Final = "gone"
 UNREACHED_: Final = "unreached"
 ADOPTED: Final = "machines"
+JOINED: Final = mode.JOINED
+MINE: Final = mode.MINE
+PASSED: Final = "passed"
 WORD: Final = "untold"
-RETIRE: Final = Line("control", {"retire": True}, host_flag="")
+RETIRE: Final = mode.RETIRE
 UNRECORDED: Final = "error: {file} is not there: there is no fleet's record here, so no controller to retire"
 HANDING: Final = (
     "error: {file} is handing the fleet over to the controller {controller}: control run again finishes the hand-over"
@@ -151,7 +155,8 @@ class Refused(Exception):
 class Plan:
     """Where the retire stands: the fleet's and the retired controller's IDs, the public key of its key line (J13a), the
     VMs to finish (the listing's, else the record's whole list), the stage: FRESH, LISTED (the record written) or
-    CLOSING (the list empty, the tokens and the control VM left), and at FRESH the adopted machines to finish."""
+    CLOSING (the list empty, the tokens and the control VM left), and at FRESH the adopted machines to finish and those
+    the plan left (passed), read after the record."""
 
     fleet: str
     controller: str
@@ -159,15 +164,28 @@ class Plan:
     vms: tuple[str, ...]
     stage: str
     machines: tuple[str, ...] = ()
+    passed: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
 class Imported:
-    """What the import of the hand-back said, and the digest of what it opened (its store's document and the VMs' host
-    keys, keys/store.py's handed; ruling 694): the one the hold's is compared with."""
+    """What the import of the hand-back said, the digest of what it opened (its store's document and the VMs' host
+    keys, keys/store.py's handed; ruling 694): the one the hold's is compared with; and the controller's machines.yml it
+    carries, "" where none (review 729's M2)."""
 
     said: str
     digest: str
+    machines: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
+class Joined:
+    """The machines only the imported export's machines.yml lists, judged after the import (review 729's M2): what is
+    said of them, those on the retire's list and those the plan left."""
+
+    said: tuple[str, ...] = ()
+    listed: tuple[str, ...] = ()
+    passed: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -181,10 +199,12 @@ class Rekeyed:
 
 @dataclasses.dataclass(frozen=True)
 class Hold:
-    """The controller held, its jobs drained, read again: what it said and the digest of its store as it holds it."""
+    """The controller held, its jobs drained, read again: what it said, the digest of its store as it holds it, and
+    that of its machines.yml (export.listed_digest), None where its answer gives none (review 746's L5)."""
 
     said: str
     digest: str
+    listed: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -267,6 +287,8 @@ class Over(Protocol):
     async def proved(self, vms: Sequence[str]) -> tuple[Proof, ...]: ...
 
     async def listed(self) -> tuple[str, ...]: ...
+
+    async def joined(self, *, held: bool = False) -> Joined: ...
 
     async def unkeyed(
         self, vms: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
@@ -371,8 +393,9 @@ def _listed_keys(home: Home, fleet_key: str, environ: Mapping[str, str] | None) 
 
 def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
     """Step 7's record: controller none, the controller kept as retired with its key line (J13a), the VMs and
-    machines on the retire's list (J16), the machines kept in retire.json too (ADOPTED), and no hand-over list left to
-    it (card L99a), written once; as it is where that retire is under way. Refused where it names another."""
+    machines on the retire's list (J16), the machines kept in retire.json too (ADOPTED) beside those the plan left
+    (PASSED, review 737's M1), and no hand-over list left to it (card L99a), written once; as it is where that retire is
+    under way. Refused where it names another."""
     found = records.read(home)
     file = _file(home)
     if found is None:
@@ -387,8 +410,8 @@ def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
         for each in found.controllers
     )
     names = (*plan.vms, *plan.machines)
-    if plan.machines:
-        _keep(home, plan.controller, **{ADOPTED: list(plan.machines)})
+    if plan.machines or plan.passed:
+        _keep(home, plan.controller, **{ADOPTED: list(plan.machines), PASSED: list(plan.passed)})
     listing = records.Retiring(plan.controller, names) if names else None
     changed = dataclasses.replace(found, controller=records.NONE, controllers=named, retiring=listing)
     changed = dataclasses.replace(changed, handing_over=None)
@@ -441,7 +464,7 @@ async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callabl
     await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True, TAKING: False})
     imported = await over.imported(await held.handed_back())
     say(imported.said)
-    await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: imported.digest})
+    await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: imported.digest, JOINED: imported.machines})
 
 
 async def _keyed(
@@ -465,11 +488,11 @@ async def _keyed(
 
 
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
-    """Steps 4 to 6 before the hold (X76's order), each kept as done, none of them before it again once held; then the
-    hold, the import again where the hand-back's digest changed, the saves, step 6 for a VM of the plan a drained job
-    made (the retire's own job: the card's step 2), the VMs listed again and each login proved again, the machines'
-    with them (card L25e): the plan the record takes, every VM of it keyed. Refused where a login is not proved or a
-    VM appeared since the plan (APPEARED)."""
+    """Steps 4 to 6 before the hold (X76's order; nothing sent before the first export, review 748's H2, its machines
+    judged right after it: review 746's M1), none again once held; then the hold, the import again where the hand-back
+    changed (_changed), the saves, step 6 for a VM a drained job made, the VMs and machines proved again and the
+    export's judged again (Over.joined): the plan the record takes, every VM of it keyed. Refused where a login is not
+    proved or a VM appeared since the plan (APPEARED)."""
     import asyncio
 
     kept = await asyncio.to_thread(_kept, home, plan.controller)
@@ -478,21 +501,36 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     if not kept.get(HELD):
         if EXPORTED not in kept:
             await _imported(home, plan, held, over, say)
+        await over.joined()
         await _keyed(home, plan, held, over, done, say)
         if plan.machines:
             await _proved(over, plan.machines, lambda _: None)
     hold = await held.hold()
     say(hold.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{HELD: True})
-    if hold.digest != (await asyncio.to_thread(_kept, home, plan.controller)).get(EXPORTED):
+    if _changed(hold, await asyncio.to_thread(_kept, home, plan.controller)):
         await _imported(home, plan, held, over, say)
     say(await held.synced())
     await _keyed(home, plan, held, over, done, say)
     await _unappeared(plan, over)
+    joined = await over.joined(held=True)
+    for line in joined.said:
+        say(line)
+    plan = dataclasses.replace(plan, machines=(*plan.machines, *joined.listed), passed=(*plan.passed, *joined.passed))
     proved = set(await _proved(over, [vm for vm in plan.vms if done.get(vm) == PROVED], say))
     kept_vms = [vm for vm in plan.vms if vm in proved or done.get(vm) == UNREACHED_]
     machines = await _proved(over, plan.machines, say) if plan.machines else ()
     return dataclasses.replace(plan, vms=tuple(kept_vms), machines=machines)
+
+
+def _changed(hold: Hold, kept: Mapping[str, object]) -> bool:
+    """Whether the hand-back hold names is not the one imported: its store's digest, or its machines.yml's where the
+    hold gives one (review 746's L5)."""
+    import hashlib
+
+    text = kept.get(JOINED)
+    listed = hashlib.sha256(text.encode()).hexdigest() if isinstance(text, str) and text else ""
+    return hold.digest != kept.get(EXPORTED) or (hold.listed is not None and hold.listed != listed)
 
 
 async def _unappeared(plan: Plan, over: Over) -> None:
@@ -619,11 +657,11 @@ async def retired(
     removes: bool = True,
     word: Callable[[str], Awaitable[str]] | None = None,
 ) -> Ended:
-    """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
-    mark and its copy (J18) unless kept, or run again the VMs listed; step 8, the tell (failed: settled by a take-over's
-    typed ID, TAKING; else owed where removes is false, until word gives the person's, _taken), the tokens (9), the
-    controller's end (10) and standalone. Ended, its status J6's: 0 once all ran, 3 where only machines another party's
-    marker holds are left (Over.refused), 2 where a VM or machine is left, the tell owed, or refused."""
+    """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; then the mark and its
+    copy (J18) unless kept, or run again the VMs listed; step 8 on the list and the plan's left (PASSED), the tell
+    (failed: settled by a take-over's typed ID, TAKING; else owed where removes is false, until word gives it, _taken),
+    the tokens (9), the controller's end (10) and standalone. Ended, J6's status: 0 once all ran, 3 where only machines
+    another party's marker holds are left (Over.refused), 2 where a VM or machine is left, the tell owed, or refused."""
     import asyncio
 
     from ..engine.rekey import TAKING
@@ -655,7 +693,7 @@ async def retired(
             _off(home, plan.controller, name)
 
         left = await asyncio.to_thread(_left, home, plan.controller)
-        if left:
+        if left or kept.get(PASSED):
             for line in await over.unkeyed(left, (key,), done):
                 told(line)
         left = await asyncio.to_thread(_left, home, plan.controller)
