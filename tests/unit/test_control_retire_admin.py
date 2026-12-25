@@ -332,7 +332,10 @@ def test_each_host_s_administrator_signs_in_once_again_where_its_login_ran_out_a
     admin = retire_hosts.Admin(home, places, sign_in, lambda: Secret("x"), lambda: None, say=said.append)
     _, written = asyncio.run(admin.unnamed(mark.Mark(FLEET, CONTROLLER)))
     assert written == mark.Mark(FLEET, mark.NONE) and asked == ["pve", "two"], asked
-    assert said == [retire_hosts.SIGNING_IN.format(host=name, step=retire_hosts.MARK_STEP) for name in asked]
+    assert said == [
+        retire_hosts.SIGNING_IN.format(host=name, run=retire_hosts.RETIRE_RUN, step=retire_hosts.MARK_STEP)
+        for name in asked
+    ]
     admin.logins["two"] = init_api.Login(administrator("two"), "ran out", 1.0)
     asyncio.run(admin.unnamed(mark.Mark(FLEET, CONTROLLER)))
     assert asked == ["pve", "two", "closed two", "two"] and "has run out" in said[-2], said
@@ -472,6 +475,7 @@ def test_the_tokens_and_the_removal_each_read_their_own_privileges_and_say_each_
         permissions=permissions,
         token_regenerate=lambda _user, _name: SimpleNamespace(secret=Secret(AUDIT)),
         users=lambda: [SimpleNamespace(userid=FIELDS.token_user, tokens=[SimpleNamespace(id="aw@pve!audit")])],
+        acl=lambda: (),
         token_delete=delete,
         renew=lambda: None,
         close=lambda: None,

@@ -1253,8 +1253,9 @@ refuses to), and before the yes the host's token is read from the computer's vau
 vault`). After the yes the store's passphrase is
 asked hidden twice at the terminal, and only then, with the login still open, the status reads' read-only token is made
 as the administrator (`outside.audit_token`: `outside.AUDIT` of the host's token user, with privilege separation,
-`PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, it is deleted first
-with every grant naming it and made again, so that a stopped run leaves no secret good that nothing keeps and no
+`PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, each grant naming
+it is taken away (`acl_delete`: Proxmox's token delete leaves a token's grants in `user.cfg` and warns of them on every
+read), then it is deleted and made again, so that a stopped run leaves no secret good that nothing keeps and no
 setting or grant of another's is taken). The read settings name that token (`status_given.settings`' `token_id`), and
 the key holder keeps its secret as `audit_token@<host>`. Step 5, `store`: the store made with the passphrase
 (`slot.add passphrase`) or, where it is made, opened by it (`unlock`, a passphrase that does not open it refused, the
@@ -1869,13 +1870,14 @@ administrator is signed in once for the run at the run's terminal (`signing_in`:
 bootstrap's), its login renewed before each step and asked again where it ran out (`EXPIRED`), and its privileges read
 on `/` before the step's first call (`bootstrap.lacking` over `privileges.CONTROL_CALLS`: `pool_marked`'s rows for the
 mark, `token_again`'s and `unaudited`'s for the tokens, `REMOVE_CALLS` on the control VM's host); a sign-in left,
-refused or lacking a privilege refuses the step, what was done kept (`UNSIGNED`, `LOGIN_LOST`, `LACKING`). The tokens
+refused or lacking a privilege refuses the step, what was done kept (`UNSIGNED`, `LOGIN_LOST`, `LACKING`); each of
+these sentences names the run it is in, the retire's or the take-over's (`Admin`'s `run`). The tokens
 (step 9): this computer's vault is opened first, so that nothing is made again where its secret cannot be sealed
 (`UNVAULTED`); then on each host the token the fleet runs on (`host.yml`'s `token_user!token_id`) is made again
 (`pve/outside.py`'s `token_again`, Proxmox's regenerate: its grants kept, every earlier secret, the controller's copies
 with it, refused from then on), its new secret sealed at once as `token@<host>`, and the status reads' token
-(`<user>!audit`, whose secret the controller alone held and no vault row keeps) deleted with every grant naming it
-(`unaudited`), one gone already said. A secret made again and not sealed is said (`UNKEPT`): runs are refused at that
+(`<user>!audit`, whose secret the controller alone held and no vault row keeps) deleted, each grant naming it taken
+away first (`unaudited`, by `acl_delete`), one gone already said. A secret made again and not sealed is said (`UNKEPT`): runs are refused at that
 host until the retire run again makes it anew. The control VM (step 10): the one `bootstrap.json` keeps is deleted at
 its host as `--replan`'s removal deletes it (`bootstrap.removed`, its sentences the retire's), its protection turned off
 and stopped first; one no guest of its host's now, or a guest at its VMID that carries none of its mark, is said as
