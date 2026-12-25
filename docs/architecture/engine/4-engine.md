@@ -1588,7 +1588,9 @@ record or the alias failed after it, the VM's outcome carrying it either way (`C
 2. With `vpn` not `tailscale`, the package is not run and the step only
 says the Tailscale this project installed is left as it is, where its marker is found. The record's stage becomes
 `finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`
-(`record_joined`, the join field's one writer, which Tailscale's sign-in calls too): Tailscale's
+(`record_joined`, the join field's one writer, which Tailscale's sign-in calls too), the join already written by a write
+of its own as the Tailscale step ends, before a later step can fail or the run's stop goes on, so a key used is never
+sent again (review 2026-12-24's O3: `test_aw_configure_parts.py`): Tailscale's
 plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
 login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. In
 that write too, after such a configure whose Tailscale did not fail, the two digests a later configure leaves layer 1

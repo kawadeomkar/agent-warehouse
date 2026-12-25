@@ -57,7 +57,8 @@ one it passes over by what the run reads ended skipped before it is reached, `Co
    made from it as every other reader makes it (sessions.projects_dir): the outcome G8's alias is written from, given
    only for a VM that succeeded. At a controller, the read job's account aw-reader then made whole on the VM for them
    (card L93, §16.10).
-8. The record written where it changes (record_joined's record.write, under its Owned), else nothing is sent; then
+8. The record written where it changes (record_joined's record.write, under its Owned; Tailscale's join written by it
+   as the step ended), else nothing is sent; then
    the alias, where claude_ssh_config is on.
 
 A step that fails fails its VM alone, and the others go on, a route that cannot be used (routes.Unusable) among them:
@@ -1436,7 +1437,10 @@ class Configuring:
     ) -> tuple[str, ...]:
         """Tailscale, last: the system play's part where vpn is tailscale, the VM read after it where read, then its
         join, as the person (reached where None). Its failure is the run's to raise at its end (late), never the VM's;
-        a stop is the VM's. The VPNs its record names after (joined)."""
+        a stop is the VM's. The VPNs its record names after (joined), a VM's written into it at once where they
+        changed, before the stop goes on or a later step can fail."""
+        import asyncio
+
         join = layer_2(TAILSCALE)
         where = "its package"
         try:
@@ -1446,13 +1450,26 @@ class Configuring:
                     self.after = await self._converged(reached)
             where = ", ".join(each.name for each in join)
             await self._steps(person or reached, join)
+        except asyncio.CancelledError:
+            await self._joined(join)
+            raise
         except Failed as failed:
             if self.ctx.cancelled.is_set() and not failed.own:
                 raise
             why = one_line(failed.sentence.removeprefix(f"{self.name}: "), None)
             self.late = TAILSCALE_FAILED.format(name=self.name, step=where, why=why)
+        return await self._joined(join)
+
+    async def _joined(self, join: Sequence[object]) -> tuple[str, ...]:
+        # test: tests/unit/test_aw_configure_parts.py::test_a_used_key_s_join_is_recorded_before_a_later_step_fails
         seen = any(getattr(each, "seen", {}).get(self.key) for each in join)
-        return joined(self.target, seen) if self.target.kind != fleet.MACHINE else ()
+        target = self.target
+        if target.kind == fleet.MACHINE:
+            return ()
+        vpns = joined(target, seen)
+        if target.owned is not None and vpns != (tuple(target.record.joined) if target.record is not None else ()):
+            await self.call(record_joined, self.host.client, target.owned, vpns)
+        return vpns
 
     # ------------------------------------------------------------ step 7: the home ----
 
