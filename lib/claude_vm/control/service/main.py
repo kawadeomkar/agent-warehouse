@@ -856,17 +856,22 @@ async def _untook(made: Jobs, read: Fleet, job: str) -> None:
         _fault("takes")(job, error)
 
 
+REREAD_ENDED: Final = frozenset({names.DEPLOY, names.DESTROY})
+REREAD_SUCCEEDED: Final = frozenset(
+    {names.COMPLETE_SIGNIN, names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB, names.MINT_GITHUB}
+)
+
+
 async def _reread(made: Jobs, scheduler: Scheduler, job: str, state: str = "") -> None:
-    """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a deploy's or a destroy's
-    job has closed (Jobs' ended), whatever its end, so a VM it made, started or deleted is read then, never a period
-    later, and once a sign-in's completion succeeded, so its machine is read signed in (card L21k); another kind's
-    passed over, a fault said."""
+    """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a job whose end changes
+    what status shows has closed (Jobs' ended): a deploy's or a destroy's whatever its end, a VM made, started or
+    deleted; a sign-in's, a join's or a delivery's that succeeded (REREAD_SUCCEEDED, card L21k); another passed over."""
     from claude_vm.control.job import status_read
     from claude_vm.control.service import schedule
 
     try:
         kind = await made.kind(job)
-        if kind in (names.DEPLOY, names.DESTROY) or (kind == names.COMPLETE_SIGNIN and state == schedule.SUCCEEDED):
+        if kind in REREAD_ENDED or (kind in REREAD_SUCCEEDED and state == schedule.SUCCEEDED):
             await scheduler.due(status_read.ROW, scheduler.clock())
     except Exception as error:
         _fault("schedule")(job, error)
