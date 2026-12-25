@@ -1391,12 +1391,18 @@ def _unhanded(first: Path, into: Path) -> Path:
 
 
 def _handing(
-    monkeypatch, base: str, at: Path, refused: dict[str, str], urls: dict | None = None, readers: list | None = None
+    monkeypatch,
+    base: str,
+    at: Path,
+    refused: dict[str, str],
+    urls: dict | None = None,
+    readers: list | None = None,
+    identities: dict[str, str] | None = None,
 ) -> list[tuple]:
     """Each VM's hand-over (machines._one) stood in, its route too: each one met, with the list of the record at at
     and the controller it and the pool POOL's mark at base name then, what it was given, its host's name and the URL
     its administrator signed in at (urls', _signing), the probe line it was given in readers; refused["name"]'s
-    refused, and the run stopped (ctx.stopping) once refused["after"]'s is handed over."""
+    refused, and the run stopped (ctx.stopping) once refused["after"]'s is handed over; its identity identities'."""
     met: list[tuple] = []
 
     async def settle(_ctx, _host) -> object:
@@ -1414,7 +1420,7 @@ def _handing(
             raise machines.Refused(machines.UNKEYED.format(name=name, why="refused here"))
         if name == refused.get("after"):
             _ctx.stopping.set()
-        return f"{name} is handed over.", f"id-{name}"
+        return f"{name} is handed over.", (identities or {}).get(name, f"id-{name}")
 
     monkeypatch.setattr(routes, "settle", settle)
     monkeypatch.setattr(machines, "_one", one)
@@ -1422,6 +1428,7 @@ def _handing(
 
 
 LOST = {"raw": {"out": None, "err": "Connection to 192.0.2.60 closed by remote host.\n", "status": 255}}
+GAMMA = "agent-warehouse-89abcdef-0123-4567-89ab-0123456789ab"
 
 
 # A refusal at alpha, a stop after alpha, a stop after beta (the last VM), and the last ssh lost after the VMs.
@@ -1476,11 +1483,22 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     # test: card L67, each VM's name kept beside its identity, which the take says (X25a's F5)
     assert kept.get(control.HANDED_NAMES, {}) == {f"id-{name}": name for name in handed}
     _copied(first, again)
-    met = _handing(monkeypatch, base, again, {})
+    met = _handing(monkeypatch, base, again, {}, identities={"gamma": GAMMA})
+    # test: finding 32 of card L43, gamma's take gives up with no address landed: named as left to take, exit 2
+    from claude_vm.control.client import remote, transport
+    from claude_vm.control.service.signins import UNPLACED
+
+    unplaced = transport.Answered(UNPLACED, "no status read that landed gave this machine an address", {})
+    monkeypatch.setattr(taken, "PLACED_MOST", 0.0)
+    monkeypatch.setattr(remote, "_start", lambda *given: (_ for _ in ()).throw(unplaced))
+    monkeypatch.setitem(taken.take.__kwdefaults__, "connect", lambda *given: types.SimpleNamespace(close=lambda: None))
     status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, vms=("alpha", "beta", "gamma"), **given)
-    out = capsys.readouterr().out.strip()
-    assert status == 0 and [name for name, *_ in met] == [*left, "gamma"], out
-    assert all(f"{name} is handed over." in out for name in (*left, "gamma")), out
+    out, err = capsys.readouterr()
+    assert status == control.EXITS["failed"] and [name for name, *_ in met] == [*left, "gamma"], err
+    assert all(f"{name} is handed over." in err for name in (*left, "gamma")), err
+    goes_on = taken.goes_on([f"gamma ({GAMMA})"])
+    # the run's end and its NEXT STEPS each say it
+    assert "aw control take" in goes_on and " ".join((out + err).split()).count(goes_on) == 2, out + err
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
     assert found.controllers == (record.Controller(named, FLEET_KEY, reader=PROBE_KEY),)

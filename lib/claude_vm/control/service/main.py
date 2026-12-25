@@ -587,7 +587,13 @@ def parts(
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
-        _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
+        _taking(
+            _placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place),
+            made,
+            read,
+            watching,
+            scheduler,
+        ),
         _naming(_placing(made.operation(names.RETIRE_KEYED, None, keyed.PLAN, mint), read.place), read),
         _placing(made.operation(names.SCAN_MACHINE, None, prove.SCAN_PLAN, adopted), read.listed),
         _placing(made.operation(names.PROVE_MACHINE, None, prove.PROVE_PLAN, proving), read.listed),
@@ -790,21 +796,31 @@ def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
     return dataclasses.replace(operation, handler=asked)
 
 
-def _taking(operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]]) -> api.Operation:
+def _taking(
+    operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]], scheduler: Scheduler
+) -> api.Operation:
     """operation, the take's start (names.TAKE_MACHINE, placed by _placing), refused take.GONE where the fleet holds
-    its machine no more (Fleet.holds); each job it starts followed to its end, its machine kept as taken in the fleet's
-    folder (Fleet.took) where the job said so (take.TAKEN) and succeeded (review 645's M3 and M5)."""
+    its machine no more (Fleet.holds); one refused UNPLACED makes the status read due (_unplaced_read); each job it
+    starts followed to its end, its machine kept as taken in the fleet's folder (Fleet.took) where the job said so
+    (take.TAKEN) and succeeded (review 645's M3 and M5)."""
     import asyncio
     import dataclasses
 
     from claude_vm.control.job import take
-    from claude_vm.control.service import jobs
+    from claude_vm.control.service import jobs, signins
+
+    hastened: dict[str, int] = {}
 
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
         machine = str(given.get(MACHINE))
         if read.holds(machine) is False:
             raise api.Refused(take.GONE)
-        answer = await operation.handler(given, caller)
+        try:
+            answer = await operation.handler(given, caller)
+        except api.Refused as refused:
+            if refused.code == signins.UNPLACED:
+                await _unplaced_read(scheduler, hastened, machine)
+            raise
         job = answer.get("id") if isinstance(answer, Mapping) else None
         if isinstance(job, str) and given.get(jobs.VALIDATE_ONLY) is not True:
             task = asyncio.create_task(_took(made, read, job, machine))
@@ -859,6 +875,25 @@ async def _untook(made: Jobs, read: Fleet, job: str) -> None:
             await _untaken(read, _approved_of(asked), await _deleted_said(made, job))
     except Exception as error:
         _fault("takes")(job, error)
+
+
+UNPLACED_READ_EVERY: Final = 300
+
+
+async def _unplaced_read(scheduler: Scheduler, hastened: dict[str, int], machine: str) -> None:
+    """Card L43's finding 32: the status read's row made due at once (Scheduler.due, as _reread makes it) for a take
+    refused UNPLACED, so the read its wait waits for is under way; once a machine each UNPLACED_READ_EVERY seconds, by
+    the scheduler's clock, so a machine left off is not read again and again through its take's wait. A fault said."""
+    from claude_vm.control.job import status_read
+
+    now = scheduler.clock()
+    if machine in hastened and now - hastened[machine] < UNPLACED_READ_EVERY:
+        return
+    hastened[machine] = now
+    try:
+        await scheduler.due(status_read.ROW, now)
+    except Exception as error:
+        _fault("schedule")(machine, error)
 
 
 REREAD_ENDED: Final = frozenset({names.DEPLOY, names.DESTROY})

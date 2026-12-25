@@ -2957,6 +2957,19 @@ def _unlisted(where: Any, controller: str, listed: Sequence[str]) -> tuple[str, 
     return gone
 
 
+async def _untaken(ctx: Context, folder: Path) -> tuple[str, ...]:
+    """The VMs handed over and not taken yet (client/taken.py's untaken), their take's GOES_ON then NEXT STEPS' line
+    of the run's own (card L43's finding 32): the run that leaves one ends failed, as one left to hand over does."""
+    import asyncio
+
+    from .client import taken
+
+    left = await asyncio.to_thread(taken.untaken, folder)
+    if left:
+        ctx.emit("next", None, taken.goes_on(left), matter=MATTER)
+    return left
+
+
 def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mapping[str, str]) -> int:
     """control at the computer whose record names its controller while it still hands adopted machines over (review
     663's H1): those machines handed over (adopted_over), then, where the list is empty, the VMs' take and the vault
@@ -3010,6 +3023,8 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
                     taken.take, client, paths.control_dir(environ), home, environ, err=sys.stderr
                 )
                 said.extend(lines)
+                if await _untaken(ctx, client.folder):
+                    return EXITS["failed"]
         except (records.Refused, state.Unenrolled, OSError, Refused) as error:
             said.append(UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: ")))
         return status
@@ -3294,6 +3309,8 @@ def _half(half: Half) -> Halves:
                 return UNTAKEN.format(why=f"the fleet's record names no controller {controller}.")
             control_dir = paths.control_dir(environ)
             _, lines = await asyncio.to_thread(taken.take, client, control_dir, home, environ, err=sys.stderr)
+            if await _untaken(ctx, client.folder):
+                adopted_ends.append(EXITS["failed"])
         except (records.Refused, state.Unenrolled, OSError) as error:
             return UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: "))
         return " ".join(lines)

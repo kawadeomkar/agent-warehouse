@@ -248,9 +248,10 @@ logs in as `vm_user` itself (no `vm_automation_user` set, the default), no key i
 vault stay, and the run says so. A VM whose sshd does not say which files it reads, or takes keys from a command, is
 not changed either.
 
-The run names each VM by its name beside its identity. A VM whose proof fails keeps your key, and the run says which
-and why; `aw control take` runs the proofs again from
-the first VM left, once the control VM can reach it. A VM no longer in the fleet is left out. Only once every VM is
+The run names each VM by its name beside its identity. A VM whose proof fails, or that the control VM cannot reach
+(one powered off, say), keeps your key, and the run says which and why, names it under NEXT STEPS and ends with exit
+2; `aw control take` runs the proofs again from the first VM left, once the control VM can reach it, and `aw status`
+lists each VM left as a thing to do until then. A VM no longer in the fleet is left out. Only once every VM is
 proved is this computer's copy of the fleet's vault removed, and only where it is the one the control VM imported;
 its vault key goes too where nothing kept here is opened by it (the export the hand-over wrote is sealed with your
 passphrase, and no `aw init --export --recipient` sealed one to this key); otherwise the key stays, and the run says

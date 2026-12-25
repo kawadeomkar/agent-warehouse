@@ -18,7 +18,7 @@ import asyncio
 import hashlib
 import io
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -694,11 +694,13 @@ class _Jobs:
 
 @pytest.mark.anyio
 async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one_the_fleet_holds_no_more(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Review 645's M3 and M5: a take that said so and succeeded is kept in the controller's fleet folder by the service
     (fleet/taken.py), never one that failed or settled unaccounted; a machine every landed read lists no more is
-    refused take.GONE, nothing started, and one a read has not landed is started."""
+    refused take.GONE, nothing started, and one a read has not landed is started. Card L43's finding 32: a take run
+    again with no other operation, refused UNPLACED, makes the status read due itself (once a machine each
+    UNPLACED_READ_EVERY by the scheduler's clock), its read lands and every VM is taken."""
     from claude_vm.control.service import api, opened
     from claude_vm.control.service import main as service_main
     from claude_vm.fleet import taken as fleet_taken
@@ -720,7 +722,8 @@ async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one
 
     watching: set[asyncio.Task[None]] = set()
     operation = api.Operation(names.TAKE_MACHINE, None, start)  # type: ignore[arg-type]
-    taking = service_main._taking(operation, _Jobs(said), fleet, watching)  # type: ignore[arg-type]
+    clocked = _Clocked(lambda: None)
+    taking = service_main._taking(operation, _Jobs(said), fleet, watching, clocked)  # type: ignore[arg-type]
     with pytest.raises(api.Refused) as refused:
         await taking.handler({"machine": OTHER_VM}, None)  # type: ignore[arg-type]
     assert refused.value.code == take.GONE and take.GONE in taking.refusals and started == []
@@ -734,6 +737,74 @@ async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one
     read = service_main._taken_read(fleet)  # type: ignore[arg-type]
     answers = [await read.handler({"machine": machine}, None) for machine in (VM, third)]  # type: ignore[arg-type]
     assert answers == [{"taken": True}, {"taken": False}] and read.method == api.TAKEN
+    await _taken_once_read(tmp_path, monkeypatch, fleet, watching)
+
+
+class _Clocked:
+    """The service's scheduler, stood in: its clock, and each row made due, which lands the read (lands)."""
+
+    def __init__(self, lands: Callable[[], None]) -> None:
+        self.now, self.made, self.lands = 1000, list[tuple[str, int]](), lands
+
+    def clock(self) -> int:
+        return self.now
+
+    async def due(self, name: str, at: int) -> bool:
+        self.made.append((name, at))
+        self.lands()
+        return True
+
+
+async def _taken_once_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fleet: Any, watching: set[Any]) -> None:
+    from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import api
+    from claude_vm.control.service import main as service_main
+
+    placed: dict[str, dict[str, object]] = {}
+    clocked = _Clocked(lambda: placed.update(dict.fromkeys((VM, OTHER_VM), {"address": "192.0.2.5"})))
+    said = {f"u{at}": ([{"kind": take.TAKEN, "machine": each}], "succeeded") for at, each in ((1, VM), (2, OTHER_VM))}
+    started: list[str] = []
+
+    async def start(given: Mapping[str, object], caller: object) -> object:
+        started.append(str(given["machine"]))
+        return {"id": f"u{len(started)}"}
+
+    started_by = api.Operation(names.TAKE_MACHINE, None, start)  # type: ignore[arg-type]
+    operation = service_main._placing(started_by, placed.get)
+    taking = service_main._taking(operation, _Jobs(said), fleet, watching, clocked)  # type: ignore[arg-type]
+    loop = asyncio.get_running_loop()
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return {"taken": True}
+
+    def bridged(method: str, params: Mapping[str, object], *given: object) -> object:
+        try:
+            asked = taking.handler(dict(params), None)  # type: ignore[arg-type]
+            answer = asyncio.run_coroutine_threadsafe(asked, loop).result(5)
+        except api.Refused as refused:
+            raise transport.Answered(
+                refused.code, "no status read that landed gave this machine an address", {}
+            ) from None
+        return answer["id"], Session(), None
+
+    monkeypatch.setattr(remote, "_start", bridged)
+    monkeypatch.setattr(follow, "follow", lambda *given, **named: SimpleNamespace(stopped=False, state="succeeded"))
+    monkeypatch.setattr(taken, "PLACED_EVERY", 0.0)
+    monkeypatch.setattr(taken, "PLACED_MOST", 1.0)
+    where, controller = _computer(tmp_path / "again")
+    every, _ = await asyncio.to_thread(
+        taken.take, controller, tmp_path, where, {}, err=io.StringIO(), connect=lambda *given: Session()
+    )
+    await asyncio.gather(*watching)
+    assert every and started == [VM, OTHER_VM] and clocked.made == [(status_read.ROW, 1000)]
+    placed.clear()
+    for now, made in ((1000 + service_main.UNPLACED_READ_EVERY - 1, 1), (1000 + service_main.UNPLACED_READ_EVERY, 2)):
+        clocked.now, clocked.lands = now, lambda: None
+        with pytest.raises(api.Refused):
+            await taking.handler({"machine": VM}, None)  # type: ignore[arg-type]
+        assert len(clocked.made) == made
 
 
 def test_with_no_vm_handed_the_take_names_none_and_the_machines_left_by_their_count(

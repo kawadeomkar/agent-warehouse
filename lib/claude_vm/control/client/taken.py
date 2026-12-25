@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -34,8 +34,8 @@ RETAKEN: Final = (
 )
 UNPROVEN: Final = "{machine} was taken, but that it still keeps the fleet key alone is not proven: {why}."
 GOES_ON: Final = (
-    "{count} of the fleet's VMs keep the person's key, and this computer keeps the fleet's vault: {take} goes on"
-    " from the first, once the controller reaches them."
+    "Still to take, keeping the person's key: {names}; this computer keeps the fleet's vault until each is taken, and"
+    " {take} goes on from the first, once the controller reaches them."
 )
 GONE_SAID: Final = "{machine} is no longer in the controller's fleet, so it is left out of the take."
 UNACCOUNTED_SAID: Final = (
@@ -113,7 +113,7 @@ def take(
     if not kept.get("imported"):
         return False, [printer.said(UNIMPORTED, {"control": Line("control", {}, host_flag="")})]
     lines: list[str] = []
-    left, settled = 0, {field: set(kept.get(field, [])) for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)}
+    left, settled = list[str](), {field: set(kept.get(field, [])) for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)}
     for machine in handed:
         shown, again = named(kept, machine), machine in settled[TAKEN]
         if machine in settled[GONE_FIELD]:
@@ -129,11 +129,10 @@ def take(
             said = STILL if again and end == TOOK_END else TOOK if end == RETOOK and not again else end.said
             lines.append(said.format(machine=shown))
         else:
-            left += 1
+            left.append(shown)
             lines.append((UNPROVEN if again else UNTAKEN).format(machine=shown, why=end.rstrip(".")))
     if left:
-        again = Line("control", {"word": "take"}, host_flag="")
-        return False, [*lines, printer.said(GOES_ON, {"count": left, "take": again})]
+        return False, [*lines, goes_on(left)]
     if unaccounted := settled[UNACCOUNTED_FIELD] & set(handed):
         return True, [*lines, UNACCOUNTED_KEPT.format(count=len(unaccounted))]
     if left_to_hand := _handing(home):
@@ -142,6 +141,23 @@ def take(
         filled = {"names": ", ".join(left_to_hand), "vault": sealed.path(home), "control": Line("control", {})}
         return True, [*lines, printer.said(LEFT_TO_HAND if len(left_to_hand) > 1 else LEFT_TO_HAND_ONE, filled)]
     return True, [*lines, unvaulted(home, kept, environ)]
+
+
+def goes_on(left: Sequence[str]) -> str:
+    """GOES_ON of the VMs left to take, as the take names them (named): the hand-over's end and NEXT STEPS say it."""
+    return printer.said(GOES_ON, {"names": ", ".join(left), "take": Line("control", {"word": "take"}, host_flag="")})
+
+
+def untaken(folder: Path) -> tuple[str, ...]:
+    """The VMs folder's bootstrap record keeps handed and none of taken, gone or unaccounted, as the take names them
+    (named), once the controller imported the export; none before, where the take names none either."""
+    from claude_vm import checks
+    from claude_vm.control import bootstrap
+
+    kept = bootstrap.recorded(folder) or {}
+    settled = {each for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD) for each in kept.get(field, [])}
+    handed = [each for each in kept.get("handed", []) if checks.HOST_KEY_ALIAS_RE.fullmatch(str(each))]
+    return tuple(named(kept, each) for each in handed if each not in settled) if kept.get("imported") else ()
 
 
 def named(kept: Mapping[str, Any], identity: str) -> str:

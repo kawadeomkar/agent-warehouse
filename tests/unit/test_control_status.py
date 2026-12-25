@@ -55,6 +55,7 @@ KEPT = (
     "vms",
     "age_seconds",
 )
+UNTAKEN_VM = "agent-warehouse-4567abcd-0123-4567-89ab-0123456789ab"
 KEPT_HOSTS = ("name", "current", "exit", "failed", "report", "age_seconds", "read_job")
 KEPT_ROWS = ("host", "age_seconds")
 
@@ -383,3 +384,11 @@ def test_status_at_a_client_is_one_call_of_the_controller_s_status_and_each_end_
     interrupted = Fake(KeyboardInterrupt())
     assert _asked(tmp_path, interrupted, {}) == (STATUS_EXITS["cancelled"], "", "aw status: interrupted\n")
     assert interrupted.ended
+    # test: finding 32 of card L43, a VM handed over and not taken yet is a line to do naming the take, exit as before
+    kept = {"format": 1, "vmid": 100, "tpm": False, "mark": "m1", "handed": [UNTAKEN_VM], "imported": "0" * 64}
+    kept |= dict.fromkeys(("host", "node", "name", "address", "gateway", "nameserver"), "x")
+    kept["handed_names"] = {UNTAKEN_VM: "m2"}
+    (tmp_path / "bootstrap.json").write_text(json.dumps(kept))
+    got, out, err = _asked(tmp_path, Fake(_answer(lab=(1000.0, report))), {"names": ["alpha"]})
+    todo = client.UNTAKEN_TODO.format(machine=f"m2 ({UNTAKEN_VM})")
+    assert (got, err) == (1, "") and todo in " ".join(out.split()) and "→ aw control take" in out, out

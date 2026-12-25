@@ -2058,7 +2058,10 @@ Once the record names the controller, the computer starts one job of `machine.ta
 handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
 (`verbs.placed`, review 685's L3); a take the controller refuses for no status read having landed with the VM's
 address (`signins.UNPLACED`: its first read, made due by the import, may land after the takes are asked) is asked
-again, said once, for `taken.PLACED_MOST` at most (`taken._placed`, card L43's third round). The job reaches the VM
+again, said once, for `taken.PLACED_MOST` at most (`taken._placed`, card L43's third round). The refusal makes the
+status read's row due at once (`main._unplaced_read`, by `Scheduler.due` as a deploy's end makes it), once a VM each
+`UNPLACED_READ_EVERY` seconds by the scheduler's clock, so a take run again alone, with no other operation to make a
+read due, still waits for a read that is under way (card L43's finding 32). The job reaches the VM
 through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
@@ -2076,8 +2079,12 @@ name the bootstrap's record keeps as it was handed (`handed_names`, `taken.named
 none of one line was kept. Each VM is kept in the bootstrap's record as it settled
 (`taken`, `gone`, `unaccounted`); one whose job fails otherwise (the reach refused, `UNSETTLED` until card L46d wires
 the hosts, no line of the fleet key on the account, a file left as it was, a release skew or a refusal said as a line)
-keeps the person's key, and the hand-over says so with the line that goes on, `aw control take`, which runs the takes
-again from the first VM not settled and never fails the hand-over. A VM the record keeps as taken is never trusted to it
+keeps the person's key, and the hand-over says so with the line that goes on (`taken.goes_on`, naming each VM left
+and `aw control take`, which runs the takes again from the first VM not settled), at its end and as its NEXT STEPS
+line, and ends failed (2), as one left to hand over does (card L43's finding 32: a VM powered off at its take waited
+out `PLACED_MOST` with no address and the run said nothing). `aw status` at the client says each VM the record keeps
+handed and none of `taken`, `gone` or `unaccounted` (`taken.untaken`) as a line to do with the same command
+(client/status.py's `UNTAKEN_TODO`). A VM the record keeps as taken is never trusted to it
 (card L19c, found live at L43's sitting, where an older configure put the person's key back after the take): each
 take runs its job again on it first (`taken.PROVING`), whose `keys.taken` event counts the lines it took out
 (`take.REMOVED`); one that took a line out is named as taken again (`taken.RETAKEN`), one whose job fails is said
