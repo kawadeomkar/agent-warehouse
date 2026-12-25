@@ -786,7 +786,9 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
     this fleet and the retired controller goes too, found by the record's IDs; another controller's stays, and so
     does a key with a plain line beside one naming them, said as MIXED (review 723's L2).
     L25b's check: a VM whose host key this computer never filed (one the controller made after the hand-over) is not
-    proved, its key not taken at first use; L63's: once the hand-back that carries its key is imported, it is."""
+    proved, its key not taken at first use; L63's: once the hand-back that carries its key is imported, it is. Card
+    L93: step 8 then removes aw-reader through the same login, after the keys (none here: its verb, root's, stood in;
+    its removal is test_control_reader_account.py's)."""
     from harness import _executable
     from test_aw_keylines import _sshd
     from test_control_retire_admin import _saves_key, handed_back
@@ -800,6 +802,15 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
         return keys.Offered(frozenset({person.fingerprint}))
 
     monkeypatch.setattr(keylines, "_offered", own)
+    from claude_vm.guest import account as accounts
+
+    unread: list[str] = []
+
+    async def reader_drop(_job: object, target: object, **_: object) -> accounts.Dropped:
+        unread.append(getattr(target, "account", ""))
+        return accounts.Dropped(False)
+
+    monkeypatch.setattr(accounts, "reader_drop", reader_drop)
     root = tmp_path / "machines"
     for fake, _ in _fleet(home, tmp_path, pki, template=worker_fleet):
         made = {}
@@ -849,7 +860,7 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             offered(made["beta"], PERSON)
             named = {"fleet": FLEET, "controller": CONTROLLER}
             said = asyncio.run(machines.unkeyed(ctx, host, ("alpha", "beta"), (key,), done.append, **named))
-            assert done == ["alpha", "beta"], said
+            assert done == ["alpha", "beta"] and unread == ["aw", "dev"], (said, unread)
             assert said[0].startswith(machines.REMOVED.format(name="alpha", account="aw")), said
             assert said[1].startswith(machines.REMOVED.format(name="beta", account="dev")), said
             kept = f"{PERSON}\n{ANOTHER}\n{MIXED}\n{PLAIN}\n"

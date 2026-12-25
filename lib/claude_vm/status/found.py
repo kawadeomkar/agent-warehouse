@@ -352,10 +352,13 @@ def ssh_found(
     unread = dict.fromkeys(("system", "claude", "github", "tailscale", "work"), "")
     if read.get("unreachable"):
         said = str(read.get("msg") or "")
+        # The VM block's workspace, which a refused key's line at a controller checks against the gate (card L93).
+        folder = str(settings.get("projects_dir") or "")
         return {
             "reached": False,
             "unreachable": said,
             "refusal": "floor" if read.get("refusal") == "floor" else model.status_refusal(said),
+            **({"projects_dir": folder} if folder else {}),
             "system": None,
             "claude": None,
             "github": None,

@@ -938,14 +938,21 @@ address in the jump case's network namespace; the job's first use files the VM's
 in with the fleet key through the relay. The job ends `succeeded`; the VM is a running member of the pool, its record
 `provisioned` and `keyed`, with no console password; its first boot's keys are the fleet key's line alone, in the
 product's form naming the fleet and the controller, as the scenario's fleet has no person's key and no `vm_password`;
-and the key holder's known-hosts file holds the VM's host key under its identity. Once a status read listing the VM has
-landed, within ten minutes and with nothing of the store written (the service knows the machines a request names
-from its newest read; card L88, review 728's L2), a destroy of that VM asked the same way, its name typed, waits for an
+and the key holder's known-hosts file holds the VM's host key under its identity. Then what a controller's configure
+makes on a VM for its read (card L93): the helper's `reader-make` run as root with the probe key the key holder made,
+its account `aw-reader`, its rule as `visudo` and `sudo -l` read it and its one key line each the product's word for
+word; the same line and rule are put where the stand-in's `sshd` and `sudo` read them, with the installed helper, as
+configure's system layer installs it. Once a status read listing the VM has landed, within ten minutes and with nothing
+of the store written (the service knows the machines a request names from its newest read; card L88, review 728's L2),
+and then, the status read's row made due again in the store, a read started after that account was made has landed,
+its report reads inside that VM, with no line of it unread (card L93, review 739's M1); a destroy of that VM asked the same way, its name typed, waits for an
 approval, which the computer's passkey kept from the passkeys step gives on the page; its job then ends `succeeded`
 (review 713's M-b): the VM gone from the fake, its host key unfiled from the key holder, its release logging out the
 VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node, its sudo rule and no `tailscaled`
 unit) and never the control VM's, its device left to delete by hand as the fleet holds no API credential, and the
-person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step, its updater waiting
+person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`); then the helper's `reader-drop`, which the
+retire's step 8 runs on each VM, run as root removes `aw-reader`, its home and its rule, read back so, and run again
+finds none (review 730's H1). Last, the hand step, its updater waiting
 first for the status read the destroy's end and the service's restart make due (card L88a; the driver waits for no
 job, its checks of an update's and an install's words taking off the sentence such a wait says first, `_unwaited`),
 is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as

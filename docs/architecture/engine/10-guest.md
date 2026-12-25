@@ -153,6 +153,35 @@ controller the gate refuses a newer probe, and status says one line, `not read: 
 probe's refusals, the lines and the reach; `test_aw_guest_helper.py` the installed program's bound and limit;
 `test_aw_keylines.py` the line's add and its finding for a release.
 
+**What a VM a controller makes holds for the read** (card L93, X5's find 9). A controller's configure of a VM, once its
+home is read, makes the read job's account on it (`configure.Configuring._vm_reader`, `guest/account.py`'s `reader`):
+the helper's `reader-make` as root through layer 1's login, which makes `aw-reader` as `account-make` makes `aw-auto`
+(below), its rule `sudoers()` of the VM user and the workspace alone and its keys exactly the probe key's `vm_line`, the
+probe key's public line the one the host carries (`fleet.Host.reader`, card L84). The helper cannot import
+`guest/reader.py` on a VM, so it writes the rule and the line itself (`reader_rule`, `reader_line`), held to them word
+for word; it refuses to make `aw-reader` with no rule given (its `Named` is not `wide`), and takes the rule as read only
+where `sudo -l -U aw-reader` lists that one grant and no other (`granted`, review 730's L1). Each configure there makes
+it whole again, so a VM user or workspace that changed is pinned anew. The hand-over makes it too
+(`control/machines.py`'s `_reader_made`, after the fleet key's line and the cloud-init keys), with the probe key's line
+the bootstrap's record keeps (`bootstrap.probe_line`) and the workspace configure reads (`vm_projects_dir`, else
+`projects` in the VM user's home from `getent`), so a VM handed over is read from the controller's first read (review
+730's M1); one not made stops the hand-over at that VM (`UNREAD`), which control run again goes on from. The retire
+removes it (`machines._reader_dropped`, step 8, [§16.11](11-control.md)): the helper's `reader-drop`, `account-drop`'s removal
+of `aw-reader` (its rule and keys first, then the account, read back), refusing one agent-warehouse did not make. A VM's
+first boot cannot carry them: Proxmox's cloud-init makes one account, `ciuser`, with the keys `sshkeys` gives it, and
+anything more would be a snippet file on a storage, which Proxmox's API does not upload. Where the gate's words refuse
+the user or the folder, configure and the hand-over say so (`READ_UNTAKEN`) and the VM stays unread; where `reader-make`
+is refused, configure fails the VM (`UNREAD_LINE`, naming `aw-reader`). Status at a controller reads a VM as `aw-reader`
+(`cli/status_given.py`'s `readers`), and a refusal of the read job's key is said as `not read: it refused the
+controller's read job's key as aw-reader`, its way the configure that makes the account, never `vm_user` or
+`vm_ssh_public_keys`; where the gate's words refuse the VM user or `vm_projects_dir` (the VM block's `projects_dir`,
+which `status/found.py`'s `ssh_found` keeps in a refused read's part, a relative one refused as configure refuses it),
+it says no configure makes the account there (`status/model.py`'s `READ_UNTAKEN`, review 730's L2, 739's L1), and a listed machine's names its own account, the
+configure that puts its line on again and a copy commented out, the owner's no, which that configure leaves
+(`READ_DENIED`). `tests/unit/test_aw_made_vm_read.py` holds the verbs, the engine's asks, configure's step and status's lines;
+`test_control_reader_account.py` the hand-over's and step 8's; `test_aw_configure.py` the whole configure at a
+controller; the `controller` scenario its deployed VM read inside, then `reader-drop`, on a real `sshd` and `sudo`.
+
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
 way the engine sends a program to a machine: it sends the script, or, where the run's `Installed` is usable, runs
 the installed program given the verb and sends its entry; then `stdin`, the verb's own input, after its
@@ -950,8 +979,11 @@ before the rename, reads the rule back by `sudo -n -l -U`, and makes the keys ex
 person's `sudo` in place of cloud-init, its expiry two days on in place of none (a day at least: review 687's H2),
 and refuses an account whose expiry has passed, changing nothing: `closed` where a hand-over closed it (its expiry
 1), `expired` where a run that stopped left it to lapse (review 692's L6); the hand-over closes it whole, as it does a
-control VM's. `account-keys` makes them exact
-alone: over every file `sshd -T -C user=aw-auto` names (read by keylines' `said_files`), the first holds exactly the
+control VM's. `reader-make` makes a VM's read job's account `aw-reader` the same way (GECOS `agent-warehouse status
+reader`, rule `/etc/sudoers.d/90-aw-reader`; card L93, "The read job's key" above), given the probe key's type and
+base64 and the held probe's two words alone, from which it writes the rule and the one key line itself, and reads back a
+rule listed as its one grant; `reader-drop` removes it as `account-drop` removes `aw-auto`. `account-keys` makes
+them exact alone: over every file `sshd -T -C user=aw-auto` names (read by keylines' `said_files`), the first holds exactly the
 keys given, 0600 in a 0700 `.ssh` of the account's, each other in the home is removed, and one outside the home is named
 and left (`left`, which deploy says beside `MADE_ACCOUNT`, or alone as `KEYS_OUTSIDE`); a first file outside the home is
 refused (`first-outside-home`). Deploy gives the keys `vm_ssh_public_keys` lists and the key of each active controller a

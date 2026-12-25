@@ -3243,6 +3243,7 @@ def _half(half: Half) -> Halves:
                             fleet_id=fleet_record.fleet,
                             controller=controller,
                             done=partial(_handed, folder, home, controller),
+                            reader=probe,
                         )
                     here |= {name.casefold() for name in left}
                     left = ()

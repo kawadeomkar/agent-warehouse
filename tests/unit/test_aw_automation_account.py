@@ -537,10 +537,10 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
         entries[:] = [None] if argv[0] == "userdel" else entries
         return 0, b""
 
-    monkeypatch.setattr(verb, "_entry", lambda: entries[0])
+    monkeypatch.setattr(verb, "_entry", lambda named=verb.AUTOMATION: entries[0])
     monkeypatch.setattr(verb, "ancestors", lambda pid: {pid})
     monkeypatch.setattr(verb, "_uid_of", lambda pid: 0)
-    monkeypatch.setattr(verb, "_unruled", lambda: calls.append("rule"))
+    monkeypatch.setattr(verb, "_unruled", lambda named=verb.AUTOMATION: calls.append("rule"))
     monkeypatch.setattr(verb, "exact", lambda entry, keys, sshd=verb.SSHD: calls.append(("keys", *keys)) or {})
     ended_of = verb._ended
     monkeypatch.setattr(verb, "_ended", lambda uid, aids: calls.append(("processes", *aids)) or ended.pop(0))
@@ -548,7 +548,7 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
     monkeypatch.setattr(verb, "_audit_ids", lambda uid: {7})
     monkeypatch.setattr(verb, "processes", lambda uid: [])
     monkeypatch.setattr(verb, "owned_files", lambda top, uid, gid: calls.append(top) or [])
-    monkeypatch.setattr(verb, "_group_of", lambda gid: False)
+    monkeypatch.setattr(verb, "_group_of", lambda gid, named=verb.AUTOMATION: False)
     monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path / "none"))
     monkeypatch.setattr(verb, "_run", run)
     grant = ["rule", "usermod --expiredate 1", ("keys",), ("processes", 7)]
@@ -561,7 +561,7 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
     # Review 648's item 5: userdel stopped by a process of the account's is said as processes.
     entry = pwd.struct_passwd(("aw-auto", "x", 1500, 1500, verb.COMMENT, str(tmp_path), "/bin/bash"))
     ended[:] = [True, True]
-    monkeypatch.setattr(verb, "_entry", lambda: entry)
+    monkeypatch.setattr(verb, "_entry", lambda named=verb.AUTOMATION: entry)
     monkeypatch.setattr(verb, "_run", lambda argv, seconds=verb.SECONDS: (1 if argv[0] == "userdel" else 0, b""))
     for found, stays in (({"error": "processes", "left": 1}, [5]), ({"error": "userdel"}, [])):
         monkeypatch.setattr(verb, "processes", lambda uid, stays=stays: stays)
@@ -617,9 +617,9 @@ def test_the_helper_s_drop_stops_no_session_whose_scope_holds_another_s_login(
         loginuids[700], uids[700] = (1000 if road == "served" else 1500), 1000
     sessions = [(1500, 501, "session-7.scope"), (1500, 800, "user@1500.service"), (1000, 900, "session-9.scope")]
     sessions.append((1500, 502, "session-c3.scope"))
-    monkeypatch.setattr(verb, "_entry", lambda: entries[0])
+    monkeypatch.setattr(verb, "_entry", lambda named=verb.AUTOMATION: entries[0])
     monkeypatch.setattr(verb, "ancestors", lambda pid: {pid})
-    monkeypatch.setattr(verb, "_unruled", lambda: None)
+    monkeypatch.setattr(verb, "_unruled", lambda named=verb.AUTOMATION: None)
     monkeypatch.setattr(verb, "exact", lambda entry, keys, sshd=verb.SSHD: {})
     monkeypatch.setattr(verb, "_audit_ids", lambda uid: {7})
     monkeypatch.setattr(verb, "_ended", lambda uid, aids: True)
@@ -630,7 +630,7 @@ def test_the_helper_s_drop_stops_no_session_whose_scope_holds_another_s_login(
     monkeypatch.setattr(verb, "_scoped", lambda: scopes)
     monkeypatch.setattr(verb, "_loginuids", lambda: loginuids)
     monkeypatch.setattr(verb, "owned_files", lambda top, uid, gid: [])
-    monkeypatch.setattr(verb, "_group_of", lambda gid: False)
+    monkeypatch.setattr(verb, "_group_of", lambda gid, named=verb.AUTOMATION: False)
     monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path))
     monkeypatch.setattr(verb, "RUNTIME", str(tmp_path / "user"))
     (tmp_path / "user" / "1500" / "bus").mkdir(parents=True)
@@ -690,7 +690,7 @@ def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_a
     monkeypatch.setattr(verb, "_run", run)
     monkeypatch.setattr(verb.pwd, "getpwnam", named)
     monkeypatch.setattr(verb, "_shadow_field", lambda at=1, named=verb.AUTOMATION: shadow[at])
-    monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION: rules.append(named) or True)
+    monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION, given=b"": rules.append(named) or True)
     monkeypatch.setattr(verb, "exact", lambda found, keys, sshd=verb.SSHD: {"changed": True, "removed": 0, "left": 0})
     monkeypatch.setattr(verb.time, "time", lambda: 20000 * 86400 + 5)
     assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.DONE

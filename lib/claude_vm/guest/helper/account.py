@@ -1,8 +1,8 @@
-"""The helper's verbs account-make, -keys, -end and -drop, as root: the automation account aw-auto of an adopted machine
-made (bootstrap-make: aw-bootstrap alike, card L20g), its password field `*`, its sudo rule checked by visudo; its keys
-exact over every file sshd -T names; its logins of other keys ended by audit session id and read back (sessions-end: the
-caller's own account's of some keys, card L96); removed whole, rule and keys first, then processes and files (card L20d,
-X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10."""
+"""The helper's verbs account-make, -keys, -end and -drop, as root: aw-auto of an adopted machine made (bootstrap-make:
+aw-bootstrap alike, L20g; reader-make, -drop: a VM's aw-reader, L93), password field `*`, sudo rule checked by visudo;
+its keys exact over every file sshd -T names; other keys' logins ended by audit session id, read back (sessions-end: the
+caller's own of some keys, L96); removed whole, rule and keys first (L20d, X73; §16.10). Each prints one JSON line and
+exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10."""
 
 from __future__ import annotations
 
@@ -76,20 +76,69 @@ PTRACE = 19
 
 
 class Named(NamedTuple):
-    """An account make makes: its name, its passwd comment and its sudo rule's file under SUDOERS."""
+    """An account make makes: its name, its passwd comment, its sudo rule's file under SUDOERS, and whether its rule is
+    rule_line's (wide), else one its caller gives, the only grant sudo -l may list for it."""
 
     account: str
     comment: str
     rule: str
+    wide: bool = True
 
 
 AUTOMATION = Named(ACCOUNT, COMMENT, RULE)
 BOOTSTRAP = Named("aw-bootstrap", "agent-warehouse bootstrap", "90-aw-bootstrap")
+READER = Named("aw-reader", "agent-warehouse status reader", "90-aw-reader", wide=False)
+# test: tests/unit/test_aw_made_vm_read.py::test_the_helper_s_reader_rule_and_line_are_guest_reader_s_word_for_word
+PYTHON = "/usr/bin/python3"
+INSTALLED = "/usr/local/lib/agent-warehouse/helper"
+WORD = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+FOLDER = re.compile(r"/[A-Za-z0-9._/-]{0,255}")
+KEY = re.compile(r"[a-z0-9@.-]{1,64} [A-Za-z0-9+/]{16,8192}={0,2}")
+SHELL_CHECK = (
+    '[ -z "${SSH_ORIGINAL_COMMAND+x}" ] || '
+    '{ echo "aw-gate: refused: a command was given after the host" >&2; exit 3; }; '
+)
 
 
 def rule_line(named: Named) -> bytes:
     """named's sudo rule, root with no password: RULE_LINE for the automation account."""
     return f"{named.account} ALL=(ALL:ALL) NOPASSWD: ALL\n".encode("ascii")
+
+
+def reader_words(asked: object) -> tuple[str, str, str] | None:
+    """reader-make's {"key", "account", "folder"}: a public key's type and base64, and the held probe's two words, an
+    account never root and an absolute folder of plain words; None for any other."""
+    if not isinstance(asked, dict) or set(asked) != {"key", "account", "folder"}:
+        return None
+    key, account, folder = asked["key"], asked["account"], asked["folder"]
+    if not all(isinstance(each, str) for each in (key, account, folder)) or not KEY.fullmatch(key):
+        return None
+    if not WORD.fullmatch(account) or account == "root" or not FOLDER.fullmatch(folder):
+        return None
+    return (key, account, folder) if ".." not in folder.split("/") else None
+
+
+def reader_run(account: str, folder: str) -> str:
+    """What the reader's rule lets it run as root: the installed helper's held probe of account and folder."""
+    return f"{PYTHON} -I -B {INSTALLED} probe {account} {folder}"
+
+
+def reader_rule(account: str, folder: str) -> bytes:
+    """READER's sudo rule: reader_run alone, as root, with no password, in plain words."""
+    return f"{READER.account} ALL=(root) NOPASSWD: {reader_run(account, folder)}\n".encode("ascii")
+
+
+def reader_line(key: str, account: str, folder: str) -> str:
+    """READER's one key line: restrict, a command after the host refused by its shell, then reader_run by sudo -n."""
+    command = (SHELL_CHECK + f"exec /usr/bin/sudo -n {reader_run(account, folder)}").replace('"', '\\"')
+    return f'restrict,command="{command}" {key}'
+
+
+def granted(listed: bytes) -> list[str]:
+    """The grants sudo -l -U lists, each line after "may run the following commands" in its words, spaces made one."""
+    lines = listed.decode("utf-8", "replace").splitlines()
+    at = next((n for n, line in enumerate(lines) if "may run the following commands" in line), None)
+    return [] if at is None else [" ".join(line.split()) for line in lines[at + 1 :] if line.strip()]
 
 
 class Stop(Exception):
@@ -350,10 +399,10 @@ def exact(entry: pwd.struct_passwd, keys: list[str], sshd: str = SSHD) -> dict[s
     return {"changed": changed, "removed": removed, "left": left}
 
 
-def _rule(named: Named = AUTOMATION) -> bool:
-    """The account's sudo rule, its rule_line alone, 0440 root's, made through a temporary file visudo -cf passed:
-    whether it changed. Stop where visudo refused it."""
-    rule, line = named.rule, rule_line(named)
+def _rule(named: Named = AUTOMATION, given: bytes = b"") -> bool:
+    """The account's sudo rule, given or its rule_line alone, 0440 root's, made through a temporary file visudo -cf
+    passed: whether it changed. Stop where visudo refused it."""
+    rule, line = named.rule, given or rule_line(named)
     folder = os.open(SUDOERS, OPENING)
     try:
         try:
@@ -400,12 +449,14 @@ def _shadow_field(at: int = 1, named: Named = AUTOMATION) -> str | None:
     return password_field(data.decode("utf-8", "replace"), named.account, at)
 
 
-def make(keys: list[str], sshd: str = SSHD, named: Named = AUTOMATION) -> dict[str, object]:
+def make(keys: list[str], sshd: str = SSHD, named: Named = AUTOMATION, rule: bytes = b"") -> dict[str, object]:
     """The account made where missing (useradd), refused where one of its name is not the product's; its password field
     `*`, no expiry (a drop that stopped sets one), but BOOTSTRAP's a day away, and refused where it passed (a hand-over
-    closed it: card L20g), its sudo rule (and sudo reading it), its keys exactly keys: what was made and changed. named
-    the account, the automation account's by default."""
+    closed it: card L20g), its sudo rule, rule or rule_line's (and sudo reading it), its keys exactly keys: what was
+    made and changed. named the account, the automation account's by default."""
     account = named.account
+    if bool(rule) == named.wide:
+        raise Stop(BAD, {"error": "bad-request"})
     entry = _entry(named)
     made = entry is None
     if entry is not None and not product_s(entry, named):
@@ -433,10 +484,12 @@ def make(keys: list[str], sshd: str = SSHD, named: Named = AUTOMATION) -> dict[s
         if status != 0 or (_shadow_field(EXPIRES, named) or "") != expiry:
             raise Stop(FAILED, {"error": "expiry"})
         changed.append("expiry")
-    if _rule(named):
+    if _rule(named, rule):
         changed.append("rule")
     status, out = _run(["sudo", "-n", "-l", "-U", account])
-    if status != 0 or b"NOPASSWD: ALL" not in out:
+    run = rule.decode("ascii", "replace").partition(" NOPASSWD: ")[2].strip()
+    read = granted(out) == [f"(root) NOPASSWD: {run}"] if rule else b"NOPASSWD: ALL" in out
+    if status != 0 or not read:
         raise Stop(FAILED, {"error": "rule-unread"})
     keyed = exact(entry, keys, sshd)
     if keyed["changed"]:
@@ -993,15 +1046,16 @@ def foreign(scopes: set[str], scoped: Mapping[int, set[str]], mine: set[int]) ->
     return any(units & scopes and pid not in mine for pid, units in scoped.items())
 
 
-def _logged_out(uid: int) -> None:
-    """uid's logind sessions stopped (terminate-user) where their scopes hold its processes alone; else its user
-    manager stopped and its runtime folder unmounted and removed (stopping user-runtime-dir@ would stop every scope
-    of it, systemd 259's requiring it), its logins left to _ended, another's in their scopes whole."""
+def _logged_out(uid: int, named: Named = AUTOMATION) -> None:
+    """uid's logind sessions stopped (terminate-user named.account, uid's) where their scopes hold its processes
+    alone; else its user manager stopped and its runtime folder unmounted and removed (stopping user-runtime-dir@
+    would stop every scope of it, systemd 259's requiring it), its logins left to _ended, another's in their scopes
+    whole."""
     scopes = {scope for owner, _, scope in _logind(every=True) if owner == uid and scope}
     loginuids = _loginuids()
     mine = set(processes(uid)) | {pid for pid in loginuids if _theirs(pid, loginuids, uid)}
     if not foreign(scopes, _scoped(), mine):
-        _run(["loginctl", "terminate-user", ACCOUNT])
+        _run(["loginctl", "terminate-user", named.account])
         return
     _run(["systemctl", "stop", f"user@{uid}.service"])
     _run(["umount", "--lazy", f"{RUNTIME}/{uid}"])
@@ -1025,44 +1079,44 @@ def _ended(uid: int, aids: set[int]) -> bool:
         time.sleep(0.1)
 
 
-def drop() -> dict[str, object]:
+def drop(named: Named = AUTOMATION) -> dict[str, object]:
     """The account removed whole, never from its own session: its rule removed, itself expired and its keys emptied
     first, then its sessions (_logged_out) and processes ended, its logins' root ones too, every file of its uid or
-    group in SWEPT swept, userdel --remove; then read back. Absent: its rule alone."""
-    entry = _entry()
+    group in SWEPT swept, userdel --remove; then read back. Absent: its rule alone. named the automation account's."""
+    entry = _entry(named)
     if entry is None:
-        _unruled()
+        _unruled(named)
         return {"dropped": False}
-    if not product_s(entry):
+    if not product_s(entry, named):
         raise Stop(IN_THE_WAY, {"error": "not-the-product-s"})
     uid, gid, home = entry.pw_uid, entry.pw_gid, entry.pw_dir
     if any(_uid_of(pid) == uid for pid in ancestors(os.getpid())):
         raise Stop(IN_THE_WAY, {"error": "own-session"})
-    _unruled()
-    status, _ = _run(["usermod", "--expiredate", "1", ACCOUNT])
+    _unruled(named)
+    status, _ = _run(["usermod", "--expiredate", "1", named.account])
     if status != 0:
         raise Stop(FAILED, {"error": "expire"})
     _emptied(entry)
     aids = _audit_ids(uid)
     if os.path.isdir(SYSTEMD):
-        _logged_out(uid)
+        _logged_out(uid, named)
     if not _ended(uid, aids):
         raise Stop(FAILED, {"error": "processes", "left": len(processes(uid))})
     found = [path for top in SWEPT for path in owned_files(top, uid, gid)]
     swept(found)
-    status, _ = _run(["userdel", "--remove", ACCOUNT], 30.0)
+    status, _ = _run(["userdel", "--remove", named.account], 30.0)
     if status not in (0, 12) and processes(uid):
         raise Stop(FAILED, {"error": "processes", "left": len(processes(uid))})
     if status not in (0, 12):
         raise Stop(FAILED, {"error": "userdel"})
     left = []
-    if _entry() is not None:
+    if _entry(named) is not None:
         left.append("account")
-    if _group_of(gid):
+    if _group_of(gid, named):
         left.append("group")
     if os.path.lexists(home):
         left.append("home")
-    if os.path.lexists(f"{SUDOERS}/{RULE}"):
+    if os.path.lexists(f"{SUDOERS}/{named.rule}"):
         left.append("rule")
     if processes(uid):
         left.append("processes")
@@ -1081,11 +1135,11 @@ def _emptied(entry: pwd.struct_passwd) -> None:
         pass
 
 
-def _group_of(gid: int) -> bool:
+def _group_of(gid: int, named: Named = AUTOMATION) -> bool:
     import grp
 
     try:
-        return grp.getgrgid(gid).gr_name == ACCOUNT
+        return grp.getgrgid(gid).gr_name == named.account
     except KeyError:
         return False
 
@@ -1107,9 +1161,9 @@ def _real_uid(text: str) -> int | None:
     return None
 
 
-def _unruled() -> None:
+def _unruled(named: Named = AUTOMATION) -> None:
     try:
-        os.unlink(f"{SUDOERS}/{RULE}")
+        os.unlink(f"{SUDOERS}/{named.rule}")
     except FileNotFoundError:
         pass
 
@@ -1133,9 +1187,10 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object) -> int:
-    """verb, make, bootstrap (make of BOOTSTRAP), keys, end, drop or sessions, run as root under DEADLINE with what it
-    was asked: make's, bootstrap's and keys' {"keys": [lines]}, end's {"keep": [fingerprints]} or {"end": [...]},
-    drop's {}, sessions' {"keys": [fingerprints]}: its exit status, after its one line."""
+    """verb, make, bootstrap (make of BOOTSTRAP), reader (make of READER), keys, end, drop, reader-drop (drop of
+    READER) or sessions, run as root under DEADLINE with what it was asked: make's, bootstrap's and keys' {"keys":
+    [lines]}, reader's reader_words', end's {"keep": [fingerprints]} or {"end": [...]}, the drops' {}, sessions'
+    {"keys": [fingerprints]}: its exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
     if not isinstance(asked, dict):
@@ -1150,13 +1205,19 @@ def main(verb: str, asked: object) -> int:
             if verb == "keys":
                 return _answered(DONE, exact(_owned(), keys))
             return _answered(DONE, make(keys, named=BOOTSTRAP if verb == "bootstrap" else AUTOMATION))
+        if verb == "reader":
+            words = reader_words(asked)
+            if words is None:
+                return _answered(BAD, {"error": "bad-request"})
+            line, rule = reader_line(*words), reader_rule(*words[1:])
+            return _answered(DONE, make([line], named=READER, rule=rule))
         if verb == "end" and len(asked) == 1 and set(asked) <= {"keep", "end"}:
             prints = _prints(next(iter(asked.values())))
             if prints is None:
                 return _answered(BAD, {"error": "bad-request"})
             return _answered(DONE, end(prints, "keep" in asked))
-        if verb == "drop" and asked == {}:
-            return _answered(DONE, drop())
+        if verb in ("drop", "reader-drop") and asked == {}:
+            return _answered(DONE, drop(READER if verb == "reader-drop" else AUTOMATION))
         prints = _prints(asked.get("keys")) if verb == "sessions" and set(asked) == {"keys"} else None
         if prints:
             return _answered(DONE, sessions(prints))
