@@ -36,54 +36,6 @@ from claude_vm.schema.words import VERBS
 NOW = 1_000_000
 ME = os.getuid()
 PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "settings", "status"]
-FOLLOWS = sorted([*PERSONS, "health", "job.cancel", "job.follow"])
-READS = sorted([*FOLLOWS, "approval.read"])
-ACTS = ["controller.reboot", "controller.update", "device.add", "device.set"]
-CONTROLS = ["audit.list", "controller.reboot", "device.add", "device.enrol", "device.list", "device.machines"]
-CONTROLS += ["agents.free", "job.list", "passkey.remove"]
-# The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
-# its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
-# by a computer, an agent or the page, and completed by a computer or the page alone (card L27); read by all three, and
-# cancelled by a computer or the page alone (card L21e). The saves a destroy
-# sealed are listed and collected by a computer alone (card L23). The GitHub App's making, its start and its complete,
-# is a computer's alone, through the bridge (card L46f), and so is Tailscale's web login, its start and its check (card
-# L21m), and GitHub's renewal a login at a client asks (card L21l), and the retire's hand-back and key job (L68, L68b).
-TABLE = {
-    ("root", None): ["device.first", "enrol.link", "enrol.signers", "hello", "saves.keep", "scheduler.kick"],
-    ("job", None): ["fleet.opted", "hello"],
-    ("bridge", "computer"): sorted(
-        [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
-        + ["signin.cancel", "signin.read"]
-        + ["devices.reviewed", "host", "machine.released", "machine.road", "secret.replace", "vault"]
-        + ["machines.listed", "retire.drained", "retire.hold", "retire.lift", "retire.handed"]
-        + ["retire.keyed", "retire.told", "retire.given_up", "store.rekey"]
-        + ["credentials.app", "credentials.app.complete", "machine.take", "taken.read", "machine.scan", "machine.prove"]
-        + ["tailscale.check", "tailscale.start", "credentials.renew"]
-    ),
-    ("bridge", "agent"): sorted([*READS, "host", "signin.read", "signin.start"]),
-    ("bridge", "editor"): ["hello"],
-    ("service", None): sorted(
-        [
-            *FOLLOWS,
-            *CONTROLS,
-            "apikey.check",
-            "approval.approve",
-            "approval.get",
-            "device.revoke",
-            "push.subscribe",
-            "retire.lift",
-            "saves.kept",
-            "saves.unkeep",
-            "secret.replace",
-            "setup.answer",
-            "setup.tasks",
-            "signin.cancel",
-            "signin.complete",
-            "signin.read",
-            "signin.start",
-        ]
-    ),
-}
 BARRED = {
     "administrator": ["control", "init"],
     "enrolment": ["init"],
@@ -212,14 +164,6 @@ def _code(reply: Mapping[str, object]) -> object:
     data = error["data"]
     assert isinstance(data, dict)
     return data["code"]
-
-
-def _flat(table: Mapping[admission.Seat, frozenset[str]]) -> dict[tuple[str, str | None], list[str]]:
-    return {(str(role), kind and str(kind)): sorted(methods) for (role, kind), methods in table.items()}
-
-
-def test_the_table_of_methods_by_role_and_device_kind_is_this_literal() -> None:
-    assert _flat(admission.table(_api([]).operations)) == TABLE
 
 
 def test_the_page_s_four_kinds_are_data_beside_the_table_and_every_other_verb_is_a_person_s() -> None:

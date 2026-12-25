@@ -12,13 +12,14 @@ hold here too.
 - **On a controller, every name is `names.py`'s, the API admits a method by its peer's role, the key holder takes a peer
   as a job by the `aw-job` account and its unit alone, and no administrator's credential reaches the control VM.** Read
   [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_names.py`, `test_control_admission.py`,
-  `test_control_keys.py`, `test_control_install.py`, `test_control_bootstrap.py::test_no_credential_reaches_the_vm`).
+  `test_control_grants.py`, `test_control_keys.py`, `test_control_install.py`,
+  `test_control_bootstrap.py::test_no_credential_reaches_the_vm`).
 - **On a controller, the service keeps no secret but its push signing key, is handed no value by the key holder and
   runs no job's step.** Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_keys.py`,
   `test_control_page.py`, `test_control_push.py`, `test_control_service_runs_no_step.py`).
 - **A job gets only what its kind allows, on a grant it redeems itself** (narrowed to one machine: card L46a). Read
   [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_wiring.py`, `test_control_keys.py`,
-  `test_control_opening.py`).
+  `test_control_opening.py`, `test_control_grants.py`).
 - **An approval is verified by one check, on the assertion as it arrived and the approval's stored row**, or under
   `approvals_cli typed:<device>` by that computer's terminal, for its own listed requests but `ALWAYS` and that
   setting. Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_approvals.py`).
