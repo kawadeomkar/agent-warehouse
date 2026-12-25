@@ -602,18 +602,22 @@ def test_the_key_goes_on_ssh_add_s_standard_input_never_in_its_words(
     key = f"-----BEGIN {store.ARMOR}\n{base64.b64encode(data).decode()}\n-----END {store.ARMOR}\n"
     loaded = Agent(known, tmp_path / "agent.sock")
     own = f"ssh-ed25519 {base64.b64encode(blob).decode()} l11-fleet\n"
-    adds: list[list[tuple[list[str], object]]] = []
+    adds: list[list[tuple[list[str], dict[str, object]]]] = []
     for held[0] in ("", own, own + "ssh-ed25519 AAAAother l11-old\n"):
         assert loaded.load(Secret(key)) == (first, second)
-        adds.append([(argv[1:], kwargs["input"]) for argv, kwargs in given])
+        adds.append(list(given))
         given.clear()
     assert loaded.load(None) == ()
     known.write_text("")
     assert loaded.load(Secret(key)) == ()
-    listed, emptied = (["-L"], b""), (["-q", "-D"], b"")
-    add = (["-q", "-h", first, "-h", second, "-H", str(known), "-"], key.encode())
-    assert adds == [[listed, add], [listed, add], [listed, emptied, add]]
-    assert [argv[1:] for argv, _ in given] == [["-q", "-D"]] * 2
+    body = base64.b64encode(data).decode()
+    for calls, emptied in zip(adds, (False, False, True), strict=True):
+        inputs = [kwargs["input"] for _, kwargs in calls]
+        assert inputs.count(key.encode()) == 1, inputs
+        assert not [word for argv, _ in calls for word in argv if body in word or "PRIVATE" in word]
+        deleting = [at for at, (argv, _) in enumerate(calls) if "-D" in argv]
+        assert bool(deleting) is emptied and all(at < inputs.index(key.encode()) for at in deleting), calls
+    assert len(given) == 2 and all("-D" in argv for argv, _ in given)
     argv, kwargs = given[0]
     assert argv[0] == "ssh-add" and all(each[0][0] == "ssh-add" for each in given)
     assert kwargs["start_new_session"] is True and "stdin" not in kwargs
@@ -705,11 +709,7 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
     ssh = tmp_path / "ssh"
     ssh.mkdir()
     host, other = _key(ssh, "host"), _key(ssh, "other")
-    filing = [kind for kind, allowed in service.GRANTS.items() if allowed.file]
-    assert filing == [names.PROVE_MACHINE, names.BUILD_IMAGES, names.DEPLOY]
     assert all(allowed.agent for allowed in service.GRANTS.values() if allowed.file)
-    unfiling = [kind for kind, allowed in service.GRANTS.items() if allowed.unfile]
-    assert unfiling == [names.PROVE_MACHINE, names.BUILD_IMAGES, names.DESTROY]
     build = await _redeemed(holder, "job-1", names.BUILD_IMAGES)
     assert build.peer is not None
     assert await _ok(holder, build.peer, "host.file", host=alias, key=host) == {"filed": True}

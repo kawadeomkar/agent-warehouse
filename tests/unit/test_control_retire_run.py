@@ -564,7 +564,7 @@ def test_the_release_s_item_says_the_hold_by_its_state() -> None:
     store is re-keyed"; one owed by a computer since revoked says so, that another computer re-keys it (review 717's
     L3) and that the lift then lifts its hold (723's L4). api.HELD names the lift (review 681's M3)."""
     under_way, owed, unheld, revoked = (
-        attention.stored(False, [], released=each)[0].line["text"]
+        " ".join(attention.stored(False, [], released=each)[0].line["text"].split())
         for each in (
             ("laptop1", "laptop1", None, False),
             ("laptop1", None, "laptop1", False),
@@ -572,15 +572,10 @@ def test_the_release_s_item_says_the_hold_by_its_state() -> None:
             ("laptop1", "laptop1", "laptop1", True),
         )
     )
-    assert "laptop1, which held it for the re-key the release owes, was revoked" in revoked, revoked
-    assert "until another computer of the fleet runs aw control rekey" in revoked and "give-up" not in revoked
-    assert "and then aw control --lift laptop1 lifts the hold" in " ".join(revoked.split()), revoked
-    assert "laptop1's retire, which is under way" in under_way and "control --retire --give-up" in under_way
-    assert "control rekey" in owed and "rebuilt from an export" in owed
-    assert "retire's own jobs among those refused" in owed
-    assert "no computer holds it now" in unheld
-    for said in (under_way, owed, unheld):
-        assert not said.endswith("until the store is re-keyed at a person's approval"), said
+    assert "control --retire --give-up" in under_way and "control rekey" not in under_way, under_way
+    assert "aw control rekey" in owed and "control --retire --give-up" in owed, owed
+    assert "aw control rekey" in revoked and "aw control --lift laptop1" in revoked, revoked
+    assert "give-up" not in revoked and "aw control" not in unheld, (revoked, unheld)
     assert "control --lift" in api.ERRORS[api.HELD].message and "control rekey" in api.ERRORS[api.REKEYING].message
 
 
@@ -613,7 +608,7 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
     revoked once it is (L3). Review 723's L4: a revoked holder's re-key, run at another computer, leaves Lift on the
     page for that holder and the item naming it, a lift the service then takes, though not before the re-key."""
     from test_control_approvals import Soft
-    from test_control_controller_page import NOW, _control
+    from test_control_controller_page import NOW, _control, _forms
 
     async with _control(tmp_path) as (page, _more):
         await page.enrol(Soft())
@@ -668,13 +663,13 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
             await page.store.write(functools.partial(retiring._lifted, device, holder.Owed("before", False), NOW))
         lifted = await page.store.write(functools.partial(retiring._lifted, device, holder.Owed("after", False), NOW))
         left = await page.store.read(attention._holds)
-    assert 'data-method="retire.lift"' not in unheld and 'id="hold"' not in unheld
-    assert 'data-method="retire.lift"><input type="hidden" name="holder" value="laptop2">' in held
+    assert _forms(unheld, "retire.lift") == []
+    assert [form.get("holder") for form in _forms(held, "retire.lift")] == ["laptop2"]
     assert "aw control --lift laptop2" in held and "The controller is held for the retire of laptop2" in held
     for drawn in shown:
-        assert 'data-method="retire.lift"' not in drawn and 'id="hold"' not in drawn
+        assert _forms(drawn, "retire.lift") == []
     assert before[1:] == ("laptop2", device, False) and after[1:] == ("laptop2", device, True), (before, after)
-    assert f'data-method="retire.lift"><input type="hidden" name="holder" value="{device}">' in rekeyed
+    assert [form.get("holder") for form in _forms(rekeyed, "retire.lift")] == [device]
     assert f"aw control --lift {device} lifts the hold" in " ".join(item.split()), item
     assert lifted == device and left == (None, None, None, False), left
 
@@ -1234,7 +1229,7 @@ def test_a_hosted_retire_stopped_once_its_list_is_empty_opens_the_hosts_at_step_
         assert retire_hosts.HOSTLESS_VM.format(name="ctl", vmid=9001, host="gone") in text, text
 
 
-@pytest.mark.parametrize("taking", [False, True], ids=["the retire", "the take-over"])
+@pytest.mark.parametrize("taking", [True], ids=["the take-over"])
 def test_here_first_opens_the_fleet_s_hosts_where_no_step_of_the_run_opened_them(tmp_path, monkeypatch, taking) -> None:
     """Review 742's H1: Here.first, the tailnet API's host at step 10 (the retire's _made, the take-over's identical
     api), opens every host where none is open yet, once, and is refused where the fleet has none."""

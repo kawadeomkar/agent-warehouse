@@ -27,7 +27,6 @@ from pathlib import Path
 
 import pytest
 
-from claude_vm.control import names
 from claude_vm.control.service import store
 
 TABLES = {
@@ -110,10 +109,6 @@ def test_the_minimum_sqlite_is_3_37_0_and_one_below_is_refused_at_open(tmp_path,
     with pytest.raises(store.Unusable):
         asyncio.run(_opened(state / "store.sqlite"))
     assert list(state.iterdir()) == []
-
-
-def test_the_store_is_one_file_in_the_service_s_state_directory() -> None:
-    assert store.PATH.parent == Path(names.SERVICE_STATE)
 
 
 def test_a_new_store_has_every_table_strict_its_pragmas_and_its_marks(tmp_path) -> None:

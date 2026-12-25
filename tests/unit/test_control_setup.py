@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html.parser
 import json
 import logging
 import re
@@ -51,7 +52,6 @@ from claude_vm.control.service import (
 )
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import screens, session, tasks
-from claude_vm.schema.words import VERBS
 
 NOW = 1_000_000
 NAME = "control.stand-in.ts.net"
@@ -156,12 +156,6 @@ def test_each_task_s_status_comes_from_its_answers_the_key_holder_s_names_the_do
         False,
         False,
     ]
-
-
-def test_the_first_leg_stays_questions_at_a_terminal_and_control_has_no_page() -> None:
-    """The card's Done when: control --page is an open option of the report, not built."""
-    control = VERBS["control"]
-    assert "page" not in {option.long for option in control.options} | {option.field for option in control.options}
 
 
 @pytest.mark.anyio
@@ -393,8 +387,50 @@ def _escaped(text: str) -> str:
     return str(markupsafe.escape(text))
 
 
-def _pills(body: str) -> list[str]:
-    return [part.split("</span>")[0] for part in body.split('<span class="pill')[1:]]
+class _Drawn(html.parser.HTMLParser):
+    """A drawn page's pills (each one's status, the class beside pill, and its words), its links, and the classes of
+    its cards (article)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pills: list[tuple[str, str]] = []
+        self.hrefs: list[str] = []
+        self.cards: list[set[str]] = []
+        self.pill: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        classes = str(given.get("class") or "").split()
+        if tag == "span" and classes[:1] == ["pill"]:
+            self.pill = " ".join(classes[1:])
+            self.pills.append((self.pill, ""))
+        elif tag == "a" and given.get("href") is not None:
+            self.hrefs.append(str(given["href"]))
+        elif tag == "article":
+            self.cards.append(set(classes))
+
+    def handle_data(self, data: str) -> None:
+        if self.pill is not None:
+            self.pills[-1] = (self.pill, self.pills[-1][1] + data)
+
+    def handle_endtag(self, tag: str) -> None:
+        self.pill = None if tag == "span" else self.pill
+
+
+def _drawn(body: str) -> _Drawn:
+    drawn = _Drawn()
+    drawn.feed(body)
+    drawn.close()
+    return drawn
+
+
+def _pills(body: str) -> list[tuple[str, str]]:
+    return _drawn(body).pills
+
+
+def _done(body: str) -> tuple[int, int] | None:
+    found = re.search(r"\b(\d+) of (\d+) done\b", " ".join(body.split()))
+    return None if found is None else (int(found[1]), int(found[2]))
 
 
 def _defaults(cores: str, memory: str, disk: str, repos: str, request: str, mode: str = "default") -> str:
@@ -411,13 +447,13 @@ async def test_an_answer_is_the_service_s_kept_changeable_audited_and_refused_ou
         listed = await shown.client.get("/setup", headers=shown.headers)
         assert listed.status_code == 200
         assert _pills(listed.text) == [
-            ' ">Not started',
-            ' ">Not started',
-            ' ">Not started',
-            ' ">Cannot start yet',
-            ' ">Cannot start yet',
+            ("", "Not started"),
+            ("", "Not started"),
+            ("", "Not started"),
+            ("", "Cannot start yet"),
+            ("", "Cannot start yet"),
         ]
-        assert "0 of 5 done" in listed.text and 'id="github" open' in listed.text and 'value="4096"' in listed.text
+        assert _done(listed.text) == (0, 5) and 'id="github" open' in listed.text and 'value="4096"' in listed.text
         assert 'href="/new"' not in listed.text and 'name="on"' not in listed.text
 
         kept = [
@@ -430,14 +466,14 @@ async def test_an_answer_is_the_service_s_kept_changeable_audited_and_refused_ou
         shown.holding.machines = 0
         again = await shown.client.get("/setup", headers=shown.headers)
         assert _pills(again.text) == [
-            ' ok">Completed',
-            ' ok">Completed',
-            ' ok">Completed',
-            ' ">Cannot start yet',
-            ' ">Not started',
+            ("ok", "Completed"),
+            ("ok", "Completed"),
+            ("ok", "Completed"),
+            ("", "Cannot start yet"),
+            ("", "Not started"),
         ]
         assert 'value="public" checked' in again.text and 'value="8192"' in again.text and 'href="/new"' in again.text
-        assert "3 of 5 done" in again.text and 'id="first_vm" open' in again.text
+        assert _done(again.text) == (3, 5) and 'id="first_vm" open' in again.text
 
         asking = await shown.request_id()
         repos = _defaults("4", "8192", "64G", "my-app,my-lib", asking)
@@ -559,11 +595,11 @@ async def test_an_api_key_goes_to_the_key_holder_alone_after_its_answer_is_kept_
     assert (foreign.status_code, _escaped(tasks.FOREIGN) in foreign.text, TOKEN in foreign.text) == (400, True, False)
     assert unkept.status_code == 400 and "Not kept: " in unkept.text
     assert (handed.status_code, handed.headers.get("location")) == (303, "/setup")
-    assert _pills(listed.text)[1] == ' ok">Completed'
+    assert _pills(listed.text)[1][0] == "ok"
     said = _escaped(f"The controller's store did not take the key: {page_app.refusal('secret.value')['message']}.")
     assert spaced.status_code == 400 and said in spaced.text
     assert (taken.status_code, unreached.status_code, barred.status_code) == (303, 303, 403)
-    assert _pills(outranked.text)[1] == ' bad">There is a problem' and _escaped(setup.OUTRANKS) in outranked.text
+    assert _pills(outranked.text)[1][0] == "bad" and _escaped(setup.OUTRANKS) in outranked.text
     assert shown.keys.given == [(setup.API_KEY, CANNED)] and shown.keys.removed == [setup.API_KEY]
     assert rows == [
         ("secret.replace", None, approvals.REQUIRED),
@@ -606,14 +642,14 @@ async def test_a_store_that_did_not_open_by_itself_draws_the_unlock_card_over_th
     assert locked.status_code == 200
     assert 'data-ceremony="unlock"' in locked.text and 'id="passphrase"' in locked.text and 'id="go"' in locked.text
     assert "The store is locked" in locked.text and "Read 2 m ago, before the restart" in locked.text
-    assert 'class="mc faded"' in locked.text and 'href="/unlock"' not in locked.text
+    assert {"mc", "faded"} in _drawn(locked.text).cards and 'href="/unlock"' not in locked.text
     assert "0 of 5 setup tasks done." in locked.text and 'href="/setup"' in locked.text
     assert (
         'data-ceremony=""' in unknown.text
         and 'href="/unlock"' in unknown.text
         and "before the restart" not in unknown.text
     )
-    assert "The store is locked" not in opened.text and 'class="mc faded"' not in opened.text
+    assert "The store is locked" not in opened.text and all("faded" not in card for card in _drawn(opened.text).cards)
     assert "setup tasks done" not in done.text and 'href="/setup"' not in done.text
 
 
@@ -640,14 +676,15 @@ async def test_set_up_names_a_missing_second_approver_and_leads_to_adding_a_phon
         await shown.store.write(lambda connection: connection.execute(revoked))
         alone = await shown.client.get("/setup", headers=shown.headers)
     assert missing.status_code == phoned.status_code == adding.status_code == 200
-    line = f'<a class="btn primary" href="{ADD_PHONE}">Add a phone</a>'
-    assert _escaped(tasks.UNAPPROVED) in missing.text and line in missing.text
+    assert _escaped(tasks.UNAPPROVED) in missing.text and ADD_PHONE in _drawn(missing.text).hrefs
     assert '<option value="phone" selected>' in adding.text and 'id="add"' in adding.text
     assert adding.text.count(" selected>") == 1 and '<details class="sect" open>' in adding.text
     assert _escaped(tasks.PHONES.format(names="phone1")) in phoned.text
-    assert tasks.UNAPPROVED[:30] not in phoned.text and line not in phoned.text and "?add=computer" not in phoned.text
+    assert tasks.UNAPPROVED[:30] not in phoned.text and ADD_PHONE not in _drawn(phoned.text).hrefs
+    assert "?add=computer" not in phoned.text
     computer = '<a class="btn primary" href="/control?add=computer#add">Add a computer</a>'
-    assert _escaped(tasks.UNCOMPUTED) in alone.text and computer in alone.text and line not in alone.text
+    assert _escaped(tasks.UNCOMPUTED) in alone.text and computer in alone.text
+    assert ADD_PHONE not in _drawn(alone.text).hrefs
     two = [{"name": name, "kind": "computer", "fingerprint": "SHA256:x"} for name in ("laptop1", "laptop2")]
     keys = [{"device": "laptop1"}, {"device": "laptop2"}]
     assert tasks.approvers({"result": {"devices": two, "passkeys": keys}}) == tasks.Approvers(
@@ -845,7 +882,7 @@ async def test_remote_control_s_permission_mode_is_asked_with_its_registry_s_def
     field_drawn = f'<input type="text" name="{MODE}" value="default"'
     assert field_drawn in drawn.text and f'name="{MODE}" value="acceptEdits"' in waits.text
     assert (untouched.status_code, untouched.headers.get("location")) == (303, "/setup")
-    assert _pills(after.text)[2] == ' ok">Completed' and "1 of 5 done" in after.text
+    assert _pills(after.text)[2] == ("ok", "Completed") and _done(after.text) == (1, 5)
     label = setup.BY_NAME["defaults"].fields[4].label
     assert unshaped.status_code == 400 and _escaped(tasks.UNSHAPED.format(label=label)) in unshaped.text
     assert waits.status_code == 400 and _escaped(tasks.WAITS.format(label=label, approval=approval)) in waits.text

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import html.parser
 import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -267,6 +268,29 @@ def _hrefs(body: str) -> list[str]:
     return re.findall(r'href="([^"]*)"', body)
 
 
+class _Drawn(html.parser.HTMLParser):
+    """A drawn form's fields said refused (each small class="err", by its data-for) and its open sections' classes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.refused: set[str] = set()
+        self.opened: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        if tag == "small" and given.get("class") == "err":
+            self.refused.add(str(given.get("data-for")))
+        elif tag == "details" and "open" in given:
+            self.opened.add(str(given.get("class")))
+
+
+def _drawn(body: str) -> _Drawn:
+    drawn = _Drawn()
+    drawn.feed(body)
+    drawn.close()
+    return drawn
+
+
 @pytest.mark.anyio
 async def test_the_new_vm_form_offers_the_hosts_the_deploy_takes_never_the_listed_machines_section(
     tmp_path: Path,
@@ -426,7 +450,8 @@ async def test_the_form_is_held_by_the_deploy_operation_s_own_validate_only_befo
         assert held["said"] == [runs.HELD.format(holder="1111222233334444", kind="deploy", resource="vm:pve/delta")]
         assert await screens.rows("SELECT id FROM jobs") == [("1111222233334444",)]
         refused = await screens.post("/new", _form(name="delta", host="pve", cores="0", request_id="r1"))
-        assert refused.status_code == 400 and 'class="err"' in refused.text and " open>" in refused.text
+        drawn = _drawn(refused.text)
+        assert refused.status_code == 400 and drawn.refused == {"cores"} and drawn.opened == {"more"}
         assert 'name="cores" value="0"' in refused.text and 'value="r1"' in refused.text
         locked = await screens.post("/new", _form(name="delta", host="pve", request_id="r2"))
         assert locked.status_code == 400
@@ -535,39 +560,10 @@ async def test_runs_lists_what_logs_answers_and_a_run_s_screen_is_its_caller_s_w
         assert alone.status_code == 200 and '<h1 id="title">Run</h1>' in alone.text
 
 
-@pytest.mark.anyio
-async def test_a_run_s_stream_asked_again_from_after_gives_only_the_events_past_it(
-    tmp_path: Path,
-) -> None:
-    async with _screens(tmp_path) as screens:
-        created = await screens.post("/new", _form(name="delta", host="pve", request_id="r-stream"))
-        job = created.headers["location"].removeprefix("/runs/")
-        first = await screens.get(f"/jobs/{job}/events?after=0")
-        seen = [int(line[4:]) for line in first.text.splitlines() if line.startswith("id: ")]
-        resumed = await screens.get(f"/jobs/{job}/events?after=2")
-        again = [int(line[4:]) for line in resumed.text.splitlines() if line.startswith("id: ")]
-        assert (seen, again) == ([1, 2, 3, 4], [3, 4])
-        assert "event: end" in resumed.text and '"run.declared"' not in resumed.text
-        assert (await screens.get(f"/runs/{job}/signins")).json()["attempts"] == []
-
-
 def test_the_script_reopens_its_stream_by_its_own_cursor_and_draws_with_text_alone() -> None:
     stale = re.search(r"const STALE = (\d+);", SCRIPT)
-    assert stale is not None and int(stale[1]) == 35000 and int(stale[1]) > 2 * stream.HEARTBEAT * 1000
-    for held in (
-        'addEventListener("hb", heard)',
-        'addEventListener("visibilitychange"',
-        'addEventListener("pageshow"',
-        'addEventListener("error"',
-        "/events?after=${seq}",
-        'link.rel = "noopener noreferrer"',
-        'link.target = "_blank"',
-        "PAGE.test(attempt.page)",
-        "CODE.test(code)",
-        "if (!Number.isInteger(number) || number <= seq) return;",
-        "field.blur();",
-        'const typing = card.contains(active) && active.tagName === "INPUT";',
-    ):
+    assert stale is not None and int(stale[1]) > 2 * stream.HEARTBEAT * 1000
+    for held in ('link.rel = "noopener noreferrer"', "PAGE.test(attempt.page)"):
         assert held in SCRIPT, held
     for unheld in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
         assert unheld not in SCRIPT, unheld

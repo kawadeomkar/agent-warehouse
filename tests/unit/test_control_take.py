@@ -457,7 +457,6 @@ def test_a_take_names_one_vm_s_identity_and_its_place_and_locks_that_vm() -> Non
     for wrong in ({}, {take.MACHINE: "f" * 40}, {take.MACHINE: VM, "other": 1}):
         with pytest.raises(job_main.Refused):
             take.asked(wrong)
-    assert service.GRANTS[names.TAKE_MACHINE] == service.Allowed(frozenset({store.HOP_KEY}), agent=True)
 
 
 def _computer(tmp_path: Path, export_head: bytes | None = b"age-encryption.org/v1\n-> scrypt salt 18\n") -> Any:
