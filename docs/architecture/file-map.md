@@ -79,6 +79,11 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   tests.md                        what a test never touches, the fakes, the scenarios and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
+.claude/skills/                   the project's skills, each a folder holding its SKILL.md alone, which Claude Code
+                                  offers by its description
+  verify-control-grants/          the controller's authorization checked whole against a spec written by hand
+                                  (tests/unit/test_control_grants.py, §16.11): when a change touches it, the one
+                                  command, how to read a failure, the bounds and the commit it was last held to
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
                                   files end their lines
 
