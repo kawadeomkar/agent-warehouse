@@ -358,7 +358,9 @@ STATED = approvals.Fleet(
 STARTS = [
     ({"names": ["alpha"], "start": True}, STATED, None),
     ({"names": ["Ga_mma"], "start": True}, STATED, None),
-    ({"names": ["ga-mma"], "start": True}, STATED, START),
+    ({"names": ["ga-mma"], "start": True}, STATED, None),
+    ({"names": ["ALPHA"], "start": True}, STATED, None),
+    ({"names": ["BETA", "alpha"], "start": True}, STATED, START),
     ({"names": ["Alpha"], "start": True}, approvals.Fleet(True, None, {"alpha": "running", "Alpha": "stopped"}), START),
     ({"names": ["beta"], "start": True}, STATED, START),
     ({"names": ["alpha", "beta"], "start": True}, STATED, START),
@@ -377,9 +379,10 @@ STARTS = [
 
 def test_a_start_waits_only_where_a_machine_it_names_is_not_running() -> None:
     """X29: the list's start keys on the machine's state, never on --start given: a start of machines each found running
-    (each name exactly, as a run takes it: review 632's M4) waits for nothing, and goes on to the list's other rows; one
-    of a machine found in another state, one not found, none named (the default VM) or with the states unread waits as a
-    start. The list reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
+    waits for nothing, and goes on to the list's other rows; one of a machine found in another state, one not found,
+    none named (the default VM) or with the states unread waits as a start. A name is read as the VM it names, in any
+    case and with _ as - (patterns.named_vm, finding 17), and where two VMs' names are one VM's, either one not
+    running waits. The list reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
     said = [approvals.listed("deploy", arguments, fleet) for arguments, fleet, _ in STARTS]
     assert said == [why for *_, why in STARTS]
     assert approvals.reads("deploy", {"names": ["alpha"], "start": True})
@@ -1352,10 +1355,14 @@ async def test_a_listing_read_before_another_ask_s_never_lets_a_create_past_the_
 
 
 @pytest.mark.anyio
-async def test_the_cap_compares_names_exactly_and_a_destroyed_name_is_a_create_until_made_again(tmp_path: Path) -> None:
-    """Reviews 569's H1 and H2 and 575's M1 (card L30b): a run finds a VM by its exact name, so mine, Mine and MINE are
-    three creates and Web beside the fleet's web one more; a name the listing holds past a destroy of it that succeeded
-    is a create until a job, anyone's, made it again, so a person's VM made again is a configure."""
+async def test_the_cap_compares_names_as_the_vms_they_name_and_a_destroyed_name_is_a_create_until_made_again(
+    tmp_path: Path,
+) -> None:
+    """Reviews 569's H1 and H2 and 575's M1 (card L30b), under card L37's ruling (finding 17): a run refuses a name a
+    VM's differs from only in case (fleet.CASED), so the cap folds case: Mine and MINE beside an agent's mine count as
+    mine, never two more creates past the cap, and Web beside the fleet's web is no create; a name the listing holds
+    past a destroy of it that succeeded is a create until a job, anyone's, made it again, so a person's VM made again
+    is a configure."""
     fleet = _Fleet(1, frozenset({"web", "pers"}))
     async with _service(tmp_path, cap=fleet.cap()) as service:
 
@@ -1372,9 +1379,9 @@ async def test_the_cap_compares_names_exactly_and_a_destroyed_name_is_a_create_u
         said.append(await create("c7", "other"))
         made = await service.rows("SELECT request_id, creates FROM jobs WHERE creates IS NOT NULL ORDER BY rowid")
         counted = await _counted(service, fleet)
-    assert said == [None, jobs.CAP, jobs.CAP, jobs.CAP, jobs.CAP, None, None, jobs.CAP]
-    assert made == [("c0", '["mine"]'), ("c5", '["web"]')]
-    assert counted == ["mine", "web"]
+    assert said == [None, None, None, None, None, None, None, jobs.CAP], said
+    assert made == [("c0", '["mine"]'), ("c1", '["Mine"]'), ("c2", '["MINE"]'), ("c5", '["web"]')], made
+    assert sorted({name.casefold() for name in counted}) == ["mine", "web"], counted
 
 
 @pytest.mark.anyio

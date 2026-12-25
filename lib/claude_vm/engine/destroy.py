@@ -62,6 +62,7 @@ from ..guest import bundle, remote
 from ..hosts import model
 from ..pve.client import FILE, TASK_ENDED, Locked, ProxmoxError, Stopped
 from ..runs.stages import Declared, Stage, Step
+from ..schema.patterns import named_vm
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
 from ..ssh import runner
@@ -624,19 +625,15 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
 def held_refusal(targets: Sequence[fleet.Target], held: Mapping[str, tuple[str, int]]) -> str | None:
     """The sentence that refuses a deletion where a VM read is not the one held under its name (its identity and VMID,
     names taken as a run takes them, - and _ and case alike); None where each is."""
-    kept = {_taken(name): each for name, each in held.items()}
+    kept = {named_vm(name): each for name, each in held.items()}
     for target in targets:
-        approved = kept.get(_taken(target.name))
+        approved = kept.get(named_vm(target.name))
         if approved is None:
             return UNAPPROVED.format(vm=target.said)
         if approved != (target.identity, target.vmid):
             identity, vmid = approved
             return MOVED.format(vm=target.said, name=target.name, vmid=vmid, identity=identity)
     return None
-
-
-def _taken(name: str) -> str:
-    return name.lower().replace("_", "-")
 
 
 def _stood_back(

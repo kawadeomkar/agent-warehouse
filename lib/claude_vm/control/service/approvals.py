@@ -204,18 +204,22 @@ class Fleet:
     states: Mapping[str, str] | None = None
 
     def holds(self, name: object) -> bool:
-        """Whether the fleet holds a machine of that name, - and _ and case alike: a run takes a name exactly, so the
-        fold only widens what waits for a person, where the agents' cap, a count, compares names exactly (jobs)."""
+        """Whether the fleet holds a machine of that name, - and _ and case alike (patterns.named_vm, the one fold
+        of every comparison of VMs' names, the agents' cap's too: finding 17)."""
         if self.machines is None:
             return True
-        return _taken(str(name)) in {_taken(each) for each in self.machines}
+        return patterns.named_vm(str(name)) in {patterns.named_vm(each) for each in self.machines}
 
     def stopped(self, names: Sequence[object]) -> bool:
-        """Whether a start of names starts a machine not running: one whose state, by its name exactly as a run takes
-        it, is another or unread, or none named (the default VM, which the list does not resolve)."""
+        """Whether a start of names starts a machine not running: one named whose state is another or unread, a name
+        read as the VM it names (patterns.named_vm, finding 17), so where two VMs' names are one VM's, either one not
+        running; or none named (the default VM, which the list does not resolve)."""
         if self.states is None or not names:
             return True
-        return any(self.states.get(str(name)) != RUNNING for name in names)
+        states: dict[str, list[str]] = {}
+        for each, state in self.states.items():
+            states.setdefault(patterns.named_vm(each), []).append(state)
+        return any(state != RUNNING for name in names for state in states.get(patterns.named_vm(str(name)), [""]))
 
 
 RUNNING: Final = "running"
@@ -500,10 +504,6 @@ def listed(verb: str | None, arguments: Mapping[str, object], fleet: Fleet) -> R
     return None if row is None else row(arguments, fleet)
 
 
-def _taken(name: str) -> str:
-    return name.lower().replace("_", "-")
-
-
 def _sets(arguments: Mapping[str, object]) -> bool:
     return arguments.get("value") is not None or arguments.get("reset") is True
 
@@ -538,8 +538,8 @@ def placing(missing: Sequence[str], placed: Placed) -> tuple[str, dict[str, str]
     else ELSEWHERE where another host's VM carries one, else NOT_READ (card L88, review 728's M1)."""
 
     def among(names: frozenset[str]) -> list[str]:
-        known = {name.lower().replace("_", "-") for name in names}
-        return [one for one in missing if one.lower() in known]
+        known = {patterns.named_vm(name) for name in names}
+        return [one for one in missing if patterns.named_vm(one) in known]
 
     listed, elsewhere = among(placed.listed), among(placed.elsewhere)
     if listed:

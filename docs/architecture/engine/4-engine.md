@@ -794,6 +794,8 @@ members with one UUID, both; and a template.
   run then reads the pool's mark by `mark.py`'s rule before anything else. Named, each is the one member of its name: a
   name two members carry is refused, one none carries but a member's differs from only in case is refused naming that
   member (`fleet.CASED`, card L37: host names, SSH aliases and tailnet names ignore case, so it would collide there),
+  two names given that name one VM are refused (`fleet.TWICE`; a name's identity is `patterns.named_vm`, lower case
+  with `_` as `-`, the one fold every comparison, lock and cap of VMs' names takes),
   one none carries otherwise is `Missing`, or for a deploy that would create, a name to create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
   after a host, one whose name another carries and, changing, one it may not change each left out and said, and given
   with the line that says it (`Requested.left`). A deploy that would create refuses a VM of a new name outside the pool

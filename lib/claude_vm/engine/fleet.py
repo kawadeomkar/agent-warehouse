@@ -98,7 +98,7 @@ from ..pve.answers import Malformed, Pool, ProxmoxError, Resource, Task, VmConfi
 from ..pve.client import DEADLINES, VM_NAME, Denied, NoAgent, NotRunning, Proxmox
 from ..pve.client import Refused as Answered
 from ..pve.ownership import IDENTITY, KIND, Owned
-from ..schema.patterns import PATTERNS, full
+from ..schema.patterns import PATTERNS, full, named_vm
 from ..schema.printer import said
 from ..schema.words import LISTED_DESTROY, NOT_YET_READ, Line
 from ..ssh import runner
@@ -857,6 +857,10 @@ CASED: Final = (
     " aliases and tailnet names ignore case, so nothing was made: name it {other} to change that VM, or choose a name"
     " no VM carries in any case"
 )
+TWICE: Final = (
+    "{name} and {other} name one VM, as they differ only in case or in _ and -, and host names, SSH aliases and"
+    " tailnet names ignore case, so nothing was run: name each VM once"
+)
 
 
 def _by_name(
@@ -864,9 +868,14 @@ def _by_name(
 ) -> tuple[list[Target], list[str]]:
     """The one VM of the pool each name names, in the order given; and the names no member carries, which a deploy that
     would create makes (Missing for any other run). Refused for a name two members carry, a build VM's, or one no
-    member carries that a member's differs from only in case (CASED, card L37)."""
+    member carries that a member's differs from only in case (CASED, card L37), and for two names given that name one
+    VM (TWICE, finding 17)."""
     targets: list[Target] = []
     new: list[str] = []
+    given: dict[str, str] = {}
+    for name in dict.fromkeys(names):
+        if given.setdefault(named_vm(name), name) != name:
+            raise Refused(said(TWICE, {"name": given[named_vm(name)], "other": name}))
     for name in dict.fromkeys(names):
         carry = [target for target in everyone if target.name == name]
         if len(carry) > 1:
@@ -877,7 +886,7 @@ def _by_name(
             )
         if carry and ownership.image_vm(_read(carry[0])):
             raise NotOwned(refusal(carry[0]))
-        alike = sorted({each.name for each in everyone if each.name and each.name.casefold() == name.casefold()})
+        alike = sorted({each.name for each in everyone if each.name and named_vm(each.name) == named_vm(name)})
         if carry:
             targets.append(carry[0])
         elif alike:
