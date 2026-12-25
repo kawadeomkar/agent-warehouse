@@ -2276,8 +2276,9 @@ own them. A job is alive while its unit is active with the invocation it answere
 by the unit's `Result=`, which a collected unit always reads `success`; the service's own `systemctl` children are
 handed no `NOTIFY_SOCKET`, nor the rest of `main.NOT_HANDED`, as a job's children are not, so its unit
 (`NotifyAccess=main`) logs no refused notification of theirs (X5: 3716 lines in an hour). A cancel goes on the job's connection once the
-job has redeemed its grant, or, where the service has started again since or the start is under way, as a stop of its
-unit while that unit still runs the job's invocation, which reaches the job as SIGTERM; every call to the key holder is
+job has redeemed its grant, one asked while the start is under way kept for that moment, so the job ends `cancelled`
+(review 2026-12-24's O2: `tests/unit/test_control_job.py`), or, where the service has started again since, as a stop of
+its unit while that unit still runs the job's invocation, which reaches the job as SIGTERM; every call to the key holder is
 answered within a bound, and a connection a call failed on is closed. The job, `lib/claude_vm/control/job/main.py`, is
 one process: it makes itself undumpable, answers, handing the service its event file and the file for systemd's result,
 is told its grant and redeems it on a connection of its own, so that the key holder sees its unit, and only then may its
