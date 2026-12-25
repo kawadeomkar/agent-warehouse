@@ -31,13 +31,14 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mappin
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from aw_machine import Machine, filed, machine, says, ssh_stand_in, target
 from harness import REPO
 
-from claude_vm.control import names
-from claude_vm.control.job import github, main, units
+from claude_vm.control import layer, names
+from claude_vm.control.job import github, main, reach, units
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs, schedule
 from claude_vm.fleet import paths
@@ -590,6 +591,45 @@ async def test_a_renewal_narrowed_by_names_delivers_to_those_alone_each_said_by_
     for given in ("", "a b", "a,,b", ["a"]):
         with pytest.raises(github.Failed):
             github.narrowed({"names": given})
+
+
+@pytest.mark.anyio
+async def test_a_delivery_to_a_machine_reached_as_a_controller_s_job_builds_its_settings_reaches_gh_s_sign_in(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
+) -> None:
+    """Card L21l, found live at L43's sitting: a controller's delivery ran layer 2's github-auth step with no vm_name,
+    which the step reads, so every delivery failed before any step, its log saying only "not delivered". The machine's
+    settings built as the controller's reach builds them (reach.step_settings, from the fleet's layer) carry the run's
+    own, and the token reaches gh there; a delivery that fails says why on its line."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    given = {layer.FLEET: {"vm_user": alpha.account}, layer.MACHINES: {}, layer.HOSTS: {"lab": {}}}
+    jobbed = SimpleNamespace(values=lambda host=None, machine=None: layer.resolved(given, host, machine))
+    where = reach.placed({
+        "host": "lab", "name": alpha.name, "address": "127.0.0.1", "vmid": 100, "hop_address": "127.0.0.1",
+        "hop_account": "aw-hop", "hop_port": 22, "vm_ssh_route": "direct", "vm_ssh_options": {},
+        "network_proxy": "none", "tls_ca_file": "", "hop_keys": [], "automation": "",
+    })  # fmt: skip
+    hosted = await reach.layered(cast("main.Context", jobbed), where)
+    settings = reach.step_settings(hosted, where)
+    on = step.Context(run_job, target(alpha), alpha.identity, settings, dict(os.environ), threading.Event())
+    token = Secret(keys.kept[store.GITHUB_ACCESS])
+    async with _context(tmp_path, keys) as ctx:
+        assert await github.delivered(ctx, [on], token) == (frozenset({alpha.identity}), [])
+    assert (settings["vm_name"], settings["host_flag"]) == (alpha.name, "") and _held(alpha) == token.reveal()
+    older = {key: value for key, value in settings.items() if key not in ("vm_name", "host_flag")}
+    unnamed = step.Context(run_job, target(alpha), alpha.identity, older, dict(os.environ), threading.Event())
+    async with _context(tmp_path, keys) as ctx:
+        assert await github.delivered(ctx, [unnamed], token, called={alpha.identity: alpha.name})
+    assert _events(tmp_path)[-1]["data"]["outcome"] == "took", _events(tmp_path)[-1]
+    unscoped = {key: value for key, value in settings.items() if key != "github_login_scopes"}
+    gone = step.Context(run_job, target(alpha), alpha.identity, unscoped, dict(os.environ), threading.Event())
+    async with _context(tmp_path, keys) as ctx:
+        assert await github.delivered(ctx, [gone], token) == (frozenset(), [alpha.identity])
+    [*_, text] = [event["text"] for event in _events(tmp_path) if event["kind"] == "github.delivered"]
+    assert (
+        text == f"{github.OFFERED['failed']}: the run's settings hold no github_login_scopes, which gh's sign-in reads"
+    )
 
 
 @pytest.mark.anyio

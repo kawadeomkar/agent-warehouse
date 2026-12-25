@@ -362,7 +362,13 @@ refused. Where no login is kept on the controller, or GitHub refused it, the ren
 GitHub's, state `wanted`, before it ends: under `--only github` at a terminal the client then asks a renewal with
 `signin` too, the first sign-in, which waits on the person for up to `FLOW` (the one job that does), says its code and
 GitHub's page and opens that page here; otherwise the VMs are left under NEXT STEPS (`aw login <names> --only github`),
-no failure. A Ctrl-C cancels the renewal and stops the run. An `--only` with no name (`aw status --only sign-ins` reads
+no failure. A Ctrl-C cancels the renewal and stops the run. Before any renewal, `--only github` reads the fleet's
+`github_auth` as the controller's jobs read it (`_github_off`): where it is off nothing more is asked and no device flow
+starts, the run refused naming the setting (`GIVE_OFF`); where the renewal finds it off on every VM named the run fails
+in the same words, and where on some alone those take the token and the rest are said off. A delivery that fails says
+why on its line and in the job's log, and the machine's settings layer 2's step runs with carry the run's own, as a
+configure's do (`reach.step_settings`: `vm_name`, `host_flag`; card L21l). An `--only` with no name (`aw status --only
+sign-ins` reads
 every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
 computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
 (Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a

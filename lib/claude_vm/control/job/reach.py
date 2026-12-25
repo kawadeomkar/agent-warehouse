@@ -184,10 +184,20 @@ class Machines:
         )  # fmt: skip
         if hosted.person and hosted.person != hosted.user:
             await _granted(run, target, env, hosted, where.name)
-        settings = {**hosted.settings, "network_proxy": where.proxy, "tls_ca_file": where.ca_file}
+        settings = step_settings(hosted, where)
         return step.Context(
             run, target, identity, settings, env, ctx.stopping, None, remote.SUDO, None, person=hosted.person
         )
+
+
+def step_settings(hosted: Hosted, where: Place) -> dict[str, object]:
+    """The settings a step on where's machine reads: its host's for it (hosted's), its proxy and CA file as the service
+    found them, and what a run sets for itself as a configure does (card L21l): vm_name its name, host_flag none, the
+    controller's lines naming no host."""
+    return {
+        **hosted.settings, "network_proxy": where.proxy, "tls_ca_file": where.ca_file, "vm_name": where.name,
+        "host_flag": "",
+    }  # fmt: skip
 
 
 async def _granted(run: Job, target: runner.Target, env: Mapping[str, str], hosted: Hosted, name: str) -> None:
