@@ -25,7 +25,8 @@
 # offline and for a revoked token. A GitHub App installation's token (ghs_)
 # is recorded as the App's bot, agent-warehouse-fake[bot], with no scopes key,
 # as gh 2.81.0 and 2.107.0 record one (experiment X78). Every call is appended
-# to calls.log there.
+# to calls.log there. A hosts.yml there that names no github.com holds no
+# login, as gh reads it, fake-token or not.
 #
 # Faithful where it matters: the status JSON carries no token field (gh
 # empties it without --show-token, and omits it), so the role has to read the
@@ -63,6 +64,8 @@ nap() {
 state="${GH_CONFIG_DIR:-${HOME:?}/.config/gh}"
 token_file="$state/fake-token"
 mkdir -p "$state"
+# gh reads its login from hosts.yml: one there that names no github.com holds none, whatever fake-token says.
+if [ -e "$state/hosts.yml" ] && ! grep -q '^github\.com:' "$state/hosts.yml"; then rm -f "$token_file"; fi
 printf '%s\n' "$*" >> "$state/calls.log"
 login=$(cat "$state/fake-login" 2>/dev/null || echo molecule)
 github="${FAKE_GITHUB:-$(cat "$state/fake-github" 2>/dev/null || true)}"

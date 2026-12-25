@@ -114,9 +114,9 @@ def holds_the_loop_at_a_stop(platform: str, release: tuple[int, ...]) -> bool:
 # §16.8
 HOLDS_THE_LOOP_AT_A_STOP = holds_the_loop_at_a_stop(sys.platform, sys.version_info[:3])
 
-# Where each lock the run holds is found: a function of the module that takes it, giving the descriptor that holds
-# each lock with its name. Every module of runs/ that takes a kernel lock has its function here, which a test holds.
-HOLDERS: tuple[Callable[[], dict[int, str]], ...] = (jobs.locks_held, locks.locks_held)
+# Where each lock the run holds is found: a function of the module that takes it, giving the file of each lock, by
+# its identity, with its name. Every module of runs/ that takes a kernel lock has its function here, which a test holds.
+HOLDERS: tuple[Callable[[], dict[tuple[int, int], str]], ...] = (jobs.held_files, locks.held_files)
 
 
 class LockRefused(ValueError):
@@ -208,12 +208,11 @@ def _inherited(stdout: object, stderr: object) -> list[int]:
 
 def _refuse_locks(handed: Sequence[int]) -> None:
     """LockRefused, naming the lock, where any descriptor handed is one of a lock the run holds or a duplicate of one:
-    the same file, by its device and inode, whatever its number."""
+    the same file, by its device and inode, whatever its number: each lock's as it was opened, never read again from a
+    number another thread may close."""
     held: dict[tuple[int, int], str] = {}
     for holder in HOLDERS:
-        for descriptor, name in holder().items():
-            found = os.fstat(descriptor)
-            held[(found.st_dev, found.st_ino)] = name
+        held.update(holder())
     for descriptor in handed:
         found = os.fstat(descriptor)
         name = held.get((found.st_dev, found.st_ino))

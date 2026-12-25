@@ -115,6 +115,11 @@ sessions: saved first, or deleted unsaved where the request gives `--set destroy
 destroy_allow_unrecorded=true` or `--take-over`. Your passkey approves it. A destroy asked by an agent ends at the same
 page; an agent gives no names, so the page asks you to type them before your passkey.
 
+`aw destroy` at a computer that is a controller's client asks you to type the VMs' names at its terminal, as
+`destroy_confirm: names` does without one, and sends them with the request; `--confirm=<names>` answers it instead.
+With no terminal to ask at, it is refused before anything is asked of the controller, and says to run it at a terminal
+or add `--confirm=<names>`.
+
 At a terminal, the controller's `approvals_cli` setting says how a destroy you asked is approved:
 
 - `page`, the default: `aw destroy` says the approval's ID and its page's link, opens that page in this computer's

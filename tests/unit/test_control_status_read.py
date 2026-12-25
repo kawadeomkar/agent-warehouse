@@ -382,7 +382,7 @@ EXPORT_PASSPHRASE = "unit-test-export-passphrase-0"
 @pytest.mark.skipif(sys.platform != "linux", reason="a job's control folder is a Linux unit's (Context.control)")
 @pytest.mark.anyio
 async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_filed_and_its_record_is_the_mark_s(
-    held, home, tmp_path, short, engine_guard, pki
+    held, home, tmp_path, short, engine_guard, pki, monkeypatch
 ) -> None:
     """Card L66 (X25a's F7, F8) and review 684's D1, D3, D4, D7: the export imported as the hand-over imports it, the
     VMs' host keys filed by the key holder, the record and the controller's own ID naming the control VM, the mark too;
@@ -396,7 +396,8 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     alone, and reads it: never as aw-auto, and never naming that line as one no list names, the record keeping the
     probe key of its controller (review 718's and 727's H1). pc, which does not opt in, holds the controller's fleet
     key line on its person's account beside it, named by neither (review 727's H2). rt, listed as root, whom no gate
-    reads, is said as handed over unread and never dialled, its key filed all the same (review 727's L2)."""
+    reads, is said as handed over unread and never dialled, its key filed all the same (review 727's L2). Each VM is
+    read as aw-reader, which the hand-over's own step made there (review 730's M1, _handed_readers)."""
     from claude_vm.ssh import runner
 
     where = paths.home(REPO)
@@ -405,8 +406,9 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     listed = {name: machine(tmp_path / "machines", name) for name in ("pi", "nas", "pc", "rt")}
     _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
     _pve(held.base, "POST", "nodes/pve/qemu/9012/status/start")
+    probe = " ".join((short / "probe.pub").read_text().split()[:2])
+    await _handed_readers(tmp_path / "machines", list(made.values()), probe, monkeypatch)
     for vmid, vm in made.items():
-        also_takes(tmp_path / "machines", vm, reader.ACCOUNT)
         planted(held.base, vmid, vm)
     sealed.keep_host_keys(where, key, made[9010].identity, [made[9010].key])
     sealed.keep_host_keys(where, key, made[9011].identity, [made[9012].key])
@@ -434,7 +436,6 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {users[one.name]}\n" for one in listed.values())
     (paths.fleet_dir(ours) / "machines.yml").write_text(lines.replace("\nnas:", "\n  automation: true\nnas:", 1))
     also_takes(tmp_path / "machines", listed["pi"], "aw-auto")
-    probe = " ".join((short / "probe.pub").read_text().split()[:2])
     fleet_key = " ".join((short / "hop.pub").read_text().split()[:2])
     record.write(ours, replace(named, controllers=(record.Controller(CONTROLLER, fleet_key, reader=probe),)))
     product = f"agent-warehouse:fleet={named.fleet}:controller={CONTROLLER}"
@@ -489,6 +490,35 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     for vm in (made[9010], made[9011]):
         checked = {option for call in vm.calls() for option in _options(call["argv"]) if "KnownHosts" in option}
         assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, checked
+
+
+async def _handed_readers(root: Path, made: list[Any], probe: str, monkeypatch) -> None:
+    """Review 730's M1: each made VM given the read job's account by the hand-over's own step (machines._reader_made,
+    with the probe key's line), its getent answered with the VM's home and its root verb by a stand-in whose VM's ssh
+    then takes the account the helper names (its READER), as reader-make makes it there."""
+    from claude_vm.control import machines
+    from claude_vm.guest import account, remote
+    from claude_vm.guest.helper import account as verb
+    from claude_vm.ssh import runner
+
+    by = {vm.address: vm for vm in made}
+
+    async def run(job, target, argv, given, limits, env):
+        return runner.Done(0, (f"{argv[-1]}:x:1:1::{by[target.address].home}:/bin/bash",), "")
+
+    async def helper(job, target, name, *, asked, as_root, **_):
+        assert name == account.READER_MAKE and as_root and verb.reader_words(asked), (name, asked)
+        also_takes(root, by[target.address], verb.READER.account)
+        return remote.Answer(0, ({"made": True, "changed": ["account"], "removed": 0, "left": 0},), "")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(runner, "run", run)
+        patched.setattr(remote, "helper", helper)
+        host = SimpleNamespace(environ={}, password=None, values={})
+        for vm in made:
+            reached = SimpleNamespace(address=vm.address, account=vm.account)
+            said = await machines._reader_made(SimpleNamespace(job=None), host, reached, vm.account, vm.name, probe)
+            assert said == machines.READ_MADE.format(name=vm.name, account=verb.READER.account), said
 
 
 def test_with_no_host_s_facts_the_listed_machines_read_is_unread_for_that_cause_never_each_unfiled() -> None:

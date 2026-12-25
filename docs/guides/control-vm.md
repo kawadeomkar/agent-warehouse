@@ -20,7 +20,7 @@ without a control VM has in the place of each.
 | 5 | Status at once, with ages, and the last known state of a machine that is off | A live read of about two seconds; nothing for a machine that does not answer |
 | 6 | GitHub as the owner with no sign-in on each VM, no limit of ten, and tokens of at most eight hours renewed round the clock | A sign-in on each VM, counted against GitHub's ten, or one pasted token on every VM |
 | 7 | A GitHub App's hourly token narrowed to one VM | Refused by name; a fine-grained token with an expiry is the narrow choice |
-| 8 | Approvals a second party verifies: a passkey, two approvers | A typed confirmation that only the command itself checks: the names, or `--confirm`; for an agent, a dialog with a code |
+| 8 | Approvals a second party verifies: a passkey, two approvers; a destroy still takes the names typed at the terminal, or `--confirm=<names>` with none | A typed confirmation that only the command itself checks: the names, or `--confirm`; for an agent, a dialog with a code |
 | 9 | `every_change` for an agent, and a gate on a change to the whole fleet and on starting a stopped VM | The two gates on a destroy and a setting; the rest under Claude Code's own rules |
 | 10 | A cap on an agent's VMs that the agent's own account cannot reach around | The MCP server holds the cap, and a shell passes it |
 | 11 | Accounts kept apart: the service, each job, the key holder, the bridge and the jump ([below](#what-runs-on-the-control-vm)) | One account, yours, holds the engine and the token in one process tree |
@@ -119,6 +119,12 @@ else):
 aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 ```
 
+The computer you run it at is on your tailnet as yourself: signed in to Tailscale with your own login, never by a
+tagged auth key, since the control VM enrols this computer's passkey from this computer's own node, and a tagged node
+is no person's. The plan reads `tailscale status` first and refuses, before anything is made, a computer that is not
+(not running, tagged, or no person's login); where `tailscale` is not on its PATH, the enrolment's own check refuses
+it later, after the control VM is made.
+
 `--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once, at the start: the
 login is kept in memory for the run's last step, which names the control VM in the pool's mark, and asked again only
 where Proxmox no longer takes it (a login lasts two hours) or a run again begins at that step; the administrator's
@@ -154,24 +160,28 @@ which names the control VM in every host's pool mark.
 
 ### A computer with no browser
 
-The page admits this computer's passkey only from this computer's own tailnet node. Where `aw control` runs on a
+The page admits this computer's passkey only from this computer's own tailnet node, so this computer too is on the
+tailnet as yourself, never by a tagged key, as above. Where `aw control` runs on a
 computer with no browser (a server, say), the run shows, above the passkey's link and its question, two commands for
 your own computer, filled in with this run's names: an SSH forward of the page's port (443) to your own computer's
-loopback, through this computer, and a Chrome of its own (its own profile folder) that takes the page's name to that
-forward. The forward names this computer by its own host name; where you reach it over SSH by another name, put
-that one in its place:
+loopback, through this computer, and a Chrome of its own (its own profile folder, named for this computer's device
+and the controller, the control VM's name) that takes the page's name to that forward. The forward names this
+computer by its own host name; where you reach it over SSH by another name, put that one in its place:
 
 ```
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:<the control VM's name>:443 <this computer's name>
-open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
+open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-<controller>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
 ```
 
-On Linux the second is `google-chrome` or `chromium` with the same two options. Keep the forward open (it stops at
+On Linux the second is `google-chrome` or `chromium` with the same two options. Quit any Chrome already open on that
+folder first: `open` hands the link to it, with its own options, not these, and the page then sees your own
+computer's node and answers "Not admitted.". Keep the forward open (it stops at
 once where its port is taken), open the link in that Chrome, compare the code and enrol. The page sees the request come from this computer's node and its
 own name, so the passkey's check holds; nothing else of your computer goes through the forward, as a SOCKS proxy of
 everything would. The passkey is your own computer's, enrolled as this computer's device: its keychain, a security
 key or that Chrome's own folder holds it, so keep the folder. Signing in at the page as this device later, and adding
-your phone after it, take the same road.
+your phone after it, take the same road. Each device's passkey is its own, even where one password manager syncs
+them all; where the place you pick holds this device's passkey already, the page says so: pick another place.
 
 ## The hand-over
 
@@ -210,14 +220,19 @@ its name is one the fleet's record cannot list (a dot in it, say: rename it in P
 First the fleet's record lists them as still to hand over; then, one VM at a time, the run logs in to it with your
 key, as `aw deploy` does, and puts the fleet's key on the account the fleet logs in as (its automation account where
 it has one, otherwise `vm_user`), beside your own key; then it sets the VM's cloud-init keys in Proxmox to the fleet's
-key, as the administrator, and takes the VM off the list. Changing those keys makes the VM's next start by Proxmox a
+key, as the administrator. Then it gives the VM an account `aw-reader`, the one the control VM's status reads it
+as: its sudo rule lets it run the installed status reader as root for `vm_user` and its workspace, and nothing else,
+and its one key line is the control VM's status key, restricted to that command. Then it takes the VM off the list. Where
+`vm_user` is root or the workspace is not a plain absolute path, no `aw-reader` is made and the run says that the
+control VM's status will not read inside that VM. Changing those keys makes the VM's next start by Proxmox a
 new cloud-init instance, which adds the keys Proxmox lists to the account, removing none, and runs cloud-init's user,
 password and package steps again. A VM whose first deploy finished keeps its SSH host keys and its name; one that never
 finished it may come back with new host keys, which this computer then refuses. The password is put back to the one
 Proxmox holds for it (`cipassword`), where it holds one.
 
 A VM the run cannot hand over stops it with a sentence that names the VM: one the run cannot log in to, or one whose
-`authorized_keys` holds the fleet's key commented out, which is taken as your no. The VMs left stay listed, and
+`authorized_keys` holds the fleet's key commented out, which is taken as your no, or one where `aw-reader` was not
+made (an `aw-reader` agent-warehouse did not make, say: remove or rename it). The VMs left stay listed, and
 neither the pool's mark nor the record names the control VM. `aw control` run again reads the pool again: it hands
 over the VMs left and any VM of the fleet's made since (by `aw deploy`, say, which the hand-over does not stop), takes
 off the list a VM no longer in the pool, and names the control VM only once a last reading of the pool finds every VM
@@ -233,9 +248,10 @@ logs in as `vm_user` itself (no `vm_automation_user` set, the default), no key i
 vault stay, and the run says so. A VM whose sshd does not say which files it reads, or takes keys from a command, is
 not changed either.
 
-The run names each VM by its name beside its identity. A VM whose proof fails keeps your key, and the run says which
-and why; `aw control take` runs the proofs again from
-the first VM left, once the control VM can reach it. A VM no longer in the fleet is left out. Only once every VM is
+The run names each VM by its name beside its identity. A VM whose proof fails, or that the control VM cannot reach
+(one powered off, say), keeps your key, and the run says which and why, names it under NEXT STEPS and ends with exit
+2; `aw control take` runs the proofs again from the first VM left, once the control VM can reach it, and `aw status`
+lists each VM left as a thing to do until then. A VM no longer in the fleet is left out. Only once every VM is
 proved is this computer's copy of the fleet's vault removed, and only where it is the one the control VM imported;
 its vault key goes too where nothing kept here is opened by it (the export the hand-over wrote is sealed with your
 passphrase, and no `aw init --export --recipient` sealed one to this key); otherwise the key stays, and the run says
@@ -253,7 +269,15 @@ commented out is your no, and the machine is left), the controller proves a logi
 where `machines.yml` sets `automation`, else as the machine's user), reads the marker and runs `sudo -n true`, and
 only then this computer writes the marker naming the controller. A machine whose sudo asks that account a password
 is never handed over, whatever the vault holds: its proof fails at every run, so give the account sudo with no
-password, or opt the machine in to `automation`, first. A machine whose proof fails has the line taken out again, its
+password, or opt the machine in to `automation`, first. Nor is a machine whose sshd takes keys from an
+`AuthorizedKeysCommand`: no retire could prove the controller's key gone from it, so the line is taken out again and
+it stays on the list until that command is out of its sshd. A key file sshd reads that the account does not own
+(root's, say, under `/etc/ssh`) is never written: give it to the account. A configuration manager that rewrites
+`authorized_keys` from a copy of its own puts back what that copy holds: a rewrite between the line's add and the
+controller's proof fails the proof, nothing left; later, a copy without the controller's line locks the controller
+out, and a copy with it puts the line back after a retire, so the retired fleet key logs in again (the retire reads
+the file back once, as it takes the key out). Put the controller's line in the manager's copy once the machine is
+handed over, and take it out again before `aw control --retire`. A machine whose proof fails has the line taken out again, its
 file as it was, and stays on the fleet's record's list with the reason said; so does each machine not begun when you
 stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, bare or with the first
 run's own options (`--address` and the rest) and no other, goes on from them; a later word, `--retire`, `--replace` or
@@ -326,6 +350,17 @@ and, for a computer or a phone, its own passkey. At an enrolled computer, `aw co
 made at that computer, a phone opens the link itself, and a new computer, with the fleet's folder copied to it, joins
 by it with `aw control --join`. The controller's page lists every device and revokes one at your passkey's approval.
 
+On an iPhone, open the phone's link in Safari and make the passkey there; then, in Safari, Share, then Add to Home
+Screen. Open the page from that icon and sign in once with the passkey, since the Home Screen app keeps its sign-in
+apart from Safari's. Notifications are offered only there, in the Home Screen app, and never asked by themselves:
+in that app, go to Set up, then Notifications (`/setup#notifications`, which the enrolment's end links), and turn
+them on. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
+`aw control --add-device phone` again.
+
+The Home Screen app has no address bar, so every operation is reached by the page's links: from the Fleet's header or
+the Controller screen, All operations (`/operations`) lists each operation you may run from the page, with its form
+(a configure is `deploy` there, `/operations/deploy`), and each page links back to the Fleet.
+
 A revoke closes the device's connections to the control VM and ends its page sessions at once. Its next login over
 SSH fails once the control VM has written again the key file `sshd` reads: the key is not looked up at each login.
 Where that write fails, the revoke says so and holds all the same, and the key's line stays until the next write
@@ -359,19 +394,22 @@ controller's page lists the recovery keys kept, each by its fingerprint, and rem
 
 ## The scheduled export
 
-Once a day the control VM writes an export of itself: its service's store, checked first, with the audit trail's last
-row, and its key holder's store as it lies sealed, never the machine slot, and never GitHub's sign-in, which a
-control VM made again asks for afresh. The file is in the format `aw init --export` writes, sealed to this computer's
-key to the saves and to the recovery key, so either opens it; the control VM writes nothing of it in the clear. It
-waits on the control VM, the newest seven kept, until `aw control sync` collects it here. Name a folder for it first,
-in this computer's own `.aw/client.yml`, which no other device reads:
+Once a day the control VM writes an export of itself, and once more as soon as it is handed the fleet: its service's
+store, checked first, with the audit trail's last row, and its key holder's store as it lies sealed, never the machine
+slot, and never GitHub's sign-in, which a control VM made again asks for afresh. The file is in the format
+`aw init --export` writes, sealed to this computer's key to the saves and to the recovery key, so either opens it; the
+control VM writes nothing of it in the clear. It waits on the control VM, the newest seven kept, until `aw control sync`
+collects it here. Name a folder for it first, in this computer's own `.aw/client.yml`, which no other device reads:
 
 ```yaml
 control_export_dir: ~/agent-warehouse-exports
 ```
 
 Each export lands there as a file of its own, `export-<time>-<save>.age`, never over another. The folder may not be in
-the fleet's folder or in a git work tree. Copy the files somewhere apart from this computer, as you keep the recovery
+the fleet's folder or in a git work tree. The first export, made as `aw control` keeps the recovery key, comes before
+the hand-over's end and carries no record of the fleet naming the control VM, so a take-over refuses it: the control
+VM makes the next at once when it is handed the fleet, and `aw control sync` says when the newest export it collects is
+the earlier one, and when the next is due. Copy the files somewhere apart from this computer, as you keep the recovery
 key: with the recovery key alone, an export outlives this computer. `aw init --import` refuses a control VM's export by
 name; making a control VM again from one is not built yet. An export that finds the audit trail changed outside the
 service still writes it, and the attention list says the last row it breaks at once, until you dismiss it; a row changed
@@ -414,7 +452,7 @@ and the size measured under twenty whole deploys with the key holder unsealed me
 | The passphrase is forgotten | The key holder's store opens nowhere, the export's copy included; the machines and their Claude logins are untouched | Make the fleet's secrets again: new tokens, the GitHub App and the Tailscale client again, a new fleet key on each VM |
 | The control VM hangs | The page and every command asked of it are gone; the fleet's token cannot restart a VM outside the pool | The administrator restarts it in Proxmox. Keep the scheduled exports collected here for the day it cannot be: never make a second control VM beside one that runs |
 | The control VM is lost or broken for good | The controller answers nothing; the machines run on | Stop it, remove its device from the tailnet, then, at the computer that made the controller, `aw control --rebuild <export>`, with the export `aw control sync` collected and the store's passphrase: refused while the old one still answers or its VM runs, and the old VM is set not to start at boot (remove it yourself); a fleet of several hosts is rebuilt whole, each host's administrator signed in to and its pool's mark named, the old VM looked for on its own host; where it is on a host the rebuild does not reach, it is not checked, and the plan asks you to keep it down there: delete it, or never start it again. A host that does not answer, lost for good, is left behind once you type its name at the question: nothing is made or named there; once the controller answers, take it out of the fleet there. A host added since the controller was handed the fleet needs its token in the vault, or the rebuild is refused before anything is asked; one whose API or certificate changed under its name refuses the rebuild until it has the ones it had. Every device then comes back as it was at the export and is answered for its review alone: at the page revoke each device you revoked since and remove each passkey you removed (the computer that rebuilt it cannot be revoked until the review ends), then run `aw control reviewed` at that computer, and sign in to GitHub at the page again. No export carries your adopted machines' host keys, so the rebuilt controller reaches none of them until each is proved again: `aw control reviewed`, once it has ended the review, goes on to prove each machine that computer's `machines.yml` lists, its key line and marker as they are; one it cannot reach is named, and `aw control` run again goes on from it (run before the review, `aw control` changes nothing and names `aw control reviewed`). A machine only the export's `machines.yml` lists, adopted at another computer, is named by the rebuild: copy its entry into that computer's `machines.yml` before you end the review, or that run drops it from the controller's copy; the review's end proves it where that computer holds its host key, else names it, and `aw deploy <name>` at a terminal files its key before `aw control` run again proves it. The fleet the controller held comes back from the export too, not from this computer: its list of machines, the VMs it took and its hosts' keys as they were when the export was taken, and each VM's host key it had filed, so its status reads inside the VMs and its jobs there run as before; a host added since the hand-over goes with this computer's files of it, and one whose files this computer cannot read is left behind and said; the next `aw control` sends this computer's `machines.yml` where it differs from the export's; an export taken before the controller was handed the fleet is refused. On every other computer of the fleet, copy that computer's `state/controller/known_hosts` over its own, and its agents', for the new host key. Until the rebuild has joined the tailnet, this computer still reaches for the old controller's name and host key, so a rebuild stopped before that leaves a controller this computer does not reach, as every command then says: run the same `aw control --rebuild <export>` again, which goes on from where it stopped |
-| The control VM is dead, and no new one is wanted | The controller answers nothing, so `aw control --retire` cannot hand the fleet back; whatever it changed since its last export is lost, with its devices, passkeys, approvals, audit trail and jobs' history | At the computer that made the controller, `aw init --import <export> --take-over`, with the last export `aw control sync` collected and the store's passphrase: refused while the controller answers, or where whether it does is not known. It shows each host's address and pinned certificate and where the control VM is, and asks you to type the control VM's ID: type it only where the control VM is dead, or its machine's owner stopped it for good, and never start it again. It then asks you to sign in to each host as its administrator, in turn; a host that does not answer, gone for good, is left behind once you type its name: nothing is asked of it again, its pool's mark and token stay as they are, and you take it out of the fleet with `aw host <name> --remove`. Where the control VM is on a host it reaches, the take-over is refused while that VM runs and sets it not to start at boot; on any other host, the ID you type is the only check, so stop it there first. It then fills the vault from the export, writes the record with no control VM, rewrites every pool's mark and makes each host's token again; at each host it names the VMs it puts your key on through Proxmox, and you type their names, each that runs restarting once. Where a VM is not keyed, it names that host's own `aw init --rekey <names> --host <host>`; run the take-over again to go on from where it stopped. Once each VM has booted, `aw control --retire` takes the dead controller's key out, deletes it where it is a control VM and makes this computer standalone. In a fleet of machines alone, with no Proxmox host, it signs in to no host and changes no pool's mark or token: where the controller runs on a machine of yours, only the ID you type says it is down, so stop it there for good first; it fills the vault, judges each adopted machine by its marker and writes the record, and `aw control --retire` then takes the dead controller's key out of each machine on its list, deletes its tailnet device, says what is left on its machine and makes this computer standalone, never asking again whether the controller is gone; where this computer keeps no record of the controller's machine, or that record no ID of its node, it deletes no device and says what to remove yourself |
+| The control VM is dead, and no new one is wanted | The controller answers nothing, so `aw control --retire` cannot hand the fleet back; whatever it changed since its last export is lost, with its devices, passkeys, approvals, audit trail and jobs' history | At the computer that made the controller, `aw init --import <export> --take-over`, with the last export `aw control sync` collected and the store's passphrase (so name `control_export_dir` and run `aw control sync` while the controller still answers, after the export the control VM makes once it is handed the fleet: the export `aw control` wrote before its hand-over is the fleet's own, sealed with its own passphrase, and the control VM's first export, made before the hand-over's end, carries no record of the fleet naming it; the take-over refuses both, saying so, and `aw control sync` says when the newest export it collects is that first one): refused while the controller answers, or where whether it does is not known. It shows each host's address and pinned certificate and where the control VM is, and asks you to type the control VM's ID: type it only where the control VM is dead, or its machine's owner stopped it for good, and never start it again. It then asks you to sign in to each host as its administrator, in turn; a host that does not answer, gone for good, is left behind once you type its name: nothing is asked of it again, its pool's mark and token stay as they are, and you take it out of the fleet with `aw host <name> --remove`. Where the control VM is on a host it reaches, the take-over is refused while that VM runs and sets it not to start at boot; on any other host, the ID you type is the only check, so stop it there first. It then fills the vault from the export, writes the record with no control VM, rewrites every pool's mark and makes each host's token again; at each host it names the VMs it puts your key on through Proxmox, and you type their names, each that runs restarting once. Where a VM is not keyed, it names that host's own `aw init --rekey <names> --host <host>`; run the take-over again to go on from where it stopped. Once each VM has booted, `aw control --retire` takes the dead controller's key out, deletes it where it is a control VM and makes this computer standalone. In a fleet of machines alone, with no Proxmox host, it signs in to no host and changes no pool's mark or token: where the controller runs on a machine of yours, only the ID you type says it is down, so stop it there for good first; it fills the vault, judges each adopted machine by its marker and writes the record, and `aw control --retire` then takes the dead controller's key out of each machine on its list, deletes its tailnet device, says what is left on its machine and makes this computer standalone, never asking again whether the controller is gone; where this computer keeps no record of the controller's machine, or that record no ID of its node, it deletes no device and says what to remove yourself |
 | A control VM not made by `aw control` answers at its address with another host key | `aw control` stops before it reaches the VM, and nothing is changed | Where you made it again yourself, remove that address's line alone from `state/controller/known_hosts`, as the refusal names it (`ssh-keygen -R <address> -f <that file>`), and run `aw control` again. Never remove the file: its other lines are how this computer reaches the controller, and every later command is refused without it. A control VM that `aw control` clones again itself is pinned afresh |
 | The control VM's name changes | Every passkey dies with the name | Free the old name in the tailnet before a control VM takes it again; else enrol each passkey again |
 
@@ -430,6 +468,10 @@ fleet's VMs, then says its plan: what comes to this computer, each VM whose keys
 control VM (its devices, passkeys, approvals, audit trail and jobs' history) and what is deleted. Then it asks you to
 type the fleet's ID; anything else stops it there, with nothing changed: the hosts were only read. The hand-back
 waits for a person's approval at the controller's page, or at this terminal where `approvals_cli` names this computer.
+The plan, each step's report and the error that stops a run are printed at the terminal as it goes, and kept in its
+log. A fleet with Proxmox hosts needs your keys in `vm_ssh_public_keys`, in the fleet's `settings.yml` or the
+controller's own (`aw settings vm_ssh_public_keys --value <value>` sets it there, through its approval), or the retire
+is refused before anything is asked; a fleet of machines alone needs none.
 Keep apart from this computer, with the recovery key, the export `aw control` wrote before its hand-over and the
 scheduled exports `aw control sync` collects, until the retire has run.
 
@@ -451,10 +493,14 @@ again (it then says what is left, and asks for the fleet's ID again):
    has no control VM.
 4. The control VM's key is taken out of every VM, and with it each key whose every line there has no options and a
    comment naming this fleet and the control VM, found by the record's IDs. A key that also has a line of another
-   form, which may be yours, keeps all its lines, said with where they are. A line with options, such as the read
-   line a probe key is given, and the hop key's line on a host, are not among them: their writers take them out. A
-   VM that is not reached stays on the retire's list, said, until a run again reaches it, and nothing below runs
-   before the list is empty.
+   form, which may be yours, keeps all its lines, said with where they are. The control VM's read account on each VM,
+   `aw-reader`, is removed whole with its sudo rule and its key line. One that agent-warehouse did not make is left,
+   and its VM stays on the list until you remove or rename that account there (or take the control VM's line out of
+   its keys and `/etc/sudoers.d/90-aw-reader` out by hand). The GitHub login the control VM gave a VM's gh is taken
+   out too, with its marker, and nothing is signed out on GitHub or revoked: `aw login <vm> --only github` signs that
+   VM in again. The hop key's line on a host is not among them: its writer takes it out. A VM that is not
+   reached, or whose read account or GitHub login is not removed, stays on the retire's list, said, until a run again
+   goes on, and nothing below runs before the list is empty.
 5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
    login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
    status reads' token deleted, so that nothing the control VM held opens anything.
@@ -477,6 +523,11 @@ does any retire of a fleet of machines alone, even from a computer that only joi
 told (its machine is gone, or this computer's device was revoked), type the controller's ID when the retire asks, as
 your word that it is gone or stopped for good: the retire then goes on, and says that it was not told, so keep it
 stopped until that machine's system is reinstalled.
+
+A controller that is dead before the retire begins cannot hand the fleet back at step 1, so the retire stops there with
+nothing changed, and names the way back: take the fleet over from the last export `aw control sync` collected, with
+`aw init --import <export> --take-over` (in "Locked out, and the ways back" above), then run `aw control --retire`,
+which goes on from the record the take-over wrote. Collect that export while the controller still answers.
 
 Until the fleet's record says it has no control VM (step 3), `aw control --retire --give-up` gives the retire up: the
 controller's hold is lifted, and it runs as before. Once the hand-back has released the controller's store to this

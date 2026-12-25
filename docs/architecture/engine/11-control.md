@@ -74,8 +74,8 @@ handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
-server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval, so that no device of
-the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
+server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
+so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
 the controller's own acts, `controller.update`, `controller.reboot`, `device.add`, `device.enrol` and `device.set`
 (below): one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
@@ -362,7 +362,13 @@ refused. Where no login is kept on the controller, or GitHub refused it, the ren
 GitHub's, state `wanted`, before it ends: under `--only github` at a terminal the client then asks a renewal with
 `signin` too, the first sign-in, which waits on the person for up to `FLOW` (the one job that does), says its code and
 GitHub's page and opens that page here; otherwise the VMs are left under NEXT STEPS (`aw login <names> --only github`),
-no failure. A Ctrl-C cancels the renewal and stops the run. An `--only` with no name (`aw status --only sign-ins` reads
+no failure. A Ctrl-C cancels the renewal and stops the run. Before any renewal, `--only github` reads the fleet's
+`github_auth` as the controller's jobs read it (`_github_off`): where it is off nothing more is asked and no device flow
+starts, the run refused naming the setting (`GIVE_OFF`); where the renewal finds it off on every VM named the run fails
+in the same words, and where on some alone those take the token and the rest are said off. A delivery that fails says
+why on its line and in the job's log, and the machine's settings layer 2's step runs with carry the run's own, as a
+configure's do (`reach.step_settings`: `vm_name`, `host_flag`; card L21l). An `--only` with no name (`aw status --only
+sign-ins` reads
 every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
 computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
 (Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a
@@ -446,7 +452,11 @@ this computer's whose log holds the adoption; that run (`cli/dispatch.py` begins
 the controller's job of the rest detached inside its own job (`Handing.finished`, `AtClient.ask`; review 716's M2):
 the job's ID, a refusal and an approval's wait are in its log, its exit status the worse of the two, an unattended run
 opens no approval's page but says its line, and `aw cancel` ends the wait at once, saying the approval still waits
-(`remote.asked`'s `stopping`, `UNWAITED`; review 720's L1). A client's detached run asks no vault key before its job
+(`remote.asked`'s `stopping`, `UNWAITED`; review 720's L1). A verb is asked of the controller in the values its
+operation takes (`remote.sent`): never the habits' own `default_vm` (`printer.HABITS_OWN`), which the service's one
+decode refuses, so a verb typed with no names sends none and the controller's job reads that as a computer's handler
+does (a deploy the default VM, a configure every VM; a destroy at a controller names the VMs it deletes; card L43's
+third round). A client's detached run asks no vault key before its job
 (the draft's `ready` is None where a `Handing` is given; review 720's H1), as its opening needs none; one refused before
 its walk, or cancelled in it, asks the controller nothing and says the line that asks it (`UNASKED_REST`; 720's M1). A `--detach` naming no listed
 machine asks the controller's job detached at once. A machine whose marker names the controller already is never adopted here, so its configure is the
@@ -631,10 +641,15 @@ grace waits on while the run holds a shield (`Context.shield`: a clone or a dele
 grace does, the unit's own limits bounding it. An agent's job (the service writes `agent` into its inputs, beside an
 approval's) runs as an agents' server's run does (starter `mcp`), so a VM it makes is marked as an agent's. The service
 names the host at the ask (`hosted`): the one `--host` gives, else the fleet's one host, refused `deploy.unhosted` where
-it holds several and `deploy.unopened` where it holds none, and says `many` where the fleet holds several, so the run's
-header and summary name the host as at a computer. The job takes the base's locks (`runs/lock_sets.py`) under names of
-the host's: its VMs (`vms:<host>`) exclusively where it names none and for `--only template`, else shared beside each
-VM it names, exclusively (`vm:<host>/<name>`, case, `-` and `_` alike); the host's base template, shared as a clone
+it holds several and `deploy.unopened` where it holds no fleet, and says `many` where the fleet holds several, so the
+run's header and summary name the host as at a computer. A deploy whose every typed name is a listed machine runs on
+no Proxmox host whatever hosts the fleet holds, as a computer's does (`verbs.ALONE`, the
+computer's `machines`; L43's fourth round): its job opens the machines alone as `fleet.open_machines` does
+(`opening.Fleet.opened`), its locks are each machine's row alone, and its grant is `machines`'s, to which the key
+holder gives no host's row (`Holder._granted`: an owner no host may be named is nobody's); in a fleet with no host, a
+deploy naming any other name, a VM's, is refused in words (`deploy.hostless`). The job takes the base's locks
+(`runs/lock_sets.py`) under names of the host's: its VMs (`vms:<host>`) exclusively where it names none and for
+`--only template`, else shared beside each VM it names, exclusively (`vm:<host>/<name>`, case, `-` and `_` alike); the host's base template, shared as a clone
 holds it and exclusive for `--only template`; and a `--check`, as the base's dry run, nothing. Its grant is that host's:
 its change token and every value of the vault a deploy reads, never the Tailscale API's credentials, which only a
 release reads; nothing else of the key holder's. A job takes by `--set` only the settings of its verb's allow-list
@@ -661,7 +676,17 @@ on (`machine.prove` logs in as it, `Opened.listed`): its marker, its account mad
 controllers' lines kept (`deploy._handing`), its system layer and layer 2's acts as root, and layer 2's other acts as
 the machine's own account through `aw-auto`'s sudo (`Configuring.person`, `remote.person_command`), never a login as
 that account, which takes no key of the controller's; `--remove-key` reads and takes the key off that account the same
-way (`keylines`' `person`, `remote.helper`'s), and `aw-auto`'s own files after (review 708's H1). Where `aw-auto` is
+way (`keylines`' `person`, `remote.helper`'s), and `aw-auto`'s own files after (review 708's H1). A Proxmox VM with an
+automation account is configured at a controller the same way (`Configuring._change`), reached once, as that account,
+which alone holds the fleet key after the hand-over, never again as vm_user, which holds none (card L43's third round);
+and once the VM is taken (`aw control take`, the service's `layer.TAKEN`), common's include that gives the automation
+account `vm_ssh_public_keys` is skipped (`common_automation_user_taken`, handed by `wiring.role_variables`' `taken`), so
+the take's "fleet key alone" holds after every configure. A destroy at a controller takes the same rule (card L88, with
+F23 and L20d; `destroy.through`): it reaches a VM whose record names an automation account as that account, and its save
+(`export.save`, its `tar` run as vm_user through `remote.person_command`, so the files stay vm_user's) and its release
+(`release.Machine`'s `person`) act as vm_user through that account's sudo; nothing logs in as vm_user, and a refused
+login's words name the account tried and the fleet key (`destroy.FLEET_KEY_REFUSED`), never the ssh-agent of a computer.
+At a computer nothing changes. Where `aw-auto` is
 not made whole as itself there is no second try (`deploy._automated`). A machine the key holder files no key of is never a first use
 here, `--check`'s neither: it is refused with the way a computer of the fleet hands it over
 (`deploy.UNKEYED_AT_CONTROLLER`, its ruling (5)), and one whose key changed is said with a release and a hand-over
@@ -777,8 +802,13 @@ collects every save waiting into the same `root` (card L18j: `client/control.py`
 
 **The scheduled export** (card L24). Each day the scheduler starts a job of the kind `backup.export`
 (`names.EXPORT_BACKUP`), its row put at the service's start where missing (`service/backup.py`'s `put`), and put again
-due now each time `saves.keep` keeps the keys (`due`), so the first export follows the hand-over at once; it takes no
-lock, so nothing the fleet runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
+due now each time `saves.keep` keeps the keys (`due`). The keys are kept at the hand-over's recovery-key step, before
+its last step writes the fleet's record naming the controller, so that first export carries no such record and a
+take-over refuses it (card L43's finding 29). So the row is also made due now wherever the fleet's record names a
+controller with no hand-over under way and was written after the newest export not failed began (`again`, by
+`fleet.json`'s time, `Opened.handed`): at the service's start and at each change of the fleet (`main.rows`), so the
+export after the hand-over follows its record at once, never a day later. It takes no lock, so nothing the fleet
+runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
 computer's key and the recovery key, as the job's own `sealed`, never a caller's, refused `backup.export.unsealed` where
 none are kept, and removes the exports waiting past the newest six, so that seven wait with the new one, each an audit
 row (`backup.pruned`). A save counts as an export only where its job's row in the store is `backup.export`, never by its
@@ -813,11 +843,14 @@ past each break, the row's stored hash the next one's anchor, and the last row i
 event (`backup.broken`), which the attention list keeps as one item by that row (`audit.broken`): a dismissal holds for
 each export after that finds the same last break, and a row changed after it is an item of its own. Health's last backup
 is the newest export job that ended, its ID, state and end, with the copy's time and check and the store's size against
-the bound. `save.list` gives an export's kind; `aw control sync` collects it into the computer's `control_export_dir`,
-in neither the fleet's folder nor a git work tree, fetched as a save is, opened by the base's reader with `saves_key`
-and kept whole as `export-<time>-<save>.age`, never over a file, then removed on the controller by the digest of what it
-seals; with no folder named, each waits and is said to (`tests/unit/test_control_backup.py`). A control VM made again
-from it is the rebuild's, below.
+the bound. `save.list` gives an export's kind and when the export's row is next due (`next_export`); `aw control sync`
+collects it into the computer's `control_export_dir`, in neither the fleet's folder nor a git work tree, fetched as a
+save is, opened by the base's reader with `saves_key` and kept whole as `export-<time>-<save>.age`, never over a file,
+then removed on the controller by the digest of what it seals; with no folder named, each waits and is said to
+(`tests/unit/test_control_backup.py`). Where the newest export it collects carries no fleet's record naming the
+controller (`restore.fleet_of`, the take-over's own check), it says the export was made before the hand-over, that the
+take-over refuses it, and when the next is due (`EXPORT_UNFLEETED`). A control VM made again from it is the rebuild's,
+below.
 
 **A controller rebuilt from its export** (card L24b). `aw control --rebuild <file>` makes a lost or broken control VM
 again from an export collected here, never a second copy beside one that runs. `remote.py` hands it to `bootstrap.py`'s
@@ -833,7 +866,9 @@ and one whose record or a store it numbers is newer than this program reads in a
 rebuild is refused with nothing asked; only a connection that never reached its ssh (refused, timed out, no route, no
 name) is no answer, and any other loss refuses it with what was said. `opened` serves the rebuild and L25's take-over of
 a dead controller; L19c's hand-over reads a fleet's export by `export.read_digested`, as `init --import` does, and the
-retire its hand-back, a controller's export, the same way (`control/client/handback.py`). As the administrator, the run reads the old control VM by the VMID and mark the record keeps, before the record is
+retire its hand-back, a controller's export, the same way (`control/client/handback.py`, where a file sealed with a
+passphrase, as the fleet's export `aw control` writes before its hand-over is, is refused as no controller's export,
+naming `aw control sync`'s: `SEALED_BY_PASSPHRASE`, L43's sitting). As the administrator, the run reads the old control VM by the VMID and mark the record keeps, before the record is
 replaced: one that runs refuses the rebuild, and one stopped is set not to start at boot (`onboot` 0, its one change; it
 stays protected, the person's to remove), which the plan before the yes says with the export and where its trail breaks.
 After the yes the old pin for the address is dropped, the record keeps the export's digest (`rebuild`) and the old VM
@@ -845,11 +880,21 @@ host key (card L99), so the last step puts each machine this computer's `machine
 list (`bootstrap._owed`, written with the record naming the controller, after the pools' marks), its key line and marker
 standing, and says so (`REPROVING`, the plan before the yes `on.REPROVED`, and NEXT STEPS); it names each machine only
 the export's `machines.yml` lists (`bootstrap._theirs`, from the restore's folder), which this computer cannot reach,
-with what to do (`THEIRS`: its entry copied here before the review ends, as the next send of this computer's file
-otherwise drops it from the controller's copy; the review's end proves it where this computer holds its host key, and
-one it holds none of is named, `UNFILED`, for `aw deploy` at a terminal to file before `aw control` run again; its
-name is said only in a machine name's form, `machines.named`; proving such a machine from where it was adopted is
-card L98's). The rebuilt
+with what to do (`THEIRS`: its entry copied here from `machines.yml` at the computer that adopted it, as the export
+is sealed and the rebuild keeps its folder in memory alone, review 748's L4; the review's end, or `aw control` run
+again, proves it where this
+computer holds its host key, and one it holds none of is named, `UNFILED`, for `aw deploy` at a terminal to file
+before `aw control` run again; its name is said only in a machine name's form, `machines.named`). Card L98 keeps such
+a machine listed and named until it is proved: the last step puts it on the hand-over list beside this computer's and
+keeps its name in the bootstrap record (`bootstrap.THEIRS_KEPT`); while it is on that list and this computer's
+`machines.yml` lists it not (`bootstrap._waiting`), the file is not sent (`_relisted` says `LISTED_KEPT` and sends
+nothing, so the controller's copy, the export's, keeps it), the hand-over does not take it off the list
+(`_unlisted`), and the run ends failed. Once a run sees this computer's `machines.yml` list it, it leaves the record's
+`THEIRS_KEPT`, this computer's from then on as `retire.MINE` makes a joined machine the retire's (review 748's H1):
+proved, it leaves the list; one never proved (off, wiped, another host key) stays on it as any of this computer's
+does, and taken out of `machines.yml` it leaves as `UNLISTED_NOW`, the next send narrowing the controller's copy, the
+person's own act, said. A machine this computer took out of its file since the export cannot be told from one adopted
+elsewhere and is held alike until listed here. The rebuilt
 controller's review admits no job, so `aw control reviewed`, once it has ended the review, goes on to prove each as a
 run again of the adopted machines' hand-over (below, `client/remote.py`), one not reached staying on the list for
 `aw control` run again, which a second `aw control reviewed`, none owed, names (`client/control.py`'s `UNOWED_LISTED`);
@@ -1014,7 +1059,10 @@ the node held to be no live device's (`join.node`; a device's own node asking is
 device's, which the open ends, below), the key to the key files' form and no device's (`join.key`); the device is written with its node (a phone a computer with no SSH key, as
 L35's first passkey is, a computer with its key), the link deleted, spent at its first use, and a first-passkey link
 of L35's bound to the new device is minted with the same comparison code, so the new device's browser goes on to
-`/enrol` and enrols its own passkey there. A computer's open answers the controller's host key too (`join.host_key`
+`/enrol` and enrols its own passkey there. A token no live row holds, an enrolment's (`enrol.unknown`) or a join's (`join.unknown`), is
+answered with what to do (L35, L35c, found live): one load of the page spends its link, so it is never reloaded, and a
+fresh one is `aw control --add-device passkey` at the computer the passkey is for, a phone's or a computer's
+`--add-device phone` or `computer` at a computer already enrolled. A computer's open answers the controller's host key too (`join.host_key`
 where it cannot be read, nothing spent), has L8's writer rewrite both key files and pushes the devices, as
 `device.enrol` does. On the new computer, with the fleet's folder copied to it, `aw control --join` reads the link at
 the terminal, makes the key, posts it over HTTPS to the link's host (the page's origin, verified by the vendors'
@@ -1173,8 +1221,17 @@ stub that writes the updater and `names.py` sent on its standard input into a fo
 (`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
 computer's tag where `current` names none, the same or an older one, and otherwise the release `current` names (review
 538: a newer release, which an update refuses, is installed here, its whole plan applied); refuses while an update a
-crash cut short stands, which only the controller's own update finishes, and while a job runs; installs git where the
-machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get update`, then
+crash cut short stands, which only the controller's own update finishes, and while a job runs, naming its unit, but
+the service's own status read (card L88a), which it waits for, `READ_WAIT` at most (a read's longest deadline and its
+unit's stop), its answer then saying it waited (`updater._idle`): a running unit is a read where each job folder
+under `names.JOBS_STATE` whose `unit.json` names it holds `inputs.json` naming `names.READ_STATUS`, both the service's
+account's, a method the scheduler alone asks, as no seat of `admission.table` holds it; a unit no `unit.json` names
+yet (the starter writes it once the unit has answered) is looked at again, `NAMING` at most from its first sighting,
+its unit's start bound, but only while a read's folder names no unit yet and its `inputs.json` is younger than
+`NAMING` (a read whose start failed leaves such a folder for retention). A read still running at the bound, or any
+other job beside it, is refused as before, nothing installed; installs git
+where the machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get
+update`, then
 git alone, noninteractive, dpkg's lock waited for up to `APT_LOCK`, a failure said in apt's words naming git); checks a
 kept release again, or fetches the tag as an update does (`_fetched`: the signature against the
 computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
@@ -1196,8 +1253,9 @@ refuses to), and before the yes the host's token is read from the computer's vau
 vault`). After the yes the store's passphrase is
 asked hidden twice at the terminal, and only then, with the login still open, the status reads' read-only token is made
 as the administrator (`outside.audit_token`: `outside.AUDIT` of the host's token user, with privilege separation,
-`PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, it is deleted first
-with every grant naming it and made again, so that a stopped run leaves no secret good that nothing keeps and no
+`PVEAuditor` on `/`, which separation narrows to the user's own; where one of that name is there, each grant naming
+it is taken away (`acl_delete`: Proxmox's token delete leaves a token's grants in `user.cfg` and warns of them on every
+read), then it is deleted and made again, so that a stopped run leaves no secret good that nothing keeps and no
 setting or grant of another's is taken). The read settings name that token (`status_given.settings`' `token_id`), and
 the key holder keeps its secret as `audit_token@<host>`. Step 5, `store`: the store made with the passphrase
 (`slot.add passphrase`) or, where it is made, opened by it (`unlock`, a passphrase that does not open it refused, the
@@ -1213,7 +1271,10 @@ asked in the same run `ASKS` times in all, each refusal's shape shown before it 
 but a passphrase's, the prefix an auth key begins with, and each character its kind refuses by place, kind and code
 point, never the text: X19 saw five pasted keys refused, unexplained), at the terminal alone, through `ask`'s `shown`,
 in no event, record or log, since a passphrase pasted at the key's prompt would be kept by its shape (review 664's M2);
-then it ends as before (`UNKEYED`, `UNTYPED`). `runs/ask.py` takes a
+then it ends as before (`UNKEYED`, `UNTYPED`). An answer whose every refused character is a control character (an
+arrow key's Esc sequence, a Tab: `_keys_alone`) takes none of those tries: it is said (`REKEYED`) and asked again
+however often, since keys typed out of habit at a hidden prompt ended L43's sitting's run (card L43's third round);
+Enter alone still ends the asking. `runs/ask.py` takes a
 hidden answer without a bracketed paste's markers (`tui/choose.py`'s `PASTED`), which a terminal left in that mode adds around a paste;
 a key typed before the question, as after a menu, is flushed by the question's change of mode. The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
@@ -1237,7 +1298,9 @@ first label in lowercase letters and digits, or `computer`, kept), written again
 in `known_hosts` under that ID too, which is what the client's transport checks (`HostKeyAlias`, review 582's item
 5). Then the step runs as root with the address its connection came from (`handover.PEER`, `SSH_CONNECTION`'s first
 word, which sshd sets and the computer cannot, expanded by the account's shell): `tailscale whois` names the node, a
-person's alone (a tagged node, or an address that is no node, is refused), and root's `device.first` on the API's
+person's alone (a tagged node, or an address that is no node, is refused; control's plan refuses a computer whose
+own `tailscale status` is not a person's node before anything is made, `bootstrap.noded` by guard's `own`, card L18f,
+the enrolment's whois then the rule's one judge where no `tailscale` is on its PATH), and root's `device.first` on the API's
 socket writes the computer's row with its key, fingerprint and node and the bridge's key file from the store (review
 553's M1: `enrol.link` writes a keyless device and `device.add` needs an approver, so neither can). `device.first` is
 root's alone (admission's `ROLES`). Where the same row (a computer, that key, that node, not revoked) is there it
@@ -1269,10 +1332,10 @@ is missing. Where `guest/signin`'s opener finds no browser at this computer, ste
 person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`), in the question's `shown`
 text, which the terminal alone shows: an SSH forward of the page's port to that computer's loopback through this one
 (`ExitOnForwardFailure`, its SSH end this computer by its own host name, card L67, the placeholder `COMPUTER` where
-that is no host name), never a SOCKS proxy of everything, and a Chrome of its own
-that takes the page's name to it, so the page still sees this computer's node and its own name. The device the
-`computer` step answers is refused unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes
-into those lines. A no (said as no wait)
+that is no host name), never a SOCKS proxy of everything, and a Chrome of its own (its folder the device's and the
+controller's, with a line to quit a Chrome open on it first, L43's finding 28) that takes the page's name to it,
+so the page still sees this computer's node and its own name. The device the `computer` step answers is refused
+unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes into those lines. A no (said as no wait)
 and waits that end in vain are refused, what was made staying; a run again makes a
 new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
 is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
@@ -1333,7 +1396,9 @@ The last step, `hand` (cards L18i and L18j), goes over the tailnet too and is th
 controller is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
 the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
-after which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the
+after which `first` is refused and a release is reached by `control --update` alone (review 560's M1); `first`'s
+wait for the service's own status read is this step's and the `name` step's too: this step's words begin with its
+sentence, and the `name` step's carry it after the name (card L88a). Then the
 bootstrap account's sudo rule is taken out of each file that may hold it (`handover.RULES`): `--on`'s own,
 `names.BOOTSTRAP_RULE`, and cloud-init's `/etc/sudoers.d/90-cloud-init-users`, where a control VM Proxmox made has it
 (review 701's M2, card L83). Only that account's lines go (its rules and cloud-init's heading of them), another
@@ -1415,10 +1480,12 @@ the VMs listed as the hand-over lists them); `controller: none` with the record'
 goes on from the mark (`LISTED`); one with no list and the retired controller's client folder still there has the last
 steps left (`CLOSING`); no record, a hand-over under way to a controller the record does not name (a list to the one
 it names, as a rebuild leaves, is passed and dropped by the record: card L99a), an earlier retire's list still standing beside a control VM
-(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire whose fleet
-`settings.yml` leaves `vm_ssh_public_keys` at its default (`KEYLESS`, review 697: the default is the computer's own
-`~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that lists the person's keys is named)
-and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
+(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire of a fleet
+with a Proxmox host whose fleet `settings.yml` leaves `vm_ssh_public_keys` at its default and whose controller's own
+settings, read as `aw settings` reads them at its client, list no person's key either (`KEYLESS`, review 697: the
+default is the computer's own `~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that
+lists the person's keys is named; `KEYLESS_UNREAD`, naming the take-over, where the controller's are not read; a fleet
+of machines alone has no VM to key and is never asked, L43's sitting) and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
 kept as done in the client folder's `retire.json` (the digest of what the import opened, ruling 694; each VM keyed; the
 hold): the hand-back (an export of the controller's store sealed to this computer's key) and its import; for each VM a
 job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) gives its `sshkeys` the person's keys
@@ -1426,7 +1493,10 @@ job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) give
 fleet key left out of the person's under any comment (review 697), and where the VM runs puts each of them on the
 account its fleet key is on (the helper's `keylines-add` given a person's own line, every character printable, never
 one of the product's comment); a stopped VM is not started, and since no `aw` run starts a VM on the retire's list, the
-person starts it in Proxmox itself and runs the retire again. This computer then proves its login to it, one
+person starts it in Proxmox itself and runs the retire again. Its job opens the VM's host as its grant names it: a kind
+whose grant is opened with hosts (`Allowed.hosted`) takes them from its plan's `reached`, the key holder's own function
+(`opening.hosted_plans`, `_target`), never a second reading of its arguments. This computer then proves its login to it,
+one
 not reached named and left
 with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
@@ -1450,9 +1520,20 @@ that controller in the product's form (`keylines.PRODUCT`; `machines.by_record`,
 and never by a public half this computer holds, read back, and leaves the list (`Retiring.finished`); a key with a line
 of another form beside such a line keeps every line, said with each one's place (`machines.MIXED`), as
 `adopted.Over.undo` refuses an edited line. One not proved or reached, or a file left as it was (another's, a hard
-link), stays on it and is said. No line with options is such a line, so neither the reader account's line a probe key
-is given (`guest/reader.py`, `restrict,command=` first) nor the hop key's forward-only line, which is on the host, is
-taken here: each is its writer's to take out. Then the controller is told it is retired
+link), stays on it and is said. No line with options is such a line, so neither the read job's line a probe key is
+given (`guest/reader.py`, `restrict,command=` first) nor the hop key's forward-only line, which is on the host, is taken
+by that listing. The read job's account `aw-reader` a controller made on the VM, with its rule and its one line, is
+removed next by its writer's verb (`machines._reader_dropped`: the helper's `reader-drop`, read back, refusing an
+`aw-reader` agent-warehouse did not make; card L93, [§16.10](10-guest.md)), and a VM where it is not removed stays on
+the list, said (`UNREMOVED`; `FOREIGN_READER` for one not the product's, whose way on is to remove or rename that
+account, as the retire cannot tell a person's own from one whose comment changed, review 739's L4).
+Last, the gh login the controller delivered (card L21l) is taken out (`machines._gh_dropped`, card L43's finding 35):
+where the marker `~/.config/agent-warehouse/gh-login` records the token gh holds for vm_user, github.com's entry is
+taken out of gh's `hosts.yml` in place (`github.UNSTORE`) and the marker removed, never by `gh auth logout` and with
+nothing revoked, and read back, said with `aw login <vm> --only github`; a marker whose token gh holds no longer goes
+alone, a login of the person's own (another digest) stays, and a VM where it is not taken out stays on the list
+(`GH_KEPT`), since the client's next configure would sign that login out as the product's own by its marker. The hop
+key's line is its writer's to take out. Then the controller is told it is retired
 (`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
 lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
 none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run
@@ -1486,7 +1567,9 @@ owed by a computer not revoked and the controller not told it is retired (review
 re-key, done at another computer, leaves the lift (review 723's L4). `--give-up` and `rekey` read the record and this
 computer's client folder before their run, and `rekey` reads the passphrase as `unlock` does (`client/control.py`'s
 `passphrase`: no core dump, a Ctrl-C or text not UTF-8 said); a refusal that stops `retired` is said at the terminal
-and in the run's log (review 717's H1), and so is a VM name two hosts' pools list, before the plan (`TWICE`), or one
+and in the run's log (review 717's H1), as is every line the run says, the plan above its question among them
+(`retire_run.shown`, the take-over's too: L43's sitting), and a controller that cannot be reached or does not hand its
+store back is refused naming the take-over beside the retire run again (`bridged.UNREACHED`, `UNHANDED`), and so is a VM name two hosts' pools list, before the plan (`TWICE`), or one
 pool lists twice (`TWICE_ONE`). A fleet of machines alone (card L95: no host's folder, so `bootstrap.places` with
 `alone` gives none) retires the same way with no host: `retire_run.py`'s `Alone` stands for the administrators, no
 pool's mark or host's token to change (each said: `UNMARKED_ALONE`, `TOKENS_ALONE`), `Here` lists no pool, the vault is
@@ -1590,9 +1673,47 @@ exit 3, until it is taken out of `machines.yml`, when the retire again takes it 
 `machines.yml` (`retire_machines.GONE`; J16's open point; so is a machine a typed name finished, its marker none and no
 line of the key left). A marker that reads as no marker (`marker.Unreadable`) is no other party's: the machine stays
 on the list, exit 2.
-A machine the plan left, its marker another's, is read once after the record, nothing written, and a line of the
-retired key standing there is said (review 729's M1). A run stopping in step 8 says `machines.RETIRE_STOPPED`.
-`aw status` says the machines still on the list (`status_pool.Listed`, `mode.left`). The take-over judges the machines
+A machine the plan left, its marker another's, is kept in `retire.json` beside the record's machines (`retire.PASSED`,
+from the retire's record and the take-over's) and read in the step 8 of whichever run reaches it, the record's list
+empty or not, after a take-over or a stop between the record and step 8, nothing written: a line of the retired key
+standing there on the owner's account, and on `aw-auto` where passwd shows that account there (read through the
+owner's sudo, `keylines.list`'s `person`), is said, or why those lines were not read, and the machine is dropped from
+`retire.json` once read or said unread, the words saying the retire reads it no more (`retire_machines.LEFT_UNLISTED`;
+reviews 729's M1, 737's M1 and 746's L1); one no `machines.yml` lists now is dropped unread. A run stopping in step 8
+says `machines.RETIRE_STOPPED`.
+**A joined computer's machines** (card L98, review 729's M2). A computer that `control --join` joined keeps a
+`machines.yml` of its own, and a machine adopted at another computer of the fleet may be on the controller's alone. The
+retire sends nothing before its export, as a send replaces the controller's copy whole and would drop such a machine
+from it (review 748's H2, undoing 746's M2's send). The import keeps the export's `machines.yml` in `retire.json`
+(`handback.opened`, `retire.Imported`'s `machines`, `retire.JOINED`), read with the fleet's VMs, the retire's plan's
+or those the take-over found (review 748's L1), so a name that is also a VM is refused (`retire_machines.export_names`,
+review 746's L6). No run imports that export again once `retire.EXPORTED` is kept, so one not read refuses the retire
+naming `--give-up` (`JOINED_UNREAD`), and a take-over goes on without it, `JOINED` kept empty (`TAKEN_UNREAD`: review
+748's L2). The staleness 746's M2 named is answered from this computer's own last send (`bootstrap.sent_last`,
+`LISTING`'s `sent`): a name the export lists that that text listed and this computer's file lists no more is this
+computer's removal (`retire_run.Here._removed`), judged by its marker as any, but not reached it is said and left off
+the list (`retire_machines.REMOVED_HERE`), never refused. Each machine only it lists is judged right after the first
+import, before the hold, as this
+computer's are, by its marker (`retire_run.Here.joined`, reached at the export's entry: `retire_machines.reached`'s
+`joined`, which the proof before the record passes too: review 746's H1 and M1), and judged again after the hold: one
+naming the retired controller goes on the one record beside this computer's machines, one another's is left and read
+after the record as above, and one not reached refuses the retire before the record, nothing changed on any machine
+(`retire_machines.UNJOINED`: nothing held; list it here, its entry copied from `machines.yml` at the computer that
+adopted it (review 748's L4), `deploy` filing its host key, and run again;
+`UNJOINED_HELD` after the hold names `--give-up`, which lifts it). A take-over never refuses so: such a machine goes
+on its list as it is, its way off said (review 746's H3). The hold answers the digest of the controller's
+`machines.yml` beside the hand-back's (`service/opened.py`'s `listed_digest`, `retiring.operations`' `listed`, wired in
+`service/main.py`: review 748's L3), and a
+change to it alone takes the import again (`retire._changed`: review 746's L5). From then on it is a machine of the
+retire's (`retire_run.Here._listed_machines`, `take_over._split`), and once this computer's `machines.yml` lists it,
+it is this computer's for good (`retire.MINE` in `retire.json`): taken out again, the retire takes it off the list as
+`GONE` (review 746's H2). Until then each sentence that keeps it on the list (not reached, another's marker, a line
+left) names that way off (`mode.JOINED_WAY`, in the base beside `retire.json`'s two keys, `mode.JOINED` and
+`mode.MINE`, since status imports nothing of `control/`). `aw status` says every machine still on the list in the
+retire's one line, this computer's `machines.yml`'s and the export's (`status_inputs.listed` reads `retire.json`'s
+`JOINED` of the retire under way, its controller's alone), and that way off for each one only the export's lists and
+`MINE` does not name (`status_pool.Listed`, `mode.left`, `mode.joined`: card L98b, review 746's L2). The take-over
+judges the machines
 after the typed ID in its own words (`judged`'s `TAKING`) and lists them in its record with no rekey
 (`take_over.Taken.adopted`), counting and naming them apart from the VMs it keys, and `aw control --retire` finishes
 them as above (`tests/unit/test_control_retire_machines.py`).
@@ -1755,13 +1876,14 @@ administrator is signed in once for the run at the run's terminal (`signing_in`:
 bootstrap's), its login renewed before each step and asked again where it ran out (`EXPIRED`), and its privileges read
 on `/` before the step's first call (`bootstrap.lacking` over `privileges.CONTROL_CALLS`: `pool_marked`'s rows for the
 mark, `token_again`'s and `unaudited`'s for the tokens, `REMOVE_CALLS` on the control VM's host); a sign-in left,
-refused or lacking a privilege refuses the step, what was done kept (`UNSIGNED`, `LOGIN_LOST`, `LACKING`). The tokens
+refused or lacking a privilege refuses the step, what was done kept (`UNSIGNED`, `LOGIN_LOST`, `LACKING`); each of
+these sentences names the run it is in, the retire's or the take-over's (`Admin`'s `run`). The tokens
 (step 9): this computer's vault is opened first, so that nothing is made again where its secret cannot be sealed
 (`UNVAULTED`); then on each host the token the fleet runs on (`host.yml`'s `token_user!token_id`) is made again
 (`pve/outside.py`'s `token_again`, Proxmox's regenerate: its grants kept, every earlier secret, the controller's copies
 with it, refused from then on), its new secret sealed at once as `token@<host>`, and the status reads' token
-(`<user>!audit`, whose secret the controller alone held and no vault row keeps) deleted with every grant naming it
-(`unaudited`), one gone already said. A secret made again and not sealed is said (`UNKEPT`): runs are refused at that
+(`<user>!audit`, whose secret the controller alone held and no vault row keeps) deleted, each grant naming it taken
+away first (`unaudited`, by `acl_delete`), one gone already said. A secret made again and not sealed is said (`UNKEPT`): runs are refused at that
 host until the retire run again makes it anew. The control VM (step 10): the one `bootstrap.json` keeps is deleted at
 its host as `--replan`'s removal deletes it (`bootstrap.removed`, its sentences the retire's), its protection turned off
 and stopped first; one no guest of its host's now, or a guest at its VMID that carries none of its mark, is said as
@@ -1885,7 +2007,13 @@ L19c's to take off once the controller has proved the fleet key. Then its cloud-
 same line alone, in the product's form (`guest/keylines.py`'s `product_line`, card L46n), as the administrator
 (`pve/outside.py`'s `machine_keys`: read, held to its SMBIOS UUID and written with that read's digest, nothing sent
 where they hold it already; `VM.Audit` and `VM.Config.Cloudinit` among `CONTROL_CALLS`), its identity (its SMBIOS UUID)
-is kept in the bootstrap's record (`handed`), and the VM is taken off the list. `KEYED` says it, with `keylines`' own
+is kept in the bootstrap's record (`handed`). Then, where the bootstrap keeps the controller's probe key's line, the
+same login reads the VM user's home and makes the read job's account `aw-reader` there for that user and the workspace
+configure reads (`vm_projects_dir`, else `projects` in that home), through the helper's `reader-make`
+(`machines._reader_made`, card L93, as configure does at a controller,
+[§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): its sudo rule the held probe's alone,
+its one key line the probe key's, `READ_MADE` said; a VM user or workspace the gate's words refuse makes none
+(`READ_UNTAKEN`). Then the VM is taken off the list. `KEYED` says it, with `keylines`' own
 sentences where sshd's files were defaulted or an `AuthorizedKeysCommand` stands. No step relies on that new instance to
 put a key on, nor takes `sshkeys` for what a VM holds (X42's H-2: cloud-init's keys only add): the key is on the account
 first. A new instance does write its own line over the account's line of a key it lists (cloud-init's
@@ -1896,8 +2024,8 @@ take's one reader, `adoption.strangers`, chooses by a line's comment the keys th
 a key one of whose lines names a controller of no record's, `deploy._strangers` going by fingerprint), and spares a key
 whose fingerprint is a kept key's; the adopted machines' undo keeps any other as the owner's edit.
 `status` goes by the key itself, its fingerprint against the record's controllers' keys. So a line whose comment went
-is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written:
-`UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
+is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written, its
+`aw-reader` not made: `UNADDRESSED`, `UNKEYED`, `UNREAD`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
 listed, the mark and the record naming no controller. The mark of none lets a changing run through meanwhile (`aw
 deploy` may make a VM; review 611's H1, ruled so), so every run, the first and a run again alike, lists the pool again
 and adds to the record's list each VM of the fleet's neither on it nor handed over (`missing`, by identity, so a VM made
@@ -1936,7 +2064,13 @@ service's, no host's folder and no hop's key. At this computer, the adopted mach
 opens it by the current host's.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
 handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
-(`verbs.placed`, review 685's L3): the job reaches the VM through `Reach.machine` as its automation account,
+(`verbs.placed`, review 685's L3); a take the controller refuses for no status read having landed with the VM's
+address (`signins.UNPLACED`: its first read, made due by the import, may land after the takes are asked) is asked
+again, said once, for `taken.PLACED_MOST` at most (`taken._placed`, card L43's third round). The refusal makes the
+status read's row due at once (`main._unplaced_read`, by `Scheduler.due` as a deploy's end makes it), once a VM each
+`UNPLACED_READ_EVERY` seconds by the scheduler's clock, so a take run again alone, with no other operation to make a
+read due, still waits for a read that is under way (card L43's finding 32). The job reaches the VM
+through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
 fleet key is its only entry; vm_user's account is never so changed. Nothing is taken where sshd did not say which
@@ -1953,8 +2087,17 @@ name the bootstrap's record keeps as it was handed (`handed_names`, `taken.named
 none of one line was kept. Each VM is kept in the bootstrap's record as it settled
 (`taken`, `gone`, `unaccounted`); one whose job fails otherwise (the reach refused, `UNSETTLED` until card L46d wires
 the hosts, no line of the fleet key on the account, a file left as it was, a release skew or a refusal said as a line)
-keeps the person's key, and the hand-over says so with the line that goes on, `aw control take`, which runs the takes
-again from the first VM not settled and never fails the hand-over. Only once every VM is taken or gone is the
+keeps the person's key, and the hand-over says so with the line that goes on (`taken.goes_on`, naming each VM left
+and `aw control take`, which runs the takes again from the first VM not settled), at its end and as its NEXT STEPS
+line, and ends failed (2), as one left to hand over does (card L43's finding 32: a VM powered off at its take waited
+out `PLACED_MOST` with no address and the run said nothing). `aw status` at the client says each VM the record keeps
+handed and none of `taken`, `gone` or `unaccounted` (`taken.untaken`) as a line to do with the same command
+(client/status.py's `UNTAKEN_TODO`). A VM the record keeps as taken is never trusted to it
+(card L19c, found live at L43's sitting, where an older configure put the person's key back after the take): each
+take runs its job again on it first (`taken.PROVING`), whose `keys.taken` event counts the lines it took out
+(`take.REMOVED`); one that took a line out is named as taken again (`taken.RETAKEN`), one whose job fails is said
+unproven (`taken.UNPROVEN`), the vault then kept and the take failed, and only one that took nothing out is said to
+answer to the fleet key alone still (`taken.STILL`). Only once every VM is taken or gone is the
 computer's `vault.age` removed, and only where its digest is the one the export the controller imported was written of
 (`imported_vault`); its vault key goes with it only where nothing kept is opened by it: no `vault_key_file` or
 `vault_key_command` names it, no `init --export --recipient` sealed an export to it (`keyed_export` in the bootstrap's
@@ -2080,7 +2223,9 @@ untouched and refused (3), naming whose run holds it or why, and a lock lost dur
 and the next goes on): (a) the controller's key line by J17's `keylines.add` (a line the owner edited found by its key and left;
 a copy commented out the owner's no, which leaves the machine, says so, `DECLINED`, and takes it off the list, so the
 hand-over finishes; a run again leaves it alike while the copy stands, as J17's read does not report it before the
-yes); (b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer,
+yes; a machine whose sshd names an `AuthorizedKeysCommand`, which the retire's proof refuses as unshown, is refused
+here too before its proof, its line taken out again, `COMMANDED`, by `keylines.commanded`, the one rule of both: X77a's
+case b); (b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer,
 never the controller, writes the marker naming the controller by L20's `marker.swap` with the token of the plan's own
 read, the days of the marker kept only where it is this fleet's, and only then takes the machine off the list
 (`bootstrap._off`, which drops the hand-over once the record names the controller with none left). A proof that fails
@@ -2159,7 +2304,10 @@ its switch (below), its path then gone, which is the starter busy: admission ref
 alone, so nothing is lost and the attention list names nothing; the refusal says to ask again in a minute and, where it
 lasts, that an update was cut short, which asking for it again ends. A connect refused after the admission (the socket
 stopped between the two) is a busy controller too: the job alive no longer at once, so it settles lost and its locks are
-free for the start asked again. The job makes every write of its own (its record, its events) through that
+free for the start asked again. A job whose own connection breaks before its work began (the socket stopped, or the service gone, between the
+accept and the start; card L15a, found live at L43's sitting) ends failed in `job/main.py`'s `UNSTARTED_SAID`, never
+the bare exception: the controller's connection broke as it does while the controller switches release, nothing ran,
+ask again in a minute; its end event carries `drawn.UNSTARTED`, by which the client adds the line that asks it again. The job makes every write of its own (its record, its events) through that
 descriptor. A descriptor opened in the service's mount namespace is bound by no mount of the unit's, so `..` from it
 reaches the jobs' folder: that folder gives the jobs' group nothing (`aw-service:aw-job` 2700, setgid so each job's
 folder is made the group's; the service's chmod of a job's folder, sticky and 1770 whatever the umask, sets no setgid
@@ -2178,8 +2326,9 @@ own them. A job is alive while its unit is active with the invocation it answere
 by the unit's `Result=`, which a collected unit always reads `success`; the service's own `systemctl` children are
 handed no `NOTIFY_SOCKET`, nor the rest of `main.NOT_HANDED`, as a job's children are not, so its unit
 (`NotifyAccess=main`) logs no refused notification of theirs (X5: 3716 lines in an hour). A cancel goes on the job's connection once the
-job has redeemed its grant, or, where the service has started again since or the start is under way, as a stop of its
-unit while that unit still runs the job's invocation, which reaches the job as SIGTERM; every call to the key holder is
+job has redeemed its grant, one asked while the start is under way kept for that moment, so the job ends `cancelled`
+(review 2026-12-24's O2: `tests/unit/test_control_job.py`), or, where the service has started again since, as a stop of
+its unit while that unit still runs the job's invocation, which reaches the job as SIGTERM; every call to the key holder is
 answered within a bound, and a connection a call failed on is closed. The job, `lib/claude_vm/control/job/main.py`, is
 one process: it makes itself undumpable, answers, handing the service its event file and the file for systemd's result,
 is told its grant and redeems it on a connection of its own, so that the key holder sees its unit, and only then may its
@@ -2285,7 +2434,14 @@ standard input and output are pipes it holds (`start(..., piped=True)`).
 
 The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `names.READ_STATUS` (card L14). Its row of
 the schedules is `ROW`, of no arguments, kept by `put` through the scheduler's `keep`: put only where it is missing or
-its period changed. No read compares against settings or digests older than the read: its operation (`operation(jobs,
+its period changed. A deploy's or a destroy's job, once closed, whatever its end, makes that row due at once (the
+scheduler's `due`; `main._reread`), so a VM it made or deleted is read then and not a period later (card L88, review
+725's M1), as does a sign-in's completion that succeeded (`signin.complete`), so its machine is read signed in then and
+status stops asking for the sign-in just made (card L21k, found live at L43's sitting); so does each start of the
+service (`main._start_reread`), so a read a stop cut short between a job's close and its `_reread` is made then (review
+728's L1). `due` takes the scheduler's lock, as `put` does, so a tick's start
+is recorded on the row before it is made due again (review 728's L3).
+No read compares against settings or digests older than the read: its operation (`operation(jobs,
 fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
 text of each host's settings as `fresh` works them out at that ask (the service's `Fleet` is to call
 `lib/claude_vm/cli/status_given.py`'s `settings` for each host, no secret and no function in them, worked out with no
@@ -2532,7 +2688,8 @@ the rows are held, and a row due meanwhile runs once when it is released. A row 
 row due at the time it is given; `keep` puts it only where the schedules hold none of its name, or one of another
 operation, arguments or period, and else leaves it as it is, so that a kind's rows put at each start of the service
 never move their due times; `drop` deletes the rows whose names start with a prefix, a row's name up to a dot, but
-those kept (a gone host's). Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
+those kept (a gone host's); `due` makes a row it holds due now, where it was due later, and wakes the loop, never
+making one missing. Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
 would wait for the lock its own tick holds, and its start would pass its deadline at every tick. No module but the
 scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the kick timer (`names.KICK_TIMER`) sends a minute after each boot
 (`install.KICK_AFTER_BOOT`, since the service starts on a connection alone, X5) and hourly, wakes the loop at once
@@ -2542,7 +2699,14 @@ With a controller the golden image rides on no deploy: `lib/claude_vm/control/jo
 the scheduler's `keep` and `drop`: `names.BUILD_IMAGES` each day for each host, the row named by a digest of the host's name, which is longer than a row's may be, and `names.COLLECT_IMAGES` each
 hour for every host, each a job of its own, granted the change token and nothing else, a build its own host's alone and
 a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
-no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
+no row, so a fleet that could not be read is never taken for every host gone. Those rows and the status read's wait for the pool's
+mark to name this controller (L43's fourth round, cards L19c and L66): a hand-over's import names it in the
+controller's record before the computer's last step names it in the mark, so until then the service (`main.rows`,
+`_marked`) keeps the row `images.POOL_ROW` alone, of kind `names.READ_POOLS` every `POOL_PERIOD` (120 s), granted as a
+collection is; its job (`images.Pools`) reads each host's mark (`engine/fleet.py`'s `unnamed`), says one naming no
+control VM yet, the record naming this one, as a wait (`images.UNNAMED`) and succeeds, and fails where a mark refuses
+this controller otherwise. Its close where it succeeded with no wait said puts the rows at once, due now, and drops its
+own; the status read's row kept is that read made already, so a start after reads no pool for it. A build alone may sign through the relay
 (`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key's public line beside the person's keys
 (`images.Opened.keys`, from `key.public`, below); its route
 (`routes.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
@@ -2700,16 +2864,28 @@ approved `destroy` runs confirmed, the approved names its `confirm`; the identit
 hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
 approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
 page and expiry; once given, `approved` with the job and its state, and `refused`, `approval.spent`, where the audit
-row says its start spent it; an ID never made, expired unsigned or another
-device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's Claude Code did, and
-never approves). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
+row says its start spent it; an ID never made, expired unsigned or another device's alike `approval.unknown`, which says
+nothing of which (an agent polls with it, as X22's Claude Code did, and never approves). A person's computer, the kind
+that approves (`APPROVER`), reads any device's approval as its asker does, since `approval.get` already shows it every
+pending one: an agent's approval read at the person's terminal was answered "never made" (card L10/L38, found live at
+L43's sitting). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
 `destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device, never
 from an agent's, whose approval asks the person for them; a name that differs is refused `confirm.differs`, which names
-none, since a name typed is the caller's word. `approval.get` and `approval.approve` answer a computer's page alone. A
-passkey is registered for a computer alone, resident and with user verification required, at the same exact origin, and
-once. The weaker point of item 8, approvals, in the design's review: the process that verifies is the one that serves
-the page, so a bug in the page's request handling could reach the check; the check computes nothing from the page but
-the string it relays and the names a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group
+none, since a name typed is the caller's word. A destroy naming a machine the service's newest read of the host it
+chose did not find is refused at the ask, from any device, by where the name is (`approvals.placing`, from
+`Opened.whereabouts`): one machines.yml lists `confirm.listed`, in the words the job refuses it by
+(`fleet.listed_destroy`);
+else one the newest reads found on another host `confirm.elsewhere`; else `confirm.unread`, since a VM made since is
+found by the read its job's end starts (card L88). Each gives the names, and all but the first the host, as facts,
+which the client says (`remote._placed_said`; review 728's M1).
+`approval.get` and `approval.approve` answer a computer's page alone. A passkey is registered for a computer
+alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
+that device's own passkeys alone, never another device's, each device being its own user (`user.id`), so a passkey
+synced to the same password manager by another device never refuses it (L43's fourth round, L10's), and a place that
+holds one already is said in words on the page (`ceremony.js`'s `HELD`), never as the browser's error's name. The weaker point of item 8,
+approvals, in the design's review: the process that verifies is the one that serves the page, so a bug in the page's
+request handling could reach the check; the check computes nothing from the page but the string it relays and the names
+a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group
 `control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
@@ -2790,7 +2966,11 @@ alone moves it on from `waiting` (`cancelled`, or `failed` with why), and an att
 job-starting operation whose verb names machines (else `ValueError`): the operation takes `then: signin`, refused at
 once (`<method>.then:value`, an argument's error) where the request names no machine or an empty list, and once its job
 has succeeded starts an attempt for each machine it names, with nothing held between the two, a repeated request's chain
-watched once. `then` is what follows a job and never its argument (`jobs.owned`): the job's row, its inputs and a
+watched once. A VM the job made is in no status read that landed before it ended, so the chain asks again
+(`signins.CHAINED_EVERY` apart, `CHAINED_MOST` at most) until the read the deploy's close makes due (`main._reread`)
+lands it, a start refused for no address asked again; while it waits, and once a machine is never found or its start is
+refused, the run's sign-in card says so (`Signins.chained`, `FINDING`, `UNSTARTED`) with the `aw login` line that
+starts one (card L37, found live at L43's sitting, where the chain found nothing and said nothing). `then` is what follows a job and never its argument (`jobs.owned`): the job's row, its inputs and a
 repeat's comparison with a job hold the arguments without it, while a request that waits for an approval keeps it in the
 operation the person approves, under its digest, and the job `approval.approve` starts is followed as the request's own
 would have been, an attempt started for its machines as the device that asked, never the one that approved. Once the job
@@ -2847,7 +3027,8 @@ two hours at the read's period) that landed each host, whichever hosts the newes
 the last address any of them gave, and a host or machine none of them landed is gone after a restart. A request's
 machines are those it names, whole, of the host the service named for its run where it named one, a change to the whole
 fleet's every machine found there, and a nameless deploy's the default VM (`vm_default_name`), which it acts on (review
-632's L1); the approvals list is given
+632's L1), each as these reads found it, so one a job has just made is a request's once the read its end makes due has
+landed (card L88); the approvals list is given
 the opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier, with
 each machine's state by its name; a renewal is handed each machine found running (`Fleet.renewing`), its scopes and
 opt-in the layer's; the App mints for every machine found while the opt-in is on. A status read is given each host's
@@ -2980,14 +3161,21 @@ answers for those alone and one the run did not name is refused (`grant.refused`
 filed. The run's worker threads ask the key holder over the job's one connection, one ask at a time (`Keys.ask`'s
 lock, review 683). `fleet._unfiled` asks the key holder for the keys the job's known-hosts file lacks (`fleet_keys.taken`)
 before it refuses a VM whose key is still lacking: one the service's read did not find, or whose key the controller
-never filed, or a VM a stopped run made before its step 8 filed its key, until a computer deploys it. A VM the deploy
-makes is to have the key its first use took filed with the key holder (`host.file`) by the route a job settles
-(`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay. Unless the login
-made again succeeds, a key filed so is taken back out (`host.unfile`, which a deploy's grant may ask only of a key it
-filed itself, `Grant.filed`, recorded once the line is written, before the agent's load): where that login fails again,
-where the filing was refused or went unanswered (an ask past `HELD_SECONDS` is cancelled, and the take-back waits for
-the filing's answer), and where the run is stopped meanwhile, the take-back shielded from the stop's cancel; a key the
-key holder had filed before is never taken back. Where the take-back cannot run, the key stays filed for that VM
+never filed, or a VM a stopped run made before its step 8 filed its key. One the service's newest read of the host
+did not find (`Handed.vms`) is refused `fleet.UNREAD`, which says to ask again once the read its maker's end starts has
+landed; any other `fleet.UNFILED`, whose way out at a controlled fleet is the VM destroyed from a terminal or an agent
+with `--set destroy_release=false --set destroy_save_sessions=false` (the page's Delete sends no settings), since a
+release and a save reach it by its key and a destroy with either on is refused alike, then deployed again (card L88,
+review 728's H1, review 733's L1). Its not-read-yet words are `schema/words.py`'s `NOT_YET_READ`, which the ask's
+`confirm.unread` and the client say too, and a listed machine's refusal is `LISTED_DESTROY`, at the ask as in the job
+(review 733's L3).
+A VM the deploy makes is to have the key its first use took filed with the key holder (`host.file`) by the route a
+job settles (`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay. Unless
+the login made again succeeds, a key filed so is taken back out (`host.unfile`, which a deploy's grant may ask only of a
+key it filed itself, `Grant.filed`, recorded once the line is written, before the agent's load): where that login fails
+again, where the filing was refused or went unanswered (an ask past `HELD_SECONDS` is cancelled, and the take-back waits
+for the filing's answer), and where the run is stopped meanwhile, the take-back shielded from the stop's cancel; a key
+the key holder had filed before is never taken back. Where the take-back cannot run, the key stays filed for that VM
 though no login with it succeeded, and a later job that names the VM is handed it: a key holder that refuses or does
 not answer it (after a login that failed, the run fails saying so), the job's connection to it lost, or the job's
 process killed. A key the key holder files otherwise under that identity is never put in its place
@@ -3189,8 +3377,8 @@ are cards still to come: GitHub's and Claude's ways the deploy at a controller (
 the service's notices (below). `setup.tasks`
 works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
 those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
-documents list, and whether the controller sends notifications, which it does only with a signing key and a way to send
-(open point 17, not chosen yet), so that task cannot start until then; a task
+documents list, and whether the controller sends notifications, which it does only with its signing key (below), so
+that task cannot start without one; a task
 that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
 An API key a choice on `/setup` needs is checked first: the page starts a job of `apikey.check`
 (`lib/claude_vm/control/job/apikey.py`, the page's method alone, its grant none of the store's secrets) with no
@@ -3246,14 +3434,20 @@ options at each touch, so a fresh challenge after a refusal, and posts the asser
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
 said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
-ends unsigned at its expiry.
+ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
+no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
+seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at
+L43's sitting).
 
 A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over three templates and one script,
 `static/runs.js`, each served to a session's caller alone and acting as that caller through `Api.dispatch`, so the page
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. The page refuses nothing itself: a form with no
+the command the form makes is shown as the printer writes it, with Copy. The host list is the fleet's hosts the `deploy` ask reads
+itself (`Page.hosts`, the same `hosts` `verbs.operation` is handed), never the status read's report, whose hosts
+hold the listed machines' section `machines`: that sorted first, so the form opened on it and Create with its
+defaults was refused `deploy.host_unknown` (card L37, found live at L43's sitting). The page refuses nothing itself: a form with no
 name is `deploy`'s default VM, refused by `deploy` only where a sign-in is to follow. Create asks `deploy` alone, with
 the form's own `request_id` and `then: signin` while its box is ticked (the default): its admission refuses what
 `validate_only` said, a lock held in the same words, and answers a repeat of the request with its own job though that
@@ -3296,26 +3490,43 @@ makes the one request: the message, at most the 3,993 octets every push service 
 and signed by RFC 8292's VAPID, an ES256 token for the endpoint's origin, 12 hours long, its contact the controller's
 own URL, with a TTL of 12 hours, urgency high and the run's ID as its topic and its tag, so a run's notice is replaced
 by none but its own; `tests/unit/test_control_push.py` holds it to those RFCs' own examples byte for byte and decrypts
-each request a stand-in push service records. The signing key is a credential of the service's unit,
-`agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the
-unit's credentials folder; with none no push is made, and one that is there but cannot be read, or is no P-256 private
-key, is said once and no push is made; but on systemd 255's system manager an `ImportCredential=` credential that
-does not decrypt fails the unit's start (243/CREDENTIALS), as the machine slot's does (below), so a push credential
-that stops decrypting would take the service down, and one sealed to the TPM needs `DeviceAllow=/dev/tpmrm0 rw` beside
-the unit's `PrivateDevices=yes`, as the slot's drop-in has: the card that makes the push credential (open point 17)
-holds both. The request leaves the controller by a send function alone, which is open point
-17 (from the VM itself, or by a host's relay), not chosen here, and whose contract is one POST of the request to its URL
-as given, no redirect followed (one would hand the VAPID token to another origin), and the answer's status alone read,
-waited for 30 seconds at most: until it is, the service runs with none, `setup.tasks` says notifications cannot start
-and `/setup` draws no form for them. Where both are given, a save of `/setup`'s notifications with Turn on chosen asks
+each request a stand-in push service records. The service sends each push itself (open point 17, chosen on
+2026-12-24: no second unit, no relay), by `push.sent` over the vendors' one transport ([§16.7](7-vendors.md)), verified against the
+vendors' certificates: one POST to the endpoint, its body given whole with its length, no redirect followed (a 3xx is
+`push.Unsent`, said: one would hand the VAPID token, good for 12 hours, to another origin), every step of the call within
+20 seconds, the answer read for its status alone, and the whole send waited for 30 seconds at most. The endpoint is held
+by `push.held` both at `push.subscribe` and at the send: an https URL on port 443 (no port named, no user, no fragment)
+of a known Web Push service's host, `fcm.googleapis.com` (Google's) or a host under `.push.apple.com` (Apple's, whose
+endpoints are on `web.push.apple.com`), `.push.services.mozilla.com` (Mozilla's) or `.notify.windows.com`
+(Microsoft's), each matched on a whole label; at the send a refusal is said in its own words (an endpoint that is not
+https, on a port of its own, naming a user, of no push service this controller sends to) and nothing is connected. So
+the service, which the firewall's table holds only on input, makes outbound HTTPS connections to those hosts alone; its
+unit denies no address family or IP, and none is opened for this. The signing key is a credential of the service's
+unit, `agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads
+from the unit's credentials folder; with none, or one that is there but cannot be read or is no P-256 private key,
+no push is made and it is said once on the service's standard error; `main.run` hands `parts` the sender exactly
+where it read a key, so `Notices.on`, `setup.tasks`' Turn on and the page's public key follow the credential. The
+controller's role makes it (`install.plan`'s `push`, run as root by the release's Python, `python -I -m
+claude_vm.control.service.push`) where `names.PUSH_CREDENTIAL` is not, and never replaces one, since every device's
+subscription is bound to its public half: a new P-256 key, sealed by `systemd-creds encrypt --with-key=host` under its
+name, written beside the credential and renamed onto it, so a run stopped part way leaves none. It rests on the host's
+key file alone, never the TPM, so the service's unit needs no device policy for it (the machine slot's `DeviceAllow=`,
+below), and a `vzdump` of the control VM, which holds its TPM's state and leaves its disk out, holds nothing that opens
+it. A credential that stops decrypting (the host's key file lost) fails the service's start on systemd 255's system
+manager (243/CREDENTIALS), as the machine slot's does: take `names.PUSH_CREDENTIAL` out and run the role again, and each
+device turns notifications on again. The role makes it before the units start, so a service started by this role
+reads it; one already running reads a key made later at its next restart. Where both are given, a save of `/setup`'s
+notifications with Turn on chosen asks
 the system's permission in its tap, subscribes through the page's push manager (`window.pushManager`, WebKit's
 declarative one, or the worker's) with the controller's public key and sends the subscription with `push.subscribe` (the
 page's alone, admission `PAGE`), which keeps one subscription for the caller's device in place of the last, its endpoint
-an https URL of Apple's, Google's or Mozilla's push service with no port or user and its keys a P-256 point and a
-16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. A push the push service
+one `push.held` holds and its keys a P-256 point and a
+16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. Notifications on or off is
+the controller's one answer, not a device's: Not now says no device is told, and a later Turn on tells again every
+device whose subscription is kept (review 604's L5). A push the push service
 answers 404 or 410 takes that device's subscription out, and no other; any other answer but a 2xx (a refused VAPID key's
 403, a 429, a 5xx), a send that fails or one past its 30 seconds is said on the service's standard error with its job
-and the status where there is one, and keeps the subscription. A run's page closes its stream as it is hidden and opens
+and the status or the refusal's words where there are some, and keeps the subscription. A run's page closes its stream as it is hidden and opens
 it again from its cursor as it is shown, so the stream a page holds is the service's word that the run is in view.
 
 The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
@@ -3394,7 +3605,11 @@ waits, or is refused, while an instance of `names.JOB_UNIT` is in any state but 
 the switch with the job socket (`names.JOB_SOCKET_UNIT`) stopped for that last listing alone: where a job still runs
 then, the socket is started again and the jobs waited for with it open, a start meanwhile admitted, then stopped and
 listed again, all within `WAIT`, which an update that never drains ends at, refused with the socket started and nothing
-marked. Found idle, it stays stopped until the plan's units are reloaded and restarted, and is started again however the
+marked. A request without `wait` (the service's carry it; the scenario's does not) waits so for the service's own
+status read alone, `READ_WAIT` at most, at both looks, and says so first in its answer in one sentence, the seconds
+added up, as `first` does (card L88a, `updater._waits`, `updater._waited`); any other job refuses it at once.
+`patch`'s second look waits the same way without saying so. Found idle, it stays stopped until the plan's
+units are reloaded and restarted, and is started again however the
 update ends, a failure too: a job started between that last listing and the reload would run the older release's code
 and then, after its stop, the newer one's `ExecStopPost` (X21). A job that runs is untouched by the socket's stop; a
 start meanwhile is refused as a busy controller (above), never for longer than the switch. A start that fails is said

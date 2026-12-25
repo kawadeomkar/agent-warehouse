@@ -17,11 +17,12 @@ for the computer and a phone), the saves, the import of a fleet this computer ma
 fake Proxmox in the container, then the last step, after which the LAN's SSH is closed; between the import and the
 last step the controller's own status read job runs on that fleet, under its unit as installed, and a computer's device
 asks status of it through the bridge, then deploys a VM there, which its job makes at the fake and reaches by
-the fleet key, and destroys it. Then aw control itself runs whole on that fleet at a pseudo-terminal in the
-computer's namespace, against the control VM as a new one but for its release (step 4 finds 0.0.3-scenario running
-and changes nothing), and ends with the computer's fleet record and the pool's mark naming the controller. Its
-rebuild case restores an export onto the control VM with the service's state folder never made, and the service
-starts on the store.
+the fleet key, its read job's account made there as a controller's configure makes it and read inside by the
+controller's status, destroys it, and removes that account as the retire does. Then aw control itself runs whole on
+that fleet at a pseudo-terminal in the computer's namespace, against the control VM as a new one but for its release
+(step 4 finds 0.0.3-scenario running and changes nothing), and ends with the computer's fleet record and the pool's
+mark naming the controller. Its rebuild case restores an export onto the control VM with the service's state folder
+never made, and the service starts on the store.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys.service import STATUS
-from claude_vm.control.service import api, jobs, keyfiles
+from claude_vm.control.service import api, jobs, keyfiles, push
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
 from claude_vm.engine import init_api
@@ -62,6 +63,8 @@ BRIDGE = "agents0"
 OWNER = "owner0"
 # a drop-in sorting before the role's that sets a look-up program, which stops the role at its sshd assert
 LOOK_UP = "/etc/ssh/sshd_config.d/00-scenario-look-up.conf"
+# the push's signing key's credential as the converge and the idempotence stage left it, kept by driver.py stop
+PUSH_KEPT = "/root/scenario-push.sha256"
 # X10's F lists: what sshd -T -C says it applies to each account's connection, the drop-in's head to both
 HEAD = (
     "passwordauthentication no",
@@ -419,11 +422,41 @@ def current(container: str, failed: list[str]) -> None:
             failed.append(f"{unit} runs a process started at {started!r}, before its unit's write at {written}")
 
 
+def pushes(container: str, failed: list[str]) -> None:
+    """Open point 17 (L43's round 5), the last case: the push's signing key the role made, root's at 0600, the same
+    after the side effect's two runs, a P-256 key under its name sealed to the host's key, which the service's unit
+    imports and, restarted once /run is shared as systemd shares a machine's (in a container it does not, and a unit's
+    credentials go into a mount no one sees), holds and reads, saying no word of a missing key."""
+    if (found := _stat(container, names.PUSH_CREDENTIAL)) != f"{names.ROOT} {names.ROOT} 600":
+        failed.append(f"the push's signing key: {found}")
+    if sh(container, f"sha256sum --quiet -c {PUSH_KEPT} && echo same") != "same":
+        failed.append("a run of the role replaced the push's signing key")
+    named = f"--name={names.PUSH_CREDENTIAL_NAME}"
+    opened = docker(container, "systemd-creds", "decrypt", named, names.PUSH_CREDENTIAL, check=False)
+    try:
+        push.loaded(opened.encode())
+    except push.Unfit as error:
+        failed.append(f"the push's credential holds no P-256 key: {error}")
+    imported = sh(container, f"systemctl show {names.SERVICE_UNIT} -p ImportCredential --value")
+    if names.PUSH_CREDENTIAL_NAME not in imported.split():
+        failed.append(f"{names.SERVICE_UNIT} imports {imported!r}, not the push's signing key")
+    sh(container, f"mount --make-rshared /run && systemctl restart {names.SERVICE_UNIT}")
+    _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active", 20)
+    held = f"/run/credentials/{names.SERVICE_UNIT}/{names.PUSH_CREDENTIAL_NAME}"
+    if sh(container, f"test -s {held} && echo held") != "held":
+        failed.append(f"the running service holds no push key at {held}")
+    run = sh(container, f"systemctl show {names.SERVICE_UNIT} -p InvocationID --value")
+    said = sh(container, f"journalctl _SYSTEMD_INVOCATION_ID={run} -o cat --no-pager | grep -c 'no push is made'")
+    if said != "0":
+        failed.append(f"the service said it makes no push {said} times")
+
+
 def stop(container: str) -> dict[str, object]:
     """Review 523's M1, before the run that stops: the release services each running; sshd holding a drop-in of the
     release before, without the bridge's block; a drop-in sorting first that sets a look-up program, so that the role's
     run naming the owner's interface stops at its sshd assert after writing its files."""
     sh(container, f"systemctl start {' '.join(install.RESTARTED)}")
+    sh(container, f"sha256sum {names.PUSH_CREDENTIAL} > {PUSH_KEPT}")
     text = install.drop_in()
     before = text[: text.index(f"Match User {names.BRIDGE}\n")] + text[text.index(f"Match User {names.JUMP}\n") :]
     docker(container, "sh", "-c", f"cat > {names.SSHD_DROP_IN}", given=before.encode())
@@ -1046,6 +1079,10 @@ IMAGE = "3f9a0c1e7b2d4a58" * 4
 CHECKOUT = "/root/scenario-checkout"
 REPOSITORY = "https://releases.scenario.invalid/agent-warehouse.git"
 PAGE_FILE = "/root/scenario-page.py"
+COMPUTER_BIN = "/root/scenario-computer-bin"
+COMPUTER_STATUS = json.dumps(
+    {"BackendState": "Running", "Self": {"ID": COMPUTER_NODE, "UserID": 1}, "User": {"1": {"LoginName": PERSON}}}
+)
 # the computer's own address on the LAN, no tailnet node's: its namespace dials the control VM's LAN address from it
 COMPUTER_LAN = "203.0.113.10"
 BOOTED = "12.34 - Tue, 22 Dec 2026 12:00:00 +0000 - v. 25.1\n"
@@ -1535,6 +1572,10 @@ MADE_SSHD = (
 )
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 MADE_ROOT = "/var/lib/scenario-made"
+# card L93: the read job's account configure makes on a VM at a controller, and the installed helper its rule runs
+READER = "aw-reader"
+READER_RULE = f"/etc/sudoers.d/90-{READER}"
+INSTALLED = "/usr/local/lib/agent-warehouse/helper"
 MADE_NODE = "nScenarioMade1"
 MADE_START = (
     "set -e\n"
@@ -1543,7 +1584,10 @@ MADE_START = (
     "mount -t tmpfs scenario-made /lib/systemd/system\n"
     f"exec /usr/sbin/sshd -f {MADE_CONF}\n"
 )
-# the read job's row due now, as the scheduler's next tick finds it
+LISTED_SECONDS = 600
+WAITED_END = " s for the controller's status read to end. "
+# card L93: the status read's row made due by the store, once a read listing the VM has landed, so that a read starts
+# after the read job's account is made on it
 DUE = (
     "import sqlite3, sys, time\n"
     "from claude_vm.control.service import store\n"
@@ -1579,12 +1623,15 @@ ASKING = (
     "elif mode == 'follow':\n"
     "    job = given\n"
     "elif mode == 'status':\n"
-    "    for ident in range(2, 602):\n"
+    "    name, _, after = given.partition(' ')\n"
+    "    for ident in range(2, int(seconds) + 2):\n"
     "        sent(ident, 'status', {})\n"
     "        said['shown'] = answer(ident)\n"
-    "        read = (said['shown'].get('result') or {}).get('read_job')\n"
-    "        if read and read != given:\n"
-    "            said['read'] = read\n"
+    "        hosts = (said['shown'].get('result') or {}).get('hosts') or {}\n"
+    "        vms = [vm for each in hosts.values() for vm in (each.get('report') or {}).get('vms') or ()]\n"
+    "        newest = (said['shown'].get('result') or {}).get('read_job')\n"
+    "        if any(vm.get('name') == name for vm in vms) and not (after and newest == after):\n"
+    "            said['read'] = newest\n"
     "            break\n"
     "        time.sleep(1)\n"
     "else:\n"
@@ -1664,6 +1711,71 @@ def _booted(container: str, base: str, stop: threading.Event, seen: dict[str, An
         return
 
 
+def _reader_made(container: str, seen: dict[str, Any], publics: object, failed: list[str]) -> dict[str, object]:
+    """Card L93: what a controller's configure makes on a VM for its read (configure._vm_reader), made on MADE: the
+    helper's reader-make run as root with the probe key the key holder made, read back (its entry, its rule as visudo
+    and sudo read it, its one key line, each the product's word for word); then, MADE's sshd and sudo reading files of
+    their own (MADE_KEYS, MADE_ROOT's sudoers.d), the same line and rule there and the installed helper beside them, as
+    configure's system layer installs it, so that the controller's status read after the deploy reads inside it."""
+    from claude_vm.control.keys import store as keys_store
+    from claude_vm.guest import account, bundle, keys, reader, remote
+
+    given = publics.get(keys_store.PROBE_KEY) if isinstance(publics, dict) else None
+    probe = keys.parsed(given) if isinstance(given, str) else None
+    person = str(seen.get("user") or "")
+    if probe is None or not ACCOUNT.fullmatch(person):
+        failed.append(f"no probe key or VM account to make the read job's account for: {given} {person}")
+        return {}
+    folder, public = f"/home/{person}/projects", f"{probe.type} {probe.data}"
+    asked = {"key": public, "account": person, "folder": folder}
+    script = bundle.script([account.READER_MAKE], asked).encode()
+    ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,
+                         timeout=120, check=False)  # fmt: skip
+    lines = ran.stdout.decode(errors="replace").splitlines()
+    answered = remote.Answer(ran.returncode, tuple(json.loads(line) for line in lines[1:]), "")
+    said: dict[str, object] = {"made": repr(account.outcome(account.READER_MAKE, answered))}
+    if lines[:1] != [bundle.STARTED] or not isinstance(account.outcome(account.READER_MAKE, answered), account.Made):
+        failed.append(f"reader-make did not make the read job's account: {lines} {ran.stderr.decode()[-600:]}")
+        return said
+    line, rule = reader.vm_line(public, person, folder), reader.sudoers(person, folder)
+    checked = f"stat -c '%U:%G %a' {READER_RULE} && cat {READER_RULE} && visudo -c >/dev/null && echo ok"
+    held = {
+        "entry": sh(container, f"getent passwd {READER} | cut -d: -f5"),
+        "rule": sh(container, checked),
+        "listed": bundle.INSTALLED in sh(container, f"sudo -n -l -U {READER}"),
+        "keys": sh(container, f"cat /home/{READER}/.ssh/authorized_keys"),
+    }
+    wanted = {"entry": "agent-warehouse status reader", "rule": f"root:root 440\n{rule}ok", "listed": True}
+    wanted["keys"] = line
+    if held != wanted:
+        failed.append(f"the read job's account reader-make made is not the product's: {held}, not {wanted}")
+    sh(container, f"install -m 0644 /home/{READER}/.ssh/authorized_keys {MADE_KEYS}/{READER}")
+    sh(container, f"install -m 0440 {READER_RULE} {MADE_ROOT}/sudoers.d/90-{READER}")
+    docker(container, "sh", "-c", f"install -D -m 0755 /dev/stdin {INSTALLED}", given=bundle.installed().encode())
+    return said | {"held": held}
+
+
+def _reader_dropped(container: str, failed: list[str]) -> dict[str, object]:
+    """Card L93, review 730's H1: the helper's reader-drop, which the retire's step 8 runs on each VM, run as root
+    where reader-make made aw-reader: the account, its home and its rule gone, read back so; run again, none there."""
+    from claude_vm.guest import account, bundle, remote
+
+    said: dict[str, object] = {}
+    for run in ("dropped", "again"):
+        script = bundle.script([account.READER_DROP], {}).encode()
+        ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,
+                             timeout=120, check=False)  # fmt: skip
+        lines = ran.stdout.decode(errors="replace").splitlines()
+        answered = remote.Answer(ran.returncode, tuple(json.loads(line) for line in lines[1:]), "")
+        said[run] = account.outcome(account.READER_DROP, answered)
+    left = sh(container, f"getent passwd {READER}; ls -d /home/{READER} {READER_RULE} 2>/dev/null")
+    dropped, again = said["dropped"], said["again"]
+    whole = isinstance(dropped, account.Dropped) and dropped.dropped
+    if not whole or again != account.Dropped(False) or left:
+        failed.append(f"reader-drop did not remove the read job's account whole: {said} {left!r}")
+    return {run: repr(each) for run, each in said.items()}
+
+
 def _made(container: str, base: str, seen: dict[str, Any], failed: list[str]) -> dict[str, object]:
     """The VM the deploy made, at the fake and at the key holder: a running member of the pool, its record provisioned
     and keyed, no console password in its configuration, and its host key filed in the key holder's known-hosts file
@@ -1701,9 +1813,23 @@ def _made(container: str, base: str, seen: dict[str, Any], failed: list[str]) ->
 def _asked(container: str, mode: str, given: str) -> dict[str, Any]:
     """DEPLOYER's session over the bridge (ASKING): a method asked (mode ask, given its JSON), an approval's job read
     (mode approved, given its ID) or a job's ID given (mode follow), then the job followed to its end; or status asked
-    till it names a read job other than given (mode status)."""
-    session = ("python3", "-I", "-c", ASKING, DEPLOYER_KEY, names.BRIDGE, "900", mode, given)
+    each second, LISTED_SECONDS at most, till its newest read lists the VM named given, a read other than the one
+    named after a space in given where one is (mode status)."""
+    seconds = str(LISTED_SECONDS) if mode == "status" else "900"
+    session = ("python3", "-I", "-c", ASKING, DEPLOYER_KEY, names.BRIDGE, seconds, mode, given)
     return _json(docker(container, *session, check=False, seconds=1000))
+
+
+def _unwaited(said: object) -> object:
+    """said, an updater's answer, without what its wait for the service's own status read adds (card L88a): the
+    member waited and each sentence its words begin with."""
+    if not isinstance(said, dict):
+        return said
+    kept = {key: value for key, value in said.items() if key != "waited"}
+    words = kept.get("said")
+    while isinstance(words, str) and words.startswith("Waited ") and WAITED_END in words:
+        words = kept["said"] = words.partition(WAITED_END)[2]
+    return kept
 
 
 def _gone(base: str, seen: dict[str, Any]) -> None:
@@ -1739,16 +1865,30 @@ def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> d
     VM gone from the fake; its host key unfiled from the key holder once gone; its release logging out the VM's own
     Tailscale node, never the control VM's, its device left to delete by hand (the fleet holds no API credential); and
     the person's alias left for their next aw code. The service knows the VM a request names from its newest status
-    read, so the read job is made due first and a read after the deploy waited for, as its schedule would run one."""
+    read, which the deploy's end made due (card L88): that read is waited for, LISTED_SECONDS at most, nothing of the
+    store written; then the read made due again (DUE) and the next one, started after _reader_made, reads inside the
+    VM (card L93)."""
     from claude_vm.control.keys import relay
     from claude_vm.engine import aliases
 
-    before = str(_asked(container, "status", "").get("read") or "")
-    due = docker(container, _current_python(), "-I", "-c", DUE, names.READ_STATUS, user=names.SERVICE, check=False)
-    read = _asked(container, "status", before)
-    if due != "1" or not read.get("read"):
-        failed.append(f"no status read of the controller's landed after the deploy: {due} {before} {read}")
+    read = _asked(container, "status", MADE)
+    if not read.get("read"):
+        shown = (read.get("shown") or {}).get("result") or read
+        failed.append(f"no status read listing {MADE} landed within {LISTED_SECONDS} s of the deploy's end: {shown}")
         return {"read": read}
+    first = str(read["read"])
+    due = docker(container, _current_python(), "-I", "-c", DUE, names.READ_STATUS, user=names.SERVICE, check=False)
+    read = _asked(container, "status", f"{MADE} {first}")
+    if due.strip() != "1" or not read.get("read"):
+        shown = (read.get("shown") or {}).get("result") or read
+        failed.append(f"no status read after {first}, made due ({due}), landed within {LISTED_SECONDS} s: {shown}")
+        return {"read": read}
+    report = ((((read.get("shown") or {}).get("result") or {}).get("hosts") or {}).get(HOST) or {}).get("report") or {}
+    vm = next((one for one in report.get("vms") or () if one.get("name") == MADE), None)
+    unread = [item for item in report.get("attention") or () if item.get("vm") == MADE
+              and str(item.get("text") or "").startswith("not read")]  # fmt: skip
+    if vm is None or (vm.get("ssh") or {}).get("unreachable") or unread:
+        failed.append(f"the controller's status did not read inside the VM its deploy made (card L93): {vm} {unread}")
 
     logouts = f"cat {TAILNET_STATE}/calls.log 2>/dev/null | grep -c '^logout'"
     before = sh(container, logouts)
@@ -1827,12 +1967,15 @@ def deploys(
             failed.append(f"the VM's first boot was not given the fleet key's line alone: {seen}, not {line}")
         said |= {"booted": dict(seen), **_made(container, base, seen, failed)}
         if said.get("identity"):
+            said["reader"] = _reader_made(container, seen, publics, failed)
             said["destroy"] = _destroyed(container, base, str(said["identity"]), failed)
+            said["unread"] = _reader_dropped(container, failed)
     finally:
         stop.set()
         booting.join(timeout=30)
         docker(container, python, "-I", "-c", DEVICE_ROW, DEPLOYER, public, "gone", "", user=names.SERVICE, check=False)
         sh(container, f"[ -e {MADE_PID} ] && kill $(cat {MADE_PID}); rm -rf {MADE_PID} {PAGE_KEPT} {MADE_ROOT}")
+        sh(container, f"userdel -r {READER} 2>/dev/null; rm -f {READER_RULE} {MADE_KEYS}/{READER} {INSTALLED}")
         if "address" in seen:
             sh(container, f"ip netns exec {NAMESPACE} ip addr del {seen['address']}/24 dev mach1")
         _gone(base, seen)
@@ -2197,7 +2340,11 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     gateway = sh(container, "ip route show default | awk '{print $3}'")
     python = _current_python()
     argv = [python, "-I", f"{CHECKOUT}/tools/aw", "control", "--address", network, "--gateway", gateway, "--no-tpm"]
-    plain = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "TERM": "xterm-256color"}
+    own = f"#!/bin/sh\necho {shlex.quote(COMPUTER_STATUS)}\n"
+    sh(container, f"mkdir -p {COMPUTER_BIN} && printf %s {shlex.quote(own)} > {COMPUTER_BIN}/tailscale")
+    sh(container, f"chmod 0755 {COMPUTER_BIN}/tailscale")
+    shown = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    plain = {"PATH": f"{COMPUTER_BIN}:{shown}", "TERM": "xterm-256color"}
     plain |= {"LANG": "C.UTF-8", "GIT_CONFIG_NOSYSTEM": "1", "BROWSER": ""}
     page = {"socket": names.PAGE_SOCKET, "name": FULL, "other": NAME, "computer": COMPUTER_IP, "phone": PHONE_IP}
     given = {"argv": argv, "env": {**environ, **plain}, "cwd": homes["HOME"], "python": python, "most": 1500}
@@ -2418,7 +2565,7 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
             mark = json.dumps({"from": before, "to": tag}).encode()
             docker(container, "sh", "-c", f"cat > {names.RELEASES}/{updater.PENDING}", given=mark)
         said[tag] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": tag}, names.SERVICE)
-        if said[tag] != {"ok": True, "said": f"{tag} runs; {before} is kept to go back to."}:
+        if _unwaited(said[tag]) != {"ok": True, "said": f"{tag} runs; {before} is kept to go back to."}:
             failed.append(f"the update to {tag}: {said[tag]}")
         if watching is not None:
             sh(container, f"touch {WATCHED}")
@@ -2499,7 +2646,7 @@ def installs(container: str, failed: list[str]) -> dict[str, object]:
         failed.append(f"step 4 left no {updater.GIT} installed, which the updater installs where the image has none")
     _runs_from(container, REFUSED, failed)
     nothing = {"ok": True, "said": f"{REFUSED} runs, installed as its role has it: nothing changed."}
-    if said["again"] != {**nothing, "release": REFUSED, "changed": 0}:
+    if _unwaited(said["again"]) != {**nothing, "release": REFUSED, "changed": 0}:
         failed.append(f"step 4 run again: {said['again']} {said['again error']}")
     return said
 
@@ -2624,6 +2771,7 @@ def verify(container: str) -> dict[str, object]:
     said |= {"installs": installs(container, failed)}
     said |= {"handed over": handed_over(container, failed)}
     said |= {"rebuilds": rebuilds(container, failed)}
+    pushes(container, failed)
     journal = ""
     if failed:
         journal = sh(container, "journalctl --no-pager -o cat -u 'aw-*' | tail -40")

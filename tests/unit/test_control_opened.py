@@ -330,6 +330,31 @@ async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_appr
 
 
 @pytest.mark.anyio
+async def test_a_destroy_s_names_its_host_lacks_are_placed_on_another_host_or_in_machines_yml(tmp_path: Path) -> None:
+    """Review 728's M1 (card L88): where a destroy's names its machines lack may be (Opened.whereabouts): the host the
+    service named for its run, each other host's VMs its newest reads found, and the machines machines.yml lists;
+    every host read, and no other host, where it named none; none listed where machines.yml is not there."""
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    where = _home(root, github_app="false")
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        lab, far = _report(_vm("alpha", ALPHA, 101, "10.0.0.5")), _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+        await _read(kept, folder, NEWEST, 1000, lab=_body("lab", lab), far=_body("far", far))
+        fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
+        given = {"names": ["gamma", "pi", "ghost"], "hosted": "lab"}
+        assert await fleet.machines("destroy", given) == []
+        unlisted = await fleet.whereabouts(given)
+        (paths.fleet_dir(where) / "machines.yml").write_text("pi:\n  address: pi.example.net\n  user: pi\n")
+        placed, nameless = await fleet.whereabouts(given), await fleet.whereabouts({"names": ["ghost"]})
+    assert unlisted == approvals.Placed("lab", frozenset({"gamma"}), frozenset())
+    assert placed == approvals.Placed("lab", frozenset({"gamma"}), frozenset({"pi"}))
+    assert nameless == approvals.Placed("far, lab", frozenset(), frozenset({"pi"}))
+    missing = approvals.unfound(given["names"], [])
+    assert approvals.placing(missing, placed) == (approvals.LISTED_NAMED, {"names": "pi"})
+    assert approvals.placing(["gamma", "ghost"], placed) == (approvals.ELSEWHERE, {"host": "lab", "names": "gamma"})
+    assert approvals.placing(["ghost"], placed) == (approvals.NOT_READ, {"host": "lab", "names": "ghost"})
+
+
+@pytest.mark.anyio
 async def test_a_renewal_reads_the_fleet_s_running_machines(tmp_path: Path) -> None:
     """What a renewal reads of the opened fleet beyond its layer: each machine the reads found running, by name and
     identity (a stopped one none), whatever the settings say, with its place, None for one with no address (review
@@ -549,7 +574,9 @@ async def test_the_service_s_run_opens_the_fleet_at_the_controller_s_home(
         given.update(store=kept, documents=documents, environ=environ)
         return fleet
 
-    def parts(kept: store.Store, trail: object, name: str, release: str, fleet: object, key: object) -> None:
+    def parts(
+        kept: store.Store, trail: object, name: str, release: str, fleet: object, key: object, pushes: object
+    ) -> None:
         given.update(fleet=fleet, kept=kept)
         raise Made
 
@@ -716,6 +743,25 @@ def test_a_relist_widens_a_machine_by_one_added_or_a_user_automation_or_repos_it
     ]
     for old, new, wanted in rows:
         assert controls.widened(old, new) == wanted, (old, new)
+
+
+@pytest.mark.anyio
+async def test_the_fleet_s_machines_yml_digest_is_what_the_retire_s_hold_answers(tmp_path: Path) -> None:
+    """Review 746's L5: Opened.listed_digest, which the retire's hold answers (main.py's wiring), is the SHA-256 of the
+    fleet's machines.yml as an export carries it, "" where there is none."""
+    from claude_vm.fleet import machines
+
+    where = opened.home(tmp_path / "fleet")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    record.write(where, record.first(record.new_id()))
+    text = "pi:\n  address: 192.0.2.40\n  user: me\n"
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        fleet = opened.Opened(where, kept, status_read.Documents(tmp_path / "jobs"))
+        none = await fleet.listed_digest()
+        (paths.fleet_dir(where) / machines.FILE).write_text(text)
+        found = await fleet.listed_digest()
+    assert (none, found) == ("", hashlib.sha256(text.encode()).hexdigest())
 
 
 @pytest.mark.anyio

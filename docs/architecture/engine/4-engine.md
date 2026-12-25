@@ -792,8 +792,11 @@ members with one UUID, both; and a template.
   host, and for a deploy that would create no name another host's alias records and none Proxmox takes for no VM (the
   client's `VM_NAME`). A deploy that would create is a changing run: asked without `change`, it is refused. A changing
   run then reads the pool's mark by `mark.py`'s rule before anything else. Named, each is the one member of its name: a
-  name two members carry is refused, one none carries is `Missing`, or for a deploy that would create, a name to
-  create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
+  name two members carry is refused, one none carries but a member's differs from only in case is refused naming that
+  member (`fleet.CASED`, card L37: host names, SSH aliases and tailnet names ignore case, so it would collide there),
+  two names given that name one VM are refused (`fleet.TWICE`; a name's identity is `patterns.named_vm`, lower case
+  with `_` as `-`, the one fold every comparison, lock and cap of VMs' names takes),
+  one none carries otherwise is `Missing`, or for a deploy that would create, a name to create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
   after a host, one whose name another carries and, changing, one it may not change each left out and said, and given
   with the line that says it (`Requested.left`). A deploy that would create refuses a VM of a new name outside the pool
   wherever the token may read `/vms` (`VM.Audit`), with its sentence, a clone in flight there said as one, and says
@@ -1313,7 +1316,10 @@ window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any fai
 skips the window with the line that opens it later), which opens `--project`'s folder where one is given, said in
 `opening` as `<project> on <name>` and kept by every line that opens the window later (`Opening.again`, and
 `Opening.start` where `deploy_code` is on), and for a deploy of several no window but each VM's `code` line,
-counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
+counting every VM named (`FLEET_WINDOWS`); a controller's job (`controlled`) declares no editor's stage
+(`declared(controller=True)`, the job's `verbs` drawing) and opens no window, since it holds the fleet key alone and
+never vm_user's, but names each VM's `code` line for the person's computer (`AT_COMPUTER`, and `opening`'s clause
+says so; card L21a, found live at L43's sitting); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
 listener of the job's: `left stopped`, `configured, finished`). Last, once every VM is done and the window open, the
@@ -1588,7 +1594,9 @@ record or the alias failed after it, the VM's outcome carrying it either way (`C
 2. With `vpn` not `tailscale`, the package is not run and the step only
 says the Tailscale this project installed is left as it is, where its marker is found. The record's stage becomes
 `finished` only where one configure ran all six (`stage_after`), in one write with `keyed` and `joined`
-(`record_joined`, the join field's one writer, which Tailscale's sign-in calls too): Tailscale's
+(`record_joined`, the join field's one writer, which Tailscale's sign-in calls too), the join already written by a write
+of its own as the Tailscale step ends, before a later step can fail or the run's stop goes on, so a key used is never
+sent again (review 2026-12-24's O3: `test_aw_configure_parts.py`): Tailscale's
 plan of members (`lib/claude_vm/vpn/`'s `plan_members`, held by `registry.checked`) made from what the step saw, a
 login or a sign-in under way, whether the VM joined before read from the record in Proxmox, never from the machine. In
 that write too, after such a configure whose Tailscale did not fail, the two digests a later configure leaves layer 1

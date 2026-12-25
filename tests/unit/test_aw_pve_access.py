@@ -185,6 +185,7 @@ def _writes(admin: Administrator) -> list:
         lambda: admin.role_append(ROLE, {"Sys.Modify"}),
         lambda: admin.user_make("another@pve", ""),
         lambda: admin.acl_set("/", ROLE, USER),
+        lambda: admin.acl_delete("/", ROLE, USER),
         lambda: admin.token_make(USER, "another", ""),
         lambda: admin.token_regenerate(USER, CHANGE),
         lambda: admin.token_delete(USER, READ),
@@ -241,8 +242,8 @@ def test_every_write_is_refused_to_the_engine_s_tokens_and_a_regenerated_secret_
     """Each write and each read of the access lists, sent by either of the engine's two tokens, is refused (403) and
     changes nothing, a token regenerating itself among them; each is a call no row of the engine's table names,
     recorded as unmatched; regenerated through the login, the change token's old secret is refused (401), the
-    new one reads, and its permissions on every path it is granted are kept; a token deleted takes its grants with
-    it."""
+    new one reads, and its permissions on every path it is granted are kept; a token deleted leaves its grants, as
+    Proxmox leaves them in user.cfg (card L43's finding 34), which acl_delete takes away."""
     pinned = pin.kept(pki["ca"])
     for base in _host(tmp_path, pki):
         with _login(base, pki) as admin:
@@ -263,6 +264,13 @@ def test_every_write_is_refused_to_the_engine_s_tokens_and_a_regenerated_secret_
         with _login(base, pki) as admin:
             assert (admin.roles(), admin.users(), admin.acl()) == before
             renewed = admin.token_regenerate(USER, CHANGE)
+            granted = [(entry.path, entry.role) for entry in admin.acl() if entry.subject == f"{USER}!{READ}"]
+            admin.token_delete(USER, READ)
+            left = [(entry.path, entry.role) for entry in admin.acl() if entry.subject == f"{USER}!{READ}"]
+            assert granted and left == granted, (granted, left)
+            admin.token_make(USER, READ, "")
+            for path, role in left:
+                admin.acl_delete(path, role, f"{USER}!{READ}")
             admin.token_delete(USER, READ)
             assert f"{USER}!{READ}" not in {entry.subject for entry in admin.acl()}
             assert [token.id for token in {u.userid: u for u in admin.users()}[USER].tokens] == [made[CHANGE].id]
@@ -415,5 +423,5 @@ def test_the_administrator_s_rows_are_its_calls_and_none_is_granted_to_the_engin
     placed = privileges.for_request("PUT", f"/access/users/{USER}/token/{CHANGE}", rows)
     assert [(call.name, at) for call, at in placed] == [("token_regenerate", (f"/access/users/{USER}",))]
     assert [at for _, at in privileges.for_request("POST", "/access/roles", rows)] == [("/access",)]
-    assert [at for _, at in privileges.for_request("PUT", "/access/acl", rows)] == [(None,)]
+    assert [at for _, at in privileges.for_request("PUT", "/access/acl", rows)] == [(None,), (None,)]
     assert privileges.for_request("PUT", "/pools") == () != privileges.for_request("PUT", "/pools", rows)

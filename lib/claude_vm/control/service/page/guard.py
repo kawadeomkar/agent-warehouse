@@ -87,6 +87,27 @@ def _answer(said: bytes) -> tuple[str | None] | None:
     return (stable,) if isinstance(stable, str) and STABLE_ID.fullmatch(stable) else (None,)
 
 
+def own(said: bytes) -> str:
+    """Why `tailscale status --json`'s answer said is no person's node of the computer's own (card L18f): not Running,
+    tagged, or its user no login of a person's (TAGGED); "" where it is one."""
+    try:
+        answer = json.loads(said)
+    except ValueError:
+        return "said no status this program reads"
+    answer = answer if isinstance(answer, dict) else {}
+    state, me, users = answer.get("BackendState"), answer.get("Self"), answer.get("User")
+    if state != "Running":
+        return f"is not running ({state if isinstance(state, str) and STABLE_ID.fullmatch(state) else 'no state'})"
+    me = me if isinstance(me, dict) else {}
+    if me.get("Tags"):
+        return "joined the tailnet by a tagged key, so its node is the tag's"
+    user = users.get(str(me.get("UserID"))) if isinstance(users, dict) else None
+    login = user.get("LoginName") if isinstance(user, dict) else None
+    if not isinstance(login, str) or not login or login == TAGGED:
+        return "names no person's login for its node"
+    return ""
+
+
 class Whois:
     """The node an address of the tailnet is, by program's `whois --json` run as a child within wait seconds, each
     clear answer kept life seconds by clock; any other is asked again at the next request."""

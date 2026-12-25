@@ -12,7 +12,9 @@ with ones that fail the test if they are called.
 - **On Ubuntu and on macOS** ([§12](ci.md)). CI runs the whole suite on Ubuntu in six shards, one of them again on the
   floor's Python, and the engine's tests in two halves on a hosted macOS runner, on the floor's Python and the
   default, and on Ubuntu on the floor's: the one place macOS runs the suite, where a test says by name what macOS does
-  otherwise than Linux.
+  otherwise than Linux. A half GitHub finds no hosted runner for is tried twice more; a macOS half no try ran is named
+  in the run's summary and passes `CI result` unrun (the owner's word of 2026-12-24), and an Ubuntu one fails it by its
+  name, never as a test's failure.
 - **The scenarios that remain** (§11.2, §11.3). Molecule converges, in a container standing in for a machine, the
   system layer that `aw` hands to Ansible: the `system` scenario, `playbooks/system.yml` run by its layer-1 child, and
   the role scenarios of the roles it runs, `common`, `vscode_server`, `dev_tools` and `tailscale` (`claude_code` holds
@@ -388,7 +390,25 @@ pytest over `tests/unit/`, file by file:
 - The **tracked-file guard** (`test_tracked_files.py`), both ways.
 - **The CI gate** (`test_ci.py`): `CI result` needs every job of `ci.yml` but the canary, runs `if:
   always()` joined with the area stack's gate, and no job of the gate may `continue-on-error`; its script, run as
-  GitHub runs it, passes a success or a skip and fails a failure or a cancel. Every job's `if:` is the gate
+  GitHub runs it, passes a success or a skip and fails a failure or a cancel, but for the engine's tries, which it
+  reads by half, every half the matrix makes (the count it is handed, held to the matrix's): each has run and passed
+  at one try. A macOS half no try got a runner for passes, named in the run's summary and as a warning (the owner's
+  word of 2026-12-24, "Name it, don't fail"); an Ubuntu one fails it, named as an error, as do a half that ran and
+  failed or was cancelled at its limit, one that ended with no step but not cancelled (it did not start), a reading
+  short of a half, and, in a cancelled run, a half no runner took, worded as the run's cancelling. **The engine's
+  tries**: a half GitHub found no runner for (cancelled with no step run, after 15 minutes or more of asking) runs
+  again in `engine-2`, and once more in
+  `engine-3`, each the `engine` job for the halves its reader lists - the same runner, limit and steps, one list by
+  YAML's anchor, its name the engine's with its try's number - and each reader (`runners-1`, `runners-2`) reads the
+  run's jobs through GitHub's API once the try before it has ended, by the one step `CI result` takes too, with the
+  run's token given `actions: read` alone, which reads every run of the repository's and writes nothing; the step,
+  run on jobs as the API lists them through a stand-in `gh`, lists each half whose every try was cancelled with no
+  step and says how each ended, and a half that ran, a cancel at its limit included, is never tried again. The readers and tries run
+  under `!cancelled()`: after a half whose job GitHub cancelled for want of a runner, never in a run that was cancelled
+  or where the reader listed nothing or failed. In every workflow a status function (`always()`, `success()`,
+  `failure()`, `cancelled()`) is called in an `if:` alone, where GitHub reads one: anywhere else it refuses the whole
+  workflow, so the gate's verdict learns of a cancelled run from a step `if: cancelled()` that sets `CANCELLED` in the
+  job's environment. Every job's `if:` is the gate
   (`!(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/') && github.event.pull_request.head.repo.full_name == github.repository)`),
   joined after its own condition where it has one, and each is read as GitHub reads it for a pull request of the
   repository's own from `stack/` onto `stack/` (no job runs), one from `base-first`, one from `stack/` onto `main`,
@@ -938,15 +958,25 @@ address in the jump case's network namespace; the job's first use files the VM's
 in with the fleet key through the relay. The job ends `succeeded`; the VM is a running member of the pool, its record
 `provisioned` and `keyed`, with no console password; its first boot's keys are the fleet key's line alone, in the
 product's form naming the fleet and the controller, as the scenario's fleet has no person's key and no `vm_password`;
-and the key holder's known-hosts file holds the VM's host key under its identity. Once a status read made due after the
-deploy has landed (the service knows the machines a request names from its newest read), a destroy of that VM asked the
-same way, its name typed, waits for an approval, which the computer's passkey kept from the passkeys step gives on the
-page; its job then ends `succeeded` (review 713's M-b): the VM gone from the fake, its host key unfiled from the key
-holder, its release logging out the VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node,
-its sudo rule and no `tailscaled` unit) and never the control VM's, its device left to delete by hand as the fleet holds
-no API credential, and the person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step
-is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as they
-were; stopped by `usermod` refusing the expiry, the controller marked handed over and the key file removed; run again,
+and the key holder's known-hosts file holds the VM's host key under its identity. Then what a controller's configure
+makes on a VM for its read (card L93): the helper's `reader-make` run as root with the probe key the key holder made,
+its account `aw-reader`, its rule as `visudo` and `sudo -l` read it and its one key line each the product's word for
+word; the same line and rule are put where the stand-in's `sshd` and `sudo` read them, with the installed helper, as
+configure's system layer installs it. Once a status read listing the VM has landed, within ten minutes and with nothing
+of the store written (the service knows the machines a request names from its newest read; card L88, review 728's L2),
+and then, the status read's row made due again in the store, a read started after that account was made has landed,
+its report reads inside that VM, with no line of it unread (card L93, review 739's M1); a destroy of that VM asked the same way, its name typed, waits for an
+approval, which the computer's passkey kept from the passkeys step gives on the page; its job then ends `succeeded`
+(review 713's M-b): the VM gone from the fake, its host key unfiled from the key holder, its release logging out the
+VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node, its sudo rule and no `tailscaled`
+unit) and never the control VM's, its device left to delete by hand as the fleet holds no API credential, and the
+person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`); then the helper's `reader-drop`, which the
+retire's step 8 runs on each VM, run as root removes `aw-reader`, its home and its rule, read back so, and run again
+finds none (review 730's H1). Last, the hand step, its updater waiting
+first for the status read the destroy's end and the service's restart make due (card L88a; the driver waits for no
+job, its checks of an update's and an install's words taking off the sentence such a wait says first, `_unwaited`),
+is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as
+they were; stopped by `usermod` refusing the expiry, the controller marked handed over and the key file removed; run again,
 its ssh is refused by the key, `KEY_GONE`'s road, and the updater's next start expires the account. Review 605's M1, the
 PAM order: the key a new cloud-init instance writes back to the expired account is taken by `sshd` and the session ended
 by PAM's account step, `ssh` exiting 255 with no "Permission denied" and the step not run, and the updater's next start

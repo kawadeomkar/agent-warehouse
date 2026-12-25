@@ -72,7 +72,9 @@
   ansible.builtin.include_tasks: keys.yml
   vars:
     common_account: "{{ common_automation_user }}"
-  when: common_automation_user | length > 0
+  when:
+    - common_automation_user | length > 0
+    - not common_automation_user_taken | bool
 
 - name: Harden sshd, or take the hardening away
   ansible.builtin.include_tasks: sshd.yml

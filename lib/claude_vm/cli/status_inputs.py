@@ -599,6 +599,36 @@ def _aliased(environ: Mapping[str, str], fleet_id: str) -> list[str]:
     return status_model.status_listed_aliases(text, fleet_id)
 
 
+def _exported(
+    fleet: paths.Home, ours: fleet_record.FleetRecord | None, environ: Mapping[str, str]
+) -> tuple[list[str], list[str]]:
+    """The machines the export's machines.yml lists that ours' retire under way imported (mode.JOINED in its
+    paths.retire_record) and those of them this computer made its own since (mode.MINE), by name: none outside a
+    retire, for another controller's, or where unread, which the retire says (card L98b)."""
+    import json
+
+    from claude_vm.fleet import mode
+
+    retire = ours.retiring if ours is not None else None
+    if retire is None:
+        return [], []
+    try:
+        kept = json.loads(paths.retire_record(fleet).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    text = kept.get(mode.JOINED) if isinstance(kept, dict) and kept.get("controller") == retire.controller else None
+    if not isinstance(text, str) or not text:
+        return [], []
+    handed = paths.Handed(text, "", "", lambda host: overrides.read(fleet, host, environ=environ))
+    try:
+        found = machines_file.load(dataclasses.replace(fleet, handed=handed), vms=())
+    except machines_file.Refused:
+        return [], []
+    mine = kept.get(mode.MINE)
+    held = [one for one in mine if isinstance(one, str)] if isinstance(mine, list) else []
+    return [machine.name for machine in found], held
+
+
 def listed(
     fleet: paths.Home,
     run: Mapping[str, object],
@@ -615,7 +645,7 @@ def listed(
     where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
     key checked under its identity alone, with its alias of the fleet fleet_id, if any, its marker read for that fleet
     and the record's controller, controllers' keys and, with fleet_id, readers' (_vm's read) handed in, ours' retire's
-    line for them (mode.left: card L25e); or machines.yml's refusal in their place. No secret is held against one."""
+    line (mode.left: L25e) and ways off (mode.joined); or machines.yml's refusal. No secret is held against one."""
     from claude_vm.fleet import mode
 
     known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
@@ -627,8 +657,11 @@ def listed(
     asked = {name.lower() for name in names}
     aliased = _aliased(environ, fleet_id) if found and fleet_id else []
     rows = []
-    left = mode.left(ours, [machine.name for machine in found]) if ours is not None else None
-    given = {**given, "left": left or ""}
+    own = [machine.name for machine in found]
+    exported, mine = _exported(fleet, ours, environ)
+    left = mode.left(ours, [*own, *exported]) if ours is not None else None
+    ways = mode.joined(ours, exported, [*own, *mine]) if ours is not None else []
+    given = {**given, "left": left or "", "ways": ways}
     for machine in found:
         if asked and machine.name.lower() not in asked:
             continue

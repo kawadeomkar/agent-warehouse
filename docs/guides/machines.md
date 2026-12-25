@@ -148,7 +148,9 @@ machine that takes `aw-auto` (below) the job reaches as that account alone, and 
 the job says the line that hands it over at your computer. A machine whose sudo asks for a password is never handed
 over, and the control VM never sends one the fleet's sudo password: one whose sudo starts asking later fails its
 deploy, which names it, and with `common_user_passwordless_sudo` false its configure is not started. Give the account
-sudo with no password, or keep the machine in a fleet with no control VM.
+sudo with no password, or keep the machine in a fleet with no control VM. In a fleet with no Proxmox host the control
+VM deploys the machines you name the same way; a deploy there that names anything else is refused, since a VM needs a
+host.
 
 Your computer keeps `machines.yml`, and sends it to the control VM before a command that names a VM or a machine
 (`aw deploy pi`, `aw login pi`, and the rest, but not `aw status` or a `--check`) where it changed since the control
@@ -195,7 +197,10 @@ An account named `aw-auto` the product did not make is refused by name, and left
 
 It spares this computer your password, never you. Where a controller that holds its keys is lost, the account is taken
 over through your own account `user` and its sudo, your password asked where sudo asks for one; where `user` has no
-sudo, only the machine's console is left. Keep `user` an account with sudo.
+sudo, only the machine's console is left. Keep `user` an account with sudo. The way back from a dead controller is to
+take the fleet over from the last export `aw control sync` collected, with `aw init --import <export> --take-over`,
+then to retire it with `aw control --retire`, which takes its key out of each machine
+([Leaving a control VM](control-vm.md#leaving-a-control-vm)).
 
 ## The marker
 

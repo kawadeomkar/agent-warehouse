@@ -19,18 +19,20 @@ from pathlib import Path
 
 import pytest
 from aw_kit import searched_for
-from aw_machine import Machine, ssh_stand_in
+from aw_machine import Machine, _made_up_key, also_takes, offered, ssh_stand_in
 from fleet_fixture import Template
 from harness import FAKES, REPO, _executable, _pve, _start, _stop, _text
 from pki import proxmox_pki
-from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet
+from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _record
 from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _remote_control_next, _reports, _status, _systemctl
+from test_aw_export import GNU, SAVED, _sessions
 from test_aw_layer2_become import FORMS, PASSWORD
 from test_aw_tailscale_api import API_TOKEN, CLIENT_ID, CLIENT_SECRET, DENIED_TOKEN, _certifi
 from test_aw_tailscale_api import Fake as Api
 
 from claude_vm.engine import destroy, fleet, release
 from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.guest import export
 from claude_vm.guest.layer2 import github as gh_step
 from claude_vm.hosts.model import Request
 from claude_vm.pve.client import TaskTimedOut
@@ -156,13 +158,15 @@ def _released(
     values: dict | None = None,
     kept: list | None = None,
     password: str | None = None,
+    controller: bool = False,
     **how: object,
 ) -> int | str:
     """destroy.delete run in this process against the fleet's host, confirmed, released and unsaved but where how
     says, the vault's secrets those given, its vm_password password where given, and the settings changed by values:
     Claude Code installed by npm, so that
     the stand-in's claude on its PATH is the one found; HOME a short folder, which ssh's sockets are bound under. As a
-    task of its own: its context and the task put in kept, where given; "cancelled at once" where it was cancelled."""
+    task of its own: its context and the task put in kept, where given; "cancelled at once" where it was cancelled.
+    With controller, the run is a controller's job's, its home handed the fleet's layers."""
     where = paths.home(REPO)
     short = tempfile.mkdtemp(prefix="aw-", dir="/tmp")
 
@@ -179,6 +183,9 @@ def _released(
             host = dataclasses.replace(
                 opened, environ=environ, values=changed, secrets={**opened.secrets, **vault}, password=held
             )
+            if controller:
+                handed = paths.Handed("", "", "", lambda named: overrides.read(where, named))
+                host = dataclasses.replace(host, home=dataclasses.replace(host.home, handed=handed))
             asked = {"confirmed": ",".join(names), "save": False, "release": True, **how}
             run = asyncio.ensure_future(destroy.delete(ctx, host, names, destroy.How(**asked)))
             if kept is not None:
@@ -260,6 +267,99 @@ def test_a_vm_signed_in_to_all_three_is_released_from_each_then_deleted(fake, st
     _nowhere_holds(stand.root, API_TOKEN)
     assert given and not [each for each in given if isinstance(each, Tailscale) or API_TOKEN in str(each)]
     _fed(heard, destroy.How(release=True))
+
+
+@GNU
+@pytest.mark.parametrize("at", ["controller", "computer", "unkeyed"])
+def test_a_controller_s_destroy_reaches_a_vm_as_its_record_s_automation_account_and_acts_as_vm_user_through_it(
+    fake, stand, api, job, heard, monkeypatch, tmp_path, at
+):
+    """Card L88 with F23 and L20d, found live at L43's sitting: a destroy at a controller logged in as vm_user with the
+    fleet key, which a take leaves on the record's automation account alone, so every such destroy failed at its save.
+    At a controller it reaches the VM as that account, as configure does, and saves vm_user's sessions and releases it
+    as vm_user through that account's sudo, its tar vm_user's; nothing logs in as vm_user. At a computer nothing
+    changes. Where the account lets the fleet key nowhere in, the words name that account and the fleet key. Each
+    login's account and key are read from the stand-in's log, the key offered checked against authorized_keys."""
+    alpha = _signed_in(stand, monkeypatch)
+    _sessions(alpha.home)
+    _record(fake, ALPHA, name="alpha", automation="aw-auto")
+    if at != "unkeyed":
+        also_takes(stand.root, alpha, "aw-auto")
+    key, line = tmp_path / "fleet-key", f"{_made_up_key()} fleet"
+    (alpha.home / ".ssh").mkdir(exist_ok=True)
+    with (alpha.home / ".ssh" / "authorized_keys").open("a") as keys:
+        keys.write(f"{line}\n")
+    offered(alpha, line)
+    acted: list[tuple[str, str]] = []
+    tars: list[list[str]] = []
+    holding = runner.hold
+
+    async def hold(job_, target, words, *given, **more):
+        tars.append(list(words))
+        return await holding(job_, target, words, *given, **more)
+
+    ran: list[list[str]] = []
+    running = runner.run
+
+    async def recorded(job_, target, words, *given, **more):
+        ran.append(list(words))
+        return await running(job_, target, words, *given, **more)
+
+    monkeypatch.setattr(runner, "hold", hold)
+    monkeypatch.setattr(runner, "run", recorded)
+    saved_as: list[tuple[str, object]] = []
+    acting, saving_real = release.Machine.run, export.save
+
+    async def run(self, *given, **more):
+        acted.append((self.target.account, self.person))
+        return await acting(self, *given, **more)
+
+    async def save(job_, target, *given, **more):
+        saved_as.append((target.account, more.get("person")))
+        return await saving_real(job_, target, *given, **more)
+
+    monkeypatch.setattr(release.Machine, "run", run)
+    monkeypatch.setattr(export, "save", save)
+    secrets = {"tailscale_api_token": API_TOKEN, "github_token": GH_TOKEN}
+    saving = {"save": True, "sessions": tmp_path / "saved", "most": 1024**3}
+    keyed = {"claude_ssh_identity_file": str(key)}
+    ended = _released(("alpha",), job, secrets, keyed, controller=at != "computer", **saving)
+    if at == "unkeyed":
+        [(_, text, _)] = _ends(heard)
+        assert ended == EXITS["failed"] and ALPHA in fake.listed(), (ended, text)
+        assert "let in no fleet key as aw-auto, the account this controller logs in as there" in text, text
+        assert "ssh-agent" not in text and _logins(alpha) == {("aw-auto", f"IdentityFile={key}")}, text
+        return
+    assert ended == EXITS["done"], _ends(heard)
+    assert ALPHA not in fake.listed()
+    said = _reports(heard)
+    assert RELEASED in said and "Claude Code sessions: 2 saved" in said, said
+    [folder] = (tmp_path / "saved").iterdir()
+    assert sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file()) == [
+        *SAVED,
+        "sessions.json",
+    ]
+    logs_in, person = ("aw-auto", alpha.account) if at == "controller" else (alpha.account, "")
+    assert saved_as == [(logs_in, person)] and acted and set(acted) == {(logs_in, person)}, (saved_as, acted)
+    assert _logins(alpha) == {(logs_in, f"IdentityFile={key}")}, _logins(alpha)
+    as_person = [each for each in ran if each[:3] == ["sudo", "-n", "-u"]]
+    assert {each[3] for each in as_person} == ({person} if person else set()), as_person
+    assert not person or any("logout" in each for each in as_person), as_person
+    [words] = [each for each in tars if export.TAR[0] in each]
+    assert words[: len(words) - len(export.TAR)] == (["sudo", "-n", "-u", person, "-H", "--"] if person else []) + (
+        ["/bin/sh", "-c", 'cd && exec "$@"', "sh"] if person else []
+    ), words
+
+
+def _logins(made: Machine) -> set[tuple[str, str]]:
+    """Each account made's stand-in ssh was asked to log in as (its -l) with the key it named (its IdentityFile
+    option), from its calls.log."""
+    found = set()
+    for line in (made.directory / "calls.log").read_text().splitlines():
+        argv = json.loads(line)["argv"]
+        named = [word.replace('"', "") for word in argv if word.startswith("IdentityFile=")] or ["no IdentityFile"]
+        found |= {(argv[at + 1], named[-1]) for at, word in enumerate(argv[:-1]) if word == "-l"}
+    return found
 
 
 @pytest.mark.parametrize("fails", ["claude", "gh", "tailscale", "api"])

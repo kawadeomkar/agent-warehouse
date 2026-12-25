@@ -20,7 +20,7 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -320,6 +320,28 @@ async def test_a_row_put_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Pa
 
 
 @pytest.mark.anyio
+async def test_a_row_made_due_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path) -> None:
+    """Review 728's L3 (card L88): a due of a row whose start the tick awaits waits for the tick as a put does, so that
+    the start's job is recorded on the row before it is made due again, and the row is not started a second time
+    while that job runs."""
+    async with _service(tmp_path) as service:
+        scheduler = service.scheduler
+        await scheduler.put("status", names.READ_STATUS, due_at=900, period=60)
+        service.units.gate = asyncio.Event()
+        ticking = asyncio.create_task(scheduler.tick(service.api))
+        await asyncio.wait_for(service.units.entered.wait(), 10)
+        hastening = asyncio.create_task(scheduler.due("status", 800))
+        await asyncio.sleep(10 * STEP)
+        waited = hastening.done()
+        service.units.gate.set()
+        assert (waited, await ticking, await hastening) == (False, ["status"], True)
+        (made,) = await service.rows("SELECT id FROM jobs")
+        assert await service.row("status") == (made[0], 1000, None, None, 800)
+        assert await scheduler.tick(service.api) == []
+        assert await service.rows("SELECT id FROM jobs") == [made]
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("change", ["keep", "drop"])
 async def test_a_row_kept_or_dropped_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path, change: str) -> None:
     """A keep of a changed row, or a drop of a row, whose start the tick awaits waits for the tick as a put does, so
@@ -586,6 +608,104 @@ async def test_scheduler_kick_wakes_the_loop_at_once(tmp_path: Path) -> None:
                 break
             await asyncio.sleep(STEP)
         assert service.expired == [2000]
+
+
+@pytest.mark.anyio
+async def test_due_makes_a_row_held_due_at_once_wakes_the_loop_and_never_makes_one_missing(tmp_path: Path) -> None:
+    """Card L88: due makes a row due later due at the time given, its period kept, and wakes the loop, which starts it
+    then; a row due by then already is left as it is, a row missing is never made, and a name or a time out of put's
+    form is a ValueError."""
+    async with _service(tmp_path) as service:
+        service.scheduler.step = 3600
+        await service.scheduler.put("expiry", "expire", due_at=1900, period=900)
+        service.scheduler.start(service.api)
+        for _ in range(1000):
+            if service.scheduler.ticked_at is not None:
+                break
+            await asyncio.sleep(STEP)
+        assert service.expired == [] and await service.scheduler.due("expiry", 1000)
+        for _ in range(1000):
+            if service.expired:
+                break
+            await asyncio.sleep(STEP)
+        assert service.expired == [1000] and (await service.row("expiry"))[-1] == 1900
+        assert not await service.scheduler.due("expiry", 1950)
+        assert not await service.scheduler.due("missing", 1000)
+        assert await service.store.read(schedule.named) == {"expiry"}
+        for name, at in (("Expiry", 1000), ("expiry", -1)):
+            with pytest.raises(ValueError, match="no row"):
+                await service.scheduler.due(name, at)
+
+
+# test: what each job kind's end changes of what status shows, by status's columns: a VM's state (made, started,
+# deleted), whatever the end; and, where it succeeded, Claude's sign-in, Tailscale's join and GitHub's token.
+CHANGES_ENDED = {names.DEPLOY, names.DESTROY}
+CHANGES_SUCCEEDED = {
+    names.COMPLETE_SIGNIN, names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB, names.MINT_GITHUB,
+}  # fmt: skip
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("outcome", ["succeeded", "failed"])
+async def test_every_job_kind_whose_end_changes_what_status_shows_makes_the_status_read_due_once_it_has_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
+) -> None:
+    """Card L88 (review 725's M1) and card L21k, found live at L43's sitting (finding 20): eight minutes after a sign-in
+    status still said to sign in, as the read was made due after a deploy or a destroy alone, the old test holding that
+    another kind left it. Every job kind (each the key holder grants) closed through Jobs' settle in the state its exit
+    record says makes the status read's row due at once where its end changes what status shows; any other kind, and a
+    job still open, leaves the row due when it was."""
+    from claude_vm.control.job import status_read
+    from claude_vm.control.keys import service as keys_service
+    from claude_vm.control.service import admission, audit
+    from claude_vm.control.service import main as service_main
+    from claude_vm.runs import job as runs
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+
+    class Living:
+        living = True
+
+        async def alive(self, job: str) -> bool:
+            return self.living
+
+    units, folder = Living(), tmp_path / "jobs"
+    kinds = {f"20261216120{index:05d}": kind for index, kind in enumerate(sorted(keys_service.GRANTS))}
+    assert CHANGES_ENDED | CHANGES_SUCCEEDED <= set(kinds.values())
+    due: dict[str, list[object]] = {}
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
+        starter = cast("Any", lambda granted: units)
+        made = service_main.parts(opened, trail, "control", "3.1.0", service_main.Unopened(), starter, folder=folder)
+        made.scheduler.clock = Clock(1000)
+        for job, kind in kinds.items():
+            (folder / job).mkdir(parents=True)
+            (folder / job / jobs.INPUTS).write_text(json.dumps({"method": kind, jobs.MACHINES: []}))
+            (folder / job / jobs.EVENTS).write_text("")
+            (folder / job / runs.RECORD).write_text(json.dumps({"outcome": outcome}))
+            await opened.write(
+                lambda connection, job=job, kind=kind: connection.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
+                    "VALUES (?, ?, 'running', ?, '{}', 0)",
+                    (job, kind, job),
+                )
+            )
+        for job, kind in kinds.items():
+            await made.scheduler.put(status_read.ROW, names.READ_STATUS, {}, due_at=1900, period=status_read.PERIOD)
+            for living in (True, False):
+                units.living = living
+                await made.jobs.settle(job)
+                await asyncio.gather(*made.watching)
+                due.setdefault(kind, []).extend(
+                    await opened.read(
+                        lambda connection: connection.execute(
+                            "SELECT due_at FROM schedules WHERE name = ?", (status_read.ROW,)
+                        ).fetchone()
+                    )
+                )
+        await trail.aclose()
+    changes = CHANGES_ENDED | (CHANGES_SUCCEEDED if outcome == "succeeded" else set())
+    assert due == {kind: [1900, 1000 if kind in changes else 1900] for kind in kinds.values()}, due
 
 
 def _found() -> dict[str, object]:

@@ -537,10 +537,10 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
         entries[:] = [None] if argv[0] == "userdel" else entries
         return 0, b""
 
-    monkeypatch.setattr(verb, "_entry", lambda: entries[0])
+    monkeypatch.setattr(verb, "_entry", lambda named=verb.AUTOMATION: entries[0])
     monkeypatch.setattr(verb, "ancestors", lambda pid: {pid})
     monkeypatch.setattr(verb, "_uid_of", lambda pid: 0)
-    monkeypatch.setattr(verb, "_unruled", lambda: calls.append("rule"))
+    monkeypatch.setattr(verb, "_unruled", lambda named=verb.AUTOMATION: calls.append("rule"))
     monkeypatch.setattr(verb, "exact", lambda entry, keys, sshd=verb.SSHD: calls.append(("keys", *keys)) or {})
     ended_of = verb._ended
     monkeypatch.setattr(verb, "_ended", lambda uid, aids: calls.append(("processes", *aids)) or ended.pop(0))
@@ -548,7 +548,7 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
     monkeypatch.setattr(verb, "_audit_ids", lambda uid: {7})
     monkeypatch.setattr(verb, "processes", lambda uid: [])
     monkeypatch.setattr(verb, "owned_files", lambda top, uid, gid: calls.append(top) or [])
-    monkeypatch.setattr(verb, "_group_of", lambda gid: False)
+    monkeypatch.setattr(verb, "_group_of", lambda gid, named=verb.AUTOMATION: False)
     monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path / "none"))
     monkeypatch.setattr(verb, "_run", run)
     grant = ["rule", "usermod --expiredate 1", ("keys",), ("processes", 7)]
@@ -561,7 +561,7 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
     # Review 648's item 5: userdel stopped by a process of the account's is said as processes.
     entry = pwd.struct_passwd(("aw-auto", "x", 1500, 1500, verb.COMMENT, str(tmp_path), "/bin/bash"))
     ended[:] = [True, True]
-    monkeypatch.setattr(verb, "_entry", lambda: entry)
+    monkeypatch.setattr(verb, "_entry", lambda named=verb.AUTOMATION: entry)
     monkeypatch.setattr(verb, "_run", lambda argv, seconds=verb.SECONDS: (1 if argv[0] == "userdel" else 0, b""))
     for found, stays in (({"error": "processes", "left": 1}, [5]), ({"error": "userdel"}, [])):
         monkeypatch.setattr(verb, "processes", lambda uid, stays=stays: stays)
@@ -617,9 +617,9 @@ def test_the_helper_s_drop_stops_no_session_whose_scope_holds_another_s_login(
         loginuids[700], uids[700] = (1000 if road == "served" else 1500), 1000
     sessions = [(1500, 501, "session-7.scope"), (1500, 800, "user@1500.service"), (1000, 900, "session-9.scope")]
     sessions.append((1500, 502, "session-c3.scope"))
-    monkeypatch.setattr(verb, "_entry", lambda: entries[0])
+    monkeypatch.setattr(verb, "_entry", lambda named=verb.AUTOMATION: entries[0])
     monkeypatch.setattr(verb, "ancestors", lambda pid: {pid})
-    monkeypatch.setattr(verb, "_unruled", lambda: None)
+    monkeypatch.setattr(verb, "_unruled", lambda named=verb.AUTOMATION: None)
     monkeypatch.setattr(verb, "exact", lambda entry, keys, sshd=verb.SSHD: {})
     monkeypatch.setattr(verb, "_audit_ids", lambda uid: {7})
     monkeypatch.setattr(verb, "_ended", lambda uid, aids: True)
@@ -630,7 +630,7 @@ def test_the_helper_s_drop_stops_no_session_whose_scope_holds_another_s_login(
     monkeypatch.setattr(verb, "_scoped", lambda: scopes)
     monkeypatch.setattr(verb, "_loginuids", lambda: loginuids)
     monkeypatch.setattr(verb, "owned_files", lambda top, uid, gid: [])
-    monkeypatch.setattr(verb, "_group_of", lambda gid: False)
+    monkeypatch.setattr(verb, "_group_of", lambda gid, named=verb.AUTOMATION: False)
     monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path))
     monkeypatch.setattr(verb, "RUNTIME", str(tmp_path / "user"))
     (tmp_path / "user" / "1500" / "bus").mkdir(parents=True)
@@ -690,7 +690,7 @@ def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_a
     monkeypatch.setattr(verb, "_run", run)
     monkeypatch.setattr(verb.pwd, "getpwnam", named)
     monkeypatch.setattr(verb, "_shadow_field", lambda at=1, named=verb.AUTOMATION: shadow[at])
-    monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION: rules.append(named) or True)
+    monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION, given=b"": rules.append(named) or True)
     monkeypatch.setattr(verb, "exact", lambda found, keys, sshd=verb.SSHD: {"changed": True, "removed": 0, "left": 0})
     monkeypatch.setattr(verb.time, "time", lambda: 20000 * 86400 + 5)
     assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.DONE
@@ -875,6 +875,55 @@ def test_an_opted_machine_s_configure_goes_as_the_account_for_the_system_the_key
         assert ("remove", f"{root}+{person}") in seen, seen
         assert {who for name, who in seen if name in ("_layer_2", "_home", "_reader", "_alias")} == {person}, seen
         assert {who for name, who in seen if name == "_layer_2 as root"} == ({root} if opted.automation else set())
+
+
+def test_a_taken_vm_s_configure_at_a_controller_reaches_it_once_as_the_account_and_acts_as_the_person_by_its_sudo(
+    monkeypatch,
+) -> None:
+    """Card L43's third round (the sitting's step 6; L19c, L46s): a Proxmox VM with an automation account, configured at
+    a controller, whose job holds the fleet key the hand-over put on that account alone, is reached once, as the
+    account: layer 2 and the home go through its sudo as vm_user (Configuring.person, as_root), never a second reach as
+    vm_user, which sshd would refuse; at a computer the person's own account is reached for them, as before."""
+    vm = fleet.Target(
+        kind=fleet.QEMU, name="m1", identity="u1", host="h", node="n", vmid=101, user="me", automation="aw-auto"
+    )
+    reached: list[str] = []
+    seen: list[tuple[str, str, str, str]] = []
+
+    def at(name: str):
+        async def recorded(self, *given, **more):
+            account_ = next((each.account for each in given if isinstance(each, SimpleNamespace)), "")
+            root = self.as_root.account if self.as_root is not None else ""
+            seen.append((name, account_, self.person, root))
+            return {"_holding": [], "_left": True, "_system": ()}.get(name, ())
+
+        return recorded
+
+    async def reach(self, account_: str = ""):
+        reached.append(account_)
+        return SimpleNamespace(account=account_ or self.target.user)
+
+    monkeypatch.setattr(configure.Configuring, "_reach", reach)
+    monkeypatch.setattr(configure.Configuring, "_passed", lambda self: None)
+    monkeypatch.setattr(configure.Configuring, "_automation", lambda self, found: found.automation)
+    monkeypatch.setattr(configure.Configuring, "_say_late", lambda self: None)
+    stood = ("_holding", "_left", "_remove_key", "_system", "_layer_2", "_tailscale", "_home", "_vm_reader", "_alias")
+    for name in (*stood, "_still", "_record"):
+        monkeypatch.setattr(configure.Configuring, name, at(name))
+    found = SimpleNamespace(automation="aw-auto", keyed=True, joined=())
+    plan = SimpleNamespace(parts=configure.LAYER_2[:-1], system_parts=(), remove_key="")
+    for handed, wanted in ((SimpleNamespace(controller="c"), ["aw-auto"]), (None, ["aw-auto", ""])):
+        made = object.__new__(configure.Configuring)
+        host = SimpleNamespace(home=SimpleNamespace(handed=handed), environ={})
+        given = {"target": dataclasses.replace(vm, running=True), "plan": plan, "rules": None, "host": host}
+        for key, value in {**given, "late": "", "as_root": None, "person": ""}.items():
+            object.__setattr__(made, key, value)
+        del reached[:], seen[:]
+        asyncio.run(made._change(found))
+        assert reached == wanted, (handed, reached)
+        layer = {(account_, person, root) for name, account_, person, root in seen if name == "_layer_2"}
+        assert layer == ({("aw-auto", "me", "aw-auto")} if handed else {("me", "", "")}), (handed, seen)
+        assert {account_ for name, account_, *_ in seen if name in ("_home", "_alias")} == {wanted[-1] or "me"}, seen
 
 
 def test_remove_key_at_a_controller_takes_the_key_off_the_person_s_account_through_the_automation_account_s_sudo(

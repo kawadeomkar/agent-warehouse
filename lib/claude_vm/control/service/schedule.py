@@ -87,6 +87,12 @@ def holding(connection: sqlite3.Connection) -> frozenset[str]:
     return frozenset(job for (job,) in connection.execute("SELECT job FROM schedules WHERE job IS NOT NULL"))
 
 
+def due_at(name: str, connection: sqlite3.Connection) -> int | None:
+    """When the row name is next due, None where the schedules hold none or it is due at no time."""
+    found = connection.execute("SELECT due_at FROM schedules WHERE name = ?", (name,)).fetchone()
+    return None if found is None or found[0] is None else int(found[0])
+
+
 def next_due(due_at: int, period: int | None, now: int) -> int | None:
     """When a row started at now is due again: due_at and a whole number of periods, the first past now, so a row
     overdue by many periods runs once; None for a row of no period."""
@@ -158,6 +164,18 @@ class Scheduler:
         said = _checked(name, operation, arguments, due_at, period)
         async with self._lock:
             return await self.store.write(functools.partial(_kept, name, operation, said, due_at, period))
+
+    async def due(self, name: str, at: int) -> bool:
+        """The row name, where the schedules hold it due after at, made due at at, its operation, arguments and period
+        kept, and the loop woken: whether it was; a row missing is never made. ValueError for a name or a time out of
+        put's form."""
+        if not _NAME.fullmatch(name) or not 0 <= at <= LATEST:
+            raise ValueError(f"no row of the schedules due at a time SQLite holds: {name!r} at {at!r}")
+        async with self._lock:
+            moved = await self.store.write(functools.partial(_hastened, name, at))
+        if moved:
+            self._woken.set()
+        return moved
 
     async def drop(self, prefix: str, kept: Collection[str]) -> list[str]:
         """Each row whose name starts with prefix and is none of kept deleted: the names deleted, in order. ValueError
@@ -288,6 +306,11 @@ def _kept(
         return False
     _put(name, operation, arguments, due_at, period, connection)
     return True
+
+
+def _hastened(name: str, at: int, connection: sqlite3.Connection) -> bool:
+    moved = connection.execute("UPDATE schedules SET due_at = ? WHERE name = ? AND due_at > ?", (at, name, at))
+    return moved.rowcount == 1
 
 
 def _dropped(prefix: str, kept: frozenset[str], connection: sqlite3.Connection) -> list[str]:

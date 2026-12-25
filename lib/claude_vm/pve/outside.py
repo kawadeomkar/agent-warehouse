@@ -141,15 +141,13 @@ class Taken(Exception):
 
 
 def audit_token(admin: Administrator, user: str, fleet: str) -> Secret:
-    """user's token AUDIT made with privilege separation, where user holds it deleted first with every grant naming it,
+    """user's token AUDIT made with privilege separation, where user holds it deleted first, its grants too (unaudited),
     so that no secret a run stopped before keeping is left good and no setting or grant of another's is kept; granted
     AUDITOR on /, which separation narrows to user's own: the secret. Taken, before any call, where fleet, the name of
     the token the fleet runs on, is AUDIT."""
     if fleet == AUDIT:
         raise Taken(f"{user}!{AUDIT} is the token the fleet runs on")
-    held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
-    if f"{user}!{AUDIT}" in held:
-        admin.token_delete(user, AUDIT)
+    unaudited(admin, user, fleet)
     token = admin.token_make(user, AUDIT, AUDIT_NOTE, True)
     admin.acl_set("/", AUDITOR, token.id)
     return token.secret
@@ -165,13 +163,17 @@ def token_again(admin: Administrator, user: str, name: str) -> Secret:
 
 
 def unaudited(admin: Administrator, user: str, fleet: str) -> bool:
-    """user's token AUDIT deleted with every grant naming it, where user holds it (§16.11's retire, step 9): whether it
-    was there. Taken, before any call, where fleet, the name of the token the fleet runs on, is AUDIT."""
+    """user's token AUDIT deleted where user holds it, each grant naming it taken away first, which Proxmox's token
+    delete leaves in user.cfg (§16.11's retire, step 9; card L43's finding 34): whether it was there. Taken, before any
+    call, where fleet, the name of the token the fleet runs on, is AUDIT."""
     if fleet == AUDIT:
         raise Taken(f"{user}!{AUDIT} is the token the fleet runs on")
     held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
     if f"{user}!{AUDIT}" not in held:
         return False
+    for entry in admin.acl():
+        if entry.kind == "token" and entry.subject == f"{user}!{AUDIT}":
+            admin.acl_delete(entry.path, entry.role, entry.subject)
     admin.token_delete(user, AUDIT)
     return True
 

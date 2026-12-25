@@ -87,7 +87,7 @@ import math
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from .. import checks
 from ..fleet import hosts, machines, mark, overrides, paths, sealed, vaultkey
@@ -98,9 +98,9 @@ from ..pve.answers import Malformed, Pool, ProxmoxError, Resource, Task, VmConfi
 from ..pve.client import DEADLINES, VM_NAME, Denied, NoAgent, NotRunning, Proxmox
 from ..pve.client import Refused as Answered
 from ..pve.ownership import IDENTITY, KIND, Owned
-from ..schema.patterns import PATTERNS, full
+from ..schema.patterns import PATTERNS, full, named_vm
 from ..schema.printer import said
-from ..schema.words import Line
+from ..schema.words import LISTED_DESTROY, NOT_YET_READ, Line
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TimedOut, TransportError, Unreachable
@@ -852,13 +852,30 @@ def _every(
     return candidates, lines, left
 
 
+CASED: Final = (
+    "{name} is no VM of the pool {pool} on {host}, but the VM {other} differs from it only in case, and host names, SSH"
+    " aliases and tailnet names ignore case, so nothing was made: name it {other} to change that VM, or choose a name"
+    " no VM carries in any case"
+)
+TWICE: Final = (
+    "{name} and {other} name one VM, as they differ only in case or in _ and -, and host names, SSH aliases and"
+    " tailnet names ignore case, so nothing was run: name each VM once"
+)
+
+
 def _by_name(
     host: Host, everyone: Sequence[Target], names: Sequence[str], create: bool
 ) -> tuple[list[Target], list[str]]:
     """The one VM of the pool each name names, in the order given; and the names no member carries, which a deploy that
-    would create makes (Missing for any other run). Refused for a name two members carry, or a build VM's."""
+    would create makes (Missing for any other run). Refused for a name two members carry, a build VM's, or one no
+    member carries that a member's differs from only in case (CASED, card L37), and for two names given that name one
+    VM (TWICE, finding 17)."""
     targets: list[Target] = []
     new: list[str] = []
+    given: dict[str, str] = {}
+    for name in dict.fromkeys(names):
+        if given.setdefault(named_vm(name), name) != name:
+            raise Refused(said(TWICE, {"name": given[named_vm(name)], "other": name}))
     for name in dict.fromkeys(names):
         carry = [target for target in everyone if target.name == name]
         if len(carry) > 1:
@@ -869,8 +886,11 @@ def _by_name(
             )
         if carry and ownership.image_vm(_read(carry[0])):
             raise NotOwned(refusal(carry[0]))
+        alike = sorted({each.name for each in everyone if each.name and named_vm(each.name) == named_vm(name)})
         if carry:
             targets.append(carry[0])
+        elif alike:
+            raise Refused(said(CASED, {"name": name, "other": alike[0], "pool": host.pool, "host": host.name}))
         else:
             new.append(name)
     if new and not create:
@@ -1102,27 +1122,38 @@ UNASKED = (
     " VM named {names} is there already is not known, and a VM name belongs to one host: deploy {names} from a"
     " computer of the fleet's"
 )
+UNREAD = (
+    "{names} {be} not among the VMs the controller's newest status read of {host} found, and its key holder hands this"
+    f" job the host keys of those alone: {NOT_YET_READ}{{why}}"
+)
 UNFILED = (
-    "{names} {be} reached by no host key the controller's key holder hands this job, which it hands only for the VMs"
-    " the run names as the service last read them, and a job takes no key of a VM it did not make, one a stopped run"
-    " made among them: deploy {them} from a computer of the fleet's{why}"
+    "{names} {be} reached by no host key the controller's key holder hands this job, and a job takes no key of a VM it"
+    " did not make: where it holds none of {them}, as of a VM a stopped run made before it filed its key, destroy"
+    " {them} from a terminal or an agent with --set destroy_release=false --set destroy_save_sessions=false (the"
+    " page's Delete sends no settings), which deletes {them} neither released nor saved, since a release and a save"
+    " reach a VM by its key, and deploy {them} again{why}"
 )
 
 
 def _unfiled(host: Host, targets: Sequence[Target]) -> None:
     """In a controller's job (paths.Handed), the key holder's keys of targets' VMs filed in the job's known-hosts file
-    (fleet_keys.taken, Host.held), then each VM of targets whose key it still lacks refuses the run, naming them
-    (UNFILED, cards L58 and L59). targets holds no VM the run made, whose key its step 8 takes (requested's made)."""
-    if host.layout.home.handed is None:
+    (fleet_keys.taken, Host.held), then each VM of targets whose key it still lacks refuses the run, naming them: those
+    the service's newest read of host did not find (Handed.vms) as UNREAD, else UNFILED (cards L58, L59 and L88).
+    targets holds no VM the run made, whose key its step 8 takes (requested's made)."""
+    handed = host.layout.home.handed
+    if handed is None:
         return
     identities = [target.identity for target in targets if target.kind == KIND and target.identity]
     why = fleet_keys.taken(host, identities) if identities else ""
     lacking = set(fleet_keys.lacking(identities))
     unfiled = [target.name for target in targets if target.kind == KIND and target.identity in lacking]
     if unfiled:
-        one, said = len(unfiled) == 1, f". {why.rstrip('.')}" if why else ""
-        them = "it" if one else "them"
-        raise Refused(UNFILED.format(names=", ".join(unfiled), be="is" if one else "are", why=said, them=them))
+        found = dict(handed.vms).get(host.name, ())
+        unread = [name for name in unfiled if name not in found]
+        named = unread or unfiled
+        one, said = len(named) == 1, f". {why.rstrip('.')}" if why else ""
+        fields = {"names": ", ".join(named), "be": "is" if one else "are", "why": said, "them": "it" if one else "them"}
+        raise Refused(UNREAD.format(host=host.name, **fields) if unread else UNFILED.format(**fields))
 
 
 def _listed_target(machine: machines.Machine) -> Target:
@@ -1184,6 +1215,12 @@ def every_listed(home: paths.Home, names: Sequence[str]) -> bool:
 
 def _them_listed(names: Sequence[str]) -> str:
     return f"{', '.join(names)} {'is a machine' if len(names) == 1 else 'are machines'} machines.yml lists"
+
+
+def listed_destroy(names: Sequence[str]) -> str:
+    """The sentence a destroy naming names, machines machines.yml lists, is refused by, at a computer, a controller's
+    job and the controller's ask alike (card L88, review 728's M1)."""
+    return LISTED_DESTROY.format(them=_them_listed(names))
 
 
 NOT_CONFIGURED = {
@@ -1255,10 +1292,7 @@ def listed_refusal(
             },
         )
     if verb == "destroy":
-        return (
-            f"error: {them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed"
-            " machine is never deleted, stopped or started by it. Nothing was done."
-        )
+        return f"error: {listed_destroy(mine)}. Nothing was done."
     only = {"only": values["only"]} if verb == "login" and values.get("only") else {}
     plain = Line(verb, {"name": mine[0]} if verb == "code" else {"names": mine, **only}, host_flag="")
     for option in (*SIZED, "start"):
@@ -1321,6 +1355,26 @@ def marked(host: Host, controller: str | None = None) -> None:
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
     _marked(host, comment, controller)
+
+
+def unnamed(host: Host) -> bool:
+    """Whether host's pool's mark is this fleet's naming no control VM where the record, as the service handed it,
+    names this one: the wait a hand-over's last step ends by naming it (card L43's fourth round, §16.11). False where
+    marked lets the run; else Refused as marked."""
+    try:
+        comment = _pool(host).comment
+    except (ProxmoxError, TransportError) as error:
+        raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
+    handed = host.home.handed
+    try:
+        found = mark.parse(comment)
+    except mark.Refused:
+        found = None
+    if found is not None and handed is not None and (found.fleet, found.controller) == (host.fleet.fleet, mark.NONE):
+        if host.fleet.controller == handed.controller:
+            return True
+    _marked(host, comment)
+    return False
 
 
 def _marked(host: Host, comment: str, controller: str | None = None) -> None:

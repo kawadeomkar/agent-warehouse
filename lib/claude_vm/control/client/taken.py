@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -26,9 +26,16 @@ UNACCOUNTED_FIELD: Final = "unaccounted"
 TAKING: Final = "Proving {machine} through the controller: it signs with the fleet key, then keeps that key alone."
 TOOK: Final = "{machine} answers to the fleet key alone."
 UNTAKEN: Final = "{machine} keeps the person's key: {why}."
+PROVING: Final = "Proving {machine} again through the controller: it was taken, and is to keep the fleet key alone."
+STILL: Final = "{machine} still answers to the fleet key alone."
+RETAKEN: Final = (
+    "{machine} let in a key beside the fleet key again, put back since it was taken: it is taken again, and answers"
+    " to the fleet key alone."
+)
+UNPROVEN: Final = "{machine} was taken, but that it still keeps the fleet key alone is not proven: {why}."
 GOES_ON: Final = (
-    "{count} of the fleet's VMs keep the person's key, and this computer keeps the fleet's vault: {take} goes on"
-    " from the first, once the controller reaches them."
+    "Still to take, keeping the person's key: {names}; this computer keeps the fleet's vault until each is taken, and"
+    " {take} goes on from the first, once the controller reaches them."
 )
 GONE_SAID: Final = "{machine} is no longer in the controller's fleet, so it is left out of the take."
 UNACCOUNTED_SAID: Final = (
@@ -54,7 +61,7 @@ VAULT_CHANGED_ALONE: Final = (
 )
 UNVAULTED: Final = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault {vault} is gone"
 UNVAULTED_ALONE: Final = "The controller holds the vault it imported: this computer's vault {vault} is gone"
-KEY_GONE: Final = ", and its vault key {key}, which opens nothing kept here."
+KEY_GONE: Final = ", and its vault key {key} is gone too, since it opens nothing kept here."
 KEY_KEPT: Final = "; its vault key {key} stays, since {why}."
 KEY_UNREAD: Final = "; its vault key stays, since where it lies is not read ({why})."
 KEY_SET: Final = "vault_key_file or vault_key_command names it"
@@ -76,6 +83,12 @@ UNKEPT: Final = (
     " take"
 )
 KEPT_TRIES: Final = 20
+PLACED_MOST: Final = 300.0
+PLACED_EVERY: Final = 5.0
+PLACED_WAIT: Final = (
+    "The controller's status reads have given it no address yet: its first read is under way, so the take waits for"
+    " one to land, {most} s at most."
+)
 KEPT_EVERY: Final = 0.25
 
 
@@ -90,8 +103,8 @@ def take(
 ) -> tuple[bool, list[str]]:
     """Each VM left taken, in the order handed, then the vault removed where every one is (unvaulted) and the record
     hands no machine over still, once the controller imported the export (imported): whether every one is, and the
-    lines that say so. KeyboardInterrupt
-    where a second Ctrl-C stops a job's following."""
+    lines that say so; a VM recorded taken is taken again first, and named where a key beside the fleet key was let
+    in again (card L19c). KeyboardInterrupt where a second Ctrl-C stops a job's following."""
     from claude_vm import checks
     from claude_vm.control import bootstrap
 
@@ -100,26 +113,26 @@ def take(
     if not kept.get("imported"):
         return False, [printer.said(UNIMPORTED, {"control": Line("control", {}, host_flag="")})]
     lines: list[str] = []
-    left, settled = 0, {field: set(kept.get(field, [])) for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)}
+    left, settled = list[str](), {field: set(kept.get(field, [])) for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)}
     for machine in handed:
-        shown = named(kept, machine)
-        if machine in settled[TAKEN] | settled[GONE_FIELD]:
+        shown, again = named(kept, machine), machine in settled[TAKEN]
+        if machine in settled[GONE_FIELD]:
             continue
         if machine in settled[UNACCOUNTED_FIELD]:
             lines.append(UNACCOUNTED_SAID.format(machine=shown))
             continue
-        print(TAKING.format(machine=shown), file=err, flush=True)
+        print((PROVING if again else TAKING).format(machine=shown), file=err, flush=True)
         end = _one(controller, control_dir, machine, connect, err)
         if isinstance(end, Settled):
             _kept_as(controller.folder, end.field, machine)
             settled[end.field].add(machine)
-            lines.append(end.said.format(machine=shown))
+            said = STILL if again and end == TOOK_END else TOOK if end == RETOOK and not again else end.said
+            lines.append(said.format(machine=shown))
         else:
-            left += 1
-            lines.append(UNTAKEN.format(machine=shown, why=end.rstrip(".")))
+            left.append(shown)
+            lines.append((UNPROVEN if again else UNTAKEN).format(machine=shown, why=end.rstrip(".")))
     if left:
-        again = Line("control", {"word": "take"}, host_flag="")
-        return False, [*lines, printer.said(GOES_ON, {"count": left, "take": again})]
+        return False, [*lines, goes_on(left)]
     if unaccounted := settled[UNACCOUNTED_FIELD] & set(handed):
         return True, [*lines, UNACCOUNTED_KEPT.format(count=len(unaccounted))]
     if left_to_hand := _handing(home):
@@ -128,6 +141,23 @@ def take(
         filled = {"names": ", ".join(left_to_hand), "vault": sealed.path(home), "control": Line("control", {})}
         return True, [*lines, printer.said(LEFT_TO_HAND if len(left_to_hand) > 1 else LEFT_TO_HAND_ONE, filled)]
     return True, [*lines, unvaulted(home, kept, environ)]
+
+
+def goes_on(left: Sequence[str]) -> str:
+    """GOES_ON of the VMs left to take, as the take names them (named): the hand-over's end and NEXT STEPS say it."""
+    return printer.said(GOES_ON, {"names": ", ".join(left), "take": Line("control", {"word": "take"}, host_flag="")})
+
+
+def untaken(folder: Path) -> tuple[str, ...]:
+    """The VMs folder's bootstrap record keeps handed and none of taken, gone or unaccounted, as the take names them
+    (named), once the controller imported the export; none before, where the take names none either."""
+    from claude_vm import checks
+    from claude_vm.control import bootstrap
+
+    kept = bootstrap.recorded(folder) or {}
+    settled = {each for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD) for each in kept.get(field, [])}
+    handed = [each for each in kept.get("handed", []) if checks.HOST_KEY_ALIAS_RE.fullmatch(str(each))]
+    return tuple(named(kept, each) for each in handed if each not in settled) if kept.get("imported") else ()
 
 
 def named(kept: Mapping[str, Any], identity: str) -> str:
@@ -176,6 +206,7 @@ class Settled:
 
 
 TOOK_END: Final = Settled(TAKEN, TOOK)
+RETOOK: Final = Settled(TAKEN, RETAKEN)
 GONE: Final = Settled(GONE_FIELD, GONE_SAID)
 UNACCOUNTED: Final = Settled(UNACCOUNTED_FIELD, UNACCOUNTED_SAID)
 
@@ -187,8 +218,8 @@ def _one(
     connect: Callable[[state.Controller, Path], transport.Session],
     err: IO[str],
 ) -> str | Settled:
-    """machine's take started and followed to its end: how it settled (TOOK_END, GONE, UNACCOUNTED), else why, the
-    job's own last word or the controller's."""
+    """machine's take started and followed to its end: how it settled (TOOK_END, RETOOK where it took a line out,
+    GONE, UNACCOUNTED), else why, the job's own last word or the controller's."""
     from claude_vm.control.client import follow, remote
     from claude_vm.control.job import take as taking
 
@@ -201,7 +232,7 @@ def _one(
     events: list[Mapping[str, object]] = []
     params = {"machine": machine, remote.REQUEST_ID: secrets.token_hex(16)}
     try:
-        job, session, cancel = remote._start(names.TAKE_MACHINE, params, reopen(), reopen)
+        job, session, cancel = _placed(params, reopen, err)
         ended = follow.follow(job, events.append, reopen, session, cancel=cancel, say=partial(print, file=err))
     except transport.Answered as answered:
         refused = f"the controller refused {names.TAKE_MACHINE}: {answered.message}"
@@ -218,11 +249,38 @@ def _one(
     if ended.state == "succeeded" and any(each.get("kind") == taking.UNACCOUNTED for each in events):
         return UNACCOUNTED
     if ended.state == "succeeded":
-        return _kept_there(reopen, machine)
+        took = [each.get("data") for each in events if each.get("kind") == taking.TAKEN]
+        removed = sum(int(data.get(taking.REMOVED) or 0) for data in took if isinstance(data, Mapping))
+        settled = _kept_there(reopen, machine)
+        return RETOOK if settled == TOOK_END and removed else settled
     if ended.skewed or ended.lost:
         return ended.skewed or ended.lost
     ends = [str(each.get("text")) for each in events if each.get("kind") == "end" and not each.get("machine")]
     return (ends[-1] if ends else "").removeprefix("Refused: ") or UNSAID.format(state=ended.state)
+
+
+def _placed(
+    params: Mapping[str, str], reopen: Callable[[], transport.Session], err: IO[str]
+) -> tuple[str, transport.Session, Any]:
+    """The take's job started, asked again PLACED_EVERY seconds apart for PLACED_MOST at most, said once, while the
+    controller refuses it for no status read having landed with the machine's address (signins.UNPLACED): the first
+    read of a hand-over's last step may land after its takes are asked (L43's sitting, card L19c)."""
+    import time
+
+    from claude_vm.control.client import remote
+    from claude_vm.control.service.signins import UNPLACED
+
+    end, said = time.monotonic() + PLACED_MOST, False
+    while True:
+        try:
+            return remote._start(names.TAKE_MACHINE, params, reopen(), reopen)
+        except transport.Answered as answered:
+            if answered.code != UNPLACED or time.monotonic() >= end:
+                raise
+            if not said:
+                print(PLACED_WAIT.format(most=round(PLACED_MOST)), file=err, flush=True)
+                said = True
+        time.sleep(PLACED_EVERY)
 
 
 def _kept_there(reopen: Callable[[], transport.Session], machine: str) -> str | Settled:

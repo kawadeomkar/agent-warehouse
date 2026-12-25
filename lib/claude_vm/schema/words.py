@@ -242,6 +242,15 @@ NO_TOOL_CONTROL = (
     " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
 )
 
+NOT_YET_READ = (
+    "a VM made since is found by the read the end of the job that made it starts, so ask again once that read has"
+    " landed"
+)
+LISTED_DESTROY = (
+    "{them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed machine is never"
+    " deleted, stopped or started by it"
+)
+
 # Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
 VALUE_LEFT_OUT = "a write into a file of settings: settings_set's, after the person confirms"

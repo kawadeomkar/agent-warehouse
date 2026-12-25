@@ -146,17 +146,20 @@ def operations(
     audit: jobs.Audit | None = None,
     owed: Reads | None = None,
     saves: Saves | None = None,
+    listed: Digest | None = None,
 ) -> tuple[api.Operation, ...]:
     """retire.hold, retire.drained, retire.told and retire.given_up over store, each hold audited by act and each
-    sign-in it cancels by audit, the hand-back's digest read by digest, what the key holder says is owed by owed, and
-    each hand-back save a give-up leaves removed from saves, audited (review 690's M2)."""
+    sign-in it cancels by audit, the hand-back's digest read by digest and the fleet's machines.yml's by listed (review
+    746's L5), what the key holder says is owed by owed, and each hand-back save a give-up leaves removed from saves,
+    audited (review 690's M2)."""
 
     async def answered(held: Mapping[str, object], code: str) -> Mapping[str, object]:
         try:
             found = await digest()
+            more = {} if listed is None else {"listed": await listed()}
         except Exception:
             raise api.Refused(code) from None
-        return {**held, "digest": found}
+        return {**held, "digest": found, **more}
 
     async def hold(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         found = await _owed(owed)

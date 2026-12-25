@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.job.images import Opened, Unopened
     from claude_vm.control.job.main import Context
+    from claude_vm.control.service import jobs
     from claude_vm.fleet import hosts, overrides, paths
     from claude_vm.fleet.opened import Held
     from claude_vm.runs import attached
@@ -55,18 +56,19 @@ class Fleet:
 
     async def opened(self, ctx: Context, host: str, words: Sequence[str]) -> Opened:
         """host opened for one run with its --set words, and the engine's run it works under: see the module's
-        docstring. fleet.Refused, in one sentence, where it is not opened."""
+        docstring; verbs.ALONE, the listed machines alone with no Proxmox host, as fleet.open_machines opens them.
+        fleet.Refused, in one sentence, where it is not opened."""
         import asyncio
 
-        from claude_vm.control.job import images
+        from claude_vm.control.job import images, verbs
         from claude_vm.fleet import overrides
-        from claude_vm.fleet.opened import Refused, connect, sentence
+        from claude_vm.fleet.opened import Refused, connect, machines_alone, sentence
 
         target = _target(ctx)
-        if target is not None and host != target:
-            raise Refused(UNNAMED.format(host=host, target=target))
+        if target is not None and host not in target:
+            raise Refused(UNNAMED.format(host=host, target=", ".join(target)))
         where = await asyncio.to_thread(home, ctx)
-        reached = await asyncio.to_thread(_reached, where, host)
+        reached = None if host == verbs.ALONE else await asyncio.to_thread(_reached, where, host)
         vault = await vaulted(ctx, host, leave=_left(ctx, host, words))
         try:
             run = overrides.run_values(words, secrets=tuple(vault.values()), environ=os.environ)
@@ -75,8 +77,14 @@ class Fleet:
             raise Refused(sentence(refused)) from None
         values = {**values, **await managed(ctx, host)}
         lines, read = await public(ctx, host, where), await reader(ctx, host)
-        opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
-        keys = _held(ctx, asyncio.get_running_loop(), functools.partial(_hop, ctx, host, opened.fields), ctx.shared)
+        if reached is None:
+            alone = functools.partial(machines_alone, environ=os.environ, vault=vault, vault_key=None)
+            opened = await asyncio.to_thread(alone, where, values)
+            keys = _held(ctx, asyncio.get_running_loop(), None, ctx.shared)
+        else:
+            opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
+            hop = functools.partial(_hop, ctx, host, opened.fields)
+            keys = _held(ctx, asyncio.get_running_loop(), hop, ctx.shared)
         held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys, keys=lines, reader=read)
         return images.Opened(held, _run(ctx, where, host), None, lines)
 
@@ -114,19 +122,31 @@ def _closed(found: Sequence[Opened | Unopened]) -> None:
             each.host.close()
 
 
-def _target(ctx: Context) -> str | None:
-    """The host the job's grant names (verbs' hosted, the images' host, a Tailscale job's place's), None where the
-    grant is every host's."""
-    from claude_vm.control.job import images, tailscale, verbs
+def hosted_plans() -> Mapping[str, jobs.Plan]:
+    """Each kind whose grant is opened with the hosts its plan's reached names (Allowed.hosted), and that plan."""
+    from claude_vm.control import names
+    from claude_vm.control.job import keyed, status_read, tailscale
+
+    return {
+        names.READ_STATUS: status_read.PLAN, names.RETIRE_KEYED: keyed.PLAN,
+        **dict.fromkeys(tailscale.KINDS, tailscale.PLAN),
+    }  # fmt: skip
+
+
+def _target(ctx: Context) -> tuple[str, ...] | None:
+    """The hosts the job's grant names: a hosted kind's, by its plan's reached, the grant's own function (card L68b);
+    else verbs' hosted or the images' host; None where the grant is every host's."""
+    from claude_vm.control.job import images, verbs
     from claude_vm.control.keys.service import GRANTS
 
     allowed = GRANTS.get(ctx.method)
     if allowed is not None and allowed.every_host:
         return None
-    if ctx.method in tailscale.KINDS:
-        return next(iter(tailscale.hosted({"arguments": ctx.arguments})), "")
+    plan = hosted_plans().get(ctx.method)
+    if plan is not None and plan.reached is not None:
+        return plan.reached({"arguments": ctx.arguments})
     named = ctx.arguments.get(verbs.HOSTED, ctx.arguments.get(images.HOST))
-    return named if isinstance(named, str) else ""
+    return (named,) if isinstance(named, str) and named else ()
 
 
 def home(ctx: Context) -> paths.Home:
@@ -232,8 +252,9 @@ def _reached(where: paths.Home, name: str) -> hosts.Reached:
 
 async def vaulted(ctx: Context, host: str, leave: frozenset[str] = frozenset()) -> dict[str, Secret]:
     """The vault's map for a run against host: each row of the vault's (fleet/secrets.py's) the job's grant allows but
-    those of leave, the host's own for a row of a host's, from the key holder; one it keeps no value of left out;
-    fleet.Refused, naming the entry, where it refuses another."""
+    those of leave, the host's own for a row of a host's (none on no host: verbs.ALONE), from the key holder; one it
+    keeps no value of left out; fleet.Refused, naming the entry, where it refuses another."""
+    from claude_vm.control.job import verbs
     from claude_vm.control.keys.service import GRANTS
     from claude_vm.control.service.api import Refused as Answered
     from claude_vm.fleet import secrets
@@ -243,7 +264,7 @@ async def vaulted(ctx: Context, host: str, leave: frozenset[str] = frozenset()) 
     rows = frozenset() if allowed is None else allowed.get
     vault: dict[str, Secret] = {}
     for row in secrets.ROWS:
-        if row.name not in rows or row.name in leave:
+        if row.name not in rows or row.name in leave or (row.scope == "host" and host == verbs.ALONE):
             continue
         entry = secrets.entry(row.name, host=host if row.scope == "host" else None)
         try:

@@ -151,6 +151,7 @@ def lab(tmp_path, pki, where, monkeypatch):
                 environ={},
                 host_flag="",
                 keys=(),
+                home=SimpleNamespace(handed=None),
             )
             made = Lab(base, tmp_path, host)
             monkeypatch.setattr(locks, "section", made.section)

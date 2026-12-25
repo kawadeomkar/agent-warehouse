@@ -387,6 +387,25 @@ def note(job: jobs.Job, text: str) -> None:
         log.note(text)
 
 
+def after(job: jobs.Job, text: str) -> None:
+    """A line of the program's own appended to the text log job's record names once its run has ended (a client's
+    deploy whose rest the controller's job ran after it, card L21), never through a link; nothing where it names none
+    or the file is not there, and never raising."""
+    path = job.read().get("log")
+    if not isinstance(path, str):
+        return
+    data = f"{_clock(time.time())} {plain_text(one_line(text, None))}\n".encode("utf-8", "replace")
+    try:
+        fd = os.open(path, os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return
+    try:
+        with contextlib.suppress(OSError):
+            _whole(fd, memoryview(data))
+    finally:
+        os.close(fd)
+
+
 def finish(job: jobs.Job) -> None:
     """The run's log closed once the run has ended; removed where its job is gone (a run whose ladder never began, so
     dropped, leaves no log of nothing)."""

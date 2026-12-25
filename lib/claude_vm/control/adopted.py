@@ -92,6 +92,16 @@ UNPROVED: Final = (
     "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; it is on the"
     " hand-over's list until it is proved."
 )
+COMMANDED: Final = (
+    "{name}: its sshd takes keys from an AuthorizedKeysCommand, which no retire can prove gives the controller's key no"
+    " more, so it is not handed over: {undone}; it stays on the hand-over's list until that AuthorizedKeysCommand is"
+    " out of its sshd, and {control} run again hands it over then."
+)
+COMMANDED_HERE: Final = (
+    "{name}: its sshd takes keys from an AuthorizedKeysCommand, which no retire can prove gives the controller's key no"
+    " more, so nothing of the hand-over stays on it: {undone}; take that AuthorizedKeysCommand out of its sshd, and"
+    " {deploy} run again hands it over."
+)
 UNDONE: Final = "the key line this hand-over added was taken out again, the file as it was"
 EDITED: Final = "a line of the controller's key the owner edited was kept as it is"
 UNLINED: Final = "no line of the controller's key stands there"
@@ -399,6 +409,8 @@ class _Outcome:
 
 
 def _file_said(found: keylines.File) -> str:
+    if found.state == "refused":
+        return keylines.unadded(found)
     return FILE_SAID[found.state].format(file=found.file, why=found.why)
 
 
@@ -447,6 +459,9 @@ async def _machine(
             return _Outcome(name, failed, str(refusal), False)
         return _Outcome(name, left, told(DECLINED, DECLINED_HERE, file=added.file), False)
     state = STATES[added.state]
+    if keylines.commanded(added) and not checking:
+        undone = await reach.undo(added)
+        return _Outcome(name, failed, told(COMMANDED, COMMANDED_HERE, undone=undone), False)
     proof = await controller.proved(name)
     if not proof.proved:
         undone = KEPT if checking else await reach.undo(added)

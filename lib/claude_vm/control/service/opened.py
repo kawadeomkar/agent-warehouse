@@ -315,6 +315,27 @@ class Opened:
             raise layer.Unread(f"the fleet's record cannot be read ({why})")
         return await asyncio.to_thread(layer.folder, self.home if opened else None)
 
+    async def handed(self) -> int | None:
+        """When home's fleet's record, naming a controller with no hand-over under way, was written: its fleet.json's
+        time, the whole second after; None where it names none or is not read."""
+        import asyncio
+
+        return await asyncio.to_thread(self._handed)
+
+    def _handed(self) -> int | None:
+        import math
+
+        from claude_vm.fleet import record
+
+        try:
+            held = record.read(self.home)
+            written = record.path(self.home).stat().st_mtime
+        except (record.Refused, OSError):
+            return None
+        if held is None or held.controller == record.NONE or held.handing_over is not None:
+            return None
+        return math.floor(written) + 1
+
     def _held(self) -> bool:
         from claude_vm.fleet import paths
 
@@ -343,6 +364,23 @@ class Opened:
         return [
             approvals.Machine(one.name, one.identity, one.vmid) for name in named for one in every if one.name == name
         ]
+
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        """Where a destroy's names its machines lack may be (approvals.Placed), from the machines as machines() last
+        held them and the fleet's machines.yml, one it cannot read listing none (card L88, review 728's M1)."""
+        from claude_vm.control.job.verbs import HOSTED
+        from claude_vm.control.service import approvals
+        from claude_vm.fleet import machines
+
+        hosted = arguments.get(HOSTED)
+        host = hosted if isinstance(hosted, str) else ", ".join(sorted(self.held))
+        others = [self.held[name] for name in sorted(self.held) if isinstance(hosted, str) and name != hosted]
+        vms = [one.name for name in sorted(self.held) for one in self.held[name]]
+        try:
+            listed = frozenset(one.name for one in machines.load(self.home, vms=vms))
+        except (ValueError, OSError):
+            listed = frozenset()
+        return approvals.Placed(host, frozenset(one.name for each in others for one in each), listed)
 
     async def approving(self) -> approvals.Fleet:
         import asyncio
@@ -456,6 +494,18 @@ class Opened:
         import asyncio
 
         return await asyncio.to_thread(self._relist, text)
+
+    async def listed_digest(self) -> str:
+        """The SHA-256 of the fleet's machines.yml as an export carries it (export.listed_digest), "" where there is
+        none or it is not read: what the retire's hold answers beside the hand-back's digest (review 746's L5)."""
+        import asyncio
+
+        from claude_vm.fleet import export
+
+        try:
+            return await asyncio.to_thread(export.listed_digest, self.home)
+        except (ValueError, OSError):
+            return ""
 
     async def widens(self, text: str) -> tuple[str, ...]:
         """The machines text, a computer's machines.yml, would give a party the fleet's copy does not (controls.widened,

@@ -349,6 +349,7 @@ async def test_bridged_holds_and_reads_the_hold_on_sessions_of_its_own_closed_ea
         with pytest.raises(retire.Refused) as refused:
             await act()
         assert refused.value.sentence.startswith("error: the controller ctl could not be reached (ssh: connect")
+        assert "aw init --take-over --import <file> with the last export aw control sync" in refused.value.sentence
     with pytest.raises(retire.Refused) as untold:
         await _bridged(tmp_path, unreached).told()
     assert untold.value.sentence == "ssh: connect to host ctl: Connection refused"
@@ -418,6 +419,7 @@ async def test_bridged_hands_back_once_approved_and_fetches_the_hand_back_save_o
         with pytest.raises(retire.Refused) as refused:
             await _bridged(tmp_path, _Bridge({saves.LIST: answer})).handed_back()
         assert refused.value.sentence.startswith(f"error: the controller ctl did not hand its store back ({why}")
+        assert "aw init --take-over --import <file> with the last export aw control sync" in refused.value.sentence
     end = {"kind": "end", "machine": None, "text": "Failed: the key holder did not wrap the store"}
     _followed(monkeypatch, end, ended="failed")
     with pytest.raises(retire.Refused) as refused:

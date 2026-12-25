@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from . import retire_machines
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
+RUN: Final = "take-over"
 ALONE: Final = (
     "error: --take-over asks for the control VM's ID typed at a terminal, so it takes no --confirm, --list or"
     " --no-prompt: nothing was asked"
@@ -119,6 +120,10 @@ OLD_UNWRITTEN: Final = (
 OLD_DOWN: Final = (
     "The control VM {name} (VMID {vmid}) on the host {host} is stopped and set not to start at boot; {retire} deletes"
     " it once the take-over is done."
+)
+OLD_UNBOOTED: Final = (
+    "The control VM {name} (VMID {vmid}) on the host {host} is stopped and was set not to start at boot already, so"
+    " nothing of it is changed; {retire} deletes it once the take-over is done."
 )
 OLD_GONE: Final = "The control VM {name} (VMID {vmid}) is not on the host {host} any more: nothing of it is changed."
 OLD_OTHER: Final = "VMID {vmid} on the host {host} holds a VM the record did not make: nothing of it is changed."
@@ -243,6 +248,8 @@ class Taken(Protocol):
 
     async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]: ...
 
+    async def joined(self, taking: bool = False, *, vms: Sequence[str] | None = None) -> retire.Joined: ...
+
 
 Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None], Line], Made]
 
@@ -277,9 +284,9 @@ class Here(retire_run.Here):
 
     async def kept_down(self) -> str:
         """The control VM bootstrap.json keeps read as its host's administrator, refused while it runs, then set not to
-        start at boot (rebuilt.standing and unbooted, in the take-over's words; review 726's M4), a controller it keeps
-        on a machine left as it is (OLD_ON_LEFT, card L95a): what is said of it. retire.Refused where it runs, is not
-        read or written, or its record is not read."""
+        start at boot where it does (rebuilt.standing and unbooted, in the take-over's words; review 726's M4; OLD_DOWN,
+        else OLD_UNBOOTED), a controller it keeps on a machine left as it is (OLD_ON_LEFT, card L95a): what is said of
+        it. retire.Refused where it runs, is not read or written, or its record is not read."""
         import asyncio
 
         from . import bootstrap, rebuilt
@@ -304,12 +311,13 @@ class Here(retire_run.Here):
         words = rebuilt.Words(OLD_RUNS, OLD_UNREAD, OLD_UNWRITTEN, {"again": self.again})
         try:
             found = await asyncio.to_thread(rebuilt.standing, admins, old, words)
-            await asyncio.to_thread(rebuilt.unbooted, admins, old, found, words)
+            written = await asyncio.to_thread(rebuilt.unbooted, admins, old, found, words)
         except rebuilt.Refused as refused:
             raise retire.Refused(str(refused), EXITS["refused"]) from None
         if found is None:
             return OLD_GONE.format(**filled)
-        return printer.said(OLD_DOWN if found.marked else OLD_OTHER, {**filled, "retire": retire.RETIRE})
+        said = OLD_OTHER if not found.marked else OLD_DOWN if written else OLD_UNBOOTED
+        return printer.said(said, {**filled, "retire": retire.RETIRE})
 
     async def taken_in(self, export: Path, passphrase: Secret, again: Line) -> retire.Imported:
         import asyncio
@@ -403,6 +411,7 @@ def _made(
         waits=waits,
         say=say,
         again=again,
+        run=RUN,
     )
     here.append(Here(ctx, home, plan, every, admin, environ, again, key))
 
@@ -646,12 +655,18 @@ async def taken(
             if retire.EXPORTED not in kept:
                 imported = await made.over.taken_in(export, passphrase, again)
                 say(imported.said)
-                await asyncio.to_thread(retire._keep, home, plan.controller, **{retire.EXPORTED: imported.digest})
+                exported = {retire.EXPORTED: imported.digest, retire.JOINED: imported.machines}
+                await asyncio.to_thread(retire._keep, home, plan.controller, **exported)
             plan = dataclasses.replace(plan, vms=await made.over.planned())
             adopted = await made.over.adopted(taking=True)
             if adopted:
                 say("\n".join((retire_run.MACHINES, *(each.said for each in adopted))))
-            plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
+            joined = await made.over.joined(taking=True, vms=plan.vms)
+            if joined.said:
+                say("\n".join(joined.said))
+            machines = (*(each.name for each in adopted if each.on_list), *joined.listed)
+            passed = (*(each.name for each in adopted if not each.on_list), *joined.passed)
+            plan = dataclasses.replace(plan, machines=machines, passed=passed)
             await asyncio.to_thread(retire._recorded, home, plan)
             counted = {"vms": len(plan.vms), "machines": len(plan.machines)}
             say(words.recorded.format(file=file, controller=plan.controller, **counted))
@@ -673,7 +688,7 @@ async def taken(
         for line in lines or (Line("init", {"rekey": ",".join(plan.vms)}),):
             say(printer.said(UNKEYED, {"line": line, "again": again}))
         return status
-    machines, _ = await asyncio.to_thread(_split, home, (*plan.vms, *plan.machines))
+    machines, _ = await asyncio.to_thread(_split, home, (*plan.vms, *plan.machines), plan.controller)
     names = {"retire": retire.RETIRE, "names": ", ".join(machines)}
     say(printer.said(words.finished, names))
     if machines:
@@ -681,14 +696,16 @@ async def taken(
     return EXITS["done"]
 
 
-def _split(home: Home, names: Sequence[str]) -> tuple[list[str], list[str]]:
-    """names split into the adopted machines machines.yml lists and the VMs (retire_machines.among); all VMs where
-    machines.yml is not read."""
+def _split(home: Home, names: Sequence[str], controller: str) -> tuple[list[str], list[str]]:
+    """names split into the adopted machines machines.yml lists, or the export of controller's that retire.json keeps
+    does (review 729's M2), and the VMs (retire_machines.among); all VMs where machines.yml is not read."""
     from ..fleet import machines
     from . import retire_machines
 
+    text = retire._kept(home, controller).get(retire.JOINED)
     try:
         listed = retire_machines.listed_names(home)
+        listed += retire_machines.joined_names(home, text if isinstance(text, str) else "")
     except machines.Refused:
         listed = ()
     return retire_machines.among(names, listed)
@@ -698,7 +715,7 @@ def again_planned(home: Home, plan: retire.Plan, alone: bool = False) -> tuple[s
     """The plan said again past the take-over's record, a line each: the VMs left to key, and the adopted machines on
     the list, which control --retire takes back (review 729's L3); a fleet of machines alone's in its words (L95a)."""
     words = WORDS[alone]
-    machines, vms = _split(home, plan.vms)
+    machines, vms = _split(home, plan.vms, plan.controller)
     filled = {"controller": plan.controller, "fleet": plan.fleet, "vms": ", ".join(vms) or NONE_LISTED}
     named = {"names": ", ".join(machines), "retire": retire.RETIRE}
     again = (printer.said(MACHINES_LEFT, named),) if machines else ()

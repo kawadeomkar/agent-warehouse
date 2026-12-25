@@ -38,6 +38,7 @@ from __future__ import annotations
 import ast
 import copy
 import dataclasses
+import itertools
 import json
 import os
 import socket
@@ -328,6 +329,41 @@ def test_a_name_given_that_no_member_carries_is_missing_but_for_a_deploy_that_cr
     assert missing.value.sentence.startswith("delta is no VM of the pool aw-fleet on pve:")
     found = _requested("alpha", "delta", create=True)
     assert [target.name for target in found.targets] == ["alpha"] and found.new == ("delta",)
+
+
+def _spellings(name: str) -> list[str]:
+    """Every spelling of name that names its VM (patterns.named_vm): each letter in either case, each - as _ too."""
+    each = [sorted({char.lower(), char.upper()} | ({"_"} if char == "-" else set())) for char in name]
+    return ["".join(chars) for chars in itertools.product(*each)]
+
+
+def test_two_names_of_one_vm_under_its_identity_are_one_vm_or_refused_before_anything_is_made(fake) -> None:
+    """Card L37 and finding 17, found live at L43's sitting: a deploy named L43-m1 from the page, with l43-m1 in the
+    fleet, made a second VM, which host names, SSH aliases and tailnet names take for the same. A property over every
+    spelling of one VM's name, each pair, at fleet.requested, a computer's run and a controller's job alike: a name a
+    member carries exactly is that member; another spelling of it is refused (CASED); two spellings of a VM no member
+    carries, given in one command, are refused (TWICE) unless they are one name; two VMs' names are each made."""
+    unmade = "a name to create is no name Proxmox gives a VM"
+
+    def refused(names: list[str], how: dict[str, object], said: str) -> None:
+        with pytest.raises(fleet.Refused) as raised:
+            fleet.requested(host, names, **how)
+        sentence = raised.value.sentence
+        assert sentence.startswith(said) or (any("_" in name for name in names) and unmade in sentence), sentence
+
+    with _host() as host:
+        for how in ({"create": True}, {}):
+            for spelling in _spellings("alpha"):
+                if spelling == "alpha":
+                    assert [target.name for target in fleet.requested(host, [spelling], **how).targets] == ["alpha"]
+                else:
+                    refused([spelling], how, f"{spelling} is no VM of the pool aw-fleet on pve, but the VM alpha")
+        for first, second in itertools.product(_spellings("c-d"), repeat=2):
+            if first == second and "_" not in first:
+                assert fleet.requested(host, [first, second], create=True).new == (first,)
+            else:
+                refused([first, second], {"create": True}, f"{first} and {second} name one VM")
+        assert fleet.requested(host, ["c-d", "c-e"], create=True).new == ("c-d", "c-e")
 
 
 def test_a_name_two_members_carry_is_refused_named_and_left_out_fleet_wide(fake) -> None:

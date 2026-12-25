@@ -21,6 +21,7 @@ from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     import asyncio
+    import sqlite3
     from pathlib import Path
 
     import uvicorn
@@ -178,15 +179,17 @@ def _fault(where: str) -> Callable[..., None]:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
-    renewal's facts and use (github_auth); its layer, own rows and folder; a host's seed route; a machine's address,
-    place and whether it is held, None where unknown, with no wait; a take kept (took), dropped (untook), read back
-    (taken_kept); a computer's machines.yml made its copy (relist); changed, which waits for a change since last."""
+    renewal's facts and use (github_auth); its layer, own rows, folder and record's time (handed); a host's seed route;
+    a machine's address, place and whether it is held, None where unknown, with no wait; a take kept (took), dropped
+    (untook), read back (taken_kept); machines.yml made its copy (relist); changed, which waits for a change since."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
     async def fresh(self) -> Mapping[str, Mapping[str, object]]: ...
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]: ...
+
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed: ...
 
     async def approving(self) -> approvals.Fleet: ...
 
@@ -207,6 +210,8 @@ class Fleet(Protocol):
     async def files(self) -> Mapping[str, object]: ...
 
     async def folder(self) -> Mapping[str, str]: ...
+
+    async def handed(self) -> int | None: ...
 
     def seeded(self, host: str) -> bool: ...
 
@@ -230,6 +235,8 @@ class Fleet(Protocol):
 
     async def widens(self, text: str) -> tuple[str, ...]: ...
 
+    async def listed_digest(self) -> str: ...
+
     async def changed(self) -> None: ...
 
 
@@ -248,6 +255,11 @@ class Unopened:
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         return ()
+
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        from claude_vm.control.service import approvals
+
+        return approvals.Placed()
 
     async def approving(self) -> approvals.Fleet:
         from claude_vm.control.service import approvals
@@ -293,6 +305,9 @@ class Unopened:
     async def folder(self) -> Mapping[str, str]:
         return {}
 
+    async def handed(self) -> int | None:
+        return None
+
     def seeded(self, host: str) -> bool:
         return False
 
@@ -327,6 +342,9 @@ class Unopened:
 
     async def widens(self, text: str) -> tuple[str, ...]:
         return ()
+
+    async def listed_digest(self) -> str:
+        return ""
 
     async def changed(self) -> None:
         import asyncio
@@ -367,6 +385,7 @@ def granting() -> Mapping[str, Granting]:
         names.COMPLETE_GITHUB_APP: github_manifest.grant,
         names.BUILD_IMAGES: images.grant,
         names.COLLECT_IMAGES: images.grant,
+        names.READ_POOLS: images.grant,
         names.EXPORT_BACKUP: backup.grant,
         names.RETIRE_HANDED: backup.grant,
         names.DEPLOY: verbs.grant,
@@ -500,7 +519,8 @@ def parts(
         raise Refused(f"The service's accounts are not as the controller's role makes them: {error}") from None
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
-    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
+    placed = read.whereabouts
+    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving, placed=placed)
 
     async def revoke(device: str) -> bool:
         return await admitted.revoke(device, marked=True)
@@ -516,13 +536,17 @@ def parts(
     told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
     watching: set[asyncio.Task[None]] = set()
 
+    scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
+
     def closed(job_id: str, state: str) -> None:
         import asyncio
 
         told.ended(job_id, state)
-        task = asyncio.create_task(_untook(made, read, job_id))
-        watching.add(task)
-        task.add_done_callback(watching.discard)
+        reread = _reread(made, scheduler, job_id, state)
+        for each in (_untook(made, read, job_id), reread, _named(whole, job_id, state)):
+            task = asyncio.create_task(each)
+            watching.add(task)
+            task.add_done_callback(watching.discard)
 
     made = jobs.Jobs(
         opened,
@@ -539,7 +563,6 @@ def parts(
     async def cancel(job_id: str, by: str) -> bool:
         return await starting.cancel(job_id, by)
 
-    scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
     held = signins.Signins(
         opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving, place=read.place
     )
@@ -564,7 +587,13 @@ def parts(
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
-        _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
+        _taking(
+            _placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place),
+            made,
+            read,
+            watching,
+            scheduler,
+        ),
         _naming(_placing(made.operation(names.RETIRE_KEYED, None, keyed.PLAN, mint), read.place), read),
         _placing(made.operation(names.SCAN_MACHINE, None, prove.SCAN_PLAN, adopted), read.listed),
         _placing(made.operation(names.PROVE_MACHINE, None, prove.PROVE_PLAN, proving), read.listed),
@@ -577,7 +606,7 @@ def parts(
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
         *(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
-            for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
+            for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES, names.READ_POOLS)
         ),
         held.then(
             verbs.operation(
@@ -641,7 +670,9 @@ def parts(
         *waiting.operations(),
         *tasks.operations(),
         *told.operations(),
-        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting),
+        *retiring.operations(
+            opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting, listed=read.listed_digest
+        ),
         retiring.lift(approving, opened, keys.owed),
         retiring.rekey(approving, opened, keys.owed, keys.rekey_approved),
     )
@@ -668,7 +699,8 @@ def parts(
         push_key=push.public(key) if key is not None and told.on else None,
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, told, watching)
-    return Parts(opened, trail, keys, made, scheduler, record, *parted)
+    whole = Parts(opened, trail, keys, made, scheduler, record, *parted)
+    return whole
 
 
 async def handed(read: Fleet, opened: Store) -> Mapping[str, object] | None:
@@ -764,21 +796,31 @@ def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
     return dataclasses.replace(operation, handler=asked)
 
 
-def _taking(operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]]) -> api.Operation:
+def _taking(
+    operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]], scheduler: Scheduler
+) -> api.Operation:
     """operation, the take's start (names.TAKE_MACHINE, placed by _placing), refused take.GONE where the fleet holds
-    its machine no more (Fleet.holds); each job it starts followed to its end, its machine kept as taken in the fleet's
-    folder (Fleet.took) where the job said so (take.TAKEN) and succeeded (review 645's M3 and M5)."""
+    its machine no more (Fleet.holds); one refused UNPLACED makes the status read due (_unplaced_read); each job it
+    starts followed to its end, its machine kept as taken in the fleet's folder (Fleet.took) where the job said so
+    (take.TAKEN) and succeeded (review 645's M3 and M5)."""
     import asyncio
     import dataclasses
 
     from claude_vm.control.job import take
-    from claude_vm.control.service import jobs
+    from claude_vm.control.service import jobs, signins
+
+    hastened: dict[str, int] = {}
 
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
         machine = str(given.get(MACHINE))
         if read.holds(machine) is False:
             raise api.Refused(take.GONE)
-        answer = await operation.handler(given, caller)
+        try:
+            answer = await operation.handler(given, caller)
+        except api.Refused as refused:
+            if refused.code == signins.UNPLACED:
+                await _unplaced_read(scheduler, hastened, machine)
+            raise
         job = answer.get("id") if isinstance(answer, Mapping) else None
         if isinstance(job, str) and given.get(jobs.VALIDATE_ONLY) is not True:
             task = asyncio.create_task(_took(made, read, job, machine))
@@ -833,6 +875,78 @@ async def _untook(made: Jobs, read: Fleet, job: str) -> None:
             await _untaken(read, _approved_of(asked), await _deleted_said(made, job))
     except Exception as error:
         _fault("takes")(job, error)
+
+
+UNPLACED_READ_EVERY: Final = 300
+
+
+async def _unplaced_read(scheduler: Scheduler, hastened: dict[str, int], machine: str) -> None:
+    """Card L43's finding 32: the status read's row made due at once (Scheduler.due, as _reread makes it) for a take
+    refused UNPLACED, so the read its wait waits for is under way; once a machine each UNPLACED_READ_EVERY seconds, by
+    the scheduler's clock, so a machine left off is not read again and again through its take's wait. A fault said."""
+    from claude_vm.control.job import status_read
+
+    now = scheduler.clock()
+    if machine in hastened and now - hastened[machine] < UNPLACED_READ_EVERY:
+        return
+    hastened[machine] = now
+    try:
+        await scheduler.due(status_read.ROW, now)
+    except Exception as error:
+        _fault("schedule")(machine, error)
+
+
+REREAD_ENDED: Final = frozenset({names.DEPLOY, names.DESTROY})
+REREAD_SUCCEEDED: Final = frozenset(
+    {names.COMPLETE_SIGNIN, names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB, names.MINT_GITHUB}
+)
+
+
+async def _reread(made: Jobs, scheduler: Scheduler, job: str, state: str = "") -> None:
+    """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a job whose end changes
+    what status shows has closed (Jobs' ended): a deploy's or a destroy's whatever its end, a VM made, started or
+    deleted; a sign-in's, a join's or a delivery's that succeeded (REREAD_SUCCEEDED, card L21k); another passed over."""
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import schedule
+
+    try:
+        kind = await made.kind(job)
+        if kind in REREAD_ENDED or (kind in REREAD_SUCCEEDED and state == schedule.SUCCEEDED):
+            await scheduler.due(status_read.ROW, scheduler.clock())
+    except Exception as error:
+        _fault("schedule")(job, error)
+
+
+async def _named(made: Parts, job: str, state: str) -> None:
+    """Card L43's fourth round: the rows put again (rows) once a pool read's job has succeeded, so the rows a pool's
+    mark held are due once it names this controller; another kind's or end passed over, a fault said."""
+    from claude_vm.control.service import schedule
+
+    try:
+        if state == schedule.SUCCEEDED and await made.jobs.kind(job) == names.READ_POOLS:
+            await rows(made)
+    except Exception as error:
+        _fault("rows")(job, error)
+
+
+async def _marked(made: Parts) -> bool:
+    """Whether every host's pool's mark is known to name this controller (card L43's fourth round): the status read's
+    row is kept, put only once it was, or the newest pool read succeeded with no mark said to name none."""
+    from claude_vm.control.job import images, status_read
+    from claude_vm.control.service import schedule
+
+    if status_read.ROW in await made.store.read(schedule.named):
+        return True
+    newest = await made.store.read(_newest_pool_read)
+    if newest is None or newest[1] != schedule.SUCCEEDED:
+        return False
+    return not await _unread(made.jobs, newest[0], images.UNNAMED)
+
+
+def _newest_pool_read(connection: sqlite3.Connection) -> tuple[str, str] | None:
+    """The pool read's job that ended last started, its ID and state (a job's ID is random, never in order)."""
+    query = "SELECT id, state FROM jobs WHERE kind = ? AND ended_at IS NOT NULL ORDER BY rowid DESC LIMIT 1"
+    return connection.execute(query, (names.READ_POOLS,)).fetchone()
 
 
 def _approved_of(asked: Mapping[str, object]) -> set[object]:
@@ -950,8 +1064,9 @@ async def _renewing(made: Parts) -> bool:
 async def rows(made: Parts) -> list[str]:
     """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
     read, the renewal's where it can succeed (renews, else it is dropped), and the status read's and each host's
-    images' where there is a host, none where there is not; with the machines the App mints for read, a mint's for each
-    and none for a machine gone. The names put."""
+    images' where there is a host and its pool's mark names this controller, else the pool read's alone until it does
+    (_marked), none where there is no host; a mint's for each machine the App mints for, none for one gone; the
+    export's made due where the fleet's record is newer than it (_exported). The names put."""
     from claude_vm.control.job import github, github_app, images, status_read
 
     scheduler, now = made.scheduler, made.scheduler.clock()
@@ -962,10 +1077,14 @@ async def rows(made: Parts) -> list[str]:
             put.append(github.ROW)
     elif hosts is not None:
         await scheduler.remove(github.ROW)
-    if hosts:
+    if hosts and await _marked(made):
         if await status_read.put(scheduler, now):
             put.append(status_read.ROW)
         put += await images.put(scheduler, now, hosts)
+        await scheduler.remove(images.POOL_ROW)
+    elif hosts:
+        if await scheduler.keep(images.POOL_ROW, names.READ_POOLS, {}, due_at=now, period=images.POOL_PERIOD):
+            put.append(images.POOL_ROW)
     elif hosts is not None:
         await scheduler.drop(STATUS_ROWS, [])
         await scheduler.drop(IMAGES_ROWS, [])
@@ -976,6 +1095,7 @@ async def rows(made: Parts) -> list[str]:
             if await scheduler.keep(mint_row(identity), names.MINT_GITHUB, given, due_at=now, period=github_app.PERIOD):
                 put.append(mint_row(identity))
         await scheduler.drop(MINT_ROW, [mint_row(identity) for identity in minted])
+    await _exported(made)
     return put
 
 
@@ -983,7 +1103,7 @@ async def started(made: Parts) -> None:
     """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
     where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
     again, the export's row and the rows put, then again at each change of the fleet, the attention list's gone marks
-    forgotten, each closed destroy's VMs taken dropped again (_start_untook), and the scheduler's loop begun."""
+    forgotten, closed destroys' takes dropped again (_start_untook), the status read due (_start_reread), loop begun."""
     import asyncio
 
     from claude_vm.control.service import backup, keyfiles, retention
@@ -1007,6 +1127,7 @@ async def started(made: Parts) -> None:
     task.add_done_callback(made.watching.discard)
     await _start_forgot(made)
     await _start_untook(made)
+    await _start_reread(made)
     made.scheduler.start(made.api)
 
 
@@ -1033,6 +1154,17 @@ async def _start_untook(made: Parts) -> None:
             await _untook(made.jobs, made.fleet, job)
 
 
+async def _start_reread(made: Parts) -> None:
+    """Review 728's L1 (card L88): the status read's row made due at once at each start, as _reread makes it at a job's
+    close, so a read the last run's stop cut short is made now; a row missing is not made, a fault said."""
+    from claude_vm.control.job import status_read
+
+    try:
+        await made.scheduler.due(status_read.ROW, made.scheduler.clock())
+    except Exception as error:
+        _fault("schedule")(error)
+
+
 async def _rowed(made: Parts) -> None:
     """The rows put again each time the fleet may have changed, and the key files sent where they differ from the
     store's, outside any tick's operation, a fault of either said as started says it; each round PAUSE long at least,
@@ -1050,6 +1182,14 @@ async def _rowed(made: Parts) -> None:
         else:
             await _sent(made)
         await asyncio.sleep(max(0.0, began + PAUSE - loop.time()))
+
+
+async def _exported(made: Parts) -> None:
+    """The export made due now where the fleet's record naming the controller is newer than the newest export begun
+    (backup.again; card L43's finding 29)."""
+    from claude_vm.control.service import backup
+
+    await backup.again(made.scheduler, made.store, await made.fleet.handed())
 
 
 async def _sent(made: Parts) -> None:
@@ -1091,10 +1231,15 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
         loop.add_signal_handler(number, stop.set)
     from claude_vm.control.job import status_read
     from claude_vm.control.service import opened as fleet
+    from claude_vm.control.service import push
 
     async with await _store() as opened:
         read = await fleet.at(opened, status_read.Documents(), environ=environ)
-        made = parts(opened, await _trail(opened), name, release, fleet=read, key=signing(environ))
+        key, unsigned = signing(environ)
+        pushes = None if key is None else push.sent
+        made = parts(opened, await _trail(opened), name, release, fleet=read, key=key, pushes=pushes)
+        if unsigned:
+            print(unsigned, file=sys.stderr)
         try:
             await started(made)
             ready = functools.partial(notify, "READY=1", environ)
@@ -1104,21 +1249,21 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
             await stopped(made)
 
 
-def signing(environ: Mapping[str, str]) -> ec.EllipticCurvePrivateKey | None:
+def signing(environ: Mapping[str, str]) -> tuple[ec.EllipticCurvePrivateKey | None, str]:
     """The push's signing key, the unit's credential of names.PUSH_CREDENTIAL_NAME in the folder systemd names in
-    environ; None, said on standard error where it is there but unread, where there is none."""
+    environ, and ""; or None and the line that says why no push is made, where there is none or it is there but
+    unread."""
     from pathlib import Path
 
     from claude_vm.control.service import push
 
     folder = environ.get("CREDENTIALS_DIRECTORY")
     if not folder or not (Path(folder) / names.PUSH_CREDENTIAL_NAME).exists():
-        return None
+        return None, f"{names.SERVICE}: no push is made: the push's signing key is not there"
     try:
-        return push.loaded((Path(folder) / names.PUSH_CREDENTIAL_NAME).read_bytes())
+        return push.loaded((Path(folder) / names.PUSH_CREDENTIAL_NAME).read_bytes()), ""
     except (OSError, push.Unfit) as error:
-        print(f"{names.SERVICE}: no push is made: the push's signing key cannot be read: {error}", file=sys.stderr)
-        return None
+        return None, f"{names.SERVICE}: no push is made: the push's signing key cannot be read: {error}"
 
 
 async def _store() -> Store:

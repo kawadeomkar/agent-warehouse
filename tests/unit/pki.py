@@ -31,11 +31,13 @@ def proxmox_pki(
     name: str = "Proxmox Virtual Environment",
     expired: bool = False,
     not_yet: bool = False,
+    dns: str = "pve.lan",
 ) -> dict:
     """A CA and a node certificate signed by it, naming ``address``: {"ca", "node"} as PEM text, and "cert" and "key",
     the files a TLS server serves the node's certificate alone from, as pveproxy does. ``name`` is the CA's common name,
     Proxmox's own unless a test wants a CA of another subject; with ``expired``, the node's certificate ended yesterday,
-    with ``not_yet`` it begins tomorrow, else it holds for 700 days."""
+    with ``not_yet`` it begins tomorrow, else it holds for 700 days; it names ``dns`` too, pve.lan unless a test wants
+    another server's name."""
     now = datetime.datetime.now(datetime.UTC)
     ca_key, node_key = _key(), _key()
     ca_name = x509.Name(
@@ -89,7 +91,7 @@ def proxmox_pki(
         .not_valid_after(now + datetime.timedelta(days=-1 if expired else 700))
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=False)
         .add_extension(
-            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(address)), x509.DNSName("pve.lan")]),
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(address)), x509.DNSName(dns)]),
             critical=False,
         )
         .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)

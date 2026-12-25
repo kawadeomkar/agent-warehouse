@@ -68,6 +68,16 @@ COMPLETES: Final[Mapping[str, api.Error]] = {
     UNSENT: api.Error(api.LIVE, "the key holder could not take the code, so nothing was sent: the attempt still waits"),
 }
 GONE: Final = "its job ended {state} before claude answered"
+CHAINED_EVERY: Final = 5.0
+CHAINED_MOST: Final = 300.0
+FINDING: Final = "finding"
+UNSTARTED: Final = "unstarted"
+FINDING_SAID: Final = "Waiting for the controller's status read to find {machine}, so that its sign-in can start."
+UNFOUND_SAID: Final = (
+    "No sign-in was started: no status read that landed within {most} minutes found {machine}. Start one with the"
+    " line below."
+)
+UNSTARTED_SAID: Final = "No sign-in was started: the controller refused it ({why}). Start one with the line below."
 SAID_MOST: Final = 1000
 LASTS_MOST: Final = 86_400
 WAIT: Final = 10.0
@@ -257,6 +267,7 @@ class Signins:
         made.plans[START] = made.plans[COMPLETE] = made.plans[CANCEL] = PLAN
         made.follows[SIGNIN] = self._follows
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
+        self._chain: dict[str, dict[str, tuple[str, str]]] = {}
 
     def operations(self) -> tuple[api.Operation, ...]:
         """The start, a machine's name; the complete, an attempt's ID and its code; the cancel, an attempt's ID; each
@@ -413,12 +424,51 @@ class Signins:
                     pass
             if await self.jobs.state(job) != "succeeded":
                 return
-            found = await self.machines("login", {"names": list(named)})
-            for index, machine in enumerate(found):
-                with contextlib.suppress(api.Refused):
-                    await self.start(machine.name, machine.identity, f"{chain(job)}{index}", caller)
+            await self._started(job, named, caller)
         except Exception as error:
             self._said(job, error)
+
+    async def _started(self, job: str, named: Sequence[str], caller: api.Caller) -> None:
+        """Each machine named, once a landed status read finds it (the deploy's close makes one due, main._reread),
+        asked CHAINED_EVERY seconds apart for CHAINED_MOST at most, its sign-in started; a start refused for no landed
+        address asked again. One never found, or refused otherwise, is kept as said (chained), never dropped (L37)."""
+        import asyncio
+
+        kept = self._chain.setdefault(job, {})
+        left = list(dict.fromkeys(named))
+        for name in left:
+            kept[name] = (FINDING, FINDING_SAID.format(machine=name))
+        for _ in range(max(1, math.ceil(CHAINED_MOST / CHAINED_EVERY))):
+            found = {
+                patterns.named_vm(machine.name): machine for machine in await self.machines("login", {"names": left})
+            }
+            for name in list(left):
+                machine = found.get(patterns.named_vm(name))
+                if machine is None:
+                    continue
+                try:
+                    await self.start(machine.name, machine.identity, f"{chain(job)}{named.index(name)}", caller)
+                except api.Refused as refused:
+                    if refused.code == UNPLACED:
+                        continue
+                    why = STARTS.get(refused.code)
+                    kept[name] = (UNSTARTED, UNSTARTED_SAID.format(why=why.message if why else refused.code))
+                else:
+                    kept.pop(name, None)
+                left.remove(name)
+            if not left:
+                return
+            await asyncio.sleep(CHAINED_EVERY)
+        for name in left:
+            kept[name] = (UNSTARTED, UNFOUND_SAID.format(machine=name, most=round(CHAINED_MOST / 60)))
+
+    def chained(self, job: str) -> list[dict[str, object]]:
+        """The machines job's create named whose sign-in has not started (then: signin): each still found (FINDING),
+        or never started (UNSTARTED), with what is said of it, as the run's screen draws an attempt."""
+        return [
+            {"attempt": "", "machine": name, "state": state, "said": said}
+            for name, (state, said) in self._chain.get(job, {}).items()
+        ]
 
     def _begun(
         self,

@@ -100,7 +100,8 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
     vm_user, ghost (no VM of the pool) is GONE and gamma, with no address, is refused. Each keeps the person's line,
     takes the product's line before Proxmox's keys, the person's (alpha's the product's line then the fleet's key bare,
     review 668's L4), become that line alone, beta's from the person's line and the product's (review 656's L2); a new
-    cloud-init instance then leaves it the fleet's. A run again is held."""
+    cloud-init instance then leaves it the fleet's. A run again is held, and, given the probe key's line, makes the
+    read job's account aw-reader through the same login for vm_user (review 730's M1)."""
     monkeypatch.setattr(machines, "PYTHON", "python3")
     monkeypatch.setattr(machines, "SUDO", "sudo")
     root = tmp_path / "machines"
@@ -177,10 +178,21 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
                 ]
             assert fake.config(GAMMA).get("sshkeys") == gamma
             writes = len(fake.writes())
-            again = asyncio.run(machines.handed(ctx, host, admin, ("alpha",), key, done=lambda *_: None, **ids))
+            readers: list[tuple[str, ...]] = []
+
+            async def reader_made(_ctx, _host, reached, person, name, line, readers=readers) -> str:
+                readers.append((name, reached.account, person, line))
+                return machines.READ_MADE.format(name=name, account="aw-reader")
+
+            monkeypatch.setattr(machines, "_reader_made", reader_made)
+            probe = _line(200)
+            told = {"done": lambda *_: None, "reader": probe}
+            again = asyncio.run(machines.handed(ctx, host, admin, ("alpha",), key, **told, **ids))
             keyed = machines.KEYED.format(name="alpha", account="aw", file=".ssh/authorized_keys")
             unsaid = machines.UNSAID.format(name="alpha", file=".ssh/authorized_keys")
-            assert again == (machines.ELSEWHERE.format(keyed=keyed, sources=unsaid),)
+            read = machines.READ_MADE.format(name="alpha", account="aw-reader")
+            assert again == (f"{machines.ELSEWHERE.format(keyed=keyed, sources=unsaid)} {read}",), again
+            assert readers == [("alpha", "aw", "dev", probe)], readers  # test: review 730's M1, after the keys
             assert len(fake.writes()) == writes
             assert (made["alpha"].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n{PRODUCT}\n"
 

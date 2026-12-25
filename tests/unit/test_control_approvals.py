@@ -132,6 +132,7 @@ async def _service(
     cap: jobs.Cap | None = None,
     signing: bool = False,
     machines: approvals.Machines = _machines,
+    placed: approvals.Place = approvals.unplaced,
 ) -> AsyncIterator[Service]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
@@ -140,7 +141,7 @@ async def _service(
     async with await store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_put)
         trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0], faults.append)
-        made = approvals.Approvals(opened, trail.job, machines, RP, lambda: clock[0], fleet=fleet)
+        made = approvals.Approvals(opened, trail.job, machines, RP, lambda: clock[0], fleet=fleet, placed=placed)
         unit = Unit()
         work = jobs.Jobs(opened, unit, trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=made.gate, cap=cap)
         operations = (
@@ -357,7 +358,9 @@ STATED = approvals.Fleet(
 STARTS = [
     ({"names": ["alpha"], "start": True}, STATED, None),
     ({"names": ["Ga_mma"], "start": True}, STATED, None),
-    ({"names": ["ga-mma"], "start": True}, STATED, START),
+    ({"names": ["ga-mma"], "start": True}, STATED, None),
+    ({"names": ["ALPHA"], "start": True}, STATED, None),
+    ({"names": ["BETA", "alpha"], "start": True}, STATED, START),
     ({"names": ["Alpha"], "start": True}, approvals.Fleet(True, None, {"alpha": "running", "Alpha": "stopped"}), START),
     ({"names": ["beta"], "start": True}, STATED, START),
     ({"names": ["alpha", "beta"], "start": True}, STATED, START),
@@ -376,9 +379,10 @@ STARTS = [
 
 def test_a_start_waits_only_where_a_machine_it_names_is_not_running() -> None:
     """X29: the list's start keys on the machine's state, never on --start given: a start of machines each found running
-    (each name exactly, as a run takes it: review 632's M4) waits for nothing, and goes on to the list's other rows; one
-    of a machine found in another state, one not found, none named (the default VM) or with the states unread waits as a
-    start. The list reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
+    waits for nothing, and goes on to the list's other rows; one of a machine found in another state, one not found,
+    none named (the default VM) or with the states unread waits as a start. A name is read as the VM it names, in any
+    case and with _ as - (patterns.named_vm, finding 17), and where two VMs' names are one VM's, either one not
+    running waits. The list reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
     said = [approvals.listed("deploy", arguments, fleet) for arguments, fleet, _ in STARTS]
     assert said == [why for *_, why in STARTS]
     assert approvals.reads("deploy", {"names": ["alpha"], "start": True})
@@ -692,6 +696,76 @@ async def test_an_agent_s_typed_names_are_not_accepted_and_the_person_types_them
 
 
 @pytest.mark.anyio
+async def test_a_destroy_naming_a_vm_the_newest_read_did_not_find_is_said_not_read_yet_never_differs(
+    tmp_path: Path,
+) -> None:
+    """Card L88 (review 725's M1): a destroy naming a VM the service's newest status read did not find, one a job has
+    just made, is refused confirm.unread at the ask, typed by a person or an agent's untyped, never confirm.differs;
+    names all found ask for the approval. Review 728's M1: its data names the host and the names; one another host's
+    read found is confirm.elsewhere, one machines.yml lists confirm.listed, said as the job says it (listed_destroy),
+    whatever else is named; the client says each with its facts (remote._placed_said)."""
+    from claude_vm.control.client import remote, transport
+    from claude_vm.engine import fleet
+    from claude_vm.schema import printer
+    from claude_vm.schema.words import Line
+
+    async def found(verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        named = arguments.get("names")
+        return [FLEET[str(name)] for name in named if str(name) in FLEET] if isinstance(named, list) else []
+
+    async def placed(arguments: Mapping[str, object]) -> approvals.Placed:
+        return approvals.Placed("lab", frozenset({"delta"}), frozenset({"Pi"}))
+
+    async with _service(tmp_path, machines=found, placed=placed) as service:
+        typed = await service.ask(
+            "vm.destroy", LAPTOP, request_id="u1", names=["alpha", "gamma"], confirm="alpha,gamma"
+        )
+        untyped = await service.ask("vm.destroy", AGENT, request_id="u2", names=["gamma"])
+        asked = await service.ask("vm.destroy", LAPTOP, request_id="u3", names=["alpha"], confirm="alpha")
+        two = {"names": ["gamma", "delta"], "confirm": "gamma,delta"}
+        other = await service.ask("vm.destroy", LAPTOP, request_id="u4", **two)
+        listed = await service.ask("vm.destroy", AGENT, request_id="u5", names=["delta", "pi", "gamma"])
+    assert _code(typed) == _code(untyped) == approvals.NOT_READ and _code(asked) == approvals.REQUIRED
+    said = typed["error"]["message"]
+    assert said == approvals.REFUSALS[approvals.NOT_READ].message and "ask again once that read has landed" in said
+    assert typed["error"]["data"] == {"code": approvals.NOT_READ, "host": "lab", "names": "gamma"}
+    assert other["error"]["data"] == {"code": approvals.ELSEWHERE, "host": "lab", "names": "delta"}
+    assert listed["error"]["data"] == {"code": approvals.LISTED_NAMED, "names": "pi"}
+    assert "machines.yml lists" in listed["error"]["message"] and "ask again" not in other["error"]["message"]
+    assert [approvals.unfound(given, list(FLEET)) for given in (["alpha"], ["beta", "gamma", "gamma"], "alpha")] == [
+        [],
+        ["gamma"],
+        [],
+    ]
+    line, lab = Line("destroy", {"names": ["gamma"]}, host_flag=""), {"host": "lab"}
+    replies = [one["error"]["data"] for one in (typed, other, listed)]
+    answered = [transport.Answered(str(one.pop("code")), "", one) for one in replies]
+    assert [remote._placed_said(each, line) for each in answered] == [
+        printer.said(remote.UNREAD_NAMED, {"command": line, "names": "gamma", "be": "is", **lab}),
+        printer.said(remote.ELSEWHERE_NAMED, {"command": line, "names": "delta", "be": "is", "them": "it", **lab}),
+        printer.said(remote.LISTED_NAMED, {"command": line, "listed": fleet.listed_destroy(["pi"])}),
+    ]
+    assert remote._placed_said(transport.Answered("confirm.differs", "", {}), line) is None
+
+
+def test_the_not_read_yet_and_the_listed_sentences_are_each_one_constant_wherever_they_are_said() -> None:
+    """Review 733's L3 (card L88): the not-read-yet way out, as the ask, the client and a controller's job say it, is
+    words.NOT_YET_READ in each; the listed machine's refusal, at the ask and in the job, is words.LISTED_DESTROY's."""
+    from claude_vm.control.client import remote, transport
+    from claude_vm.engine import fleet
+    from claude_vm.schema.words import LISTED_DESTROY, NOT_YET_READ, Line
+
+    answered = transport.Answered(approvals.NOT_READ, "", {"host": "lab", "names": "gamma"})
+    client = remote._placed_said(answered, Line("destroy", {"names": ["gamma"]}, host_flag=""))
+    job = fleet.UNREAD.format(host="lab", names="gamma", be="is", why="", them="it")
+    unread = [approvals.REFUSALS[approvals.NOT_READ].message, str(client), job]
+    assert all(one.endswith(f": {NOT_YET_READ}") for one in unread), unread
+    tail = LISTED_DESTROY.format(them="")
+    listed = [approvals.REFUSALS[approvals.LISTED_NAMED].message, fleet.listed_destroy(["pi"])]
+    assert all(one.endswith(tail) for one in listed), listed
+
+
+@pytest.mark.anyio
 async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:
         soft, copy = Soft(), Soft(OTHER_SCALAR, COPY)
@@ -798,6 +872,27 @@ async def test_a_registration_asks_a_resident_key_is_good_once_within_its_time_a
     )
     assert refused == ["no registration of that ID"] * 2 and str(twice.value) == "a passkey enrolled already"
     assert count == 1
+
+
+@pytest.mark.anyio
+async def test_an_enrolment_excludes_its_own_device_s_passkeys_alone_never_another_device_s(tmp_path: Path) -> None:
+    """L43's fourth round (L10, found live at the sitting): a registration's excludeCredentials holds the enrolling
+    device's own passkeys alone, so a second device whose password manager syncs the first's passkey is not refused
+    (InvalidStateError); the same device enrolling again excludes its own."""
+
+    def excluded(options: Mapping[str, object]) -> list[bytes]:
+        given = options.get("excludeCredentials") or []
+        assert isinstance(given, list), options
+        ids = [str(one["id"]) for one in given]
+        return [base64.urlsafe_b64decode(one + "=" * (-len(one) % 4)) for one in ids]
+
+    async with _service(tmp_path) as service:
+        laptop, phone = Soft(), Soft(scalar=KEY_SCALAR + 1, credential=bytes(reversed(CREDENTIAL)))
+        await _enrolled(service, laptop)
+        _, second = await service.approvals.enrol("phone1")
+        await _enrolled(service, phone, "phone1")
+        _, again = await service.approvals.enrol("laptop1")
+    assert excluded(second) == [] and excluded(again) == [laptop.credential], (second, again)
 
 
 def test_an_act_s_approval_subject_and_detail_reach_its_audit_row(tmp_path: Path) -> None:
@@ -966,7 +1061,8 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
     """The agent polls its own approval by its ID, auditing nothing: pending with its page, then, once a person's
     passkey approved it (the agent's own approving call refused at admission), approved with its job, which
     runs confirmed by the names the person typed. An unknown ID, another device's approval and one expired unsigned
-    are refused alike, saying nothing of which."""
+    are refused alike, saying nothing of which; a person's computer, which approves it, reads the agent's approval as
+    the agent does, never told it was never made (card L10/L38, found live at L43's sitting)."""
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -975,10 +1071,12 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
         audited = len(await service.rows("SELECT seq FROM audit"))
         pending = await service.ask(approvals.READ, AGENT_SEAT, approval=approval)
         polled = len(await service.rows("SELECT seq FROM audit")) - audited
+        by_person = await service.ask(approvals.READ, LAPTOP_SEAT, approval=approval)
         challenge = await _challenge(service, approval)
         by_agent = await service.ask(approvals.APPROVE, AGENT_SEAT, approval=approval, response="{}")
         given = await _approve(service, approval, soft.asserted(challenge, 0), confirm="alpha")
         approved = await service.ask(approvals.READ, AGENT_SEAT, approval=approval)
+        person_after = await service.ask(approvals.READ, LAPTOP_SEAT, approval=approval)
         theirs = await _destroy(service, "p1")
         not_its_own = await service.ask(approvals.READ, AGENT_SEAT, approval=theirs)
         their_own = await service.ask(approvals.READ, LAPTOP_SEAT, approval=theirs)
@@ -1005,6 +1103,7 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
     assert inputs["arguments"]["confirm"] == "alpha" and inputs["machines"] == shown["operation"]["machines"]
     assert _code(not_its_own) == _code(unknown) == _code(expired) == "approval.unknown"
     assert isinstance(their_own["result"], dict) and their_own["result"]["state"] == approvals.PENDING
+    assert (by_person["result"], person_after["result"]) == (shown, approved["result"]), (by_person, person_after)
 
 
 @pytest.mark.anyio
@@ -1256,10 +1355,14 @@ async def test_a_listing_read_before_another_ask_s_never_lets_a_create_past_the_
 
 
 @pytest.mark.anyio
-async def test_the_cap_compares_names_exactly_and_a_destroyed_name_is_a_create_until_made_again(tmp_path: Path) -> None:
-    """Reviews 569's H1 and H2 and 575's M1 (card L30b): a run finds a VM by its exact name, so mine, Mine and MINE are
-    three creates and Web beside the fleet's web one more; a name the listing holds past a destroy of it that succeeded
-    is a create until a job, anyone's, made it again, so a person's VM made again is a configure."""
+async def test_the_cap_compares_names_as_the_vms_they_name_and_a_destroyed_name_is_a_create_until_made_again(
+    tmp_path: Path,
+) -> None:
+    """Reviews 569's H1 and H2 and 575's M1 (card L30b), under card L37's ruling (finding 17): a run refuses a name a
+    VM's differs from only in case (fleet.CASED), so the cap folds case: Mine and MINE beside an agent's mine count as
+    mine, never two more creates past the cap, and Web beside the fleet's web is no create; a name the listing holds
+    past a destroy of it that succeeded is a create until a job, anyone's, made it again, so a person's VM made again
+    is a configure."""
     fleet = _Fleet(1, frozenset({"web", "pers"}))
     async with _service(tmp_path, cap=fleet.cap()) as service:
 
@@ -1276,9 +1379,9 @@ async def test_the_cap_compares_names_exactly_and_a_destroyed_name_is_a_create_u
         said.append(await create("c7", "other"))
         made = await service.rows("SELECT request_id, creates FROM jobs WHERE creates IS NOT NULL ORDER BY rowid")
         counted = await _counted(service, fleet)
-    assert said == [None, jobs.CAP, jobs.CAP, jobs.CAP, jobs.CAP, None, None, jobs.CAP]
-    assert made == [("c0", '["mine"]'), ("c5", '["web"]')]
-    assert counted == ["mine", "web"]
+    assert said == [None, None, None, None, None, None, None, jobs.CAP], said
+    assert made == [("c0", '["mine"]'), ("c1", '["Mine"]'), ("c2", '["MINE"]'), ("c5", '["web"]')], made
+    assert sorted({name.casefold() for name in counted}) == ["mine", "web"], counted
 
 
 @pytest.mark.anyio

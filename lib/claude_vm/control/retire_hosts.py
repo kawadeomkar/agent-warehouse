@@ -26,13 +26,13 @@ REWRITTEN: Final = "{host}'s pool {pool}, rewritten"
 LEFT_AS_IT_WAS: Final = "{host}'s pool {pool}, which named none already"
 STILL: Final = "read again, it holds {found}, not this fleet's mark naming none"
 REFUSED: Final = "error: the pool {pool}'s mark on the host {host} cannot be rewritten to name no control VM ({why})"
-SIGNING_IN: Final = "Signing in to the host {host} as its administrator, which the retire's {step} asks there."
+SIGNING_IN: Final = "Signing in to the host {host} as its administrator, which the {run}'s {step} asks there."
 EXPIRED: Final = (
     "The host {host}'s administrator's login from earlier in this run has run out ({why}): signing in again for the"
-    " retire's {step}."
+    " {run}'s {step}."
 )
 UNSIGNED: Final = (
-    "error: the login of the host {host}'s administrator was left, which the retire's {step} asks: what was done stays,"
+    "error: the login of the host {host}'s administrator was left, which the {run}'s {step} asks: what was done stays,"
     " and {retire} run again goes on"
 )
 LOGIN_LOST: Final = (
@@ -40,10 +40,11 @@ LOGIN_LOST: Final = (
     " signs in again"
 )
 LACKING: Final = (
-    "error: the administrator {who} lacks {privileges} on the host {host}'s /, which the retire's {step} asks there"
+    "error: the administrator {who} lacks {privileges} on the host {host}'s /, which the {run}'s {step} asks there"
     " (pve/privileges.py's CONTROL_CALLS {calls}): what was done stays, and {retire} run again as an administrator who"
     " holds them goes on"
 )
+RETIRE_RUN: Final = "retire"
 MARK_STEP: Final = "mark"
 TOKENS_STEP: Final = "tokens"
 REMOVAL_STEP: Final = "removal of the control VM"
@@ -194,7 +195,8 @@ class Admin:
     """retire.Admin over places, each host of the fleet as control/bootstrap.py's _place reads it, the current host's
     first: each host's administrator signed in by sign_in (init_api.signed_in at the run's terminal) once for the run,
     the vault's key from key, the tailnet's API from api (engine/release.py's api_of) and the waits of the run's stop,
-    each refusal naming again as the run that goes on (the take-over's, card L25d); close() ends every login."""
+    each refusal naming again as the run that goes on and each sentence run, the run it is (the take-over's, card
+    L25d); close() ends every login."""
 
     def __init__(
         self,
@@ -207,11 +209,12 @@ class Admin:
         waits: Any = None,
         say: Callable[[str], None] = lambda _: None,
         again: Line = retire.RETIRE,
+        run: str = RETIRE_RUN,
     ) -> None:
         from claude_vm.control import bootstrap
 
         self.home, self.places, self.sign_in, self.key, self.api = home, tuple(places), sign_in, key, api
-        self.again = again
+        self.again, self.run = again, run
         self.waits = waits if waits is not None else bootstrap._Waits()
         self.say = say
         self.logins: dict[str, Any] = {}
@@ -237,7 +240,7 @@ class Admin:
         from claude_vm.pve.answers import ProxmoxError
         from claude_vm.vendors.transport import TransportError
 
-        filled = {"host": place.host, "step": step, "retire": self.again}
+        filled = {"host": place.host, "run": self.run, "step": step, "retire": self.again}
         login = self.logins.pop(place.host, None)
         if login is not None:
             try:

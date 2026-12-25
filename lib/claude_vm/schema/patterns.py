@@ -318,6 +318,13 @@ def full(name: str, value: str) -> bool:
     return compiled.fullmatch(value) is not None
 
 
+def named_vm(name: str) -> str:
+    """The one VM a name names, as every comparison and refusal of VMs' names takes it (card L37, finding 17): lower
+    case, as host names, SSH aliases and tailnet names ignore case (a name is ASCII by its pattern, so lower case is the
+    whole of case), and _ as -, as the parser takes each name typed (habits.py's HYPHENATED)."""
+    return name.lower().replace("_", "-")
+
+
 def form(name: str, words: str | None = None, example: str | None = None) -> str:
     """What a value of the pattern PATTERNS names name may be, as help and a refusal say it after the option's or the
     words' help: [<its words>, e.g. <its first example>], or [<its words>] where the pattern shows no example. words and

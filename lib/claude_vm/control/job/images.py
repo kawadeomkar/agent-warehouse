@@ -1,7 +1,7 @@
 """The kinds names.BUILD_IMAGES and names.COLLECT_IMAGES, rows of the scheduler: a host's golden image built by a job of
 its own, its base template compared first and rebuilt by the job only through the token's storage grant (the seed
 route), else its repair left to a computer as REPAIR; and the images their age gives up removed, every host's in one
-job. Each host's pool's mark is judged first, as a changing run's requested judges it (engine/fleet.py's marked).
+job. Each host's pool's mark is judged first (engine/fleet.py's marked); names.READ_POOLS reads the marks alone (Pools).
 Nothing here reaches the hypervisor as root (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
@@ -29,6 +29,11 @@ HOUR: Final = 3600
 DAY: Final = 24 * HOUR
 BUILD_ROW: Final = "images.build."
 COLLECT_ROW: Final = "images.collect"
+POOL_ROW: Final = "images.pool"
+POOL_PERIOD: Final = 120
+UNNAMED: Final = "pool.unnamed"
+WAITS: Final = "The pool's mark on {host} names no control VM yet: the hand-over's last step names this one there."
+UNREAD_POOL: Final = "The pool's mark could not be read: {why}"
 HOST: Final = "host"
 CONTROLLER: Final = "controller"
 REPAIR: Final = "template.repair"
@@ -53,6 +58,7 @@ ARGUMENTS: Final[Mapping[str, Mapping[str, api.Own]]] = MappingProxyType(
             {HOST: api.Own("value", functools.partial(patterns.full, "current_host"), needed=True)}
         ),
         names.COLLECT_IMAGES: MappingProxyType({}),
+        names.READ_POOLS: MappingProxyType({}),
     }
 )
 
@@ -131,7 +137,7 @@ def plan(kind: str, seeded: Callable[[str], bool]) -> jobs.Plan:
     take the seed route, on which the job may rebuild it, else shared, as a clone holds it; a collection nothing, which
     the images' ages and records keep apart from both (§16.11)."""
     build = kind == names.BUILD_IMAGES
-    stages = ["template", "golden"] if build else ["collect"]
+    stages = ["template", "golden"] if build else ["read"] if kind == names.READ_POOLS else ["collect"]
 
     def locks(arguments: Mapping[str, object]) -> jobs.Locks:
         host = arguments.get(HOST)
@@ -148,7 +154,7 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
     host = arguments.get(HOST)
     if method == names.BUILD_IMAGES:
         return (method, host) if isinstance(host, str) and patterns.full("current_host", host) else None
-    return (method, CONTROLLER) if method == names.COLLECT_IMAGES else None
+    return (method, CONTROLLER) if method in (names.COLLECT_IMAGES, names.READ_POOLS) else None
 
 
 async def said(run: Any, items: Sequence[Item], host: Any) -> None:
@@ -221,6 +227,43 @@ class Collect:
         if ctx.arguments:
             raise Failed(f"{ctx.method} takes no arguments")
         return await _each(ctx, await self.hosts(ctx, None), collected, UNTENDED)
+
+
+@dataclasses.dataclass(frozen=True)
+class Pools:
+    """The kind names.READ_POOLS (card L43's fourth round): the mark of the pool of every host hosts opens, read, one
+    naming no control VM yet said and told by an UNNAMED event, the job succeeding; failed where a host was not opened
+    or its mark refuses this controller otherwise (engine/fleet.py's unnamed)."""
+
+    hosts: Hosts = unwired
+
+    async def __call__(self, ctx: Context) -> str:
+        import asyncio
+
+        from claude_vm.engine import fleet
+
+        if ctx.arguments:
+            raise Failed(f"{ctx.method} takes no arguments")
+        opened = await self.hosts(ctx, None)
+        if not opened:
+            raise Failed("no host is opened")
+        ended: list[bool] = []
+        for each in opened:
+            if isinstance(each, Unopened):
+                ctx.emit(SAID, each.name, UNREAD_POOL.format(why=each.why.rstrip(".") + "."))
+                ended.append(False)
+                continue
+            ctx.register(each.run.job)
+            try:
+                waits = await asyncio.to_thread(fleet.unnamed, each.host)
+            except Exception as error:
+                ctx.emit(SAID, each.host.name, UNREAD_POOL.format(why=_sentence(error).rstrip(".") + "."))
+                ended.append(False)
+                continue
+            if waits:
+                ctx.emit(UNNAMED, each.host.name, WAITS.format(host=each.host.name))
+            ended.append(True)
+        return SUCCEEDED if all(ended) else FAILED
 
 
 async def _each(

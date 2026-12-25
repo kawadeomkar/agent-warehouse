@@ -69,7 +69,9 @@ from harness import GIT_ENV, REPO, load_module
 
 from claude_vm.cli import install
 from claude_vm.control import handover, names
-from claude_vm.control.service import api, keyfiles, starter
+from claude_vm.control.job import status_read, units
+from claude_vm.control.service import admission, api, keyfiles, starter
+from claude_vm.control.service import jobs as service_jobs
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
 from claude_vm.fleet import record
@@ -203,7 +205,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
     killed once at each call killing names, once done; the jump's account is none, and its proc, journal and end are
     stand-ins, never the machine's own."""
     umask = os.umask(0o022)
-    for folder in ("opt/releases", "etc", "keys", "units"):
+    for folder in ("opt/releases", "etc", "keys", "units", "jobs"):
         (tmp_path / folder).mkdir(parents=True)
     (tmp_path / "etc" / names.INPUTS_NAME).write_text(json.dumps({"name": NAME}))
     (tmp_path / "mountinfo").write_text(MOUNTS)
@@ -270,6 +272,7 @@ def host(tmp_path: Path) -> Iterator[Host]:
         inputs=tmp_path / "etc" / names.INPUTS_NAME,
         mounts=tmp_path / "mountinfo",
         handed=tmp_path / "etc" / names.HANDED_NAME,
+        jobs=tmp_path / "jobs",
         group=os.getegid(),
         proc=tmp_path / "proc",
         jump=-1,
@@ -2684,6 +2687,228 @@ def test_the_first_install_holds_the_updater_s_lock_refuses_while_a_job_runs_and
     assert answered["ok"] is False and str(answered["said"]).startswith("No one interface"), answered
 
 
+READ = names.JOB_UNIT.replace("@", "@r1")
+DEPLOY = names.JOB_UNIT.replace("@", "@d1")
+
+
+def _job(host: Host, job: str, unit: str, method: str) -> Path:
+    """A job's folder as the service's starter leaves it under the jobs' folder: its unit file and its inputs."""
+    folder = host.place.jobs / job
+    folder.mkdir()
+    (folder / starter.UNIT).write_text(json.dumps({"unit": unit, "invocation": "0" * 32}))
+    (folder / service_jobs.INPUTS).write_text(json.dumps({"method": method, "arguments": {}}))
+    return folder
+
+
+def _installing(place: updater.Place) -> str:
+    """first's look at the jobs (card L88a): what _idle waited, without wait, in an install's words."""
+    return updater._waited(updater._idle(place, False, tail=updater.UNINSTALLED))
+
+
+def test_only_the_service_s_own_status_read_is_waited_for_and_any_other_job_refuses_at_once(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L88a, in process (_idle without wait, as first, serve and patch call it): a unit whose job's folder says
+    names.READ_STATUS is waited for, its end said, and so is one no folder names yet while a read's folder names no
+    unit yet and is younger than NAMING, until it is named; any other job, a unit unnamed with no read starting, or
+    one still unnamed NAMING after its first sighting, a unit a second folder names for another method, or files not
+    the service's account's refuse; a read past READ_WAIT is refused naming it. The copies of the starter's names, the
+    bounds, the service's record bound and no seat of admission.table admitting anyone to the read's method held."""
+    assert updater.READ_WAIT == status_read.DEADLINE_MOST + units.STOP and updater.NAMING == units.START
+    assert (updater.JOB_UNIT_FILE, updater.JOB_INPUTS) == (starter.UNIT, service_jobs.INPUTS)
+    assert updater.KEYS_LINE >= service_jobs.RECORD_MOST
+    made = types.SimpleNamespace(operation=lambda method, verb, _: api.Operation(method, verb, _noop_handler))
+    read = status_read.operation(made, _noop_handler)  # type: ignore[arg-type]
+    seats = admission.table({read.method: read})
+    assert read.method == names.READ_STATUS and not any(names.READ_STATUS in methods for methods in seats.values())
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    monkeypatch.setattr(updater, "READ_WAIT", 1.0)
+    monkeypatch.setattr(updater, "NAMING", 1.0)
+    _job(host, "r1", READ, names.READ_STATUS)
+    _job(host, "d1", DEPLOY, names.DEPLOY)
+    refused = updater.UNINSTALLED
+    rows = [
+        ([[]], {}, ""),
+        ([[(READ, "active")], [(READ, "deactivating")], []], {}, "Waited 0 s for the controller's status read to end."),
+        ([[(READ, "active"), (DEPLOY, "active")]], {}, f"A job runs ({READ}, {DEPLOY}): {refused}"),
+        ([[(JOB, "activating")]], {}, f"A job runs ({JOB}): {refused}"),
+        ([[(READ, "active")]], {"service": os.geteuid() + 1}, f"A job runs ({READ}): {refused}"),
+        ([[(READ, "active")]], {"jobs": host.root / "nowhere"}, f"A job runs ({READ}): {refused}"),
+    ]
+    said = []
+    for listed, changed, _ in rows:
+        host.listed[:] = listed
+        host.calls.clear()
+        try:
+            said.append(_installing(dataclasses.replace(host.place, **changed)))
+        except updater.Refused as refusal:
+            said.append(str(refusal))
+            assert host.calls.count(updater.LISTING) == 1, listed
+    assert said == [row[2] for row in rows]
+    _job(host, "r0", READ, names.DESTROY)
+    host.listed[:] = [[(READ, "active")]]
+    with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({READ}): {refused}")):
+        _installing(host.place)
+    shutil.rmtree(host.place.jobs / "r0")
+    starting = (_job(host, "r2", JOB, names.READ_STATUS) / starter.UNIT).read_bytes()
+    (host.place.jobs / "r2" / starter.UNIT).unlink()
+    monkeypatch.setattr(updater, "NAMING", 0.0)
+    host.listed[:] = [[(JOB, "activating")]]
+    with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({JOB}): {refused}")):
+        _installing(host.place)
+    monkeypatch.setattr(updater, "NAMING", 0.2)
+    monkeypatch.setattr(updater, "POLL", 0.02)
+    monkeypatch.setattr(updater, "READ_WAIT", 5.0)
+    host.calls.clear()
+
+    def young(*words: str) -> tuple[int, str]:
+        os.utime(host.place.jobs / "r2" / service_jobs.INPUTS)
+        return host.place.systemctl(*words)
+
+    with pytest.raises(updater.Refused) as unnamed:
+        _installing(dataclasses.replace(host.place, systemctl=young))
+    assert str(unnamed.value) == f"A job runs ({JOB}): {refused}" and host.calls.count(updater.LISTING) > 1
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    monkeypatch.setattr(updater, "READ_WAIT", 1.0)
+    monkeypatch.setattr(updater, "NAMING", 1.0)
+    os.utime(host.place.jobs / "r2" / service_jobs.INPUTS, (0, 0))
+    host.listed[:] = [[(JOB, "activating")], []]
+    host.calls.clear()
+    with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({JOB}): {refused}")):
+        _installing(host.place)
+    assert host.calls.count(updater.LISTING) == 1
+    os.utime(host.place.jobs / "r2" / service_jobs.INPUTS)
+    listings = [0]
+
+    def answered(*words: str) -> tuple[int, str]:
+        listings[0] += words == updater.LISTING
+        if listings[0] == 2:
+            (host.place.jobs / "r2" / starter.UNIT).write_bytes(starting)
+        return host.place.systemctl(*words)
+
+    host.listed[:] = [[(JOB, "activating")], [(JOB, "active")], []]
+    assert _installing(dataclasses.replace(host.place, systemctl=answered)).startswith("Waited 0 s")
+    assert listings == [3]
+    host.listed[:] = [[(READ, "active")]]
+    monkeypatch.setattr(updater, "READ_WAIT", 0.05)
+    with pytest.raises(updater.Refused) as outlasted:
+        _installing(host.place)
+    assert str(outlasted.value) == f"A job runs ({READ}, the controller's status read, still after 0.05 s): {refused}"
+    assert host.calls.count(updater.LISTING) > 1
+
+
+def _noop_handler(*_: object) -> None:
+    """A handler that is never called."""
+
+
+def test_an_update_without_wait_says_in_one_sentence_first_that_it_waited_for_the_service_s_status_read(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L88a: an update asked without wait while the service's own status read runs at its first look, then at its
+    drain's alone, then at both, answers with one waited sentence first, then the update's own words; the controller
+    scenario's driver takes off every waited sentence an answer begins with."""
+    host = forge.host
+    for tag in ("v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"):
+        forge.release(tag, 1)
+    forge.install("v1.0.0")
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    _job(host, "r1", READ, names.READ_STATUS)
+    waited = "Waited 0 s for the controller's status read to end."
+    host.listed[:] = [[(READ, "active")], [], []]
+    first = host.ask(request="update", version="v1.1.0")
+    host.listed[:] = [[], [(READ, "active")], [(READ, "active")], [], []]
+    drained = host.ask(request="update", version="v1.2.0")
+    host.listed[:] = [[(READ, "active")], [], [(READ, "active")], [(READ, "active")], [], []]
+    both = host.ask(request="update", version="v1.3.0")
+    assert first == {"ok": True, "said": f"{waited} v1.1.0 runs; v1.0.0 is kept to go back to."}
+    assert drained == {"ok": True, "said": f"{waited} v1.2.0 runs; v1.1.0 is kept to go back to."}
+    assert both == {"ok": True, "said": f"{waited} v1.3.0 runs; v1.2.0 is kept to go back to."}
+    twice = {"ok": True, "said": f"{waited} {waited} v1.2.0 runs.", "waited": waited}
+    unwaited = _driver()._unwaited
+    assert unwaited(first)["said"] == "v1.1.0 runs; v1.0.0 is kept to go back to."
+    assert unwaited(twice) == {"ok": True, "said": "v1.2.0 runs."}
+
+
+def test_a_request_and_an_update_s_drain_without_wait_wait_for_the_service_s_status_read_alone(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L88a: a request without wait (here a restart) asked while the service's own status read runs waits for
+    it and says so, and is refused at once, in its own words, for a deploy's job; an update's last look (_drained),
+    the job socket stopped, waits for a read with the socket open again, then stops it, says so and goes on, and is
+    refused for a deploy's job with the socket started again."""
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    monkeypatch.setattr(updater, "READ_WAIT", 1.0)
+    _job(host, "r1", READ, names.READ_STATUS)
+    _job(host, "d1", DEPLOY, names.DEPLOY)
+    waited = "Waited 0 s for the controller's status read to end."
+    host.listed[:] = [[(READ, "active")], []]
+    restarted = host.ask(request="restart")
+    host.listed[:] = [[(DEPLOY, "active")]]
+    deploying = host.ask(request="restart")
+    assert restarted == {"ok": True, "said": f"{waited} {names.SERVICE_UNIT} is restarted."}
+    assert deploying == {"ok": False, "said": f"A job runs ({DEPLOY}): {updater.ASK_AGAIN}"}
+    socket = names.JOB_SOCKET_UNIT
+    host.listed[:] = [[(READ, "active")], [(READ, "active")], [], [(READ, "active")], [(READ, "active")], [], []]
+    host.calls.clear()
+    monkeypatch.setattr(updater, "POLL", 0.2)
+    drained = updater._drained(host.place, False)
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    assert drained is not None and drained >= 0.4
+    acts = [words for words in host.calls if words[-1:] == (socket,)]
+    assert [words[0] for words in acts] == ["stop", "start", "stop", "start", "stop"]
+    assert (updater._waited(None, None), updater._waited(0.4, None, 0.3)) == ("", waited.replace("0 s", "1 s"))
+    host.listed[:] = [[(DEPLOY, "active")]]
+    host.calls.clear()
+    with pytest.raises(updater.Refused, match=re.escape(f"A job runs ({DEPLOY}): {updater.ASK_AGAIN}")):
+        updater._drained(host.place, False)
+    assert [words[0] for words in host.calls if words[-1:] == (socket,)] == ["stop", "start"]
+
+
+def test_a_hand_over_asked_while_the_service_s_status_read_runs_waits_for_it_and_a_stop_meanwhile_changes_nothing(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L88a: bridged, the hand-over's install, asked while the service's own status read runs, waits and goes on
+    once it has ended, its answer saying it waited; stopped while it waits (Killed at a listing, as the step's ssh
+    lost), nothing is played, switched or marked, and the lock is free again."""
+    host = forge.host
+    monkeypatch.setattr(updater, "POLL", 0.0)
+    ip = host.root / "ip"
+    ip.write_text(f"#!/bin/sh\necho '2: eth0    inet {ADDRESS}/24 brd 192.0.2.255 scope global eth0'\n")
+    ip.chmod(0o755)
+    place = dataclasses.replace(host.place, ip=str(ip))
+    forge.release("v1.0.0", 1)
+    forge.install("v1.0.0")
+    played = len(_played(forge))
+    _job(host, "r1", READ, names.READ_STATUS)
+    named = "control.tail0123.ts.net"
+    reading = [(READ, "active")]
+    host.listed[:] = [reading]
+    listings = [0]
+
+    def stopping(*words: str) -> tuple[int, str]:
+        listings[0] += words == updater.LISTING
+        if listings[0] == 2:
+            raise Killed(words[0])
+        return host.place.systemctl(*words)
+
+    with pytest.raises(Killed):
+        updater.bridged(dataclasses.replace(place, systemctl=stopping), named, ADDRESS)
+    assert len(_played(forge)) == played and not os.path.lexists(host.place.handed)
+    assert host.place.current.resolve().name == "v1.0.0" and listings == [2]
+    host.listed[:] = [reading, reading, []]
+    (host.root / "role-changed").write_text("1")
+    bridged = updater.bridged(place, named, ADDRESS)
+    waited = "Waited 0 s for the controller's status read to end."
+    assert bridged == {
+        "ok": True,
+        "said": f"{waited} v1.0.0 is installed: 1 of its role's tasks changed something.",
+        "release": "v1.0.0",
+        "changed": 1,
+        "waited": waited,
+    }
+    assert json.loads(host.place.handed.read_text()) == {"name": named}
+
+
 def test_the_installed_release_is_installed_again_under_the_tailnet_s_name_and_handed_over_once(forge: Forge) -> None:
     """renamed and bridged (card L18i): with no release installed, refused, nothing run; with one, current's release
     checked against the machine's signers file and its role run again under the name given, nothing switched; bridged
@@ -2771,6 +2996,28 @@ def test_the_first_install_runs_only_before_the_hand_over_and_names_control_upda
     said = "This controller was handed over: control --update v1.1.0 asks it for a release; nothing is installed."
     assert answered == {"ok": False, "said": said}
     assert host.place.current.resolve().name == "v1.0.0" and not (host.place.releases / "v1.1.0").exists()
+
+
+def test_the_updater_whose_reader_went_once_the_request_was_handed_on_exits_0_with_no_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L15a, found live at L43's sitting three times: at each switch the old updater's request process died at its
+    last flush with BrokenPipeError, its reader gone once the request was handed on, and exited 120, so its unit read
+    failed though the update went on. A broken pipe there is expected: main ends 0, nothing raised, and its stdout is
+    /dev/null after, so the interpreter's own flush at exit fails not either."""
+    monkeypatch.setattr(updater, "Place", lambda: None)
+    monkeypatch.setattr(updater, "closed", lambda _place: [])
+    monkeypatch.setattr(updater, "peer", lambda _handle, _account: None)
+    monkeypatch.setattr(updater, "answer", lambda line, _given: {"ok": True, "said": line.decode().strip()})
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(fileno=lambda: 0, buffer=io.BytesIO(b"asked\n")))
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "w", encoding="utf-8") as out:
+        monkeypatch.setattr(sys, "stdout", out)
+        assert updater.main([]) == 0
+        out.write("after\n")
+        out.flush()
+        assert os.path.samestat(os.fstat(out.fileno()), os.stat(os.devnull))
 
 
 def test_a_handed_over_controller_closes_the_bootstrap_account_at_each_start_of_the_updater(

@@ -197,6 +197,7 @@ class Listed:
         self.refused = str(given["refused"])
         self.own = given.get("own") is True
         self.left = str(given.get("left") or "")
+        self.ways = [str(one) for one in given.get("ways") or ()]
 
     def against(self, vms: Sequence[str]) -> None:
         """The machines held to the names of the VMs a pool lists: machines.yml's refusal in their place where one
@@ -282,10 +283,12 @@ class Listed:
 
     def said(self) -> list[dict[str, str]]:
         """machines.yml's refusal, where it was refused, as the report's one line for the machines; else the retire's
-        line for the machines still on its list (mode.left, card L25e), where there is one."""
+        line for the machines still on its list (mode.left, card L25e), where there is one, and the way off of each the
+        export's machines.yml alone lists (mode.joined, card L98b)."""
         if self.refused:
             return [_item("unread", "machines", _plain(self.refused, 400))]
-        return [_item("problem", "machines", _plain(self.left, 800))] if self.left else []
+        left = [self.left] if self.left else []
+        return [_item("problem", "machines", _plain(one, 800)) for one in (*left, *self.ways)]
 
 
 class Hostless:

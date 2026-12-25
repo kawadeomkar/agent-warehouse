@@ -20,12 +20,12 @@ from claude_vm.control import names as methods
 from claude_vm.control.client import follow, remote, state, transport
 from claude_vm.guest.signin import claude, pasted
 from claude_vm.schema import patterns, printer
-from claude_vm.schema.words import EXITS, Line
+from claude_vm.schema.words import EXITS, VERBS, Line
 from claude_vm.secret import Secret
 from claude_vm.text import one_line, plain_text
 
 LOGIN: Final = "login"
-ONLY: Final = "sign_in"
+ONLY: Final = next(str(option.field) for option in VERBS[LOGIN].options if option.long == "only")
 NAMES: Final = "names"
 ATTEMPT: Final = "attempt"
 MACHINE: Final = "machine"
@@ -63,6 +63,7 @@ GIVE_UNKEPT: Final = "GitHub: {said}. {line} signs it in at this terminal and gi
 GIVE_FAILED: Final = "GitHub's token was not given to every VM named: {why}. {line} tries again."
 GIVE_AGENT: Final = "GitHub's token is given at a person's terminal, never by an agent: {line} there."
 GIVE_STOPPED: Final = "Stopped while GitHub's token was given: {line} gives it again."
+GIVE_OFF: Final = "github_auth is off for {names}: nothing is given; {line} with true as its value turns it on"
 TAILSCALE: Final = "tailscale"
 JOINS: Final = "{name}: signing in to Tailscale."
 JOIN_PROMPT: Final = "Press Enter once you have signed in to Tailscale at that page: "
@@ -223,6 +224,7 @@ class _Drawn:
         self.step, self.end, self.said, self.wanted = "", "", "", ""
         self.joined: Mapping[str, object] | None = None
         self.given: list[tuple[str, str]] = []
+        self.off: list[str] = []
         self.shown = shown
 
     def draw(self, event: Mapping[str, object]) -> None:
@@ -235,6 +237,7 @@ class _Drawn:
             self.joined, self.said = held, plain_text(text)
         elif kind == "github.delivered":
             self.given.append((plain_text(str(held.get("name") or event.get("machine"))), one_line(text, 300)))
+            self.off += [self.given[-1][0]] if outcome == "off" else []
         elif kind == "signin" and held.get("provider") == GITHUB and held.get("state") == "wanted":
             self.wanted = one_line(text, 300)
         elif kind == "signin" and held.get("provider") == GITHUB and held.get("state") == "waiting" and self.shown:
@@ -283,6 +286,9 @@ class _Queue:
         failed, stopped, unreached = False, False, False
         try:
             self.wants = self._used() if self.narrowed else self.wants
+            if self.wants == (GITHUB,) and not self.narrowed and self._github_off():
+                print(_off(names), file=self.err)
+                return EXITS["refused"]
         except KeyboardInterrupt:
             print(NOT_BEGUN.format(names=", ".join(names)), file=self.err)
             return EXITS["cancelled"]
@@ -389,6 +395,18 @@ class _Queue:
         self.left.append(line)
         return True
 
+    def _github_off(self) -> bool:
+        """Whether the fleet's github_auth is off as the controller's jobs read it (card L21l), so --only github gives
+        the token to none of the VMs named: asked before any renewal; not where the controller gives no fleet."""
+        from claude_vm.fleet import registry
+
+        try:
+            answer = self._call(SETTINGS, {FLEET: True})
+        except (transport.Answered, transport.Lost, transport.Skewed):
+            return False
+        fleet = answer.get(FLEET) if isinstance(answer, Mapping) else None
+        return isinstance(fleet, Mapping) and fleet.get(GITHUB_AUTH, registry.row(GITHUB_AUTH).default) is False
+
     def _given(self, names: Sequence[str]) -> bool:
         """The controller's GitHub token given to names by one renewal that delivers (card L21l), each VM said; where
         no login is kept there, under --only github at a terminal, its first sign-in, which waits for the person;
@@ -415,6 +433,9 @@ class _Queue:
             raise _Stopped from None
         except (transport.Answered, transport.Lost, transport.Skewed) as error:
             ended, why = "failed", _why(error)
+        if ended == "succeeded" and set(names) <= set(self.drawn.off):
+            print(_off(names), file=self.err)
+            return False
         if ended == "succeeded":
             return True
         print(printer.said(GIVE_FAILED, {"why": why, "line": line}), file=self.err)
@@ -805,6 +826,12 @@ class _Queue:
     @staticmethod
     def _id() -> dict[str, str]:
         return {remote.REQUEST_ID: secrets.token_hex(16)}
+
+
+def _off(names: Sequence[str]) -> str:
+    """GIVE_OFF for names, its line the setting's that turns github_auth on."""
+    on = Line("settings", {"name": GITHUB_AUTH, "value": "true"}, host_flag="")
+    return printer.said(GIVE_OFF, {"names": ", ".join(names), "line": on})
 
 
 def _why(error: Exception) -> str:

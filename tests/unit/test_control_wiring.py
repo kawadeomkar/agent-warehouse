@@ -29,6 +29,7 @@ import tempfile
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import test_control_keyfiles
@@ -185,6 +186,7 @@ class Fleet:
         self.waited = 0
         self.untaken: list[str] = []
         self.signing = True
+        self.record: int | None = None
 
     async def hosts(self) -> Sequence[str] | None:
         return self.hosted
@@ -196,6 +198,9 @@ class Fleet:
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
         named = arguments.get("names")
         return [approvals.Machine("alpha", IDENTITY, 100)] if named == ["alpha"] else []
+
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        return approvals.Placed()
 
     async def approving(self) -> approvals.Fleet:
         return approvals.Fleet(self.app, frozenset({"alpha"}))
@@ -229,6 +234,9 @@ class Fleet:
     async def folder(self) -> Mapping[str, str]:
         return layer.folder(None)
 
+    async def handed(self) -> int | None:
+        return self.record
+
     def seeded(self, host: str) -> bool:
         return host == "lab"
 
@@ -246,6 +254,9 @@ class Fleet:
 
     async def widens(self, text: str) -> tuple[str, ...]:
         return ()
+
+    async def listed_digest(self) -> str:
+        return ""
 
     def holds(self, identity: str) -> bool | None:
         return None
@@ -453,8 +464,8 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
 ) -> None:
     """parts refuses an operation whose kind the job's table or the grants lack, naming it, before anything is started;
     with both whole every kind's operation is there, the job's table, the grants and the kinds are one list, each kind's
-    grant is its own for its target, the opt-in reaches the renewal and the mint, and with no reach each kind refuses
-    before anything is read."""
+    grant is its own for its target, the opt-in reaches the renewal and the mint, the retire's hold answers the fleet's
+    listed_digest (review 748's L3), and with no reach each kind refuses before anything is read."""
 
     deploys: list[Mapping[str, object]] = []
 
@@ -495,6 +506,10 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     for kind in (names.EXPORT_BACKUP, names.RETIRE_HANDED):
         reading = getattr(getattr(whole.jobs.plans[kind].inputs, "__self__", None), "folder", None)
         assert getattr(reading, "__func__", None) is Fleet.folder, kind
+    holding = whole.api.operations[retiring.HOLD].handler
+    holding = holding.args[0] if isinstance(holding, functools.partial) else holding
+    answered = inspect.getclosurevars(holding).nonlocals["answered"]
+    assert inspect.getclosurevars(answered).nonlocals["listed"].__func__ is Fleet.listed_digest
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},
@@ -508,6 +523,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.COMPLETE_GITHUB_APP: {},
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
+        names.READ_POOLS: {},
         names.EXPORT_BACKUP: {},
         names.RETIRE_HANDED: {jobs.ASKER: "laptop"},
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
@@ -536,6 +552,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.COMPLETE_GITHUB_APP: (names.COMPLETE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
+        names.READ_POOLS: (names.READ_POOLS, images.CONTROLLER),
         names.EXPORT_BACKUP: (names.EXPORT_BACKUP, backup.TARGET),
         names.RETIRE_HANDED: (names.RETIRE_HANDED, "laptop"),
         names.DEPLOY: (names.DEPLOY, "lab"),
@@ -869,6 +886,146 @@ async def test_a_closed_destroy_s_drop_of_the_vms_taken_is_made_again_at_the_nex
     assert sorted(fleet.untaken) == sorted([gone, going])
 
 
+class _Placing(Fleet):
+    """The fleet of lab and far, its newest reads finding delta on far alone and its machines.yml listing pi: where a
+    destroy's names lie, as Opened.whereabouts says it, of the host its arguments name (review 733's M1)."""
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        return []
+
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        hosted = arguments.get(verbs.HOSTED)
+        elsewhere = frozenset({"delta"}) if hosted == "lab" else frozenset[str]()
+        return approvals.Placed(hosted if isinstance(hosted, str) else "", elsewhere, frozenset({"pi"}))
+
+
+@pytest.mark.anyio
+async def test_a_destroy_of_another_host_s_vm_or_of_a_listed_machine_is_refused_by_where_it_is_and_said_so(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 733's M1 (card L88): through the service's parts, a destroy asked at lab of a VM far's read found is
+    refused confirm.elsewhere, and one of a machine machines.yml lists confirm.listed, each with its facts from the
+    fleet's whereabouts of the request's own arguments; the client says the first with its names and host."""
+    from claude_vm.control.client import remote, transport
+    from claude_vm.schema import printer
+    from claude_vm.schema.words import Line
+
+    fleet = _Placing()
+    fleet.hosted = ["lab", "far"]
+    caller = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
+    async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
+        await made.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+                " VALUES ('laptop1', 'computer', 'ssh-ed25519 laptop1', 'SHA256:laptop1', 0, NULL)"
+            )
+        )
+        asked = [{"names": [one], verbs.HOST: "lab", "confirm": one, "request_id": one} for one in ("delta", "pi")]
+        other, listed = [await made.api.dispatch(api.Request(names.DESTROY, one), caller) for one in asked]
+    assert other["error"]["data"] == {"code": approvals.ELSEWHERE, "host": "lab", "names": "delta"}, other
+    assert listed["error"]["data"] == {"code": approvals.LISTED_NAMED, "names": "pi"}, listed
+    facts = {key: value for key, value in other["error"]["data"].items() if key != "code"}
+    answered = transport.Answered(approvals.ELSEWHERE, other["error"]["message"], facts)
+    line = Line("destroy", {"names": ["delta"]}, host_flag="")
+    said = remote.refusal(answered, line, cast("Any", None), cast("Any", None))
+    filled = {"command": line, "names": "delta", "be": "is", "them": "it", "host": "lab"}
+    assert said == printer.said(remote.ELSEWHERE_NAMED, filled), said
+
+
+@pytest.mark.anyio
+async def test_each_start_makes_the_status_read_due_at_once_its_operation_and_period_kept(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 728's L1 (card L88): each start makes the status read's row due at once (main._start_reread), so a read
+    the last run's stop cut short between a job's close and its _reread is made then; rows alone keep its due time."""
+    fleet = Fleet()
+    fleet.hosted = ["lab"]
+    async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
+        made.scheduler.clock = lambda: 5000
+        made.scheduler.start = lambda served: None  # type: ignore[method-assign]
+        later = 5000 + status_read.PERIOD
+        await made.scheduler.put(status_read.ROW, names.READ_STATUS, {}, due_at=later, period=status_read.PERIOD)
+        await main.rows(made)
+        kept = await made.store.read(functools.partial(_due, status_read.ROW))
+        await main.started(made)
+        due = await made.store.read(functools.partial(_due, status_read.ROW))
+    assert (kept, due) == ((later, status_read.PERIOD), (5000, status_read.PERIOD))
+
+
+@pytest.mark.anyio
+async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_finds_the_mark_naming_this_controller(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L43's fourth round (L19c, L66): a hand-over's import names the controller before the computer names the pool's
+    mark, so the status read's and the images' rows wait, the pool read's alone kept, while a pool read finds a mark
+    naming no control VM yet or fails, the rows put again at each change alike; once one finds each naming it, its close
+    puts them due now, the pool read's gone.
+    A status read's row kept is a mark read already, so a start after needs no pool read."""
+    held, fleet = Keyholder(), Fleet()
+    outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
+
+    async def pools(ctx: job.Context) -> str:
+        outcome, unnamed = next(outcomes)
+        if unnamed:
+            ctx.emit(images.UNNAMED, "lab", images.WAITS.format(host="lab"))
+        return outcome
+
+    waiting = {images.POOL_ROW}
+    hosts = {status_read.ROW, images.build_row("lab"), images.COLLECT_ROW}
+    units = Units(short, held, {**job.WORK, names.READ_POOLS: pools})
+    async with (
+        _serving(short / "keys.sock", held.connected),
+        _service(tmp_path, short, units, fleet, monkeypatch) as made,
+    ):
+        made.scheduler.clock = lambda: 5000
+        put = await main.rows(made)
+        held_rows = (waiting | hosts) & {name for name, *_ in await _schedules(made)}
+        seen = [(None, sorted(set(put) & (waiting | hosts)), held_rows)]
+        for request in ("p1", "p2", "p3"):
+            reply = await made.api.dispatch(api.Request(names.READ_POOLS, {jobs.REQUEST_ID: request}), CALLER)
+            ended = await _ended(made, str(reply["result"]["id"]))
+            await _watched(made, hosts if request == "p3" else set())
+            again = sorted(set(await main.rows(made)) & (waiting | hosts))
+            seen.append((ended, again, (waiting | hosts) & {name for name, *_ in await _schedules(made)}))
+        due = await made.store.read(functools.partial(_due, status_read.ROW))
+        await _pool_read(made, "0000000000000009", "failed")
+        again = await main.rows(made)
+        kept = (waiting | hosts) & {name for name, *_ in await _schedules(made)}
+    assert seen == [
+        (None, [images.POOL_ROW], waiting),
+        ("succeeded", [], waiting),
+        ("failed", [], waiting),
+        ("succeeded", [], hosts),
+    ]
+    assert due == (5000, status_read.PERIOD) and again == [] and kept == hosts
+
+
+async def _watched(made: main.Parts, rows: set[str]) -> None:
+    """Every task the jobs' close started ended, and rows the schedules hold, or WAITS spent."""
+    for _ in range(int(WAITS / STEP)):
+        names_held = {name for name, *_ in await _schedules(made)}
+        if not made.watching and rows <= names_held:
+            return
+        await asyncio.sleep(STEP)
+
+
+async def _pool_read(made: main.Parts, ident: str, state: str = "succeeded") -> None:
+    """A pool read's job ended in state, no mark said to name none: succeeded, as a hand-over's end leaves it."""
+    await made.store.write(
+        lambda connection: connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+            "VALUES (?, ?, ?, ?, '{}', 1, 1)",
+            (ident, names.READ_POOLS, state, f"r-{ident}"),
+        )
+    )
+    (made.jobs.folder / ident).mkdir()
+    (made.jobs.folder / ident / jobs.EVENTS).write_text("")
+
+
+def _due(name: str, connection: sqlite3.Connection) -> tuple[int, int]:
+    return connection.execute("SELECT due_at, period FROM schedules WHERE name = ?", (name,)).fetchone()
+
+
 # ------------------------------------------------------------------ the rows and the list ----
 
 
@@ -884,7 +1041,8 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     times kept where nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its
     row; an empty fleet again drops the hosts' rows, and one that signs gh in nowhere the renewal's (X5), which comes
     back as it signs gh in again, and goes where setup's GitHub way keeps no login. The repair the newest build of a
-    host said is on the attention list. Keeping the saves' keys makes the export's row due now."""
+    host said is on the attention list. Keeping the saves' keys makes the export's row due now, and so does a fleet's
+    record naming the controller, at the change it lands with, where it was written after the newest export began."""
     fleet, sent = Fleet(), list[keyfiles.Files]()
     fleet.hosted, fleet.minting = [], [IDENTITY, OTHER]
     units = Units(short, Keyholder(), job.WORK)
@@ -911,6 +1069,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         )
         marks = await _marks(made)
         empty = await _schedules(made)
+        await _pool_read(made, "0000000000000002")
         fleet.hosted = ["lab"]
         await _changed(fleet)
         first = await _schedules(made)
@@ -963,7 +1122,30 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         query = "SELECT due_at FROM schedules WHERE name = ?"
         due = await made.store.read(lambda connection: connection.execute(query, (backup.ROW,)).fetchone())
         after = made.scheduler.clock()
+        began = made.scheduler.clock()
+        await made.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+                "VALUES ('0000000000000009', ?, 'succeeded', 'r9', '{}', ?, ?)",
+                (names.EXPORT_BACKUP, began, began),
+            )
+        )
+        moved = []
+        for written in (began, began + 1):
+            await made.store.write(
+                lambda connection: connection.execute(
+                    "UPDATE schedules SET due_at = ? WHERE name = ?", (later, backup.ROW)
+                )
+            )
+            fleet.record = written
+            await _changed(fleet)
+            moved.append(
+                await made.store.read(lambda connection: connection.execute(query, (backup.ROW,)).fetchone()[0])
+            )
+        landed = made.scheduler.clock()
     assert before <= due[0] <= after
+    # test: card L43's finding 29: a record written as the newest export began leaves it; one written after re-arms it
+    assert moved[0] == later and began <= moved[1] <= landed
     assert sent == [{names.AUTHORIZED_KEYS: (), names.JUMP_AUTHORIZED_KEYS: ()}]
     assert left == [
         (keyfiles.REQUEST, test_control_keyfiles.PASTED[0], main.LEFT),
@@ -1068,6 +1250,7 @@ async def test_the_start_outlives_a_send_refused_keeps_an_unread_host_s_dismissa
         (tmp_path / "jobs" / ident).mkdir()
         unread = {"seq": 1, "kind": status_read.NOT_LANDED, "machine": None, "text": "lab is unread", "data": {}}
         (tmp_path / "jobs" / ident / jobs.EVENTS).write_text(json.dumps(unread) + "\n")
+        await _pool_read(made, "0000000000000003")
         await main.started(made)
         watches = set(made.watching)
         await asyncio.sleep(0.45)

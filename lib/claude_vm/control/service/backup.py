@@ -175,6 +175,26 @@ async def due(scheduler: Scheduler, now: int, period: int = PERIOD) -> None:
     await scheduler.put(ROW, names.EXPORT_BACKUP, {}, due_at=now, period=period)
 
 
+async def again(scheduler: Scheduler, store: Store, handed: int | None) -> bool:
+    """The export's row made due now where the fleet's record naming the controller was written at handed, after the
+    newest export not failed began or with none begun, so the export a take-over reads carries it (card L43's finding
+    29): whether it was. None, where no record names one, makes none due."""
+    if handed is None:
+        return False
+    began = await store.read(_began)
+    if began is not None and began >= handed:
+        return False
+    return await scheduler.due(ROW, scheduler.clock())
+
+
+def _began(connection: sqlite3.Connection) -> int | None:
+    held = (*jobs.OPEN, jobs.SUCCEEDED)
+    marks = ", ".join("?" * len(held))
+    query = f"SELECT max(created_at) FROM jobs WHERE kind = ? AND state IN ({marks})"
+    found = connection.execute(query, (names.EXPORT_BACKUP, *held)).fetchone()
+    return None if found is None or found[0] is None else int(found[0])
+
+
 def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
     """The grant the job is opened with (starter.Grants): its kind, for the controller; the hand-back's for the device
     that asked it (jobs.ASKER), the one computer the key holder wraps for (§16.11)."""

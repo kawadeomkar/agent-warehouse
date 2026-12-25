@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import dataclasses
 import gzip
 import hashlib
 import io
@@ -30,18 +31,20 @@ from test_control_jobs import _service as jobs_service
 from test_control_saves import _channel, _header, _trail, _waiting
 from test_control_schedule import Read
 
-from claude_vm.control import layer, names
+from claude_vm.control import layer, names, restore
+from claude_vm.control.client import bridged, state
 from claude_vm.control.client import saves as collecting
-from claude_vm.control.client import state
 from claude_vm.control.job import backup as exporting
 from claude_vm.control.job import main as job_main
 from claude_vm.control.job import verbs
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, audit, backup, jobs, schedule, store
+from claude_vm.control.service import opened as fleet_opened
 from claude_vm.control.service import saves as waiting
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.engine import destroy
 from claude_vm.fleet import export, paths, record, sealed
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 
@@ -65,6 +68,7 @@ def host_key(seed: int) -> str:
 
 
 HOSTS = {VM_A: host_key(1), VM_B: host_key(2)}
+CONTROLLER = "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
 SERVICE = api.Caller(frozenset(), None, Role.SERVICE)
 
 
@@ -236,7 +240,9 @@ async def test_the_service_hands_an_export_its_fleet_s_folder_whole_or_why_it_is
     """Card L78: the export's inputs carry the fleet's folder as the controller holds it, each file's text by its
     member's name (layer.folder over export.folder), none where no fleet is open; a file that is no UTF-8 text, one
     holding a value with a secret's shape (review 714's M3, probe P1: named by file and setting, never its value), or a
-    folder past what a job is handed, is said (layer.UNFOLDED), never handed in part."""
+    folder past what a job is handed, is said (layer.UNFOLDED), never handed in part. The folder handed before the
+    hand-over's record names the controller fails the take-over's check, the one after passes, and the record's time
+    (Opened.handed, which re-arms the export) is said only once it names one (card L43's finding 29)."""
     where = paths.held(tmp_path)
     fleet = paths.fleet_dir(where)
     (fleet / "hosts" / "lab").mkdir(parents=True)
@@ -265,6 +271,20 @@ async def test_the_service_hands_an_export_its_fleet_s_folder_whole_or_why_it_is
         said = await made.inputs({})
         assert said == {layer.UNFOLDED: shaped.format(name, setting)} and token not in json.dumps(said), name
         (fleet / name).unlink() if kept is None else (fleet / name).write_text(kept)
+    reading, controller = fleet_opened.Opened(where, None, None), record.new_id()  # type: ignore[arg-type]
+    unnamed = record.first(record.new_id())
+    times: list[int | None] = []
+    for held in (unnamed, dataclasses.replace(unnamed, controller=controller)):
+        (fleet / record.FILE).write_text(record.text(held))
+        handed = await made.inputs({})
+        folder = {name: text.encode() for name, text in handed[layer.FOLDER].items()}  # type: ignore[attr-defined]
+        if held.controller == record.NONE:
+            with pytest.raises(restore.Refused, match="carries no fleet's record"):
+                restore.fleet_of(folder, controller)
+        else:
+            assert restore.fleet_of(folder, controller) == held
+        times.append(await reading.handed())
+    assert times == [None, int((fleet / record.FILE).stat().st_mtime) + 1]
     monkeypatch.setattr(layer, "MOST", 64)
     assert await made.inputs({}) == {layer.UNFOLDED: "the fleet's folder is past 64 bytes, more than a job is handed"}
 
@@ -566,11 +586,12 @@ def enrolled(tmp_path: Path, keys) -> Iterator[state.Controller]:
     folder.mkdir(mode=0o700)
     (folder / collecting.KEY).write_text(str(laptop) + "\n")
     (folder / collecting.KEY).chmod(0o600)
-    yield state.Controller("ctl", "100.64.0.9", "laptop1", folder)
+    yield state.Controller(CONTROLLER, "100.64.0.9", "laptop1", folder)
 
 
-def _sealed_export(both: str) -> tuple[bytes, bytes]:
-    plain = exporting.archive(export.packed(b"store"), DOCUMENT, {"seq": 0, "hash": "0" * 64, "broken": None}, 0.0)
+def _sealed_export(both: str, folder: Mapping[str, bytes] | None = None) -> tuple[bytes, bytes]:
+    head = {"seq": 0, "hash": "0" * 64, "broken": None}
+    plain = exporting.archive(export.packed(b"store"), DOCUMENT, head, 0.0, folder=folder)
     return exporting.sealed(plain, tuple(both.split())), plain
 
 
@@ -580,16 +601,19 @@ def test_sync_keeps_an_export_whole_in_the_folder_named_and_one_waits_where_none
     """With no control_export_dir an export is said to wait and nothing is fetched; with one, it is fetched, opened
     by the base's reader as a control VM's, kept whole as export-<time>-<save>.age at 0600, and removed by the digest
     of what it seals; one that does not open here fails sync, nothing kept; a second collection of the same save
-    never writes over the first."""
+    never writes over the first. One made before the hand-over is said so, with when the next is due; one whose
+    folder carries the record naming the controller is not (card L43's finding 29)."""
     laptop, _, both = keys
     data, plain = _sealed_export(both)
     told: list[tuple[str, object]] = []
+    listing = [SAVE]
 
     class Session:
         def call(self, method: str, params: dict[str, object]) -> object:
             told.append((method, dict(params)))
-            listed = [{"save": SAVE, "kind": waiting.EXPORT}]
-            return {"saves": listed} if method == collecting.LIST else {"removed": params["save"]}
+            listed = [{"save": save, "kind": waiting.EXPORT} for save in listing]
+            answer = {"saves": listed, waiting.NEXT_EXPORT: 1798761600}
+            return answer if method == collecting.LIST else {"removed": params["save"]}
 
         def close(self) -> None:
             pass
@@ -609,7 +633,9 @@ def test_sync_keeps_an_export_whole_in_the_folder_named_and_one_waits_where_none
         assert status == EXITS["done"], said
     [kept] = root.iterdir()
     assert said[0] == collecting.EXPORT_WAITS.format(save=SAVE)
-    assert said[1] == collecting.EXPORT_COLLECTED.format(save=SAVE, path=kept)
+    unfleeted = {**bridged.DEAD, "save": SAVE, "due": "2027-01-01 00:00:00 UTC"}
+    collected_line = collecting.EXPORT_COLLECTED.format(save=SAVE, path=kept)
+    assert said[1].splitlines() == [collected_line, printer.said(collecting.EXPORT_UNFLEETED, unfleeted)]
     assert kept.name.startswith("export-") and kept.name.endswith(f"-{SAVE}.age") and kept.read_bytes() == data
     assert kept.stat().st_mode & 0o777 == 0o600
     opened = hashlib.sha256(plain).hexdigest()
@@ -620,6 +646,16 @@ def test_sync_keeps_an_export_whole_in_the_folder_named_and_one_waits_where_none
     bulk = _channel(_header(foreign, save=SAVE), tmp_path)
     failed = collecting.sync(enrolled, tmp_path, tmp_path / "sessions", err=io.StringIO(), bulk=bulk, connect=connect)
     assert failed == EXITS["failed"] and list(root.iterdir()) == [kept]
+    named = record.text(dataclasses.replace(record.first(record.new_id()), controller=CONTROLLER))
+    fleeted, _ = _sealed_export(both, {record.FILE: named.encode()})
+    listing[:] = [f"{JOB}-2"]
+    err = io.StringIO()
+    bulk = _channel(_header(fleeted, save=listing[0]), tmp_path)
+    status = collecting.sync(enrolled, tmp_path, tmp_path / "sessions", err=err, bulk=bulk, connect=connect)
+    [handed] = set(root.iterdir()) - {kept}
+    assert status == EXITS["done"]
+    assert err.getvalue().splitlines() == [collecting.EXPORT_COLLECTED.format(save=listing[0], path=handed)]
+    handed.unlink()
     monkeypatch.setattr(collecting.time, "strftime", lambda *args: kept.name.split("-")[1])
     with pytest.raises(collecting.Failed, match="could not be made"):
         collecting.exported(SAVE, root, laptop, _channel(_header(data, save=SAVE), tmp_path))

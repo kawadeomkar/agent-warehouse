@@ -305,6 +305,9 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         assert shown.status_code == 200 and "Delete 2 machines on pve?" in drawn.words
         assert "Asked by phone1, a computer · ends at 08:05 UTC, in" in drawn.words
         assert f"alpha · VM 4010 · id {FLEET['alpha'].identity}" in drawn.words
+        age = "read 1 m ago"
+        assert f"alpha pve · VM 4010 · running, {age}" in drawn.words, drawn.words
+        assert f"beta pve · VM 4011 · stopped, {age}" in drawn.words
         assert "typed" not in drawn.inputs and "disabled" not in drawn.buttons["go"]
         assert drawn.buttons["go"]["data-approval"] == approval
         assert "aw destroy alpha beta --confirm beta,alpha, --host pve" in drawn.words
@@ -320,6 +323,29 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         assert f'<p class="okline">The controller started job {answer["result"]["id"]}.</p>' in resent.text
         assert resent.status_code == 200
         assert "go" not in after.buttons and "typed" not in after.inputs
+
+
+def test_an_approval_s_page_shows_each_machine_s_state_as_the_newest_read_had_it_never_in_what_is_signed() -> None:
+    """Card L38/L10, found live at L43's sitting: the approval page drew each machine with no state, so the approver
+    could not see that a deploy would start a stopped VM. Each row says its state and the read's age, or that no read
+    found it; what the approval signs, its operation and digest, holds no state."""
+    fleet = screens.fleet({"result": _status()}, NOW)
+    machines = [
+        {"name": name, "identity": mark * 32, "vmid": vmid}
+        for name, mark, vmid in (("alpha", "a", 4010), ("beta", "b", 4011), ("gone", "c", 4099))
+    ]
+    operation = {"verb": "deploy", "method": "deploy", "arguments": {"names": ["alpha", "beta", "gone"], "host": "pve"}}
+    result = {"approval": "d" * 32, "operation": {**operation, jobs.MACHINES: machines}, "digest": "e" * 64}
+    drawn = deleting.asked(result, "agent", NOW, fleet)
+    ages = {group.host: group.age.words[:1].lower() + group.age.words[1:] for group in fleet.groups}
+    age = ages["pve"]
+    states = [(one.name, one.state) for one in drawn.going]
+    assert states == [("alpha", f"running, {age}"), ("beta", f"stopped, {age}"), ("gone", screens.NOT_READ)]
+    assert [one.state for one in deleting.asked(result, "agent", NOW).going] == [screens.NOT_READ] * 3
+    unhosted = {**operation, "arguments": {"names": ["alpha"]}, jobs.MACHINES: [{**machines[0], "vmid": 5010}]}
+    (nuc,) = deleting.asked({**result, "operation": unhosted}, "agent", NOW, fleet).going
+    assert nuc.state == f"running, {ages['nuc']}" and ages["nuc"].startswith("read "), ages
+    assert "state" not in json.dumps(result["operation"])
 
 
 @pytest.mark.anyio

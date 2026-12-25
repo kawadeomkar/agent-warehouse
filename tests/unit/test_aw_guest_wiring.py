@@ -450,6 +450,30 @@ def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never
     assert "names none" in back and "vm_automation_user to aw for it" in back
 
 
+def test_a_taken_vm_s_automation_account_is_given_no_listed_key_by_the_controller_s_configure(where) -> None:
+    """Card L43's third round (the sitting's step 6; L19c): `aw control take` proved a VM answers to the fleet key
+    alone, so the controller's configure of it (taken) hands common_automation_user_taken, and common's include that
+    gives the automation account vm_ssh_public_keys is skipped; anywhere else the variable is never handed (the role's
+    default, false) and the include runs. Never a setting (made_here, passthrough's refusal)."""
+    import jinja2
+
+    given = _settings(where, ("vm_automation_user=aw",))
+    assert wiring.role_variables(given, NAME, ROLES, taken=True)["common_automation_user_taken"] is True
+    assert "common_automation_user_taken" not in wiring.role_variables(given, NAME, ROLES)
+    assert "common_automation_user_taken" not in wiring.role_variables(_settings(where), NAME, ROLES, taken=True)
+    defaults = yaml.safe_load((REPO / "roles" / "common" / "defaults" / "main.yml").read_text())
+    tasks = yaml.safe_load((REPO / "roles" / "common" / "tasks" / "main.yml").read_text())
+    [keyed] = [task for task in tasks if task["name"] == "Authorise the same SSH keys for the automation account"]
+    environment = jinja2.Environment()
+    environment.filters["bool"] = bool
+    for taken in (True, False):
+        variables = {**defaults, **wiring.role_variables(given, NAME, ROLES, taken=taken)}
+        runs = all(environment.compile_expression(each)(**variables) for each in keyed["when"])
+        assert runs is not taken, taken
+    assert "never set" in str(wiring.made_here("common_automation_user_taken"))
+    assert passthrough.refusal("common_automation_user_taken") is not None
+
+
 @pytest.mark.parametrize(
     ("kind", "account", "said"),
     [
@@ -478,7 +502,8 @@ def test_every_name_the_function_makes_is_one_the_play_takes_and_every_one_is_ma
     for name, value in _options_set().items():
         digest = overrides.set(where, name, value, None, digest)
     made = wiring.role_variables(_settings(where), NAME, ROLES, dict.fromkeys(PLAY_OPTIONS, True))
-    assert set(made) == wiring.NAMES
+    taken = {name for role in TABLE.values() for name, source in role.items() if source.kind == wiring.TAKEN}
+    assert set(made) == wiring.NAMES - taken
     # Written by the play's own writer, and read back by the hold layer 1 asks of the file, with layer 1's own list of
     # the play's names: a name the play takes is one of guest/wiring.py's, never one a caller adds.
     written = system.variables(tmp_path / "vars.json", made, secrets=())

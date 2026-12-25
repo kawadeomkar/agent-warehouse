@@ -21,6 +21,7 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 | `common_user_groups_revoked` | list of `str` | `[adm, cdrom, lxd]` | Groups common_user is taken out of when common_user_passwordless_sudo is false, unless common_user_groups lists one. cloud-init gives the user it creates all three. lxd gets LXD from Ubuntu's lxd-installer on first use, root wherever snapd runs; cdrom reads the cloud-init drive, which holds the password's hash; adm reads every system log. |
 | `common_user_ssh_public_keys` | list of `str` | `[]` | Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. Keys already there are kept. Set through the setting `vm_ssh_public_keys`. |
 | `common_automation_user` | str | `""` | An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. A lower-case name of at most 32 characters, never root, common_user or an account the system has for itself. Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule of its own (common_manage_sudo), so it is root without a password to whoever holds those keys. Refused while common_user_passwordless_sudo is false. Set through the setting `vm_automation_user`. |
+| `common_automation_user_taken` | bool | `false` | True leaves common_automation_user's keys as they are, common_user_ssh_public_keys not added to them; false (the default) adds them. Set by the run alone, true at a controller's configure of a VM it took, whose automation account holds the controller's key alone. |
 | `common_timezone` | str | `Etc/UTC` | Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime. |
 | `common_manage_hostname` | bool | `true` | Set the hostname to common_hostname. Never done in a container (common_container_virt_types). |
 | `common_manage_user` | bool | `true` | Give common_user its shell and groups, making the account where it is missing. Off on a machine of the person's own, whose account is kept as it is. |
@@ -103,7 +104,7 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Create the automation account | `ansible.builtin.include_tasks` | <code>common_automation_user &#124; length > 0 and common_manage_user &#124; bool</code> |
 | Grant or take away passwordless sudo | `ansible.builtin.include_tasks` | <code>common_manage_sudo &#124; bool</code> |
 | Authorise SSH keys | `ansible.builtin.include_tasks` |  |
-| Authorise the same SSH keys for the automation account | `ansible.builtin.include_tasks` | <code>common_automation_user &#124; length > 0</code> |
+| Authorise the same SSH keys for the automation account | `ansible.builtin.include_tasks` | <code>common_automation_user &#124; length > 0 and not common_automation_user_taken &#124; bool</code> |
 | Harden sshd, or take the hardening away | `ansible.builtin.include_tasks` |  |
 | Put ~/.local/bin on PATH for all users | `ansible.builtin.include_tasks` |  |
 | Put the per-user directories on PATH for ssh commands | `ansible.builtin.include_tasks` |  |
@@ -135,7 +136,7 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Create_the_user_user_yml_4-->|Include task| Create_the_automation_account_user_yml_5[create the automation account<br>When: **common automation user   length   0 and common<br>manage user   bool**<br>include_task: user yml]:::includeTasks
   Create_the_automation_account_user_yml_5-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_6[grant or take away passwordless sudo<br>When: **common manage sudo   bool**<br>include_task: sudo yml]:::includeTasks
   Grant_or_take_away_passwordless_sudo_sudo_yml_6-->|Include task| Authorise_SSH_keys_keys_yml_7[authorise ssh keys<br>include_task: keys yml]:::includeTasks
-  Authorise_SSH_keys_keys_yml_7-->|Include task| Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_8[authorise the same ssh keys for the automation<br>account<br>When: **common automation user   length   0**<br>include_task: keys yml]:::includeTasks
+  Authorise_SSH_keys_keys_yml_7-->|Include task| Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_8[authorise the same ssh keys for the automation<br>account<br>When: **common automation user   length   0 and not common<br>automation user taken   bool**<br>include_task: keys yml]:::includeTasks
   Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_8-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_9[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
   Harden_sshd__or_take_the_hardening_away_sshd_yml_9-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_10[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
   Put____local_bin_on_PATH_for_all_users_profile_yml_10-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_11[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks

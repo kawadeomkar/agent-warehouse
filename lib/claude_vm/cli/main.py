@@ -119,15 +119,15 @@ def _main(argv: list[str]) -> int:
             print(line, file=sys.stderr)
         try:
             values = habits.stage(verb, values, sys.stdin, sys.stderr)
+            run, values = before.run_words(reading.before, values, os.environ)
+            sourced = _sourced(verb.name, values, run, checkout(program))
+            if sourced is None:
+                return EXITS["refused"]
+            dispatch.started_from(program)
+            return dispatch.dispatch(checkout(program), verb, sourced, values)
         except KeyboardInterrupt:
-            # Ctrl-C at deploy's question, before anything ran: ended with nothing more said.
+            # Ctrl-C at deploy's question, or in a verb that does not end it itself: ended with nothing more said.
             return EXITS["cancelled"]
-        run, values = before.run_words(reading.before, values, os.environ)
-        sourced = _sourced(verb.name, values, run, checkout(program))
-        if sourced is None:
-            return EXITS["refused"]
-        dispatch.started_from(program)
-        return dispatch.dispatch(checkout(program), verb, sourced, values)
     except parse.Refused as refused:
         print(refused.sentence, file=sys.stderr)
         return EXITS["refused"]

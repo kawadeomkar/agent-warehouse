@@ -311,7 +311,11 @@ child that ends with its run, the SSH runner's `ssh` children among them, a coro
   with the lock's name before anything starts, a standard stream given as `None`, which the child inherits from the
   run, among them: the kernel lets a lock go only once every descriptor of it is closed, so a child that held one would
   keep it past its run's end. The locks are read from `HOLDERS`, one function of each module of `runs/` that takes a
-  lock, which gives the descriptors it holds them by.
+  lock, which gives the files it holds them by, each by the identity read as it was opened, from copies of its
+  registries: a short lock is let go on a worker thread (`asyncio.to_thread`), where `HOLD` holds nothing, so the check
+  never `fstat`s a lock's number, which may be closed under it or opened again for the child's own pipe. No lock guards
+  the registries, since one taken in a block's release on the run's thread could be left held by an end at once
+  (`test_aw_locks.py`, `test_aw_whole.py`).
 - The kinds are `ssh`, the SSH runner's bounded and held children, a forward among them; `ansible`, layer 1's
   `ansible-playbook`; `program`, a program of the computer's own that ends with the run (`rsync`); and `master`.
 

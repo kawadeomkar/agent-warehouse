@@ -220,7 +220,7 @@ fixes, a patch. A hyphen makes a prerelease, which GitHub never marks the latest
 
 Once CI has passed on the `main` commit you are releasing, tag it, signed, check the signature as the release
 workflow and `aw install` check it - against the tag's own `release_signers`, as a first install does, and against the
-file of the release before it (`v3.0.0` here), as an upgrade from it does - and push the tag:
+file of the release before it (`v3.0.1` here), as an upgrade from it does - and push the tag:
 
 ```bash
 git switch main && git pull --ff-only
@@ -228,7 +228,7 @@ git tag -s v3.1.0 -m "A summary of the release, above its notes"
 git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$PWD/release_signers" \
   -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
   verify-tag v3.1.0
-before=$(mktemp) && git show v3.0.0:release_signers > "$before"
+before=$(mktemp) && git show v3.0.1:release_signers > "$before"
 git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$before" \
   -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
   verify-tag v3.1.0

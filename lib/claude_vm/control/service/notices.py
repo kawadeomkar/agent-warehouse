@@ -1,6 +1,6 @@
 """Notifications: each device's push subscription kept by push.subscribe, and a run a device started told to that
 device by one push as it ends, while /setup's notifications are on and no page of that device's shows the run; the
-push made by push.request and sent by send alone, which open point 17 fills (docs/architecture/engine/11-control.md
+push made by push.request and sent by send, push.sent where the service runs (docs/architecture/engine/11-control.md
 §16.11)."""
 
 from __future__ import annotations
@@ -8,10 +8,8 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
-import re
 import sqlite3
 import time
-import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
@@ -31,8 +29,6 @@ SUBSCRIBE: Final = "push.subscribe"
 UNFIT: Final = "push.subscription"
 REFUSALS: Final = {UNFIT: api.Error(api.LIVE, "a subscription that no push service this controller sends to made")}
 FIELDS: Final = ("endpoint", "p256dh", "auth")
-HOSTS: Final = frozenset({"web.push.apple.com", "fcm.googleapis.com", "updates.push.services.mozilla.com"})
-ENDPOINT: Final = re.compile(r"https://[a-z0-9.-]{1,253}/[!-~]{1,2000}")
 GONE: Final = frozenset({404, 410})
 WAIT: Final = 30.0
 DECLARATIVE: Final = 8030
@@ -55,13 +51,11 @@ class Unanswered(Exception):
 
 
 def subscription(endpoint: str, key: str, auth: str) -> push.Subscription:
-    """The subscription a page sent, its endpoint an https URL of a push service of HOSTS with no port or user, its
-    key a point of P-256 and its secret AUTH octets, both base64url; push.Unfit otherwise."""
+    """The subscription a page sent, its endpoint one push.held holds, its key a point of P-256 and its secret AUTH
+    octets, both base64url; push.Unfit otherwise."""
     from claude_vm.control.service import push
 
-    found = urllib.parse.urlsplit(endpoint) if ENDPOINT.fullmatch(endpoint) else None
-    if found is None or found.netloc not in HOSTS:
-        raise push.Unfit("no push service's endpoint")
+    push.held(endpoint)
     made = push.Subscription(endpoint, push.unb64u(key), push.unb64u(auth))
     push.point(made.key)
     if len(made.auth) != push.AUTH:
@@ -80,9 +74,9 @@ def message(name: str, job: str, state: str) -> dict[str, object]:
 
 class Notices:
     """The notifications of store, on the control VM named name: each subscription and its refusal one audit row
-    written by act (the trail's); shown, whether a device's page shows a run; key, the signing key; send, open point
-    17's, one POST to the request's URL, no redirect followed, its status alone returned, waited for wait seconds; on
-    only with key and send; fault is given each failure of a push, with its job (and a refusal's status)."""
+    written by act (the trail's); shown, whether a device's page shows a run; key, the signing key; send, push.sent's
+    contract, one POST to the request's URL, no redirect followed, its status alone returned, waited for wait seconds;
+    on only with key and send; fault is given each failure of a push, with its job (a refusal's status or words)."""
 
     def __init__(
         self,
@@ -168,6 +162,8 @@ class Notices:
                 await self.store.write(functools.partial(_gone, device, made.endpoint))
             elif not 200 <= status < 300:
                 self._failed(job, str(status), Unanswered())
+        except push.Unfit as error:
+            self._failed(job, str(error), error)
         except Exception as error:
             self._failed(job, error)
 

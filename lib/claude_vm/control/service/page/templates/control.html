@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block shape %}main{% endblock %}
 {% block main %}
-<p class="small"><a href="/">Fleet</a></p>
+<p class="small"><a href="/">Fleet</a> · <a href="/operations">All operations</a></p>
 <header class="ph"><h1>Controller</h1></header>
 {% for notice in control.notices %}<p class="warnline">{{ notice }}</p>{% endfor %}
 <div class="card">

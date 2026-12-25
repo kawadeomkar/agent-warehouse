@@ -45,6 +45,7 @@ VM_NOUN: Final = "the control VM"
 RECORD: Final = "bootstrap.json"
 KEYED: Final = "keyed_export"
 HANDED_NAMES: Final = "handed_names"
+THEIRS_KEPT: Final = "theirs"
 PROBE_LINE: Final = "probe_key"
 KEY: Final = state.BOOTSTRAP_KEY
 FORMAT: Final = 1
@@ -272,6 +273,22 @@ LISTED_HELD: Final = (
 )
 LISTED_WIDER: Final = "it gives {names} a machine, user, automation or repos the controller's copy does not"
 LISTED_WIDENS: Final = "it adds a machine, or widens one's user, automation or repos"
+LISTED_KEPT: Final = (
+    "machines.yml was not sent to the controller: its copy, the export's, lists the adopted machines {names}, which"
+    " this computer's does not (adopted at another computer of the fleet, or taken out here since the export), and"
+    " sending it would take them off; they stay on this computer's record's hand-over list. Add each one's entry to"
+    " this computer's machines.yml, copied from machines.yml in the fleet's folder at the computer that adopted it:"
+    " from then on each is this computer's, {control} run again sends the file and proves each, and taking one out"
+    " again takes it off the list."
+)
+LISTED_KEPT_ONE: Final = (
+    "machines.yml was not sent to the controller: its copy, the export's, lists the adopted machine {names}, which"
+    " this computer's does not (adopted at another computer of the fleet, or taken out here since the export), and"
+    " sending it would take it off; it stays on this computer's record's hand-over list. Add its entry to this"
+    " computer's machines.yml, copied from machines.yml in the fleet's folder at the computer that adopted it: from"
+    " then on it is this computer's, {control} run again sends the file and proves it, and taking it out again takes"
+    " it off the list."
+)
 LISTING: Final = "listing.json"
 LISTING_TAKEN: Final = "taken"
 UNREAD_DIGEST: Final = "unread"
@@ -292,20 +309,23 @@ REPROVING_ONE: Final = (
     " stays on the list, and {control} run again goes on from it."
 )
 THEIRS: Final = (
-    "The adopted machines {names} are on the export's machines.yml but not on this computer's (another computer of the"
-    " fleet adopted them), so nothing proves them again and the rebuilt controller does not reach them: before you end"
-    " the review, add each one's entry from the export's machines.yml to this computer's; {reviewed} then goes on to"
-    " prove each whose host key this computer holds, and names each it holds none of, whose key {deploy} at a"
-    " terminal files before {control} run again proves it; else that run sends this computer's machines.yml, which"
-    " takes them off the controller's copy."
+    "The adopted machines {names} are on the export's machines.yml but not on this computer's (adopted at another"
+    " computer of the fleet, or taken out here since the export), so the rebuilt controller does not reach them until"
+    " each is proved again from here: they are on this computer's record's hand-over list, and this computer's"
+    " machines.yml is not sent while it lists them not, so the controller's copy keeps them. Copy each one's entry from"
+    " machines.yml in the fleet's folder at the computer that adopted it into this computer's: from then on each is"
+    " this computer's, taken off the list once taken out again; {reviewed} then goes on to prove each whose host key"
+    " this computer holds, and names each it holds none of, whose key {deploy} at a terminal files before {control}"
+    " run again proves it."
 )
 THEIRS_ONE: Final = (
-    "The adopted machine {names} is on the export's machines.yml but not on this computer's (another computer of the"
-    " fleet adopted it), so nothing proves it again and the rebuilt controller does not reach it: before you end the"
-    " review, add its entry from the export's machines.yml to this computer's; {reviewed} then goes on to prove it"
-    " where this computer holds its host key, else names it, and {deploy} at a terminal files its key before"
-    " {control} run again proves it; else that run sends this computer's machines.yml, which takes it off the"
-    " controller's copy."
+    "The adopted machine {names} is on the export's machines.yml but not on this computer's (adopted at another"
+    " computer of the fleet, or taken out here since the export), so the rebuilt controller does not reach it until it"
+    " is proved again from here: it is on this computer's record's hand-over list, and this computer's machines.yml is"
+    " not sent while it lists it not, so the controller's copy keeps it. Copy its entry from machines.yml in the"
+    " fleet's folder at the computer that adopted it into this computer's: from then on it is this computer's, taken"
+    " off the list once taken out again; {reviewed} then goes on to prove it where this computer holds its host key,"
+    " else names it, and {deploy} at a terminal files its key before {control} run again proves it."
 )
 REVIEWED_PROVES: Final = "That run then goes on to prove the adopted machines {names} again from here."
 REVIEWED_PROVES_ONE: Final = "That run then goes on to prove the adopted machine {names} again from here."
@@ -411,9 +431,11 @@ HEADLESS: Final = (
     " ExitOnForwardFailure=yes -L 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of"
     " its own that takes {page} to that forward (elsewhere than a Mac, google-chrome or chromium with the same two"
     " options):\n\n    open -na"
-    " 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-page\" {rules}\n\nThe passkey made there is your"
-    " own computer's, enrolled as {device}: its keychain, a security key or that Chrome's own folder holds it, so keep"
-    " the folder. The page as {device} later, the phone's adding among it, takes this road again.\n"
+    " 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-{controller}-page\" {rules}\n\nQuit any Chrome"
+    " already open on that folder first: open hands the link to it, with its own options, not these.\n\nThe passkey"
+    " made there is your own computer's, enrolled as {device}: its keychain, a security key or that Chrome's own"
+    " folder holds it, so keep the folder. The page as {device} later, the phone's adding among it, takes this road"
+    " again.\n"
 )
 UNSHOWN: Final = (
     "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
@@ -451,6 +473,8 @@ UNCLIENTED: Final = (
 )
 SSH: Final = "ssh"
 PORT: Final = 22
+HERE_TAILSCALE: Final = ("tailscale",)
+NODE_MOST: Final = 30.0
 SUDO: Final = ("sudo", "-n", "/usr/bin/python3", "-I", "-S", "-c")
 RELEASE_FILE: Final = "release.json"
 SIGNERS: Final = names.SIGNERS_NAME
@@ -591,6 +615,10 @@ UNKEYED: Final = (
 # §16.11
 ASKS: Final = 3
 REASKED: Final = "{refused}: asked again, {left} more {times} at most."
+REKEYED: Final = (
+    "{refused}: a key typed there (an arrow, Esc, Tab or the like) is no character of it, and takes no try away: asked"
+    " again."
+)
 SHAPED: Final = "What was refused, never shown: {shape}."
 KEY_REFUSED: Final = "That is no Tailscale auth key (tskey-auth-...)"
 PASSPHRASE_REFUSED: Final = "That is no passphrase of one line of text, at most 1024 characters"
@@ -832,6 +860,8 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
         and isinstance(said.get(HANDED_NAMES, {}), dict)
+        and isinstance(said.get(THEIRS_KEPT, []), list)
+        and all(isinstance(each, str) for each in said.get(THEIRS_KEPT, []))
         and all(isinstance(each, str) for each in said.get(HANDED_NAMES, {}).values())
         and all(isinstance(said.get(field, ""), str) for field in (*IMPORTED_FIELDS, "export_vault", "export_machines"))
         and isinstance(said.get(KEYED, False), bool)
@@ -1144,6 +1174,52 @@ def _theirs(where: Any, folder: Mapping[str, bytes], ours: Sequence[str]) -> tup
     return tuple(name for name in listed if name.casefold() not in held)
 
 
+def _theirs_kept(folder: Path, names: Sequence[str]) -> None:
+    """names, the adopted machines only a rebuild's export lists (_theirs), kept in folder's record (THEIRS_KEPT, card
+    L98), where there is one and it keeps others."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if said is not None and said.get(THEIRS_KEPT, []) != list(names):
+        atomic.replace(folder / RECORD, json.dumps({**said, THEIRS_KEPT: list(names)}, indent=2) + "\n", 0o600)
+
+
+def _waiting(home: paths.Home) -> tuple[str, ...]:
+    """The machines only a rebuild's export listed (THEIRS_KEPT) still on the record's hand-over list, unproved, that
+    this computer's machines.yml lists not; those proved since, and those it lists now (this computer's from then on,
+    review 748's H1), taken off THEIRS_KEPT. All still on the list where machines.yml cannot be read; Refused where the
+    record cannot."""
+    from ..fleet import machines as listed_machines
+    from ..fleet import record as records
+
+    folder = state.folder(home)
+    kept = tuple((recorded(folder) or {}).get(THEIRS_KEPT, []))
+    if not kept:
+        return ()
+    try:
+        found = records.read(home)
+    except records.Refused as refusal:
+        raise Refused(str(refusal)) from None
+    over = found.handing_over if found is not None else None
+    ours = over is not None and found is not None and over.controller == found.controller
+    held = {each.casefold() for each in over.machines} if over is not None and ours else set()
+    still = tuple(each for each in kept if each.casefold() in held)
+    try:
+        here = {each.name.casefold() for each in listed_machines.load(home, vms=())}
+    except listed_machines.Refused:
+        _theirs_kept(folder, still)
+        return still
+    waiting = tuple(each for each in still if each.casefold() not in here)
+    _theirs_kept(folder, waiting)
+    return waiting
+
+
+def _kept_said(waiting: Sequence[str]) -> str:
+    """What a send held for the machines only the export lists says (LISTED_KEPT, one as one; card L98)."""
+    filled = {"names": ", ".join(waiting), "control": Line("control", {}, host_flag="")}
+    return printer.said(LISTED_KEPT if len(waiting) > 1 else LISTED_KEPT_ONE, filled)
+
+
 def _handed(folder: Path, where: Any, controller: str, name: str, identity: str) -> None:
     """name's VM handed over: its identity, where it has one, kept in folder's record (handed) with its name beside it
     (HANDED_NAMES, card L67), then name taken off the list of the fleet's record's hand-over to controller (_off)."""
@@ -1171,11 +1247,11 @@ def _imported(folder: Path, digest: object) -> None:
 
 
 def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], connect: Any = None) -> str:
-    """The fleet's machines.yml sent to controller (machines.listed, over this computer's session) where it is not the
-    copy the controller took last (_taken: imported_machines, else LISTING's taken; review 682's M1, card L44d), its
-    digest then kept: LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not, one that
-    widens a machine said as waiting for its approval (LISTED_HELD), its request_id one ask's, kept in LISTING while
-    that text waits (_ask; card L44c, review 703's H1)."""
+    """The fleet's machines.yml sent to controller (machines.listed, this computer's session) where it is not the copy
+    the controller took last (_taken; review 682's M1, card L44d), its digest then kept: LISTED_SENT, "" where nothing
+    was sent, LISTED_KEPT where it lists not a machine only a rebuild's export did (_waiting, card L98). Refused
+    (LISTED_UNSENT) where it was not, one that widens a machine said as waiting for its approval (LISTED_HELD), its
+    request_id one ask's, kept in LISTING while that text waits (_ask; card L44c, review 703's H1)."""
     import hashlib
 
     from ..fleet import export, paths
@@ -1185,6 +1261,7 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     from .service import api, controls
 
     folder = state.folder(home)
+    waiting = _waiting(home)
     taken = _taken(folder)
     if taken == _listed_digest(home):
         return ""
@@ -1196,6 +1273,8 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     digest = "" if found is None else hashlib.sha256(found).hexdigest()
     if taken == digest:
         return ""
+    if waiting:
+        return _kept_said(waiting)
     if len(text.encode()) > layer.EACH_MOST:
         raise Refused(LISTED_UNSENT.format(why=LISTED_LARGE.format(most=layer.EACH_MOST)))
     why = ""
@@ -1263,6 +1342,17 @@ def _ask(folder: Path, digest: str) -> dict[str, str]:
     asking = {"sent": kept.get("sent", ""), "digest": digest, "request": request or secrets.token_hex(16)}
     _asked(folder, asking)
     return asking
+
+
+def sent_last(home: paths.Home) -> str:
+    """The machines.yml text this computer sent the controller last (LISTING's sent), "" where none is kept or it is
+    not read (review 748's H2)."""
+    try:
+        found: object = json.loads((state.folder(home) / LISTING).read_text())
+    except (OSError, ValueError):
+        return ""
+    sent = found.get("sent") if isinstance(found, dict) else None
+    return sent if isinstance(sent, str) else ""
 
 
 def _asked(folder: Path, kept: Mapping[str, str]) -> None:
@@ -1712,10 +1802,51 @@ def device_name(hostname: str | None = None) -> str:
     return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
 
 
-def headless(link: str, device: str, computer: str | None = None) -> str:
-    """HEADLESS for link's page and device (computer_device's), the SSH forward's end this computer by computer, its
-    own host name unless given, COMPUTER where that is no host name (card L67): a port forward to the person's
-    loopback alone, never a SOCKS proxy of everything (card L46x)."""
+def noded(program: Sequence[str] | None = None, run: Callable[..., Any] | None = None) -> str:
+    """handover.UNNODED_HERE where this computer's own tailnet node is no person's by program's status
+    (service/page/guard.py's own, card L18f), the plan's refusal before anything is made; "" where it is one, or where
+    program (HERE_TAILSCALE) is not here to say, the enrolment's whois then the rule's one judge."""
+    import subprocess
+
+    from . import handover
+    from .service.page import guard
+
+    try:
+        words = [*(HERE_TAILSCALE if program is None else program), "status", "--json"]
+        done = (run or _status)(words, stdin=subprocess.DEVNULL, timeout=NODE_MOST)
+    except FileNotFoundError:
+        return ""
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = f"did not say its state ({type(error).__name__})"
+    else:
+        said = one_line(done.stderr.decode("utf-8", "replace"), 200) or f"exit {done.returncode}"
+        why = guard.own(done.stdout) if done.returncode == 0 else f"did not say its state ({said})"
+    return handover.UNNODED_HERE.format(why=why) if why else ""
+
+
+def _status(words: list[str], *, stdin: int, timeout: float) -> Any:
+    """words run as runs/children.py's read that no run starts, stdin its standard input, and what they said; its tree
+    ended where it outlasts timeout (TimeoutExpired raised) or the wait is stopped."""
+    import subprocess
+
+    from claude_vm import proc
+    from claude_vm.runs import children
+
+    process = children.start_read(words, os.environ, "/", stdin)
+    with process:
+        try:
+            out, err = process.communicate(timeout=timeout)
+        except BaseException:
+            if process.returncode is None:
+                proc.end(process.pid)
+            raise
+    return subprocess.CompletedProcess(words, process.returncode, out, err)
+
+
+def headless(link: str, device: str, controller: str, computer: str | None = None) -> str:
+    """HEADLESS for link's page, device (computer_device's) and controller (the plan's name, VM_NAME's), the SSH
+    forward's end this computer by computer, its own host name unless given, COMPUTER where that is no host name (card
+    L67): a port forward to the person's loopback alone, never a SOCKS proxy of everything (card L46x)."""
     import re
     import shlex
     import socket
@@ -1724,7 +1855,8 @@ def headless(link: str, device: str, computer: str | None = None) -> str:
     rules = shlex.quote(f"--host-resolver-rules=MAP {name} 127.0.0.1:{FORWARD}")
     own = socket.gethostname() if computer is None else computer
     end = own if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", own) else COMPUTER
-    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=end, rules=rules)
+    filled = {"device": device, "controller": controller, "page": shlex.quote(name), "computer": end}
+    return HEADLESS.format(**filled, port=FORWARD, rules=rules)
 
 
 def computer_device(answer: Mapping[str, Any]) -> tuple[str, str]:
@@ -2324,23 +2456,41 @@ def shape(plain: str, kind: str) -> str:
 
 
 async def _hidden(ctx: Context, asked: str, kind: str, refused: str) -> str:
-    """A hidden answer of kind, asked ASKS times in all where the kind refuses it, each refusal's shape shown at the
-    terminal alone before the question again (SHAPED, ask's shown: in no event, record or log, review 664's M2): the
-    answer, "" where none was taken."""
+    """A hidden answer of kind, asked ASKS times in all where the kind refuses it, but a refusal of control characters
+    alone (_keys_alone), never counted (REKEYED), each refusal's shape shown at the terminal alone before the question
+    again (SHAPED, ask's shown: in no event, record or log, review 664's M2): the answer, "" where none was taken."""
     from ..fleet.secrets import KINDS
     from ..runs import ask
     from ..secret import Secret
 
-    question, shown = asked, None
-    for left in range(ASKS - 1, -1, -1):
+    question, shown, left = asked, None, ASKS - 1
+    while True:
         given = await ask.ask(ctx, question, Secret(""), hidden=True, shown=shown)
         plain = given if isinstance(given, str) else given.reveal()
         if not plain or KINDS[kind].allows(plain):
             return plain
-        times = "time" if left == 1 else "times"
-        question = f"{REASKED.format(refused=refused, left=left, times=times)} {asked}"
+        if _keys_alone(plain, kind):
+            question = f"{REKEYED.format(refused=refused)} {asked}"
+        elif left == 0:
+            return ""
+        else:
+            times = "time" if left == 1 else "times"
+            question = f"{REASKED.format(refused=refused, left=left, times=times)} {asked}"
+            left -= 1
         shown = Secret(SHAPED.format(shape=shape(plain, kind))) if ask.shows() else None
-    return ""
+
+
+def _keys_alone(plain: str, kind: str) -> bool:
+    """Whether every character of plain that kind's class refuses is a control character, a key's (an arrow's
+    sequence begins with Esc)."""
+    import re
+    import unicodedata
+
+    from ..fleet.secrets import KINDS
+
+    one = re.compile(re.findall(r"\[[^\]]*\]", KINDS[kind].pattern)[0])
+    refused = [char for char in plain if not one.fullmatch(char)]
+    return bool(refused) and all(unicodedata.category(char) == "Cc" for char in refused)
 
 
 async def _passphrase(
@@ -2700,7 +2850,8 @@ async def adopted_over(
     """The adopted machines machines.yml lists handed over to controller (card L20f, §16.11), the file sent first where
     the controller's copy is another (_relisted): each reached by the person's key (client/handing.py), scanned and
     proved by the controller's jobs, its marker written here, a stop refusing each not begun; pool (the pools' marks,
-    a first run's) run once. The status (J6's) and what is said."""
+    a first run's) run once; one only a rebuild's export lists kept on the list, failed, until listed here (card L98).
+    The status (J6's) and what is said."""
     import asyncio
     import contextlib
 
@@ -2722,7 +2873,8 @@ async def adopted_over(
     try:
         listed = [each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())]
         sent = await asyncio.to_thread(_relisted, home, controller, environ)
-        unlisted = await asyncio.to_thread(_unlisted, home, controller, listed)
+        waiting = await asyncio.to_thread(_waiting, home)
+        unlisted = await asyncio.to_thread(_unlisted, home, controller, [*listed, *waiting])
     except (listed_machines.Refused, Refused) as error:
         await named()
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
@@ -2733,7 +2885,7 @@ async def adopted_over(
     gone = [part for part in (sent, *gone) if part]
     if not listed:
         await named()
-        return EXITS["done"], " ".join(gone)
+        return EXITS["failed"] if waiting else EXITS["done"], " ".join(gone)
     public_line = (await asyncio.to_thread(recorded, folder) or {}).get("fleet_key")
     key = keys.parsed(public_line) if isinstance(public_line, str) else None
     if key is None:
@@ -2805,6 +2957,19 @@ def _unlisted(where: Any, controller: str, listed: Sequence[str]) -> tuple[str, 
     return gone
 
 
+async def _untaken(ctx: Context, folder: Path) -> tuple[str, ...]:
+    """The VMs handed over and not taken yet (client/taken.py's untaken), their take's GOES_ON then NEXT STEPS' line
+    of the run's own (card L43's finding 32): the run that leaves one ends failed, as one left to hand over does."""
+    import asyncio
+
+    from .client import taken
+
+    left = await asyncio.to_thread(taken.untaken, folder)
+    if left:
+        ctx.emit("next", None, taken.goes_on(left), matter=MATTER)
+    return left
+
+
 def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mapping[str, str]) -> int:
     """control at the computer whose record names its controller while it still hands adopted machines over (review
     663's H1): those machines handed over (adopted_over), then, where the list is empty, the VMs' take and the vault
@@ -2858,6 +3023,8 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
                     taken.take, client, paths.control_dir(environ), home, environ, err=sys.stderr
                 )
                 said.extend(lines)
+                if await _untaken(ctx, client.folder):
+                    return EXITS["failed"]
         except (records.Refused, state.Unenrolled, OSError, Refused) as error:
             said.append(UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: ")))
         return status
@@ -3142,6 +3309,8 @@ def _half(half: Half) -> Halves:
                 return UNTAKEN.format(why=f"the fleet's record names no controller {controller}.")
             control_dir = paths.control_dir(environ)
             _, lines = await asyncio.to_thread(taken.take, client, control_dir, home, environ, err=sys.stderr)
+            if await _untaken(ctx, client.folder):
+                adopted_ends.append(EXITS["failed"])
         except (records.Refused, state.Unenrolled, OSError) as error:
             return UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: "))
         return " ".join(lines)
@@ -3243,6 +3412,7 @@ def _half(half: Half) -> Halves:
                             fleet_id=fleet_record.fleet,
                             controller=controller,
                             done=partial(_handed, folder, home, controller),
+                            reader=probe,
                         )
                     here |= {name.casefold() for name in left}
                     left = ()
@@ -3315,8 +3485,10 @@ def _half(half: Half) -> Halves:
             await asyncio.to_thread(_marked, home, controller, True)
         else:
             owed = await asyncio.to_thread(_owed, home)
-            await asyncio.to_thread(_marked, home, controller, True, owed)
-            reproved[:] = [owed, _theirs(home, restoring.folder, owed)]
+            theirs = _theirs(home, restoring.folder, owed)
+            await asyncio.to_thread(_theirs_kept, folder, theirs)
+            await asyncio.to_thread(_marked, home, controller, True, (*owed, *theirs))
+            reproved[:] = [owed, theirs]
             adopted_said = _reproving(*reproved)
         await asyncio.to_thread(forget_key, folder)
         taken_said = "" if restoring is not None else await took(controller)
@@ -3372,7 +3544,7 @@ def _half(half: Half) -> Halves:
             if not (isinstance(link, str) and isinstance(code, str)):
                 raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
             linked = LINKED.format(code=one_line(code, 20), link=one_line(link, 300))
-            road = "" if signin.opener(link, os.environ) else f"{headless(link, device)}\n"
+            road = "" if signin.opener(link, os.environ) else f"{headless(link, device, plan.name)}\n"
             if await asked(LINK_ASKED, "the passkey's link", Hidden(road + linked), enter="yes") != "yes":
                 ctx.decline(UNLINKED)
                 raise Refused(UNLINKED)
@@ -3553,6 +3725,8 @@ def control(run: Any, **values: object) -> int:
         filled = {"file": records.path(place.home), "init": Line("init", {}, host_flag="")}
         return _refused(printer.said(UNRECORDED, filled))
     handing = fleet_record.handing_over
+    if handing is None and not rebuilding and (unnoded := noded()):
+        return _refused(unnoded)
     restoring, again_run, freed, rebuild_of = None, False, None, cast("Rebuilding | None", None)
     if rebuilding:
         try:

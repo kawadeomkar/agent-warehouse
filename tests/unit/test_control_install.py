@@ -432,6 +432,21 @@ def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
     assert set(spec["argument_specs"]["main"]["options"]) == {f"controller_{each}" for each in given}
 
 
+def test_the_role_makes_the_push_s_signing_key_where_none_is_by_the_release_s_python_before_any_unit() -> None:
+    """Open point 17 (L43's round 5): the push's signing key is made by root with the release's own Python, only where
+    its credential is not, so a run never replaces it, and before any unit is written, so the service starts with it."""
+    plan = install.plan(RELEASE, NAME, "vmbr1", systemd=255)
+    module = "claude_vm.control.service.push"
+    assert plan["push"] == {"path": names.PUSH_CREDENTIAL, "argv": [install.python(RELEASE), "-I", "-m", module]}
+    tasks = list(_tasks().items())
+    order = [name for name, _ in tasks]
+    made = "Make the push's signing key where none is, never replacing one"
+    asked = {"argv": "{{ controller_plan.push.argv }}", "creates": "{{ controller_plan.push.path }}"}
+    assert dict(tasks)[made] == {"name": made, "ansible.builtin.command": asked}
+    assert order.index("Put the release's lib/ on its environment's path") < order.index(made)
+    assert order.index(made) < order.index("Write the add-on's units")
+
+
 def test_the_install_is_refused_where_run_is_no_tmpfs_naming_what_it_is(tmp_path: Path) -> None:
     """L45: a job's short-lived files are in its unit's runtime directory under /run, which must never be a disk; the
     role reads the file system /run lies on before its plan, which names it in its refusal, a /run that is no mount
@@ -517,7 +532,7 @@ GIVEN = {"name": NAME, "agents": "vmbr1.20", "owner": "eno1", "listen": ["100.64
 COMPARED = (
     *("repositories", "packages", "groups", "accounts", "folders", "files", "started"),
     *("key_files", "admin", "drop_in", "firewall", "sysctl", "current", "repository_packages", "lib", "signers"),
-    "release",
+    *("release", "push"),
 )
 
 

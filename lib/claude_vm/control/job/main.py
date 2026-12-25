@@ -27,6 +27,7 @@ from claude_vm.control import layer, names
 from claude_vm.control.job import (
     apikey,
     backup,
+    drawn,
     github,
     github_app,
     github_manifest,
@@ -69,6 +70,11 @@ POLL: Final = 0.05
 SETTLE: Final = 2
 MASTER_WAIT: Final = 3
 BY_MOST: Final = 64
+# §16.11
+UNSTARTED_SAID: Final = (
+    "The controller's connection to this job broke before the job began, as it does while the controller switches to"
+    " another release: nothing ran. Ask for it again in a minute, once the switch is done."
+)
 SSH: Final = "ssh"
 HOST: Final = "master"
 TAIL_MOST: Final = 1 << 20
@@ -555,6 +561,7 @@ class Job:
         self.outlasting: list[Callable[[], bool]] = []
         self.fault: str | None = None
         self.keys: Keys | None = None
+        self.began = False
         self.writing = threading.RLock()
 
     async def run(self) -> int:
@@ -590,7 +597,8 @@ class Job:
                 loop.add_signal_handler(signal.SIGTERM, self.stop, "SIGTERM")
             outcome, why = await self._granted_run(reader, writer)
         except Exception as error:
-            outcome, why = "failed", one_line(f"{type(error).__name__}: {error}", None)
+            unstarted = isinstance(error, ConnectionError) and not self.began
+            outcome, why = "failed", UNSTARTED_SAID if unstarted else one_line(f"{type(error).__name__}: {error}", None)
         try:
             await self._end(outcome, why)
         finally:
@@ -663,7 +671,7 @@ class Job:
         if self.stopped.done():
             return "cancelled", f"Stopped by {self.stopped.result()} before it began."
         if handed is None:
-            return "failed", "The service closed the job's connection before it handed the grant."
+            return "failed", UNSTARTED_SAID
         grant = handed.get("grant") if isinstance(handed, dict) else None
         redeemed = False
         if isinstance(grant, str):
@@ -686,6 +694,7 @@ class Job:
     async def _worked(self) -> tuple[str, str]:
         import asyncio
 
+        self.began = True
         work = self.work.get(self.method)
         if work is None:
             return "failed", f"No work is done for {self.method}."
@@ -804,7 +813,8 @@ class Job:
         if self.keys is not None:
             await self.keys.aclose()
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
-        self.events.add("end", None, why, outcome=outcome)
+        coded = {"code": drawn.UNSTARTED} if why == UNSTARTED_SAID else {}
+        self.events.add("end", None, why, outcome=outcome, **coded)
         if self.events.ended:
             self.record.update(machine_outcomes=dict(self.events.ended))
         self._carried()
@@ -1137,6 +1147,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.CHECK_API_KEY: apikey.work,
                 names.BUILD_IMAGES: images.Build(hosts=fleet.hosts),
                 names.COLLECT_IMAGES: images.Collect(hosts=fleet.hosts),
+                names.READ_POOLS: images.Pools(hosts=fleet.hosts),
                 names.EXPORT_BACKUP: backup.work,
                 names.RETIRE_HANDED: backup.handed_back,
                 names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
@@ -1164,6 +1175,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.CHECK_API_KEY: apikey.work,
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
+            names.READ_POOLS: images.Pools(hosts=reach.hosts),
             names.EXPORT_BACKUP: backup.work,
             names.RETIRE_HANDED: backup.handed_back,
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted, homed=reach.home),

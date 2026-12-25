@@ -233,6 +233,59 @@ async def test_the_production_reach_takes_its_machine_s_settings_from_the_layer_
     assert str(unlayered.value) == UNLAYERED
 
 
+# Each step module whose run-own settings no controller job's reach hands, a controller running it only within a
+# configure, whose settings configure.settings_of makes.
+CONFIGURE_ONLY = ("claude_vm.guest.layer2.claude_settings", "claude_vm.guest.layer2.clones")
+
+
+def _required() -> dict[str, set[str]]:
+    """Each step module's run-own settings it requires (RUN_SET's rows of no default), by the module's name."""
+    import importlib
+    import pkgutil
+
+    from claude_vm.guest import layer2, signin
+
+    found: dict[str, set[str]] = {}
+    for package in (layer2, signin):
+        for each in pkgutil.iter_modules(package.__path__, f"{package.__name__}."):
+            held = getattr(importlib.import_module(each.name), "RUN_SET", None)
+            if isinstance(held, dict):
+                found[each.name] = {name for name, value in held.items() if value is None}
+    return found
+
+
+@pytest.mark.anyio
+async def test_every_producer_of_a_step_s_settings_yields_every_run_own_setting_its_steps_require() -> None:
+    """Card L21l's family, found live at L43's sitting (finding 26): a controller's delivery handed layer 2's
+    github-auth step no vm_name, which it requires, as every guest test built its settings by hand. Each producer, built
+    from the real one, yields every run-own setting (RUN_SET's rows of no default) of every step it feeds: a computer's
+    and a controller's configure (configure.settings_of) every step's; a controller job's reach (reach.step_settings,
+    from the fleet's layer) each step its jobs run but those within a configure alone (CONFIGURE_ONLY), Tailscale's
+    jobs adding configure.tailscale_of as they do."""
+    from types import SimpleNamespace
+
+    from claude_vm.engine import configure, fleet
+
+    required = _required()
+    assert {"claude_vm.guest.layer2.github", "claude_vm.guest.signin.claude"} <= set(required), sorted(required)
+    assert set(CONFIGURE_ONLY) <= set(required)
+    host = SimpleNamespace(values={}, secrets={}, host_flag="", fleet=SimpleNamespace(controller=""))
+    vm = fleet.Target("vm", "alpha", "id", "lab", "pve-lab", 4013, "fleet-dev")
+    computer = configure.settings_of(host, vm)  # type: ignore[arg-type]
+    given = {layer.FLEET: {"vm_user": "fleet-dev"}, layer.MACHINES: {}, layer.HOSTS: {"lab": {}}}
+    place = reach.placed(PLACE)
+    hosted = await reach.layered(cast("main.Context", Layered(given)), place)
+    controller = reach.step_settings(hosted, place)
+    joining = {**controller, **configure.tailscale_of(vm)}
+    for module, needed in required.items():
+        assert needed <= set(computer), (module, needed - set(computer))
+        if module in CONFIGURE_ONLY:
+            continue
+        fed = joining if module == "claude_vm.guest.layer2.tailscale" else controller
+        assert needed <= set(fed), (module, needed - set(fed))
+    assert (controller["vm_name"], controller["host_flag"]) == (place.name, "")
+
+
 # ------------------------------------------------------------------ end to end ----
 
 

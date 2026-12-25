@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control import names
 from claude_vm.control.service import api, approvals, jobs, keyfiles, passkeys
 from claude_vm.control.service.page.guard import STABLE_ID
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
@@ -143,7 +145,13 @@ Send = Callable[[Mapping[str, object]], Awaitable[str]]
 JOINS: Final = MappingProxyType(
     {
         JOIN_UNKNOWN: api.Error(
-            api.LIVE, "no one-time link of that token: never made, used, expired or tried too often"
+            api.LIVE,
+            printer.said(
+                "no one-time link of that token: never made, used, expired or tried too often. One load of the page"
+                " spends its link, so it is never reloaded: for a fresh one, run {phone} (or {computer}, for a"
+                " computer) at a computer already enrolled",
+                {kind: Line("control", {"add_device": kind}, host_flag="") for kind in ("phone", "computer")},
+            ),
         ),
         JOIN_DEVICE: api.Error(api.LIVE, "this device is enrolled already: open the link on the device it adds"),
         JOIN_KIND: api.Error(api.LIVE, "a phone's link is opened in its browser, a computer's at its terminal"),

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block shape %}main{% endblock %}
 {% block main %}
+<p class="small"><a href="/">Fleet</a></p>
 <header class="ph"><h1>Hosts</h1><label class="switch"><input type="checkbox" id="show-commands">Show commands</label></header>
 <p class="sub muted small">Each host the controller reads. It keeps no current host: a run reaches the host its --host names, or the fleet's one host.</p>
 {% for notice in notices %}<p class="{% if notice.level == 'todo' %}note{% else %}warnline{% endif %}">{{ notice.text }}</p>{% endfor %}

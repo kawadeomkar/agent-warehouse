@@ -2,7 +2,8 @@
 # What only a real systemd and sshd show, run by driver.py on the container, which exits 0 only where every case held:
 # the accounts and their groups, the folders, the tree and the files at their owners and modes, every unit as
 # install.py writes it, the sockets each at its owner and mode, OpenSSH's agent running, the firewall's table, systemd's
-# units, the services and the ARP setting applied by the run after the side effect's stop; the updater answering the
+# units, the services and the ARP setting applied by the run after the side effect's stop; the push's signing key
+# made once, kept by every later run and held by the running service; the updater answering the
 # service's key-files request from its tree, sshd applying X10's F lists to each account, admitting the bridge's key
 # from the file written and its forced program answering, sshd refusing the key once the file is rewritten without it;
 # an editor's forwards through the jump ended by the rewrite that takes a machine from its line, another's kept;

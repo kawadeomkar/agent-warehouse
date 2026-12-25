@@ -18,7 +18,7 @@ import asyncio
 import hashlib
 import io
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -484,7 +484,8 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     where, controller = _computer(tmp_path)
-    proofs: dict[str, list[str | taken.Settled]] = {VM: [taken.TOOK_END], OTHER_VM: ["UNSETTLED", taken.TOOK_END]}
+    took = [taken.TOOK_END] * 2
+    proofs: dict[str, list[str | taken.Settled]] = {VM: [*took, taken.TOOK_END], OTHER_VM: ["UNSETTLED", *took]}
     started: list[str] = []
 
     def one(controller: object, control_dir: object, machine: str, connect: object, err: object) -> object:
@@ -504,13 +505,102 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     assert "control take" in lines[-1] and sealed.path(where).exists() and paths.key_file(where).exists()
     assert json.loads((controller.folder / "bootstrap.json").read_text())["taken"] == [VM]
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
-    assert every and started == [VM, OTHER_VM, OTHER_VM]
+    assert every and started == [VM, OTHER_VM, VM, OTHER_VM]
+    assert lines[0] == taken.STILL.format(machine=f"alpha ({VM})")
     assert lines[-1] == taken.UNVAULTED.format(vault=sealed.path(where)) + taken.KEY_GONE.format(
         key=paths.key_file(where)
     )
+    # test: L43's prep (L19c), the key's clause has its own verb
+    tail = f"and its vault key {paths.key_file(where)} is gone too, since it opens nothing kept here."
+    assert lines[-1].endswith(tail), lines[-1]
     assert not sealed.path(where).exists() and not paths.key_file(where).exists()
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
-    assert every and started == [VM, OTHER_VM, OTHER_VM]
+    assert every and started == [VM, OTHER_VM, VM, OTHER_VM, VM, OTHER_VM]
+
+
+@pytest.mark.parametrize("ending", ["let_in", "unreached"])
+def test_a_vm_recorded_taken_whose_automation_account_lets_the_person_s_key_in_again_is_taken_again_and_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """Card L19c, found live at L43's sitting: the take said every VM answers to the fleet key alone while one
+    recorded taken let the person's key in again (an older configure put it back): the take trusted its own record.
+    Each VM recorded taken is taken again first; one whose run took a line out is named, never said clean, and one
+    whose proof fails is said unproven, the vault kept and the exit failed."""
+    from claude_vm.control.client import follow, remote
+
+    where, controller = _computer(tmp_path)
+    kept = json.loads((controller.folder / "bootstrap.json").read_text())
+    (controller.folder / "bootstrap.json").write_text(json.dumps({**kept, "taken": [VM, OTHER_VM]}))
+    let_in = {VM: 1, OTHER_VM: 0}
+    asked: list[str] = []
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return {"taken": True}
+
+    def start(method: str, params: Mapping[str, str], *given: object) -> tuple[str, Session, None]:
+        asked.append(params["machine"])
+        return params["machine"], Session(), None
+
+    def followed(job: str, draw: Any, *given: object, **named: object) -> object:
+        if ending == "unreached" and job == VM:
+            draw({"kind": "end", "text": "Refused: alpha's key lines were not read or changed (timeout)"})
+            return SimpleNamespace(stopped=False, state="failed", skewed="", lost="")
+        draw({"kind": take.TAKEN, "machine": job, "data": {"account": "aw", take.REMOVED: let_in[job]}})
+        return SimpleNamespace(stopped=False, state="succeeded")
+
+    monkeypatch.setattr(remote, "_start", start)
+    monkeypatch.setattr(follow, "follow", followed)
+    err = io.StringIO()
+    every, lines = taken.take(controller, tmp_path, where, {}, connect=lambda *given: Session(), err=err)
+    assert asked == [VM, OTHER_VM] and taken.PROVING.format(machine=f"alpha ({VM})") in err.getvalue()
+    assert lines[1] == taken.STILL.format(machine=OTHER_VM), lines
+    if ending == "let_in":
+        assert every and lines[0] == taken.RETAKEN.format(machine=f"alpha ({VM})"), lines
+        assert lines[-1].startswith("Every VM the hand-over handed answers to the fleet key alone")
+        return
+    why = "alpha's key lines were not read or changed (timeout)"
+    assert not every and lines[0] == taken.UNPROVEN.format(machine=f"alpha ({VM})", why=why), lines
+    assert "control take" in lines[-1] and sealed.path(where).exists()
+
+
+@pytest.mark.anyio
+async def test_a_take_says_how_many_key_lines_it_took_out_beside_the_fleet_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Card L19c: the take's event names the lines it took out, so a VM taken again that had let a key in again is
+    told from one that had not (client/taken.py's RETOOK)."""
+    fleet_key, File = ssh_keys.parsed(_host_key()), keylines.File
+    assert fleet_key is not None
+    files = [
+        (File("~/.ssh/authorized_keys", "removed", count=2), File("/etc/ssh/keys/aw", "removed", count=1)),
+        (File("~/.ssh/authorized_keys", "unchanged"), File("/etc/ssh/keys/aw", "absent")),
+    ]
+    answers = [keylines.Removed(each, keylines.SSHD) for each in files]
+
+    async def only(job: object, target: object, key: object, **_: object) -> object:
+        return answers.pop(0)
+
+    async def kept(ctx: object) -> ssh_keys.Key:
+        return fleet_key
+
+    async def reached(ctx: object, identity: str) -> Any:
+        return _step()
+
+    class Ctx(_Ctx):
+        def __init__(self, arguments: Mapping[str, object]) -> None:
+            super().__init__(arguments)
+            self.data: list[tuple[str, dict[str, object]]] = []
+
+        def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
+            self.data.append((kind, dict(data)))
+            return super().emit(kind, machine, text)
+
+    monkeypatch.setattr(keylines, "only", only)
+    told = []
+    for _ in files:
+        ctx = Ctx({take.MACHINE: VM})
+        assert await take.Take(machine=reached, key=kept)(ctx) == "succeeded"  # type: ignore[arg-type]
+        told.append(ctx.data)
+    assert told == [[(take.TAKEN, {"account": "aw", take.REMOVED: count})] for count in (3, 0)]
 
 
 def test_the_vault_key_stays_where_the_export_kept_may_be_opened_by_it_or_none_is_kept(
@@ -604,11 +694,13 @@ class _Jobs:
 
 @pytest.mark.anyio
 async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one_the_fleet_holds_no_more(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Review 645's M3 and M5: a take that said so and succeeded is kept in the controller's fleet folder by the service
     (fleet/taken.py), never one that failed or settled unaccounted; a machine every landed read lists no more is
-    refused take.GONE, nothing started, and one a read has not landed is started."""
+    refused take.GONE, nothing started, and one a read has not landed is started. Card L43's finding 32: a take run
+    again with no other operation, refused UNPLACED, makes the status read due itself (once a machine each
+    UNPLACED_READ_EVERY by the scheduler's clock), its read lands and every VM is taken."""
     from claude_vm.control.service import api, opened
     from claude_vm.control.service import main as service_main
     from claude_vm.fleet import taken as fleet_taken
@@ -630,7 +722,8 @@ async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one
 
     watching: set[asyncio.Task[None]] = set()
     operation = api.Operation(names.TAKE_MACHINE, None, start)  # type: ignore[arg-type]
-    taking = service_main._taking(operation, _Jobs(said), fleet, watching)  # type: ignore[arg-type]
+    clocked = _Clocked(lambda: None)
+    taking = service_main._taking(operation, _Jobs(said), fleet, watching, clocked)  # type: ignore[arg-type]
     with pytest.raises(api.Refused) as refused:
         await taking.handler({"machine": OTHER_VM}, None)  # type: ignore[arg-type]
     assert refused.value.code == take.GONE and take.GONE in taking.refusals and started == []
@@ -644,6 +737,74 @@ async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one
     read = service_main._taken_read(fleet)  # type: ignore[arg-type]
     answers = [await read.handler({"machine": machine}, None) for machine in (VM, third)]  # type: ignore[arg-type]
     assert answers == [{"taken": True}, {"taken": False}] and read.method == api.TAKEN
+    await _taken_once_read(tmp_path, monkeypatch, fleet, watching)
+
+
+class _Clocked:
+    """The service's scheduler, stood in: its clock, and each row made due, which lands the read (lands)."""
+
+    def __init__(self, lands: Callable[[], None]) -> None:
+        self.now, self.made, self.lands = 1000, list[tuple[str, int]](), lands
+
+    def clock(self) -> int:
+        return self.now
+
+    async def due(self, name: str, at: int) -> bool:
+        self.made.append((name, at))
+        self.lands()
+        return True
+
+
+async def _taken_once_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fleet: Any, watching: set[Any]) -> None:
+    from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import api
+    from claude_vm.control.service import main as service_main
+
+    placed: dict[str, dict[str, object]] = {}
+    clocked = _Clocked(lambda: placed.update(dict.fromkeys((VM, OTHER_VM), {"address": "192.0.2.5"})))
+    said = {f"u{at}": ([{"kind": take.TAKEN, "machine": each}], "succeeded") for at, each in ((1, VM), (2, OTHER_VM))}
+    started: list[str] = []
+
+    async def start(given: Mapping[str, object], caller: object) -> object:
+        started.append(str(given["machine"]))
+        return {"id": f"u{len(started)}"}
+
+    started_by = api.Operation(names.TAKE_MACHINE, None, start)  # type: ignore[arg-type]
+    operation = service_main._placing(started_by, placed.get)
+    taking = service_main._taking(operation, _Jobs(said), fleet, watching, clocked)  # type: ignore[arg-type]
+    loop = asyncio.get_running_loop()
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return {"taken": True}
+
+    def bridged(method: str, params: Mapping[str, object], *given: object) -> object:
+        try:
+            asked = taking.handler(dict(params), None)  # type: ignore[arg-type]
+            answer = asyncio.run_coroutine_threadsafe(asked, loop).result(5)
+        except api.Refused as refused:
+            raise transport.Answered(
+                refused.code, "no status read that landed gave this machine an address", {}
+            ) from None
+        return answer["id"], Session(), None
+
+    monkeypatch.setattr(remote, "_start", bridged)
+    monkeypatch.setattr(follow, "follow", lambda *given, **named: SimpleNamespace(stopped=False, state="succeeded"))
+    monkeypatch.setattr(taken, "PLACED_EVERY", 0.0)
+    monkeypatch.setattr(taken, "PLACED_MOST", 1.0)
+    where, controller = _computer(tmp_path / "again")
+    every, _ = await asyncio.to_thread(
+        taken.take, controller, tmp_path, where, {}, err=io.StringIO(), connect=lambda *given: Session()
+    )
+    await asyncio.gather(*watching)
+    assert every and started == [VM, OTHER_VM] and clocked.made == [(status_read.ROW, 1000)]
+    placed.clear()
+    for now, made in ((1000 + service_main.UNPLACED_READ_EVERY - 1, 1), (1000 + service_main.UNPLACED_READ_EVERY, 2)):
+        clocked.now, clocked.lands = now, lambda: None
+        with pytest.raises(api.Refused):
+            await taking.handler({"machine": VM}, None)  # type: ignore[arg-type]
+        assert len(clocked.made) == made
 
 
 def test_with_no_vm_handed_the_take_names_none_and_the_machines_left_by_their_count(
@@ -709,12 +870,16 @@ def test_a_vm_gone_from_the_fleet_drops_out_and_one_reached_as_vm_user_s_account
     def one(controller: object, folder: object, machine: str, *given: object) -> taken.Settled:
         return ends[machine]
 
+    def again(controller: object, folder: object, machine: str, *given: object) -> taken.Settled:
+        return ends[machine] if machine == VM else pytest.fail("a settled VM was asked again")
+
     monkeypatch.setattr(taken, "_one", one)
     where, controller = _computer(tmp_path / "gone")
     every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
     assert every and lines[1] == taken.GONE_SAID.format(machine=OTHER_VM) and not sealed.path(where).exists()
     assert json.loads((controller.folder / "bootstrap.json").read_text())["gone"] == [OTHER_VM]
-    monkeypatch.setattr(taken, "_one", lambda *given: pytest.fail("a VM gone was asked again"))
+    # test: card L19c (L43's fourth round), the VM taken is taken again, the VM gone never asked again
+    monkeypatch.setattr(taken, "_one", again)
     assert taken.take(controller, tmp_path, where, {}, err=io.StringIO())[0]
     ends[OTHER_VM] = taken.UNACCOUNTED
     monkeypatch.setattr(taken, "_one", one)
@@ -722,16 +887,61 @@ def test_a_vm_gone_from_the_fleet_drops_out_and_one_reached_as_vm_user_s_account
     said = []
     for _ in range(2):
         said.append(taken.take(controller, tmp_path, where, {}, err=io.StringIO()))
-        monkeypatch.setattr(taken, "_one", lambda *given: pytest.fail("a settled VM was asked again"))
+        monkeypatch.setattr(taken, "_one", again)
     kept = taken.UNACCOUNTED_KEPT.format(count=1)
     assert said[0][0] and said[0][1][1:] == [taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept]
-    assert said[1] == (True, [taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept]) and "vm_automation_user" in kept
+    still = taken.STILL.format(machine=f"alpha ({VM})")
+    assert said[1] == (True, [still, taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept])
+    assert "vm_automation_user" in kept
     assert sealed.path(where).exists() and paths.key_file(where).exists()
 
 
 class _Session:
     def close(self) -> None:
         pass
+
+
+def test_a_hand_over_whose_first_status_read_lands_after_its_takes_are_asked_still_takes_every_vm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L43's third round (the sitting's step 6, L19c): the controller refuses a take while no status read that
+    landed gave the VM an address (signins.UNPLACED), as its first read, started at the import, may land after the
+    hand-over's last step asks the takes; the take waits for it (said once, PLACED_MOST at most) and every VM is taken.
+    Past PLACED_MOST the refusal is the VM's line, as before, and any other refusal is never waited on."""
+    from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.service.signins import UNPLACED
+
+    starts: list[object] = []
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return {"taken": True}
+
+    def start(*given: object) -> object:
+        answer = starts.pop(0) if starts else ("j", Session(), None)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def followed(job: str, draw: Any, *given: object, **named: object) -> object:
+        return SimpleNamespace(stopped=False, state="succeeded")
+
+    unplaced = transport.Answered(UNPLACED, "no status read that landed gave this machine an address", {})
+    monkeypatch.setattr(remote, "_start", start)
+    monkeypatch.setattr(follow, "follow", followed)
+    monkeypatch.setattr(taken, "PLACED_EVERY", 0.0)
+    monkeypatch.setattr(taken, "KEPT_EVERY", 0.0)
+    where, controller = _computer(tmp_path / "late")
+    starts[:] = [unplaced, unplaced, unplaced]
+    err = io.StringIO()
+    every, lines = taken.take(controller, tmp_path, where, {}, err=err, connect=lambda *given: Session())
+    assert every and lines[:2] == [taken.TOOK.format(machine=f"alpha ({VM})"), taken.TOOK.format(machine=OTHER_VM)]
+    assert err.getvalue().count(taken.PLACED_WAIT.format(most=round(taken.PLACED_MOST))) == 1, err.getvalue()
+    for refused, most in ((transport.Answered("job.unknown", "no such job", {}), taken.PLACED_MOST), (unplaced, 0.0)):
+        monkeypatch.setattr(taken, "PLACED_MOST", most)
+        starts[:] = [refused]
+        ended = taken._one(controller, tmp_path, VM, lambda *given: Session(), io.StringIO())
+        assert ended == f"the controller refused {names.TAKE_MACHINE}: {refused.message}" and not starts
 
 
 def test_a_take_refused_skewed_or_gone_is_said_as_a_line_never_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:

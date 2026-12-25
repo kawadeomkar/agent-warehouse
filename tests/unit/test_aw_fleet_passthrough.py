@@ -103,8 +103,8 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
     # What options() lists is every option no row names, each passed or refused, and nothing else.
     listed = {each.name for each in passthrough.options()}
     assert set(passed) <= listed <= set(names) and not listed & rows
-    # 62 options today: 42 passed through, the rest a row's or refused.
-    assert (len(names), len(passed)) == (62, 42)
+    # 63 options today: 42 passed through, the rest a row's or refused.
+    assert (len(names), len(passed)) == (63, 42)
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:
@@ -204,7 +204,7 @@ def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
 def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_reason() -> None:
     specs = passthrough.specs()
     every = {name for role in ROLES for name in specs[role]}
-    assert set(LEFT_OUT) == {"tailscale_wanted", *NEW_ROAD}
+    assert set(LEFT_OUT) == {"tailscale_wanted", "common_automation_user_taken", *NEW_ROAD}
     for name, why in LEFT_OUT.items():
         assert name in every and name not in _row_names(), name
         assert passthrough.refusal(name) == why == passthrough.option(name).refused

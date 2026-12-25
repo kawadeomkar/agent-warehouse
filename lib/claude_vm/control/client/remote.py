@@ -19,7 +19,7 @@ from typing import IO, TYPE_CHECKING, Final, cast
 from claude_vm.control.client import control, follow, state, transport
 from claude_vm.control.job import drawn
 from claude_vm.schema import check, printer
-from claude_vm.schema.words import EXITS, VERBS, Line, Verb
+from claude_vm.schema.words import EXITS, NOT_YET_READ, VERBS, Line, Verb
 
 if TYPE_CHECKING:
     from claude_vm.cli.before import RunWords
@@ -62,10 +62,23 @@ NOT_YET: Final = "error: {command} is not built yet at a client of the controlle
 UNKNOWN: Final = "error: the controller {controller}, release {release}, does not run {command}: nothing was run"
 REFUSED: Final = "error: the controller refused {command}: {message}"
 HELD: Final = "error: the controller refused {command}: {message} (job {holder} holds it)"
+UNTYPED: Final = (
+    "error: a destroy at a controller needs the names typed: run it at a terminal, or add --confirm=<names>, as {line}"
+    " does: nothing was asked of the controller {controller}"
+)
 TEMPLATE_BUILT: Final = (
     "error: the controller refused {command}: job {holder}, the golden image's build on {host}, holds that host's base"
     " template while it may build it again; it ends by itself, and {command} runs once it has"
 )
+UNREAD_NAMED: Final = (
+    "error: the controller refused {command}: {names} {be} not among the VMs its newest status read of {host} found:"
+    f" {NOT_YET_READ}"
+)
+ELSEWHERE_NAMED: Final = (
+    "error: the controller refused {command}: {names} {be} not among the VMs of {host}, the host it runs against, but"
+    " its status reads found {them} on another host: name that host with --host"
+)
+LISTED_NAMED: Final = "error: the controller refused {command}: {listed}"
 TEMPLATE_HELD: Final = (
     "error: the controller refused {command}: job {holder}, a run of {kind}, holds the base template of {host}; ask"
     " again once it has ended: {follow}"
@@ -92,6 +105,8 @@ CANCEL_LOST: Final = (
 )
 UNKNOWN_STOPPED: Final = "Stopped: {command} was asked of the controller and may run there; its job is not known here"
 UNSAID: Final = "Stopped: what {command} asked of the controller is not known here"
+# §16.11
+ASK_AGAIN: Final = "Nothing ran: ask for it again: {command}"
 CANCELLED: Final = "Stopping job {id} on the controller."
 UNSENT: Final = "Job {id} is set to stop on the controller, but no stop has reached its run yet."
 AGAIN: Final = "Job {id} goes on on the controller. Follow it again: {follow}"
@@ -204,11 +219,13 @@ def client(
             return detached.start(dispatch.started(listing.PROGRAM_ROOT), verb.name, run, values, environ)
         here = adopting.run(where, record, controller, run, values, environ)
         if here is not None:
-            status, rest = here
+            status, rest, job = here
             if rest is None:
                 return status
             there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse, repair=offer)
-            return _worse(status, there)
+            worse = _worse(status, there)
+            adopting.ended(job, rest.get("names"), there, worse, status)
+            return worse
         return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse, repair=offer)
     owing = handing_adopted(record) and not agents_device(controller)
     listed = record.handing_over.machines if owing and record.handing_over is not None else ()
@@ -296,6 +313,17 @@ def _named(values: Mapping[str, object]) -> list[str]:
     return [name for name, value in values.items() if value not in (None, False, "")]
 
 
+def sent(verb: Verb, run: RunWords, values: Mapping[str, object], *, offered: bool = False) -> dict[str, object]:
+    """The values a verb is asked of a controller with: each set, but the habits' own (printer.HABITS_OWN: default_vm,
+    which no operation takes, its no names left for the controller's job to read as the computer's handler does), with
+    OFFERED where offered, and the run's own options the verb takes."""
+    plain = {name: value for name, value in values.items() if value is not None and name not in printer.HABITS_OWN}
+    plain |= {OFFERED: OFFER_CAN} if offered else {}
+    fields = {option.field for option in check.options_of(verb)}
+    plain.update({name: value for name, value in _own(run).items() if value and name in fields})
+    return plain
+
+
 def asked(
     controller: state.Controller,
     control_dir: Path,
@@ -318,10 +346,7 @@ def asked(
     and is asked again with its answer, or ends with its exit status."""
     out, err = out or sys.stdout, err or sys.stderr
     command = Line(verb.name, host_flag="")
-    plain = {name: value for name, value in values.items() if value is not None}
-    plain |= {} if repair is None else {OFFERED: OFFER_CAN}
-    fields = {option.field for option in check.options_of(verb)}
-    plain.update({name: value for name, value in _own(run).items() if value and name in fields})
+    plain = sent(verb, run, values, offered=repair is not None)
     if verb.name == "status":
         from claude_vm.control.client import status
 
@@ -366,6 +391,12 @@ def asked(
     if verb.name not in JOBS and not following and verb.name != CANCEL:
         print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
+    names = plain.get("names")
+    if verb.name == "destroy" and plain.get("confirm") is None and names and not agents_device(controller):
+        typed = _typed(controller, [str(name) for name in cast("list[object]", names)], plain, err)
+        if isinstance(typed, int):
+            return typed
+        plain = {**plain, "confirm": typed}
     made: list[transport.Session] = []
 
     def reopen() -> transport.Session:
@@ -470,6 +501,8 @@ def asked(
         return EXITS["failed"]
     if saved:
         collected(controller, control_dir, saved, err)
+    if drawer.unstarted and ended.state == "failed":
+        print(printer.said(ASK_AGAIN, {"command": command}), file=err)
     if drawer.exit is not None and ended.state in EXIT_OF and ended.state != "lost":
         return drawer.exit
     return EXIT_OF[ended.state] if ended.state in EXIT_OF else EXITS["failed"]
@@ -680,6 +713,27 @@ def _again(job: str) -> Line:
     return Line("logs", {JOB: job, "follow": True})
 
 
+def _typed(controller: state.Controller, names: list[str], plain: Mapping[str, object], err: IO[str]) -> str | int:
+    """A person's destroy at a controller, which takes the names as typed (approvals' confirm): asked at the terminal,
+    as a computer's destroy_confirm "names" asks, and held to names; with no terminal, refused before any call, saying
+    --confirm (card L88/L21, found live at L43's sitting)."""
+    from claude_vm.engine import destroy
+    from claude_vm.runs import ask
+
+    if ask.terminal() is None:
+        line = Line("destroy", {"names": names, "confirm": ",".join(names)}, host_flag="")
+        print(printer.said(UNTYPED, {"line": line, "controller": controller.controller}), file=err)
+        return EXITS["refused"]
+    host = plain.get("host")
+    print(destroy.question(names, host if isinstance(host, str) else "", "names"), end=" ", file=err, flush=True)
+    answer = sys.stdin.readline()
+    why = destroy.answered(answer, names, "names")
+    if why is not None:
+        print(destroy.DECLINED + why, file=err)
+        return EXITS["refused"]
+    return answer.strip()
+
+
 def agents_device(controller: state.Controller) -> bool:
     """Whether controller is an agents' server's agent device's (state.switch's controller/agents/<device>/)."""
     return controller.folder.parent.name == state.AGENTS
@@ -716,6 +770,9 @@ def refusal(
     holder, resource, kind = (answered.facts.get(name) for name in ("holder", "resource", "kind"))
     message = one_line(transport.told(answered), 400)
     filled = {"command": command, "message": message, "holder": one_line(holder, 64) if holder else holder}
+    named = _placed_said(answered, command)
+    if named is not None:
+        return named
     head, _, host = str(resource or "").partition(":")
     if holder and host and images.TEMPLATE.format(host=host) == resource and head:
         if kind == names.BUILD_IMAGES:
@@ -724,6 +781,29 @@ def refusal(
         held = {"host": one_line(host, 64), "kind": known, "follow": _again(one_line(str(holder), 64))}
         return printer.said(TEMPLATE_HELD, {**filled, **held})
     return printer.said(HELD if holder else REFUSED, filled)
+
+
+def _placed_said(answered: transport.Answered, command: Line) -> str | None:
+    """A destroy's names refused at the ask (card L88, review 728's M1) said with the names and the host its facts
+    give; None for any other refusal."""
+    from claude_vm.control.service import approvals
+    from claude_vm.engine import fleet
+    from claude_vm.text import one_line
+
+    names, host = answered.facts.get("names"), answered.facts.get("host")
+    given = [one_line(each, 64) for each in names.split(", ")] if isinstance(names, str) and names else []
+    if not given:
+        return None
+    if answered.code == approvals.LISTED_NAMED:
+        return printer.said(LISTED_NAMED, {"command": command, "listed": fleet.listed_destroy(given)})
+    sentence = {approvals.NOT_READ: UNREAD_NAMED, approvals.ELSEWHERE: ELSEWHERE_NAMED}.get(answered.code)
+    if sentence is None or not isinstance(host, str):
+        return None
+    one = len(given) == 1
+    filled: dict[str, object] = {"names": ", ".join(given), "be": "is" if one else "are"}
+    filled["them"] = "it" if one else "them"
+    filled.update({"command": command, "host": one_line(host, 64)})
+    return printer.said(sentence, filled)
 
 
 class _Replayed:
@@ -761,6 +841,7 @@ class Drawer:
         self.view: object | None = None
         self.job: _Replayed | None = None
         self.exit: int | None = None
+        self.unstarted = False
 
     def draw(self, event: Mapping[str, object]) -> None:
         from claude_vm.runs import job as jobs
@@ -776,6 +857,8 @@ class Drawer:
         given = {str(key): value for key, value in data.items()}
         if self.exit is not None:
             return
+        if kind == "end" and machine is None and given.get("code") == drawn.UNSTARTED:
+            self.unstarted = True
         if kind == drawn.DECLARED and self.view is None:
             self._declared(moment, given)
             return

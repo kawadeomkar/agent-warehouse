@@ -236,24 +236,43 @@ def test_a_controller_s_job_takes_and_files_the_vms_keys_through_its_key_holder_
     )
 
 
+# Review 728's H1 (card L88)
+WAY = (
+    "destroy it from a terminal or an agent with --set destroy_release=false --set destroy_save_sessions=false (the"
+    " page's Delete sends no settings), which deletes it neither released nor saved, since a release and a save reach"
+    " a VM by its key, and deploy it again"
+)
+
+
 def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refuses_one_it_does_not(opened) -> None:
     """Card L59: in a controller's job (paths.Handed) a VM whose key the job's known-hosts file lacks is reached once
-    the key holder hands it (fleet.UNFILED's refusal lifted), and one it hands none of is refused by name."""
+    the key holder hands it (fleet.UNFILED's refusal lifted), and one it hands none of is refused by name: by UNREAD,
+    which says to ask again once the read lands, where the service's newest read of its host did not find it, a VM a
+    job has just made (card L88), else by UNFILED, whose way out a controlled fleet has, never a computer's deploy."""
     runner.KNOWN_HOSTS.expanduser().unlink(missing_ok=True)
-    handed = SimpleNamespace(handed=object())
+    handed = SimpleNamespace(handed=SimpleNamespace(vms=(("pve", ("alpha", "beta")), ("nuc", ("gamma",)))))
     held = Held(
         lambda identities: {each: (ONE.text,) for each in identities if each == IDENTITY},
         lambda *_: True,
         lambda _identity: True,
     )
-    job = SimpleNamespace(home=opened.home, vault_key=None, held=held, layout=SimpleNamespace(home=handed))
+    job = SimpleNamespace(name="pve", home=opened.home, vault_key=None, held=held, layout=SimpleNamespace(home=handed))
     alpha = fleet.Target(kind=fleet.KIND, name="alpha", identity=IDENTITY, host="pve", node="pve", vmid=101, user="dev")
     beta = dataclasses.replace(alpha, name="beta", identity=OTHER, vmid=102)
+    made = [
+        dataclasses.replace(alpha, name=name, identity=f"{IDENTITY[:-3]}20{n}", vmid=103 + n)
+        for n, name in enumerate("cd")
+    ]
     fleet._unfiled(job, [alpha])
     assert hostkeys.kept(runner.KNOWN_HOSTS, IDENTITY) == (ONE,)
     with pytest.raises(fleet.Refused) as refused:
         fleet._unfiled(job, [alpha, beta])
     assert str(refused.value) == fleet.UNFILED.format(names="beta", be="is", why="", them="it")
+    assert WAY in str(refused.value) and "computer" not in str(refused.value)
+    with pytest.raises(fleet.Refused) as unread:
+        fleet._unfiled(job, [beta, *made])
+    assert str(unread.value) == fleet.UNREAD.format(host="pve", names="c, d", be="are", why="", them="them")
+    assert "ask again once that read has landed" in str(unread.value)
 
     def unanswered(_identities):
         raise Refused("the key holder did not answer host.key for x (store.sealed)")
@@ -262,8 +281,8 @@ def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refu
     with pytest.raises(fleet.Refused) as sealed_refused:
         fleet._unfiled(shut, [beta])
     assert str(sealed_refused.value).endswith(
-        "deploy it from a computer of the fleet's. The fleet's SSH host keys were not taken from the controller's key"
-        " holder: the key holder did not answer host.key for x (store.sealed)"
+        f"{WAY}. The fleet's SSH host keys were not taken from the controller's key holder:"
+        " the key holder did not answer host.key for x (store.sealed)"
     ), str(sealed_refused.value)
 
 

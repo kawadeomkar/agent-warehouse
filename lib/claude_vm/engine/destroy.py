@@ -62,6 +62,7 @@ from ..guest import bundle, remote
 from ..hosts import model
 from ..pve.client import FILE, TASK_ENDED, Locked, ProxmoxError, Stopped
 from ..runs.stages import Declared, Stage, Step
+from ..schema.patterns import named_vm
 from ..schema.printer import line, said
 from ..schema.words import EXITS, Line
 from ..ssh import runner
@@ -151,6 +152,10 @@ NOT_REACHED = (
     " there"
 )
 NOT_LET_IN = "an SSH server answered for {name} at {address}, but this run could not use it ({why})"
+FLEET_KEY_REFUSED = (
+    "{name} at {address} answered and let in no fleet key as {account}, the account this controller logs in as there"
+    " (its record's automation account, else vm_user), so the fleet key is not on that account"
+)
 SHARED = (
     "another VM reports its address, {address}, too, so neither is reached: nothing here can tell which is telling the"
     " truth"
@@ -620,19 +625,15 @@ async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How)
 def held_refusal(targets: Sequence[fleet.Target], held: Mapping[str, tuple[str, int]]) -> str | None:
     """The sentence that refuses a deletion where a VM read is not the one held under its name (its identity and VMID,
     names taken as a run takes them, - and _ and case alike); None where each is."""
-    kept = {_taken(name): each for name, each in held.items()}
+    kept = {named_vm(name): each for name, each in held.items()}
     for target in targets:
-        approved = kept.get(_taken(target.name))
+        approved = kept.get(named_vm(target.name))
         if approved is None:
             return UNAPPROVED.format(vm=target.said)
         if approved != (target.identity, target.vmid):
             identity, vmid = approved
             return MOVED.format(vm=target.said, name=target.name, vmid=vmid, identity=identity)
     return None
-
-
-def _taken(name: str) -> str:
-    return name.lower().replace("_", "-")
 
 
 def _stood_back(
@@ -771,9 +772,12 @@ async def _one(
                 step(START_STEP, "done", stage=first)
             else:
                 step(START_STEP, "skipped", stage=first)
-            reached, sudo = await _ready(ctx, host, target, reach, bool(started), step, first, before, password)
+            account, person = through(host, target)
+            reached, sudo = await _ready(
+                ctx, host, target, reach, bool(started), step, first, before, password, account=account
+            )
             if how.save:
-                line_said = await _save(ctx, host, target, how, reached, sudo, step, paused, password)
+                line_said = await _save(ctx, host, target, how, reached, sudo, step, paused, password, person=person)
                 report.say(ctx, key, MATTER, line_said, "")
                 ctx.emit("stage", key, SAVE, outcome="done")
             if how.release:
@@ -781,7 +785,7 @@ async def _one(
                     at = RELEASE
                     ctx.emit("stage", key, RELEASE, name=name)
                 left_line = await _release(
-                    ctx, host, target, reached, sudo, paused, not how.save, others, step, password
+                    ctx, host, target, reached, sudo, paused, not how.save, others, step, password, person=person
                 )
                 ctx.emit("stage", key, RELEASE, outcome="done")
             owned, running, at = target.owned or owned, True, DELETE
@@ -1082,11 +1086,14 @@ async def _ready(
     stage: str,
     before: str,
     password: remote.Password,
+    *,
+    account: str = "",
 ) -> tuple[runner.Target | str, str]:
-    """target reached for its save or its release (_reached), and its sudo asked in a step of its own: its
-    runner.Target, or why it goes unsaved and unreleased (str); and "" where sudo works, else why it does not."""
+    """target reached for its save or its release (_reached), as account where one is given (through's), and its sudo
+    asked in a step of its own: its runner.Target, or why it goes unsaved and unreleased (str); and "" where sudo
+    works, else why it does not."""
     step(REACH_STEP, stage=stage)
-    reached = await _reached(ctx, host, target, reach, started, before)
+    reached = await _reached(ctx, host, target, reach, started, before, account)
     if isinstance(reached, str):
         step(REACH_STEP, "skipped", stage=stage)
         step(SUDO_STEP, "skipped", stage=stage)
@@ -1117,9 +1124,12 @@ async def _save(
     step: _Step,
     paused: Paused,
     password: remote.Password,
+    *,
+    person: str = "",
 ) -> str:
-    """target's sessions saved into how.sessions, as its user, Remote Control paused for it where sudo works, the
-    units stopped added to paused: the sessions line to say. Kept where the save fails."""
+    """target's sessions saved into how.sessions, as its user (person through the reached account's sudo where one is
+    given, through's), Remote Control paused for it where sudo works, the units stopped added to paused: the sessions
+    line to say. Kept where the save fails."""
     from ..guest import export
 
     if isinstance(reached, str):
@@ -1141,7 +1151,7 @@ async def _save(
     if how.sealed is not None:
         sealing = export.seal(
             ctx.job, reached, how.sealed, vm=target.name, host=host.name, manifest=manifest, most=how.most, env=env,
-            python=PYTHON,
+            python=PYTHON, person=person, become_exe=SUDO,
         )  # fmt: skip
         made = await _raced(ctx, sealing, BEFORE_SAVED)
         if isinstance(made, export.NotSaved):
@@ -1152,7 +1162,7 @@ async def _save(
     folder = how.sessions / f"{target.name}-{time.strftime('%Y%m%d-%H%M%S')}"
     saving = export.save(
         ctx.job, reached, folder, vm=target.name, host=host.name, manifest=manifest, most=how.most, env=env,
-        python=PYTHON,
+        python=PYTHON, person=person, become_exe=SUDO,
     )  # fmt: skip
     saved = await _raced(ctx, saving, BEFORE_SAVED)
     if isinstance(saved, export.NotSaved):
@@ -1172,10 +1182,13 @@ async def _release(
     others: Sequence[str],
     step: _Step,
     password: remote.Password,
+    *,
+    person: str = "",
 ) -> str:
     """target released from Claude Code, gh and Tailscale (engine/release.py), each step caught and its work made
-    when it runs, Remote Control paused first where pause; said with what is left, or unreleased where unreached or
-    sudo failed: its NEXT STEPS line ("" where nothing is left). Raises Failed alone, where the run was stopped."""
+    when it runs, as person through the reached account's sudo where one is given (through's), Remote Control paused
+    first where pause; said with what is left, or unreleased where unreached or sudo failed: its NEXT STEPS line (""
+    where nothing is left). Raises Failed alone, where the run was stopped."""
     key, name, api = target.identity, target.name, release.api_of(host)
     hostname = release.hostname_of(host, name)
     if isinstance(reached, str) or sudo:
@@ -1190,7 +1203,7 @@ async def _release(
         step(PAUSE_STEP, stage=RELEASE)
         await _paused(ctx, host, reached, env, paused, password, BEFORE_RELEASED)
         step(PAUSE_STEP, "done", stage=RELEASE)
-    machine = release.Machine(ctx.job, reached, env, name, hostname, password, SUDO)
+    machine = release.Machine(ctx.job, reached, env, name, hostname, password, SUDO, person=person)
     service = release.service_of(host)
     vault = host.secrets.get("github_token")
     elsewhere, unseen = _elsewhere(host)
@@ -1208,6 +1221,17 @@ async def _release(
     sentence, kept = release.said(done)
     report.say(ctx, key, MATTER, sentence, "")
     return sentence if kept else ""
+
+
+def through(host: fleet.Host, target: fleet.Target) -> tuple[str, str]:
+    """The account a controller's job logs in as on target, and the one its save and release act as through that
+    account's sudo: the automation account target's record names, and vm_user, as configure reaches it (card L88, with
+    F23 and L20d: a take leaves the fleet key on that account alone); ("", "") at a computer, or for a record naming
+    none, the run logging in as vm_user."""
+    automation = "" if target.record is None else target.record.automation
+    if host.home.handed is None or not automation:
+        return "", ""
+    return automation, target.user
 
 
 def _elsewhere(host: fleet.Host) -> tuple[list[str], list[str]]:
@@ -1320,6 +1344,7 @@ async def _reached(
     reach: routes.Route | str | None,
     started: bool,
     before: str = BEFORE_SAVED,
+    account: str = "",
 ) -> runner.Target | str:
     """target reached over the route, `true` answered: its runner.Target, else why it goes unsaved (str), which only
     one whose sshd was tried and where nothing answered does, or a silent agent: Kept for any other (§16.4's table).
@@ -1338,8 +1363,9 @@ async def _reached(
         if not address:
             return "it had no address to reach it at"
         target = dataclasses.replace(target, address=address)
+    logs_in = dataclasses.replace(target, user=account) if account else target
     try:
-        [reached] = await reach.targets([target])
+        [reached] = await reach.targets([logs_in])
     except routes.Unusable as unusable:
         raise Kept(unusable.sentence, road=True) from None
     except routes.Refused as refused:
@@ -1365,6 +1391,8 @@ async def _reached(
             break
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(ctx.cancelled.wait(), PAUSE)
+    if account and runner.key_refused(why):
+        raise Kept(FLEET_KEY_REFUSED.format(name=name, address=address, account=logs_in.user), unreached=True)
     if not spoke and reached.hop is None:
         jumped = await _raced(ctx, reach.jumped(reached), before)
         if jumped and reached.shared:
