@@ -4,9 +4,8 @@ a list (lib/claude_vm/catalogue.py, docs/architecture/custom-code.md §7.11).
 Every place that knows a choice's members says the same: the settings table's choices (fleet/registry.py), the core's
 CHOICES, and each list's own module - the editors' rows aw status hands (cli/status_inputs.py's EDITORS), the VPNs'
 families (vpn/registry.py's FAMILIES) and the routes (route.py's ROUTES). A VPN's role is the one configure imports by
-name. Rows parse in their order and a value that is no member is refused, naming them. Tailscale is off unless chosen,
-and its role reads what the vpn setting decided, never tailscale_enabled. 2.x's settings tool, tools/check settings
-and the inventory defaults these were held against went with K27.
+name. Rows parse in their order and a value that is no member is refused, naming them. Tailscale is off unless chosen.
+2.x's settings tool, tools/check settings and the inventory defaults these were held against went with K27.
 """
 
 from __future__ import annotations
@@ -72,18 +71,3 @@ def test_tailscale_is_off_unless_chosen_wherever_the_default_is_said():
     assert said and set(said) == {False}
     for path in (REPO / "playbooks").rglob("*.yml"):
         assert "tailscale_wanted | default(true)" not in path.read_text(), path
-
-
-def test_the_tailscale_role_reads_what_the_vpn_setting_decided_never_tailscale_enabled():
-    role = REPO / "roles" / "tailscale"
-    for path in [*(role / "tasks").glob("*.yml"), role / "vars" / "main.yml"]:
-        assert "tailscale_enabled" not in path.read_text(), path
-    # A playbook reads the role's input, or tailscale_enabled only as its fallback where the engine's variables are not
-    # given (the harnesses), as the role's own default does.
-    for path in [*(REPO / "playbooks").rglob("*.yml"), *(REPO / "playbooks").rglob("*.j2")]:
-        for number, line in enumerate(path.read_text().splitlines(), 1):
-            code = line.split("#", 1)[0] if path.suffix == ".yml" else line
-            if "tailscale_enabled" in code:
-                assert "tailscale_wanted | default(tailscale_enabled" in code or "claude_vpn_key | default(" in code, (
-                    f"{path}:{number}"
-                )

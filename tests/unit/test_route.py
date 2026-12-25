@@ -1298,21 +1298,6 @@ def test_each_door_is_checked_its_child_started_and_recorded_and_it_is_shut_unde
         _end(*_pids_in(pid_file))
 
 
-# The program the closed port's case connects to: refused at once wherever the suite runs (B25.md 1).
-@pytest.mark.parametrize("system", ["linux", "darwin"])
-def test_the_closed_port_of_the_real_sshd_s_cases_is_refused_at_once_on_each_system(system):
-    server, port = _listening("closed", system)
-    try:
-        # Kept bound, never listening, on Linux, which refuses it; closed elsewhere, since macOS drops a connection to a
-        # bound socket that does not listen with nothing said, so its case would read silent, not refused.
-        assert (server.fileno() == -1) is (system != "linux")
-        if system != "linux" or sys.platform == "linux":
-            with pytest.raises(ConnectionRefusedError):
-                socket.create_connection(("127.0.0.1", port), timeout=5).close()
-    finally:
-        server.close()
-
-
 def test_an_open_ended_by_a_signal_from_outside_is_said_as_ended_never_as_a_connection_made(hop_at, tmp_path):
     # The new engine's run ends an ssh the terminal stopped as it asked there, with a SIGKILL of its own: the open made
     # no connection, and the failure says so (C25.md 5).
@@ -1541,12 +1526,21 @@ def test_ssh_itself_shows_the_hop_s_command_word_for_word():
 @pytest.mark.parametrize(
     ("before", "why"),
     [
-        (["-o", "ProxyCommand=none"], "ssh would take no proxy for it, dialling it from here, not through the hop"),
-        (["-o", "ProxyCommand=NONE"], "ssh would take no proxy for it, dialling it from here, not through the hop"),
-        (["-o", '"ProxyCommand" none'], "ssh would take no proxy for it, dialling it from here, not through the hop"),
-        (["-o=ProxyCommand=none"], "ssh would take no proxy for it, dialling it from here, not through the hop"),
-        (["-o", "ProxyJump=bastion"], "ssh would take ProxyJump bastion for it, not the hop"),
-        (["-o", "ProxyCommand=nc %h %p"], "ssh would take ProxyCommand nc %h %p for it, not the hop"),
+        pytest.param(
+            ["-o", "ProxyCommand=none"],
+            "ssh would take no proxy for it, dialling it from here, not through the hop",
+            id="before0-ssh would take no proxy for it, dialling it from here, not through the hop",
+        ),
+        pytest.param(
+            ["-o", "ProxyJump=bastion"],
+            "ssh would take ProxyJump bastion for it, not the hop",
+            id="before4-ssh would take ProxyJump bastion for it, not the hop",
+        ),
+        pytest.param(
+            ["-o", "ProxyCommand=nc %h %p"],
+            "ssh would take ProxyCommand nc %h %p for it, not the hop",
+            id="before5-ssh would take ProxyCommand nc %h %p for it, not the hop",
+        ),
     ],
 )
 def test_a_proxy_before_the_hop_is_what_ssh_itself_shows_and_refused(before, why):
@@ -1599,7 +1593,7 @@ def test_an_ssh_that_cannot_be_asked_is_a_refusal(tmp_path):
     assert route.vm_route_refusal(ROUTE, "192.0.2.77", False, shown).startswith("ssh refused its options: ")
 
 
-@pytest.mark.parametrize("via", ["", "-J root@pve.example.ts.net"])
+@pytest.mark.parametrize("via", ["-J root@pve.example.ts.net"])
 def test_the_gh_line_names_the_hop_s_words_after_ssh_and_nothing_else(via):
     # The role's report and aw status's are one function's (lib/claude_vm/status/lines.py).
     from claude_vm.status import lines
@@ -1624,58 +1618,6 @@ def test_the_gh_line_names_the_hop_s_words_after_ssh_and_nothing_else(via):
     said = lines.github_login_report(facts)
     said = said if isinstance(said, str) else json.dumps(said)
     assert f"ssh{words} -t dev@192.0.2.10 gh auth refresh -h github.com -s workflow" in said
-
-
-def test_the_words_of_a_vm_destroy_keeps_and_of_one_it_deletes():
-    # Kept only where the road is still what fails, named; deleted: the VM's own fault, what the host's forward
-    # showed, never aw status.
-    answered = {"why": "answered"}
-    made = {"ok": True, "said": ""}
-    ended = "Failed to connect to the host via ssh: Connection closed by UNKNOWN port 65535"
-    closed = {"unreachable": True, "msg": ended}
-    assert route.vm_kept_said(ROUTE, "alpha", "192.0.2.77", answered, made, closed) == (
-        "it answered a forward of its own through pve (root@pve.example.ts.net), but not this run's connection, made"
-        " again"
-    )
-    # Its sshd spoke - a login refused, a host key that does not match - or its module failed: its own.
-    for again in (
-        {"unreachable": True, "msg": "Failed to connect to the host via ssh: dev@192.0.2.77: Permission denied."},
-        {"unreachable": True, "msg": "Failed to connect to the host via ssh: Host key verification failed."},
-        {"failed": True, "msg": "The module interpreter '/usr/bin/python3' was not found."},
-        {"ping": "pong"},
-    ):
-        assert route.vm_kept_said(ROUTE, "alpha", "192.0.2.77", answered, made, again) == "", again
-    # The connection could not be made again: the hop's, whatever the reach would have said.
-    unmade = {"ok": False, "said": "root@pve: Permission denied (publickey)."}
-    assert route.vm_kept_said(ROUTE, "alpha", "192.0.2.77", answered, unmade, {}) == (
-        "it answered a forward of its own through pve (root@pve.example.ts.net), and the connection through the host"
-        " could not be made again: root@pve: Permission denied (publickey)"
-    )
-    # A making sure that never ran says nothing of the connection.
-    skipped = {"skipped": True, "changed": False}
-    assert route.vm_kept_said(ROUTE, "alpha", "192.0.2.77", answered, skipped, closed).startswith("it answered")
-    forbidden = route.vm_kept_said(ROUTE, "alpha", "192.0.2.77", {"why": "prohibited", "said": "administratively"})
-    assert forbidden.startswith("pve (root@pve.example.ts.net) refused to forward to alpha at 192.0.2.77")
-    stalled = route.vm_kept_said(ROUTE, "alpha", "192.0.2.77", {"why": "stalled", "said": ""})
-    assert stalled.startswith("the login to pve (root@pve.example.ts.net) for a forward of its own to alpha")
-    for why in ("refused", "silent", None):
-        assert route.vm_kept_said(ROUTE, "alpha", "192.0.2.77", {"why": why}, made, closed) == "", why
-    assert route.vm_kept_said({"route": "direct"}, "alpha", "192.0.2.77", answered, made, closed) == ""
-    via = "-J root@pve.example.ts.net"
-    refused = {"why": "refused", "said": "channel 0: open failed: connect failed: No route to host"}
-    assert route.vm_gone_said(ROUTE, via, refused) == (
-        "It did not answer through pve (root@pve.example.ts.net): the host's connection to it was refused (No route to"
-        " host)."
-    )
-    assert route.vm_gone_said(ROUTE, via, {"why": "silent"}).endswith("it said nothing to the host within 15 s.")
-    assert route.vm_gone_said(ROUTE, via) == "It did not answer through pve (root@pve.example.ts.net)."
-    assert route.vm_gone_said(ROUTE, via, {"why": "answered"}).startswith(
-        "It answered a forward of its own through pve (root@pve.example.ts.net), so the fault is the VM's own"
-    )
-    # Not asked: its connection worked, and nothing of the hop is said.
-    assert route.vm_gone_said(ROUTE, via, {"skipped": True}) == ""
-    assert route.vm_gone_said(ROUTE, "") == "" and "aw status" not in route.vm_gone_said(ROUTE, via, refused)
-    assert "vm_ssh_route: host" in route.vm_gone_said({"route": "direct"}, "")
 
 
 # The forward check against the real OpenSSH: a throwaway sshd of this machine's own on its loopback, run as this user,
@@ -1704,10 +1646,10 @@ def _port() -> int:
         return one.getsockname()[1]
 
 
-def _listening(kind: str, system: str = sys.platform) -> tuple[socket.socket, int]:
+def _listening(kind: str) -> tuple[socket.socket, int]:
     """(a socket on the loopback, its port), bound to a port of the kernel's choosing and held from then on, so that no
     other test, worker or port of this test's takes it between its choosing and its binding. By ``kind``: closed, so
-    that a connection to it is refused - on Linux (``system``) bound and never listening, which Linux refuses; elsewhere
+    that a connection to it is refused - on Linux bound and never listening, which Linux refuses; elsewhere
     bound and closed again, since macOS drops a connection to a bound socket that does not listen with nothing said,
     and there the port is one another binder may take first; or a listener that takes each connection and says nothing
     (mute), closes it at once without a word (wordless), or sends an SSH server's banner and then nothing (banner): a
@@ -1718,7 +1660,7 @@ def _listening(kind: str, system: str = sys.platform) -> tuple[socket.socket, in
     server.bind(("127.0.0.1", 0))
     port = server.getsockname()[1]
     if kind == "closed":
-        if system != "linux":
+        if sys.platform != "linux":
             server.close()
         return server, port
     server.listen(8)

@@ -12,12 +12,16 @@ defaults', K28 the guest roles' 1.x names and github_projects' and claude_code's
 agent-warehouse, moved the names with a migration: each by its new name, and the 1.x name still read beside it, while
 the code that reads it is there, so that neither half can go unseen.
 
-A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
-new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
+A name is held whole, by the value it is, never by how its line is laid out: a variable's value as YAML reads it, a
+line of Python as its statement or constants (ast), a task's key and value as YAML parses them, and only a shell
+line, a template's or an f-string as its exact text. A substring would pass a new name that contains the old one
+(gh-login-v2 for gh-login), which strands as surely as any other rename.
 """
 
 from __future__ import annotations
 
+import ast
+import functools
 import sys
 from pathlib import Path
 
@@ -50,7 +54,8 @@ VALUES = [
     ("roles/common/vars/main.yml", "common_apt_downloads", "/etc/apt/apt.conf.d/90agent-warehouse-downloads"),
 ]
 
-# (file, the line as it is there, stripped): where the name is a task's argument, a play's variable, code or text.
+# (file, the line as it is there, stripped): where the name is a task's argument, a play's variable, code or text,
+# each found again as the value it is (_found).
 LINES = [
     # On a VM: the sign-ins' state directory and GitHub's markers in it, as layer 2 and aw status read them.
     ("lib/claude_vm/fleet/paths.py", 'ON_A_MACHINE = "~/.config/agent-warehouse"'),
@@ -173,6 +178,56 @@ def _spells(where: str, line: str) -> bool:
     return line in {each.strip() for each in (REPO / where).read_text().splitlines()}
 
 
+@functools.cache
+def _parsed(path: Path) -> tuple[str, object]:
+    """The file at path as its reader takes it: Python's tree, YAML's data, or its text."""
+    text = path.read_text()
+    if path.suffix == ".py":
+        return "python", ast.parse(text)
+    if path.suffix in (".yml", ".yaml"):
+        return "yaml", yaml.safe_load(text)
+    return "text", text
+
+
+def _nodes(line: str) -> list[ast.AST] | None:
+    """A line of Python as ast reads it: its statement, or each element of a fragment of one (a constant in a tuple,
+    the arguments of a call); None for an f-string, or a fragment that is no Python of its own, held by its text."""
+    try:
+        tree = ast.parse(line.removesuffix(","))
+    except SyntaxError:
+        return None
+    if any(isinstance(node, ast.JoinedStr) for node in ast.walk(tree)):
+        return None
+    (statement,) = tree.body
+    if not isinstance(statement, ast.Expr):
+        return [statement]
+    value = statement.value
+    return list(value.elts) if isinstance(value, ast.Tuple) else [value]
+
+
+def _mappings(data: object):
+    """Every mapping in YAML's data, at any depth."""
+    if isinstance(data, dict):
+        yield data
+        data = list(data.values())
+    if isinstance(data, list):
+        for item in data:
+            yield from _mappings(item)
+
+
+def _found(where: str, line: str) -> bool:
+    """Whether the file at where holds the name the line spells, as the same value: each of the line's nodes in the
+    file's tree, its key and value in a mapping of the file's YAML, or else its exact text."""
+    kind, parsed = _parsed(REPO / where)
+    if kind == "python" and (wanted := _nodes(line)) is not None:
+        dumps = {ast.dump(node) for node in ast.walk(parsed) if type(node) in {type(each) for each in wanted}}
+        return all(ast.dump(each) in dumps for each in wanted)
+    if kind == "yaml":
+        wanted = yaml.safe_load(line)
+        return isinstance(wanted, dict) and any(wanted.items() <= each.items() for each in _mappings(parsed))
+    return _spells(where, line)
+
+
 @pytest.mark.parametrize(("where", "name", "value"), VALUES, ids=[f"{w}: {n}" for w, n, _ in VALUES])
 def test_a_name_a_run_left_somewhere_is_the_value_it_was(where: str, name: str, value) -> None:
     assert _value(where, name) == value, f"{where}: {name} changed, and deployed VMs and machines have the old one"
@@ -180,13 +235,23 @@ def test_a_name_a_run_left_somewhere_is_the_value_it_was(where: str, name: str, 
 
 @pytest.mark.parametrize(("where", "line"), LINES, ids=[f"{w}: {line[:48]}" for w, line in LINES])
 def test_a_name_a_run_left_somewhere_is_spelled_on_its_line_as_it_was(where: str, line: str) -> None:
-    assert _spells(where, line), f"{where} no longer has the line {line!r}: deployed VMs and machines have it"
+    assert _found(where, line), f"{where} no longer has {line!r} as it was: deployed VMs and machines have it"
 
 
 def test_a_name_kept_inside_a_longer_one_is_a_rename_too(tmp_path, monkeypatch) -> None:
-    # What a substring would pass: the old name still inside the new.
+    # What a substring would pass: the old name still inside the new, in each kind of file the names are read from.
     (tmp_path / "vars.yml").write_text('marker: "{{ home }}/.config/claude-on-proxmox/gh-login-v2"\n')
-    (tmp_path / "tasks.yml").write_text("    dest: /etc/ssh/sshd_config.d/10-claude-on-proxmox.conf.d\n")
+    (tmp_path / "tasks.yml").write_text(
+        "- name: Write it\n  ansible.builtin.copy:\n    dest: /etc/ssh/sshd_config.d/10-claude-on-proxmox.conf.d\n"
+    )
+    (tmp_path / "paths.py").write_text('MARK = "claude-on-proxmox-v2"\nNAMES = ("claude-on-proxmox-default-v2",)\n')
+    (tmp_path / "hook").write_text("# claude-on-proxmox's pre-commit hook, which init copies, v2\n")
     monkeypatch.setattr(sys.modules[__name__], "REPO", tmp_path)
     assert _value("vars.yml", "marker") != "{{ home }}/.config/claude-on-proxmox/gh-login"
-    assert not _spells("tasks.yml", "dest: /etc/ssh/sshd_config.d/10-claude-on-proxmox.conf")
+    assert not _found("tasks.yml", "dest: /etc/ssh/sshd_config.d/10-claude-on-proxmox.conf")
+    assert not _found("paths.py", 'MARK = "claude-on-proxmox"')
+    assert not _found("paths.py", '"claude-on-proxmox-default",')
+    assert not _found("hook", "# claude-on-proxmox's pre-commit hook, which init copies")
+    # And laid out anew, the same value is the same name.
+    assert _found("tasks.yml", "dest: '/etc/ssh/sshd_config.d/10-claude-on-proxmox.conf.d'")
+    assert _found("paths.py", "MARK = 'claude-on-proxmox-v2'")

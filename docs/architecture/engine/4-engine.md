@@ -825,9 +825,9 @@ members with one UUID, both; and a template.
   how many of the fleet's own an agent's run made.
 
 `tests/unit/test_aw_fleet.py` holds it on a whole fleet folder against the fake Proxmox under enforcement, with
-the guest addresses' cases of `tests/unit/test_filters.py` and scans that nothing
-here reads a label or a listing's status (the fake lags a pool's listing as it lags the cluster's), that `requested`
-returns a target for a change through `owned`, that nothing here holds a record to its VM and nothing but
+the guest addresses' cases of `tests/unit/test_aw_pve_agent.py`: a VM's tags deciding nothing, the listing's status
+never read for what a run just changed (the fake lags a pool's listing as it lags the cluster's), and scans that
+`requested` returns a target for a change through `owned`, that nothing here holds a record to its VM and nothing but
 `ownership.py`'s `refusal` (and `build_refusal`) reads the UUID a record names; and that every writer refuses a target,
 a deletion of a VM changed since its read is refused and the VM stays, a VM asked alone or just started that reports a
 sibling's address is not given it, a target given a record after its read and a `Member` made by hand are never

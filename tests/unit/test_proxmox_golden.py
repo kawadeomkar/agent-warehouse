@@ -37,44 +37,6 @@ BASE_CONFIG = {
 }
 
 
-def test_a_golden_s_record_reads_back_and_is_never_a_base_template_s():
-    golden_config = {"description": _golden(1)["config"]["description"]}
-    assert proxmox.golden_read(golden_config)["key"] == KEY
-    assert proxmox._template_record(golden_config) is None
-    assert proxmox.golden_read(BASE_CONFIG) is None
-
-
-def test_a_build_vm_s_record_reads_back():
-    notes = proxmox.build_record({"key": KEY, "started": NOW})
-    assert proxmox.build_read(notes) == {"key": KEY, "started": NOW}
-
-
-def test_a_base_s_identity_is_its_vmid_its_image_and_its_config_digest():
-    assert proxmox.golden_base(BASE_CONFIG, 9000) == "9000:abc:f00d"
-    # A rebuilt base: a new digest, so a new key, so not the old golden.
-    assert proxmox.golden_base({**BASE_CONFIG, "digest": "beef"}, 9000) != proxmox.golden_base(BASE_CONFIG, 9000)
-    assert proxmox.golden_base({"description": BASE_CONFIG["description"]}, 9000) == ""
-
-
-def test_the_newest_fresh_golden_of_the_key_on_the_node_is_picked():
-    goldens = [_golden(101, built="2026-11-07T12:00:00Z"), _golden(102), _golden(103, key="b" * 64)]
-    assert proxmox.golden_pick(goldens, KEY, "pve", NOW, 7 * DAY, "32G") == "102"
-
-
-@pytest.mark.parametrize(
-    ("golden_args", "disk"),
-    [
-        ({"node": "pve2"}, "32G"),
-        ({"built": "2026-11-01T11:00:00Z"}, "32G"),
-        ({"key": "b" * 64}, "32G"),
-        ({"disk": "40G"}, "32G"),
-        ({"built": "not a time"}, "32G"),
-    ],
-)
-def test_no_golden_is_picked_on_another_node_too_old_of_another_key_or_with_a_larger_disk(golden_args, disk):
-    assert proxmox.golden_pick([_golden(101, **golden_args)], KEY, "pve", NOW, 7 * DAY, disk) == ""
-
-
 def test_goldens_past_the_collection_age_are_collected():
     goldens = [_golden(101, built="2026-10-20T12:00:00Z"), _golden(102), _golden(103, built="2026-10-01T12:00:00Z")]
     assert proxmox.golden_collectable(goldens, NOW, 14 * DAY) == ["101", "103"]
@@ -176,6 +138,42 @@ def _choice(listing, configs, **kwargs):
 
 
 BASE = {"vmid": 9000, "name": "base", "template": 1}
+
+
+def _goldens(*made):
+    """A listing of the base and each golden made, as templates on their nodes, and every config the pick reads."""
+    entries = [{"vmid": int(g["vmid"]), "name": g["name"], "node": g["node"], "template": 1} for g in made]
+    return _listing(BASE, *entries), {"9000": BASE_CONFIG, **{g["vmid"]: g["config"] for g in made}}
+
+
+def test_a_golden_s_record_reads_back_and_is_never_a_base_template_s():
+    # The only template under the golden prefix carries a base template's record, not a golden's.
+    listing, configs = _goldens({**_golden(150), "config": BASE_CONFIG})
+    choice = _choice(listing, configs)
+    assert choice["golden"] == "" and choice["golden_name"] == "" and choice["wanted"], choice
+
+
+def test_the_newest_fresh_golden_of_the_key_on_the_node_is_picked():
+    key = golden.golden_key(1, "9000:abc:f00d", DIGEST)
+    older, newer = _golden(101, key=key, built="2026-11-07T12:00:00Z"), _golden(102, key=key)
+    choice = _choice(*_goldens(older, newer, _golden(103, key="b" * 64)))
+    assert choice["golden"] == "102" and choice["golden_name"] == newer["name"] and not choice["wanted"], choice
+
+
+@pytest.mark.parametrize(
+    ("golden_args", "disk"),
+    [
+        ({"node": "pve2"}, "32G"),
+        ({"built": "2026-11-01T11:00:00Z"}, "32G"),
+        ({"key": "b" * 64}, "32G"),
+        ({"disk": "40G"}, "32G"),
+        ({"built": "not a time"}, "32G"),
+    ],
+)
+def test_no_golden_is_picked_on_another_node_too_old_of_another_key_or_with_a_larger_disk(golden_args, disk):
+    made = _golden(101, **{"key": golden.golden_key(1, "9000:abc:f00d", DIGEST), **golden_args})
+    choice = _choice(*_goldens(made), disk=disk)
+    assert choice["golden"] == "" and choice["wanted"], choice
 
 
 def test_a_vm_that_exists_gets_no_golden():

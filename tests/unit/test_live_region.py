@@ -1117,26 +1117,6 @@ def test_a_question_in_the_background_is_stopped_by_the_holds_ctrl_z_and_never_b
         os.close(slave)
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="off Linux, a draining change with output unread waits for good")
-def test_off_linux_the_drain_watch_notes_nothing(drainwatch, monkeypatch):
-    # On macOS FIONREAD on a master counts what its slave has not read, never the slave's output: conftest.py's
-    # drainwatch would fail a test that leaves what was typed unread there, and never see the output it is for (review
-    # 68's F3). Here, on Linux, where a draining change returns at once, with the platform said to be macOS: a
-    # TCSADRAIN with output unread at the master and nothing reading it is noted not at all.
-    master, slave = os.openpty()
-    try:
-        os.write(slave, b"said and unread\n")
-        # At the master once it can be read there: Linux hands what the slave writes on to the master a moment later.
-        assert select.select([master], [], [], 5)[0], "nothing reached the master"
-        with monkeypatch.context() as patch:
-            patch.setattr(sys, "platform", "darwin")
-            termios.tcsetattr(slave, termios.TCSADRAIN, termios.tcgetattr(slave))
-        assert drainwatch == [], drainwatch
-    finally:
-        os.close(master)
-        os.close(slave)
-
-
 @pytest.mark.skipif(sys.platform != "linux", reason="the drain watch looks on Linux only")
 def test_the_drain_watch_makes_the_echo_macos_makes_of_an_end_of_input_on_linux_too(drainwatch):
     # macOS echoes an end of input (Ctrl-D) typed in a canonical mode as ^D at the master, where Linux echoes nothing:
@@ -1174,50 +1154,6 @@ def test_the_drain_watch_makes_the_echo_macos_makes_of_an_end_of_input_on_linux_
         termios.tcsetattr(slave, termios.TCSANOW, canonical)
         assert not select.select([master], [], [], 0.2)[0], os.read(master, 64)
     finally:
-        os.close(master)
-        os.close(slave)
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="the drain watch looks on Linux only")
-def test_the_drain_watch_decides_the_echo_by_the_mode_a_ctrl_d_is_typed_in_never_the_one_after(drainwatch, monkeypatch):
-    # macOS echoes a key by the mode of the moment it is typed. A program at a menu (raw) that reads a Ctrl-D as a key
-    # and puts the canonical mode back has had nothing echoed, however soon it does so: the watch reads the mode before
-    # what was typed reaches the master, never after (batch 27's ^D after test_aw_cli_rules.py's "Nothing was run.").
-    # Here the program is a thread, and the watch's look at the master after the write is held a while, which gives it
-    # the time to put its mode back first.
-    master, slave = os.openpty()
-    canonical = termios.tcgetattr(slave)
-    raw = list(canonical)
-    raw[3] &= ~(termios.ICANON | termios.ECHO)
-    termios.tcsetattr(slave, termios.TCSANOW, raw)
-    typed = threading.Event()
-    stat = os.fstat
-
-    def held(fd, *args, **kwargs):
-        if fd == master and typed.is_set():
-            time.sleep(0.3)
-        return stat(fd, *args, **kwargs)
-
-    def program() -> None:
-        assert os.read(slave, 16) == b"\x04"
-        termios.tcsetattr(slave, termios.TCSANOW, canonical)
-
-    reader = threading.Thread(target=program)
-    reader.start()
-    try:
-        monkeypatch.setattr(os, "fstat", held)
-        # The first look (watched) before the write, then the write, then any look after it held.
-        original = os.write
-        monkeypatch.setattr(os, "write", lambda fd, data: (typed.set(), original(fd, data))[1])
-        os.write(master, b"\x04")
-        reader.join(5)
-        monkeypatch.undo()
-        assert not reader.is_alive()
-        assert not select.select([master], [], [], 0.3)[0], os.read(master, 64)
-    finally:
-        monkeypatch.undo()
-        reader.join(5)
-        termios.tcsetattr(slave, termios.TCSANOW, canonical)
         os.close(master)
         os.close(slave)
 

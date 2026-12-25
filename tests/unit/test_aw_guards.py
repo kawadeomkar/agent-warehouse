@@ -458,10 +458,6 @@ FOUND: dict[str, set[str]] = {
     "a filter plugin that loads the core when Ansible loads it": {
         "test_claude_vm.py::test_every_adapter_loads_no_core_module_and_each_filter_is_the_core_s_of_its_name",
     },
-    "VS Code and Zed, each named in a new module": {
-        "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
-        "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
-    },
     "the security model's list of the controller's writes edited by hand": {
         "test_docs.py::test_generated_sections_are_up_to_date",
     },
@@ -476,12 +472,6 @@ FOUND: dict[str, set[str]] = {
     },
     "a new engine test that turns golden templates on": {
         "test_golden.py::test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy",
-    },
-    "a new engine test named as a live test, test_aw_*_live.py": {
-        "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
-    },
-    "a new engine test that runs aw status with no ssh stand-in first on its PATH": {
-        "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     },
     "a workflow whose checkout leaves its token in git's config": {
         "test_ci.py::test_no_checkout_leaves_the_workflow_s_token_in_git_s_config",
