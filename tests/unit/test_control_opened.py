@@ -574,7 +574,9 @@ async def test_the_service_s_run_opens_the_fleet_at_the_controller_s_home(
         given.update(store=kept, documents=documents, environ=environ)
         return fleet
 
-    def parts(kept: store.Store, trail: object, name: str, release: str, fleet: object, key: object) -> None:
+    def parts(
+        kept: store.Store, trail: object, name: str, release: str, fleet: object, key: object, pushes: object
+    ) -> None:
         given.update(fleet=fleet, kept=kept)
         raise Made
 

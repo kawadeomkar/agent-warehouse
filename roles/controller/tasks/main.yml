@@ -190,6 +190,11 @@
   loop_control:
     label: "{{ item.path }}"
 
+- name: Make the push's signing key where none is, never replacing one
+  ansible.builtin.command:
+    argv: "{{ controller_plan.push.argv }}"
+    creates: "{{ controller_plan.push.path }}"
+
 # Each apply below reads the machine, never this run's writes, so that a run stopped after a write is finished by the
 # next (review 523's M1).
 - name: Read the agents' bridge's ARP setting

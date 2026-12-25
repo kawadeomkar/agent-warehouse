@@ -314,7 +314,12 @@ Its trade-offs, which reports that only restate are not treated as vulnerabiliti
   Adding or revoking a device, an enrolment and the setting itself still take a passkey, and a request from the page,
   another device or an agent is never admitted this way.
 - **The service holds one key**, the one that signs its notifications to the devices that turned them on, a credential
-  of its unit that systemd hands it.
+  of its unit that systemd hands it, made once by the install and sealed to the control VM's own host key.
+- **The service reaches the internet to send a notification.** It sends each push itself, over HTTPS, to the push
+  service the device's browser named, held to Apple's, Google's, Mozilla's and Microsoft's push hosts on port 443,
+  following no redirect and reading only the answer's status. The control VM's firewall filters what comes in, not what
+  goes out, so a bug in the service could reach other hosts too; a separate sender with network access of its own was
+  weighed and not built, for one program less on the control VM.
 - **A step back to the release before loses what was written since a store's migration.** Two releases are kept, the
   one that runs and the one before; going back across a change of the service's store format puts back the copy made
   before the migration, so every row written since, the audit trail's included, is gone, and the signers file is not

@@ -59,6 +59,7 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Read whether a release is current | `ansible.builtin.stat` |  |
 | Make the release current where none is | `ansible.builtin.file` | <code>not controller_current.stat.exists</code> |
 | Write the control VM's files | `ansible.builtin.copy` |  |
+| Make the push's signing key where none is, never replacing one | `ansible.builtin.command` |  |
 | Read the agents' bridge's ARP setting | `ansible.builtin.command` |  |
 | Apply the agents' bridge's ARP setting where the bridge holds another | `ansible.builtin.command` | <code>controller_arp.stdout not in ['', controller_plan.sysctl.value]</code> |
 | Check sshd's whole configuration | `ansible.builtin.command` |  |
@@ -120,31 +121,32 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Install_the_release_s_signers_file13-->|Task| Read_whether_a_release_is_current14[read whether a release is current]:::task
   Read_whether_a_release_is_current14-->|Task| Make_the_release_current_where_none_is15[make the release current where none is<br>When: **not controller current stat exists**]:::task
   Make_the_release_current_where_none_is15-->|Task| Write_the_control_VM_s_files16[write the control vm s files]:::task
-  Write_the_control_VM_s_files16-->|Task| Read_the_agents__bridge_s_ARP_setting17[read the agents  bridge s arp setting]:::task
-  Read_the_agents__bridge_s_ARP_setting17-->|Task| Apply_the_agents__bridge_s_ARP_setting_where_the_bridge_holds_another18[apply the agents  bridge s arp setting where the<br>bridge holds another<br>When: **controller arp stdout not in      controller plan<br>sysctl value**]:::task
-  Apply_the_agents__bridge_s_ARP_setting_where_the_bridge_holds_another18-->|Task| Check_sshd_s_whole_configuration19[check sshd s whole configuration]:::task
-  Check_sshd_s_whole_configuration19-->|Task| Read_what_sshd_will_apply_to_each_account_s_connection20[read what sshd will apply to each account s<br>connection]:::task
-  Read_what_sshd_will_apply_to_each_account_s_connection20-->|Task| Assert_each_account_reads_its_own_key_file_and_none_runs_a_look_up_program21[assert each account reads its own key file and<br>none runs a look up program]:::task
-  Assert_each_account_reads_its_own_key_file_and_none_runs_a_look_up_program21-->|Task| Read_when_sshd_last_read_its_configuration22[read when sshd last read its configuration]:::task
-  Read_when_sshd_last_read_its_configuration22-->|Task| Read_when_sshd_s_drop_in_was_written23[read when sshd s drop in was written]:::task
-  Read_when_sshd_s_drop_in_was_written23-->|Task| Reload_sshd__changed_where_it_last_read_its_configuration_before_its_drop_in_was_written24[reload sshd  changed where it last read its<br>configuration before its drop in was written]:::task
-  Reload_sshd__changed_where_it_last_read_its_configuration_before_its_drop_in_was_written24-->|Task| Read_whether_ssh_socket_binds_an_address_before_it_is_assigned25[read whether ssh socket binds an address before it<br>is assigned]:::task
-  Read_whether_ssh_socket_binds_an_address_before_it_is_assigned25-->|Task| Read_whether_nftables_service_is_enabled26[read whether nftables service is enabled]:::task
-  Read_whether_nftables_service_is_enabled26-->|Task| Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists27[assert ssh socket binds the tailnet s address<br>before it exists<br>When: **not controller own   bool**]:::task
-  Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists27-->|Task| Assert_nftables_service_is_not_enabled28[assert nftables service is not enabled<br>When: **not controller own   bool**]:::task
-  Assert_nftables_service_is_not_enabled28-->|Task| Write_the_add_on_s_units29[write the add on s units]:::task
-  Write_the_add_on_s_units29-->|Task| Read_whether_systemd_holds_an_older_text_of_any_of_the_add_on_s_units30[read whether systemd holds an older text of any of<br>the add on s units]:::task
-  Read_whether_systemd_holds_an_older_text_of_any_of_the_add_on_s_units30-->|Task| Reload_systemd_s_units_where_it_holds_an_older_text_of_one31[reload systemd s units where it holds an older<br>text of one<br>When: **yes  in controller units read stdout lines**]:::task
-  Reload_systemd_s_units_where_it_holds_an_older_text_of_one31-->|Task| Read_each_release_service_s_state_and_its_process_s_start32[read each release service s state and its process<br>s start]:::task
-  Read_each_release_service_s_state_and_its_process_s_start32-->|Task| Read_when_each_release_service_s_unit_was_written33[read when each release service s unit was written]:::task
-  Read_when_each_release_service_s_unit_was_written33-->|Task| Name_no_service_to_restart_yet34[name no service to restart yet]:::task
-  Name_no_service_to_restart_yet34-->|Task| Name_each_running_service_whose_process_started_before_its_unit_was_written35[name each running service whose process started<br>before its unit was written<br>When: **item 0 stdout is search   activestate active   <br>multiline true  and item 1 stat mtime   int   item<br>0 stdout   regex search   execmainstarttimestamp  <br>0 9      multiline true    default   0   true   <br>split        last   int**]:::task
-  Name_each_running_service_whose_process_started_before_its_unit_was_written35-->|Task| Restart_each_running_service_whose_process_is_older_than_its_unit36[restart each running service whose process is<br>older than its unit<br>When: **controller stale   length   0**]:::task
-  Restart_each_running_service_whose_process_is_older_than_its_unit36-->|Task| Read_the_firewall_s_table_as_loaded37[read the firewall s table as loaded<br>When: **controller plan firewall is not none**]:::task
-  Read_the_firewall_s_table_as_loaded37-->|Task| Load_the_firewall_s_file_into_its_running_table38[load the firewall s file into its running table<br>When: **controller plan firewall is not none**]:::task
-  Load_the_firewall_s_file_into_its_running_table38-->|Task| Read_the_firewall_s_table_as_loaded_now__changed_where_the_load_changed_it39[read the firewall s table as loaded now  changed<br>where the load changed it<br>When: **controller plan firewall is not none**]:::task
-  Read_the_firewall_s_table_as_loaded_now__changed_where_the_load_changed_it39-->|Task| Enable_and_start_the_firewall__the_sockets_and_the_timers40[enable and start the firewall  the sockets and the<br>timers]:::task
-  Enable_and_start_the_firewall__the_sockets_and_the_timers40-->End
+  Write_the_control_VM_s_files16-->|Task| Make_the_push_s_signing_key_where_none_is__never_replacing_one17[make the push s signing key where none is  never<br>replacing one]:::task
+  Make_the_push_s_signing_key_where_none_is__never_replacing_one17-->|Task| Read_the_agents__bridge_s_ARP_setting18[read the agents  bridge s arp setting]:::task
+  Read_the_agents__bridge_s_ARP_setting18-->|Task| Apply_the_agents__bridge_s_ARP_setting_where_the_bridge_holds_another19[apply the agents  bridge s arp setting where the<br>bridge holds another<br>When: **controller arp stdout not in      controller plan<br>sysctl value**]:::task
+  Apply_the_agents__bridge_s_ARP_setting_where_the_bridge_holds_another19-->|Task| Check_sshd_s_whole_configuration20[check sshd s whole configuration]:::task
+  Check_sshd_s_whole_configuration20-->|Task| Read_what_sshd_will_apply_to_each_account_s_connection21[read what sshd will apply to each account s<br>connection]:::task
+  Read_what_sshd_will_apply_to_each_account_s_connection21-->|Task| Assert_each_account_reads_its_own_key_file_and_none_runs_a_look_up_program22[assert each account reads its own key file and<br>none runs a look up program]:::task
+  Assert_each_account_reads_its_own_key_file_and_none_runs_a_look_up_program22-->|Task| Read_when_sshd_last_read_its_configuration23[read when sshd last read its configuration]:::task
+  Read_when_sshd_last_read_its_configuration23-->|Task| Read_when_sshd_s_drop_in_was_written24[read when sshd s drop in was written]:::task
+  Read_when_sshd_s_drop_in_was_written24-->|Task| Reload_sshd__changed_where_it_last_read_its_configuration_before_its_drop_in_was_written25[reload sshd  changed where it last read its<br>configuration before its drop in was written]:::task
+  Reload_sshd__changed_where_it_last_read_its_configuration_before_its_drop_in_was_written25-->|Task| Read_whether_ssh_socket_binds_an_address_before_it_is_assigned26[read whether ssh socket binds an address before it<br>is assigned]:::task
+  Read_whether_ssh_socket_binds_an_address_before_it_is_assigned26-->|Task| Read_whether_nftables_service_is_enabled27[read whether nftables service is enabled]:::task
+  Read_whether_nftables_service_is_enabled27-->|Task| Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists28[assert ssh socket binds the tailnet s address<br>before it exists<br>When: **not controller own   bool**]:::task
+  Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists28-->|Task| Assert_nftables_service_is_not_enabled29[assert nftables service is not enabled<br>When: **not controller own   bool**]:::task
+  Assert_nftables_service_is_not_enabled29-->|Task| Write_the_add_on_s_units30[write the add on s units]:::task
+  Write_the_add_on_s_units30-->|Task| Read_whether_systemd_holds_an_older_text_of_any_of_the_add_on_s_units31[read whether systemd holds an older text of any of<br>the add on s units]:::task
+  Read_whether_systemd_holds_an_older_text_of_any_of_the_add_on_s_units31-->|Task| Reload_systemd_s_units_where_it_holds_an_older_text_of_one32[reload systemd s units where it holds an older<br>text of one<br>When: **yes  in controller units read stdout lines**]:::task
+  Reload_systemd_s_units_where_it_holds_an_older_text_of_one32-->|Task| Read_each_release_service_s_state_and_its_process_s_start33[read each release service s state and its process<br>s start]:::task
+  Read_each_release_service_s_state_and_its_process_s_start33-->|Task| Read_when_each_release_service_s_unit_was_written34[read when each release service s unit was written]:::task
+  Read_when_each_release_service_s_unit_was_written34-->|Task| Name_no_service_to_restart_yet35[name no service to restart yet]:::task
+  Name_no_service_to_restart_yet35-->|Task| Name_each_running_service_whose_process_started_before_its_unit_was_written36[name each running service whose process started<br>before its unit was written<br>When: **item 0 stdout is search   activestate active   <br>multiline true  and item 1 stat mtime   int   item<br>0 stdout   regex search   execmainstarttimestamp  <br>0 9      multiline true    default   0   true   <br>split        last   int**]:::task
+  Name_each_running_service_whose_process_started_before_its_unit_was_written36-->|Task| Restart_each_running_service_whose_process_is_older_than_its_unit37[restart each running service whose process is<br>older than its unit<br>When: **controller stale   length   0**]:::task
+  Restart_each_running_service_whose_process_is_older_than_its_unit37-->|Task| Read_the_firewall_s_table_as_loaded38[read the firewall s table as loaded<br>When: **controller plan firewall is not none**]:::task
+  Read_the_firewall_s_table_as_loaded38-->|Task| Load_the_firewall_s_file_into_its_running_table39[load the firewall s file into its running table<br>When: **controller plan firewall is not none**]:::task
+  Load_the_firewall_s_file_into_its_running_table39-->|Task| Read_the_firewall_s_table_as_loaded_now__changed_where_the_load_changed_it40[read the firewall s table as loaded now  changed<br>where the load changed it<br>When: **controller plan firewall is not none**]:::task
+  Read_the_firewall_s_table_as_loaded_now__changed_where_the_load_changed_it40-->|Task| Enable_and_start_the_firewall__the_sockets_and_the_timers41[enable and start the firewall  the sockets and the<br>timers]:::task
+  Enable_and_start_the_firewall__the_sockets_and_the_timers41-->End
 ```
 
 <!-- END_GENERATED: role -->
