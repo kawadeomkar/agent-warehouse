@@ -687,7 +687,7 @@ def test_a_copy_with_no_git_of_its_own_inside_another_work_tree_runs(tmp_path: P
 
 
 # The repository's own tasks, since the flip (K14): the product's verbs are aw's (lib/claude_vm/schema/words.py).
-TASKS = {"install", "lint", "test", "docs", "vagrant", "clean"}
+TASKS = {"install", "lint", "test", "formal", "docs", "vagrant", "clean"}
 
 
 def test_just_with_no_word_lists_the_repository_s_tasks_alone_and_names_aw() -> None:
@@ -1589,7 +1589,7 @@ def test_clean_env_deletes_this_checkout_s_own_folder_and_nothing_else(tmp_path:
     neighbour.mkdir()
     cleaned = _just("clean", "env", env=env)
     assert cleaned.returncode == 0, _output(cleaned)
-    assert f"Deleted this checkout's own environment and collections, {data}" in cleaned.stdout
+    assert f"Deleted this checkout's own environment, collections and TLA+ tools, {data}" in cleaned.stdout
     assert not data.exists() and neighbour.exists()
     again = _just("clean", "env", env=env)
     assert again.returncode == 0 and f"This checkout has no environment of its own, in {data}" in again.stdout
