@@ -906,6 +906,12 @@ def truthy(raw):
     return str(raw).lower() in ("1", "true", "yes", "on")
 
 
+def booted(config):
+    """config's onboot as Proxmox's API gives it back, the number 0 or 1, never the form's text it was sent as."""
+    if "onboot" in config:
+        config["onboot"] = int(truthy(config["onboot"]))
+
+
 def acl_path(raw):
     """An ACL path as Proxmox keeps it: one / between its parts, none at the end."""
     return "/" + "/".join(part for part in raw.split("/") if part)
@@ -2137,6 +2143,7 @@ class Handler(BaseHTTPRequestHandler):
             config["smbios1"] = f"uuid={CLONE_UUIDS.pop(0) if CLONE_UUIDS else uuid.uuid4()}"
             for counted in (AGENT_CALLS, SEAL_READS, SEAL_SINCE):
                 counted.pop(vmid, None)
+            booted(config)
             VMS[vmid] = {
                 "vmid": vmid,
                 "name": params.get("name", f"VM {vmid}"),
@@ -2751,6 +2758,7 @@ class Handler(BaseHTTPRequestHandler):
                     if re.fullmatch(VOLUME_KEY, key) and re.fullmatch(r"[a-z][a-z0-9._-]*:cloudinit", str(value)):
                         params[key] = f"{value.split(':', 1)[0]}:vm-{vmid}-cloudinit,media=cdrom"
                 vm["config"].update(params)
+                booted(vm["config"])
                 if "tags" in params and not verbatim:
                     vm["config"]["tags"] = normalise_tags(params["tags"])
                 if "description" in params:

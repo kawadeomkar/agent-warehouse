@@ -1262,7 +1262,7 @@ def test_a_form_is_read_as_pve_http_server_reads_one(fleet: str) -> None:
         assert answer.status == 200
     written = _ok(fleet, "GET", config)
     assert (written["description"], written["tags"], written["name"]) == ("left", "one", "first")
-    assert (written["onboot"], written["net1"]) == ("0", "virtio=AA:BB,bridge=vmbr0")
+    assert (written["onboot"], written["net1"]) == (0, "virtio=AA:BB,bridge=vmbr0")
 
 
 @pytest.mark.parametrize(

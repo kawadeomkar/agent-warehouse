@@ -802,8 +802,13 @@ collects every save waiting into the same `root` (card L18j: `client/control.py`
 
 **The scheduled export** (card L24). Each day the scheduler starts a job of the kind `backup.export`
 (`names.EXPORT_BACKUP`), its row put at the service's start where missing (`service/backup.py`'s `put`), and put again
-due now each time `saves.keep` keeps the keys (`due`), so the first export follows the hand-over at once; it takes no
-lock, so nothing the fleet runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
+due now each time `saves.keep` keeps the keys (`due`). The keys are kept at the hand-over's recovery-key step, before
+its last step writes the fleet's record naming the controller, so that first export carries no such record and a
+take-over refuses it (card L43's finding 29). So the row is also made due now wherever the fleet's record names a
+controller with no hand-over under way and was written after the newest export not failed began (`again`, by
+`fleet.json`'s time, `Opened.handed`): at the service's start and at each change of the fleet (`main.rows`), so the
+export after the hand-over follows its record at once, never a day later. It takes no lock, so nothing the fleet
+runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
 computer's key and the recovery key, as the job's own `sealed`, never a caller's, refused `backup.export.unsealed` where
 none are kept, and removes the exports waiting past the newest six, so that seven wait with the new one, each an audit
 row (`backup.pruned`). A save counts as an export only where its job's row in the store is `backup.export`, never by its
@@ -838,11 +843,14 @@ past each break, the row's stored hash the next one's anchor, and the last row i
 event (`backup.broken`), which the attention list keeps as one item by that row (`audit.broken`): a dismissal holds for
 each export after that finds the same last break, and a row changed after it is an item of its own. Health's last backup
 is the newest export job that ended, its ID, state and end, with the copy's time and check and the store's size against
-the bound. `save.list` gives an export's kind; `aw control sync` collects it into the computer's `control_export_dir`,
-in neither the fleet's folder nor a git work tree, fetched as a save is, opened by the base's reader with `saves_key`
-and kept whole as `export-<time>-<save>.age`, never over a file, then removed on the controller by the digest of what it
-seals; with no folder named, each waits and is said to (`tests/unit/test_control_backup.py`). A control VM made again
-from it is the rebuild's, below.
+the bound. `save.list` gives an export's kind and when the export's row is next due (`next_export`); `aw control sync`
+collects it into the computer's `control_export_dir`, in neither the fleet's folder nor a git work tree, fetched as a
+save is, opened by the base's reader with `saves_key` and kept whole as `export-<time>-<save>.age`, never over a file,
+then removed on the controller by the digest of what it seals; with no folder named, each waits and is said to
+(`tests/unit/test_control_backup.py`). Where the newest export it collects carries no fleet's record naming the
+controller (`restore.fleet_of`, the take-over's own check), it says the export was made before the hand-over, that the
+take-over refuses it, and when the next is due (`EXPORT_UNFLEETED`). A control VM made again from it is the rebuild's,
+below.
 
 **A controller rebuilt from its export** (card L24b). `aw control --rebuild <file>` makes a lost or broken control VM
 again from an export collected here, never a second copy beside one that runs. `remote.py` hands it to `bootstrap.py`'s
@@ -1323,10 +1331,10 @@ is missing. Where `guest/signin`'s opener finds no browser at this computer, ste
 person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`), in the question's `shown`
 text, which the terminal alone shows: an SSH forward of the page's port to that computer's loopback through this one
 (`ExitOnForwardFailure`, its SSH end this computer by its own host name, card L67, the placeholder `COMPUTER` where
-that is no host name), never a SOCKS proxy of everything, and a Chrome of its own
-that takes the page's name to it, so the page still sees this computer's node and its own name. The device the
-`computer` step answers is refused unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes
-into those lines. A no (said as no wait)
+that is no host name), never a SOCKS proxy of everything, and a Chrome of its own (its folder the device's and the
+controller's, with a line to quit a Chrome open on it first, L43's finding 28) that takes the page's name to it,
+so the page still sees this computer's node and its own name. The device the `computer` step answers is refused
+unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes into those lines. A no (said as no wait)
 and waits that end in vain are refused, what was made staying; a run again makes a
 new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
 is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
@@ -2050,7 +2058,10 @@ Once the record names the controller, the computer starts one job of `machine.ta
 handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
 (`verbs.placed`, review 685's L3); a take the controller refuses for no status read having landed with the VM's
 address (`signins.UNPLACED`: its first read, made due by the import, may land after the takes are asked) is asked
-again, said once, for `taken.PLACED_MOST` at most (`taken._placed`, card L43's third round). The job reaches the VM
+again, said once, for `taken.PLACED_MOST` at most (`taken._placed`, card L43's third round). The refusal makes the
+status read's row due at once (`main._unplaced_read`, by `Scheduler.due` as a deploy's end makes it), once a VM each
+`UNPLACED_READ_EVERY` seconds by the scheduler's clock, so a take run again alone, with no other operation to make a
+read due, still waits for a read that is under way (card L43's finding 32). The job reaches the VM
 through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
@@ -2068,8 +2079,12 @@ name the bootstrap's record keeps as it was handed (`handed_names`, `taken.named
 none of one line was kept. Each VM is kept in the bootstrap's record as it settled
 (`taken`, `gone`, `unaccounted`); one whose job fails otherwise (the reach refused, `UNSETTLED` until card L46d wires
 the hosts, no line of the fleet key on the account, a file left as it was, a release skew or a refusal said as a line)
-keeps the person's key, and the hand-over says so with the line that goes on, `aw control take`, which runs the takes
-again from the first VM not settled and never fails the hand-over. A VM the record keeps as taken is never trusted to it
+keeps the person's key, and the hand-over says so with the line that goes on (`taken.goes_on`, naming each VM left
+and `aw control take`, which runs the takes again from the first VM not settled), at its end and as its NEXT STEPS
+line, and ends failed (2), as one left to hand over does (card L43's finding 32: a VM powered off at its take waited
+out `PLACED_MOST` with no address and the run said nothing). `aw status` at the client says each VM the record keeps
+handed and none of `taken`, `gone` or `unaccounted` (`taken.untaken`) as a line to do with the same command
+(client/status.py's `UNTAKEN_TODO`). A VM the record keeps as taken is never trusted to it
 (card L19c, found live at L43's sitting, where an older configure put the person's key back after the take): each
 take runs its job again on it first (`taken.PROVING`), whose `keys.taken` event counts the lines it took out
 (`take.REMOVED`); one that took a line out is named as taken again (`taken.RETAKEN`), one whose job fails is said

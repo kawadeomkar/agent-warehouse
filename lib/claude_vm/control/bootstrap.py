@@ -431,9 +431,11 @@ HEADLESS: Final = (
     " ExitOnForwardFailure=yes -L 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of"
     " its own that takes {page} to that forward (elsewhere than a Mac, google-chrome or chromium with the same two"
     " options):\n\n    open -na"
-    " 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-page\" {rules}\n\nThe passkey made there is your"
-    " own computer's, enrolled as {device}: its keychain, a security key or that Chrome's own folder holds it, so keep"
-    " the folder. The page as {device} later, the phone's adding among it, takes this road again.\n"
+    " 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-{controller}-page\" {rules}\n\nQuit any Chrome"
+    " already open on that folder first: open hands the link to it, with its own options, not these.\n\nThe passkey"
+    " made there is your own computer's, enrolled as {device}: its keychain, a security key or that Chrome's own"
+    " folder holds it, so keep the folder. The page as {device} later, the phone's adding among it, takes this road"
+    " again.\n"
 )
 UNSHOWN: Final = (
     "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
@@ -1841,10 +1843,10 @@ def _status(words: list[str], *, stdin: int, timeout: float) -> Any:
     return subprocess.CompletedProcess(words, process.returncode, out, err)
 
 
-def headless(link: str, device: str, computer: str | None = None) -> str:
-    """HEADLESS for link's page and device (computer_device's), the SSH forward's end this computer by computer, its
-    own host name unless given, COMPUTER where that is no host name (card L67): a port forward to the person's
-    loopback alone, never a SOCKS proxy of everything (card L46x)."""
+def headless(link: str, device: str, controller: str, computer: str | None = None) -> str:
+    """HEADLESS for link's page, device (computer_device's) and controller (the plan's name, VM_NAME's), the SSH
+    forward's end this computer by computer, its own host name unless given, COMPUTER where that is no host name (card
+    L67): a port forward to the person's loopback alone, never a SOCKS proxy of everything (card L46x)."""
     import re
     import shlex
     import socket
@@ -1853,7 +1855,8 @@ def headless(link: str, device: str, computer: str | None = None) -> str:
     rules = shlex.quote(f"--host-resolver-rules=MAP {name} 127.0.0.1:{FORWARD}")
     own = socket.gethostname() if computer is None else computer
     end = own if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", own) else COMPUTER
-    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=end, rules=rules)
+    filled = {"device": device, "controller": controller, "page": shlex.quote(name), "computer": end}
+    return HEADLESS.format(**filled, port=FORWARD, rules=rules)
 
 
 def computer_device(answer: Mapping[str, Any]) -> tuple[str, str]:
@@ -2954,6 +2957,19 @@ def _unlisted(where: Any, controller: str, listed: Sequence[str]) -> tuple[str, 
     return gone
 
 
+async def _untaken(ctx: Context, folder: Path) -> tuple[str, ...]:
+    """The VMs handed over and not taken yet (client/taken.py's untaken), their take's GOES_ON then NEXT STEPS' line
+    of the run's own (card L43's finding 32): the run that leaves one ends failed, as one left to hand over does."""
+    import asyncio
+
+    from .client import taken
+
+    left = await asyncio.to_thread(taken.untaken, folder)
+    if left:
+        ctx.emit("next", None, taken.goes_on(left), matter=MATTER)
+    return left
+
+
 def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mapping[str, str]) -> int:
     """control at the computer whose record names its controller while it still hands adopted machines over (review
     663's H1): those machines handed over (adopted_over), then, where the list is empty, the VMs' take and the vault
@@ -3007,6 +3023,8 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
                     taken.take, client, paths.control_dir(environ), home, environ, err=sys.stderr
                 )
                 said.extend(lines)
+                if await _untaken(ctx, client.folder):
+                    return EXITS["failed"]
         except (records.Refused, state.Unenrolled, OSError, Refused) as error:
             said.append(UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: ")))
         return status
@@ -3291,6 +3309,8 @@ def _half(half: Half) -> Halves:
                 return UNTAKEN.format(why=f"the fleet's record names no controller {controller}.")
             control_dir = paths.control_dir(environ)
             _, lines = await asyncio.to_thread(taken.take, client, control_dir, home, environ, err=sys.stderr)
+            if await _untaken(ctx, client.folder):
+                adopted_ends.append(EXITS["failed"])
         except (records.Refused, state.Unenrolled, OSError) as error:
             return UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: "))
         return " ".join(lines)
@@ -3524,7 +3544,7 @@ def _half(half: Half) -> Halves:
             if not (isinstance(link, str) and isinstance(code, str)):
                 raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
             linked = LINKED.format(code=one_line(code, 20), link=one_line(link, 300))
-            road = "" if signin.opener(link, os.environ) else f"{headless(link, device)}\n"
+            road = "" if signin.opener(link, os.environ) else f"{headless(link, device, plan.name)}\n"
             if await asked(LINK_ASKED, "the passkey's link", Hidden(road + linked), enter="yes") != "yes":
                 ctx.decline(UNLINKED)
                 raise Refused(UNLINKED)

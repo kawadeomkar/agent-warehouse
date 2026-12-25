@@ -87,6 +87,12 @@ def holding(connection: sqlite3.Connection) -> frozenset[str]:
     return frozenset(job for (job,) in connection.execute("SELECT job FROM schedules WHERE job IS NOT NULL"))
 
 
+def due_at(name: str, connection: sqlite3.Connection) -> int | None:
+    """When the row name is next due, None where the schedules hold none or it is due at no time."""
+    found = connection.execute("SELECT due_at FROM schedules WHERE name = ?", (name,)).fetchone()
+    return None if found is None or found[0] is None else int(found[0])
+
+
 def next_due(due_at: int, period: int | None, now: int) -> int | None:
     """When a row started at now is due again: due_at and a whole number of periods, the first past now, so a row
     overdue by many periods runs once; None for a row of no period."""

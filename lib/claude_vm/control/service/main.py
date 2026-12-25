@@ -179,9 +179,9 @@ def _fault(where: str) -> Callable[..., None]:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
-    renewal's facts and use (github_auth); its layer, own rows and folder; a host's seed route; a machine's address,
-    place and whether it is held, None where unknown, with no wait; a take kept (took), dropped (untook), read back
-    (taken_kept); a computer's machines.yml made its copy (relist); changed, which waits for a change since last."""
+    renewal's facts and use (github_auth); its layer, own rows, folder and record's time (handed); a host's seed route;
+    a machine's address, place and whether it is held, None where unknown, with no wait; a take kept (took), dropped
+    (untook), read back (taken_kept); machines.yml made its copy (relist); changed, which waits for a change since."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -210,6 +210,8 @@ class Fleet(Protocol):
     async def files(self) -> Mapping[str, object]: ...
 
     async def folder(self) -> Mapping[str, str]: ...
+
+    async def handed(self) -> int | None: ...
 
     def seeded(self, host: str) -> bool: ...
 
@@ -302,6 +304,9 @@ class Unopened:
 
     async def folder(self) -> Mapping[str, str]:
         return {}
+
+    async def handed(self) -> int | None:
+        return None
 
     def seeded(self, host: str) -> bool:
         return False
@@ -582,7 +587,13 @@ def parts(
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
-        _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
+        _taking(
+            _placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place),
+            made,
+            read,
+            watching,
+            scheduler,
+        ),
         _naming(_placing(made.operation(names.RETIRE_KEYED, None, keyed.PLAN, mint), read.place), read),
         _placing(made.operation(names.SCAN_MACHINE, None, prove.SCAN_PLAN, adopted), read.listed),
         _placing(made.operation(names.PROVE_MACHINE, None, prove.PROVE_PLAN, proving), read.listed),
@@ -785,21 +796,31 @@ def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
     return dataclasses.replace(operation, handler=asked)
 
 
-def _taking(operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]]) -> api.Operation:
+def _taking(
+    operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]], scheduler: Scheduler
+) -> api.Operation:
     """operation, the take's start (names.TAKE_MACHINE, placed by _placing), refused take.GONE where the fleet holds
-    its machine no more (Fleet.holds); each job it starts followed to its end, its machine kept as taken in the fleet's
-    folder (Fleet.took) where the job said so (take.TAKEN) and succeeded (review 645's M3 and M5)."""
+    its machine no more (Fleet.holds); one refused UNPLACED makes the status read due (_unplaced_read); each job it
+    starts followed to its end, its machine kept as taken in the fleet's folder (Fleet.took) where the job said so
+    (take.TAKEN) and succeeded (review 645's M3 and M5)."""
     import asyncio
     import dataclasses
 
     from claude_vm.control.job import take
-    from claude_vm.control.service import jobs
+    from claude_vm.control.service import jobs, signins
+
+    hastened: dict[str, int] = {}
 
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
         machine = str(given.get(MACHINE))
         if read.holds(machine) is False:
             raise api.Refused(take.GONE)
-        answer = await operation.handler(given, caller)
+        try:
+            answer = await operation.handler(given, caller)
+        except api.Refused as refused:
+            if refused.code == signins.UNPLACED:
+                await _unplaced_read(scheduler, hastened, machine)
+            raise
         job = answer.get("id") if isinstance(answer, Mapping) else None
         if isinstance(job, str) and given.get(jobs.VALIDATE_ONLY) is not True:
             task = asyncio.create_task(_took(made, read, job, machine))
@@ -854,6 +875,25 @@ async def _untook(made: Jobs, read: Fleet, job: str) -> None:
             await _untaken(read, _approved_of(asked), await _deleted_said(made, job))
     except Exception as error:
         _fault("takes")(job, error)
+
+
+UNPLACED_READ_EVERY: Final = 300
+
+
+async def _unplaced_read(scheduler: Scheduler, hastened: dict[str, int], machine: str) -> None:
+    """Card L43's finding 32: the status read's row made due at once (Scheduler.due, as _reread makes it) for a take
+    refused UNPLACED, so the read its wait waits for is under way; once a machine each UNPLACED_READ_EVERY seconds, by
+    the scheduler's clock, so a machine left off is not read again and again through its take's wait. A fault said."""
+    from claude_vm.control.job import status_read
+
+    now = scheduler.clock()
+    if machine in hastened and now - hastened[machine] < UNPLACED_READ_EVERY:
+        return
+    hastened[machine] = now
+    try:
+        await scheduler.due(status_read.ROW, now)
+    except Exception as error:
+        _fault("schedule")(machine, error)
 
 
 REREAD_ENDED: Final = frozenset({names.DEPLOY, names.DESTROY})
@@ -1025,8 +1065,8 @@ async def rows(made: Parts) -> list[str]:
     """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
     read, the renewal's where it can succeed (renews, else it is dropped), and the status read's and each host's
     images' where there is a host and its pool's mark names this controller, else the pool read's alone until it does
-    (_marked), none where there is no host; a mint's for each machine the App mints for, none for one gone. The
-    names put."""
+    (_marked), none where there is no host; a mint's for each machine the App mints for, none for one gone; the
+    export's made due where the fleet's record is newer than it (_exported). The names put."""
     from claude_vm.control.job import github, github_app, images, status_read
 
     scheduler, now = made.scheduler, made.scheduler.clock()
@@ -1055,6 +1095,7 @@ async def rows(made: Parts) -> list[str]:
             if await scheduler.keep(mint_row(identity), names.MINT_GITHUB, given, due_at=now, period=github_app.PERIOD):
                 put.append(mint_row(identity))
         await scheduler.drop(MINT_ROW, [mint_row(identity) for identity in minted])
+    await _exported(made)
     return put
 
 
@@ -1141,6 +1182,14 @@ async def _rowed(made: Parts) -> None:
         else:
             await _sent(made)
         await asyncio.sleep(max(0.0, began + PAUSE - loop.time()))
+
+
+async def _exported(made: Parts) -> None:
+    """The export made due now where the fleet's record naming the controller is newer than the newest export begun
+    (backup.again; card L43's finding 29)."""
+    from claude_vm.control.service import backup
+
+    await backup.again(made.scheduler, made.store, await made.fleet.handed())
 
 
 async def _sent(made: Parts) -> None:

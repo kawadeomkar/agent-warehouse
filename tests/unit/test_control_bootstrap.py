@@ -1391,12 +1391,18 @@ def _unhanded(first: Path, into: Path) -> Path:
 
 
 def _handing(
-    monkeypatch, base: str, at: Path, refused: dict[str, str], urls: dict | None = None, readers: list | None = None
+    monkeypatch,
+    base: str,
+    at: Path,
+    refused: dict[str, str],
+    urls: dict | None = None,
+    readers: list | None = None,
+    identities: dict[str, str] | None = None,
 ) -> list[tuple]:
     """Each VM's hand-over (machines._one) stood in, its route too: each one met, with the list of the record at at
     and the controller it and the pool POOL's mark at base name then, what it was given, its host's name and the URL
     its administrator signed in at (urls', _signing), the probe line it was given in readers; refused["name"]'s
-    refused, and the run stopped (ctx.stopping) once refused["after"]'s is handed over."""
+    refused, and the run stopped (ctx.stopping) once refused["after"]'s is handed over; its identity identities'."""
     met: list[tuple] = []
 
     async def settle(_ctx, _host) -> object:
@@ -1414,7 +1420,7 @@ def _handing(
             raise machines.Refused(machines.UNKEYED.format(name=name, why="refused here"))
         if name == refused.get("after"):
             _ctx.stopping.set()
-        return f"{name} is handed over.", f"id-{name}"
+        return f"{name} is handed over.", (identities or {}).get(name, f"id-{name}")
 
     monkeypatch.setattr(routes, "settle", settle)
     monkeypatch.setattr(machines, "_one", one)
@@ -1422,6 +1428,7 @@ def _handing(
 
 
 LOST = {"raw": {"out": None, "err": "Connection to 192.0.2.60 closed by remote host.\n", "status": 255}}
+GAMMA = "agent-warehouse-89abcdef-0123-4567-89ab-0123456789ab"
 
 
 # A refusal at alpha, a stop after alpha, a stop after beta (the last VM), and the last ssh lost after the VMs.
@@ -1476,11 +1483,22 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     # test: card L67, each VM's name kept beside its identity, which the take says (X25a's F5)
     assert kept.get(control.HANDED_NAMES, {}) == {f"id-{name}": name for name in handed}
     _copied(first, again)
-    met = _handing(monkeypatch, base, again, {})
+    met = _handing(monkeypatch, base, again, {}, identities={"gamma": GAMMA})
+    # test: finding 32 of card L43, gamma's take gives up with no address landed: named as left to take, exit 2
+    from claude_vm.control.client import remote, transport
+    from claude_vm.control.service.signins import UNPLACED
+
+    unplaced = transport.Answered(UNPLACED, "no status read that landed gave this machine an address", {})
+    monkeypatch.setattr(taken, "PLACED_MOST", 0.0)
+    monkeypatch.setattr(remote, "_start", lambda *given: (_ for _ in ()).throw(unplaced))
+    monkeypatch.setitem(taken.take.__kwdefaults__, "connect", lambda *given: types.SimpleNamespace(close=lambda: None))
     status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, vms=("alpha", "beta", "gamma"), **given)
-    out = capsys.readouterr().out.strip()
-    assert status == 0 and [name for name, *_ in met] == [*left, "gamma"], out
-    assert all(f"{name} is handed over." in out for name in (*left, "gamma")), out
+    out, err = capsys.readouterr()
+    assert status == control.EXITS["failed"] and [name for name, *_ in met] == [*left, "gamma"], err
+    assert all(f"{name} is handed over." in err for name in (*left, "gamma")), err
+    goes_on = taken.goes_on([f"gamma ({GAMMA})"])
+    # the run's end and its NEXT STEPS each say it
+    assert "aw control take" in goes_on and " ".join((out + err).split()).count(goes_on) == 2, out + err
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
     assert found.controllers == (record.Controller(named, FLEET_KEY, reader=PROBE_KEY),)
@@ -3501,7 +3519,7 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         ("last", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED, APPROVED]}, ""),
     )
     seen = []
-    road = control.headless(LINKED["link"], "laptop")
+    road = control.headless(LINKED["link"], "laptop", "control-passkeyed")
     for run, steps, _ in runs:
         found = [] if run in ("first", "last") else ["open", LINKED["link"]]
         monkeypatch.setattr(signin, "opener", lambda page, env, found=found: found)
@@ -3538,19 +3556,27 @@ def test_a_computer_with_no_browser_is_told_a_port_forward_and_a_chrome_of_its_o
     """Card L46x: the page's port forwarded to the person's loopback through this computer, never a SOCKS proxy, and a
     Chrome that takes the page's name to it; each command parses, its names this run's, the SSH end this computer by
     its own host name (card L67, X25a's F2), the placeholder where that is no host name; a device the hand-over
-    answers not of a device's form is refused before it reaches a line (review 659)."""
-    said = control.headless(LINKED["link"], "laptop", "worktop-7.lan")
+    answers not of a device's form is refused before it reaches a line (review 659). Chrome's folder is the device's
+    and the controller's, with a line to quit a Chrome open on it first: a Chrome left open on another controller's
+    folder took the link with its old rules (L43's finding 28)."""
+    said = control.headless(LINKED["link"], "laptop", "x25a-ctl", "worktop-7.lan")
     page = "aw-control.tail0000.ts.net"
     forward, browser = (line.strip() for line in said.splitlines() if line.startswith("    "))
     through = ["-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{control.FORWARD}:{page}:443"]
     assert shlex.split(forward) == ["ssh", "-N", *through, "worktop-7.lan"]
     assert "worktop-7.lan by its own name" in " ".join(said.split()) and control.COMPUTER not in said
     for odd in ("x$(echo INJECTED)y", "-oProxyCommand=x", ""):
-        lines = control.headless(LINKED["link"], "laptop", odd).splitlines()
+        lines = control.headless(LINKED["link"], "laptop", "x25a-ctl", odd).splitlines()
         assert shlex.split(next(line for line in lines if line.startswith("    ")))[-1] == control.COMPUTER, odd
     words = shlex.split(browser)
-    assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.chrome-laptop-page"]
+    assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.chrome-laptop-x25a-ctl-page"]
     assert words[5:] == [f"--host-resolver-rules=MAP {page} 127.0.0.1:{control.FORWARD}"]
+    folders = set()
+    for controller in ("x25a-ctl", "l43-ctl"):
+        road = control.headless(LINKED["link"], "laptop", controller, "worktop-7.lan")
+        folders.add(shlex.split([line for line in road.splitlines() if line.startswith("    ")][1])[4])
+        assert "Quit any Chrome already open on that folder first" in " ".join(road.split()), controller
+    assert len(folders) == 2
     assert "-D" not in shlex.split(forward) and "SOCKS" not in said and LINKED["link"].split("#")[1] not in said
     assert "enrolled as laptop" in said and said.count("laptop") == 4 and "keep the folder" in said
     assert control.computer_device(COMPUTED) == ("laptop", COMPUTED["node"])
@@ -4559,7 +4585,7 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert on.SECOND not in _yes(asked) and on.PERSON in _yes(asked), "review 628's M1: a rebuild says its own words"
     assert rebuilt.OLD_KEPT.format(vmid=old["vmid"], host="pve") in _yes(asked)
     after = _config(base, old["vmid"])
-    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == ("0", "1", True)
+    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == (0, 1, True)
     assert after == before and after["protection"] == "1"
     assert [step for step in ("store", "computer", "passkey", "approvers", "saves") if _calls(ssh, step)] == []
     stored = len(found.document) + len(found.packed)
@@ -4874,7 +4900,7 @@ def test_a_rebuild_beside_its_old_control_vm_running_is_refused_after_the_login_
     assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
     assert err == rebuilt.OLD_RUNS.format(vmid=old["vmid"], node=NODE, host="pve")
     assert _guests(base) == guests and control.recorded(folder) == old
-    assert _config(base, old["vmid"])["onboot"] == "1"
+    assert _config(base, old["vmid"])["onboot"] == 1
 
 
 def test_a_rebuild_beside_a_controller_that_answers_is_refused_before_anything_is_asked_or_made(
@@ -5039,7 +5065,7 @@ def test_a_controller_of_two_hosts_is_rebuilt_whole_its_old_vm_read_and_kept_dow
     assert rebuilt.OLD_KEPT.format(vmid=old["vmid"], host="pve") in yes
     assert control.OTHER_HOSTS.format(hosts="pve") in yes
     after = _config(host[0], old["vmid"])
-    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == ("0", "1", True)
+    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == (0, 1, True)
     assert after == before
     kept = control.recorded(folder)
     assert kept["host"] == TWO and _guests(two[0]) - guests[1] == {kept["vmid"]} and _guests(host[0]) == guests[0]

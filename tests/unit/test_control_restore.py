@@ -1250,7 +1250,7 @@ class Host:
     def config(self, _node: str, _vmid: int) -> object:
         from types import SimpleNamespace
 
-        return SimpleNamespace(description=self.notes, values={"onboot": "1"}, digest="d" * 40)
+        return SimpleNamespace(description=self.notes, values={"onboot": 1}, digest="d" * 40)
 
     def current(self, _node: str, _vmid: int) -> object:
         from types import SimpleNamespace

@@ -186,6 +186,7 @@ class Fleet:
         self.waited = 0
         self.untaken: list[str] = []
         self.signing = True
+        self.record: int | None = None
 
     async def hosts(self) -> Sequence[str] | None:
         return self.hosted
@@ -232,6 +233,9 @@ class Fleet:
 
     async def folder(self) -> Mapping[str, str]:
         return layer.folder(None)
+
+    async def handed(self) -> int | None:
+        return self.record
 
     def seeded(self, host: str) -> bool:
         return host == "lab"
@@ -1037,7 +1041,8 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     times kept where nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its
     row; an empty fleet again drops the hosts' rows, and one that signs gh in nowhere the renewal's (X5), which comes
     back as it signs gh in again, and goes where setup's GitHub way keeps no login. The repair the newest build of a
-    host said is on the attention list. Keeping the saves' keys makes the export's row due now."""
+    host said is on the attention list. Keeping the saves' keys makes the export's row due now, and so does a fleet's
+    record naming the controller, at the change it lands with, where it was written after the newest export began."""
     fleet, sent = Fleet(), list[keyfiles.Files]()
     fleet.hosted, fleet.minting = [], [IDENTITY, OTHER]
     units = Units(short, Keyholder(), job.WORK)
@@ -1117,7 +1122,30 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         query = "SELECT due_at FROM schedules WHERE name = ?"
         due = await made.store.read(lambda connection: connection.execute(query, (backup.ROW,)).fetchone())
         after = made.scheduler.clock()
+        began = made.scheduler.clock()
+        await made.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+                "VALUES ('0000000000000009', ?, 'succeeded', 'r9', '{}', ?, ?)",
+                (names.EXPORT_BACKUP, began, began),
+            )
+        )
+        moved = []
+        for written in (began, began + 1):
+            await made.store.write(
+                lambda connection: connection.execute(
+                    "UPDATE schedules SET due_at = ? WHERE name = ?", (later, backup.ROW)
+                )
+            )
+            fleet.record = written
+            await _changed(fleet)
+            moved.append(
+                await made.store.read(lambda connection: connection.execute(query, (backup.ROW,)).fetchone()[0])
+            )
+        landed = made.scheduler.clock()
     assert before <= due[0] <= after
+    # test: card L43's finding 29: a record written as the newest export began leaves it; one written after re-arms it
+    assert moved[0] == later and began <= moved[1] <= landed
     assert sent == [{names.AUTHORIZED_KEYS: (), names.JUMP_AUTHORIZED_KEYS: ()}]
     assert left == [
         (keyfiles.REQUEST, test_control_keyfiles.PASTED[0], main.LEFT),
