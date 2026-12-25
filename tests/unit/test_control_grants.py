@@ -46,7 +46,7 @@ from claude_vm.control.keys import client, store
 from claude_vm.control.keys import service as keys
 from claude_vm.control.keys.service import Allowed, Holder, Peer
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, jobs, signins, starter
+from claude_vm.control.service import admission, api, jobs, schedule, signins, starter
 from claude_vm.fleet.opened import Refused as Unopened
 from claude_vm.fleet.secrets import ROWS
 from claude_vm.runs import job as runs
@@ -500,19 +500,25 @@ def test_grants_is_the_spec_s_and_the_spec_names_every_kind_and_every_host_s_own
     assert [kind for kind, allowed in keys.GRANTS.items() if allowed.hosted and allowed.handed] == []
 
 
+async def _admitted(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[dict[str, str | None], dict[Seat, frozenset[str]]]:
+    """The verb of each method of the service's own registry of operations (main.parts), and admission.table over it
+    by seat."""
+    made = SimpleNamespace(made=_Starting, work=job.WORK)
+    async with _service(tmp_path, short, made, Fleet(), monkeypatch) as parts:
+        seats = admission.table(parts.api.operations)
+        verbs = {method: operation.verb for method, operation in parts.api.operations.items()}
+        return verbs, {(str(role), kind and str(kind)): m for (role, kind), m in seats.items()}
+
+
 def test_each_method_is_admitted_to_exactly_the_seats_the_spec_names(
     tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Over the service's own registry of operations (main.parts), every method by every seat: admission.table admits
     it exactly where ADMITTED names the seat, the seats are the table's, and every method is in the spec, none else."""
-
-    async def table() -> tuple[set[str], dict[Seat, frozenset[str]]]:
-        made = SimpleNamespace(made=_Starting, work=job.WORK)
-        async with _service(tmp_path, short, made, Fleet(), monkeypatch) as parts:
-            seats = admission.table(parts.api.operations)
-            return set(parts.api.operations), {(str(role), kind and str(kind)): m for (role, kind), m in seats.items()}
-
-    methods, seats = asyncio.run(table())
+    verbs, seats = asyncio.run(_admitted(tmp_path, short, monkeypatch))
+    methods = set(verbs)
     assert set(seats) == SEATS
     assert sorted(methods ^ set(ADMITTED)) == [], "a method the service serves and the spec names not, or the reverse"
     wrong = [
@@ -522,6 +528,26 @@ def test_each_method_is_admitted_to_exactly_the_seats_the_spec_names(
         if (method in seats[seat]) != (seat in ADMITTED[method])
     ]
     assert wrong == [], "admission differs from the spec:\n" + "\n".join(wrong)
+
+
+def test_the_seats_keep_the_rules_the_spec_is_written_to(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rules ADMITTED keeps, over the same table: an agent is admitted to nothing a computer is not, an editor to
+    hello alone; the scheduler's kick and the fleet's opt-in are root's and a job's alone, and neither is admitted to a
+    person's verb (admission.PERSONS); the page is admitted to no verb BARRED keeps from it, and what is barred as a
+    secret, by its verb or its name (aw vault's list, a method of no verb), is a computer's alone."""
+    verbs, seats = asyncio.run(_admitted(tmp_path, short, monkeypatch))
+
+    def of(said: frozenset[str], named: bool = False) -> frozenset[str]:
+        return frozenset(m for m, verb in verbs.items() if verb in said or (named and verb is None and m in said))
+
+    assert seats[AGENT] <= seats[COMPUTER] and seats[EDITOR] == {"hello"}
+    assert {seat for seat in SEATS if seats[seat] & {schedule.KICK, api.FLEET_OPTED}} <= {ROOT, JOB}
+    assert not (seats[ROOT] | seats[JOB]) & of(admission.PERSONS)
+    assert not seats[PAGE] & of(frozenset().union(*admission.BARRED.values()))
+    secret = of(admission.BARRED[admission.Barred.SECRET], named=True)
+    assert secret and [seat for seat in sorted(SEATS, key=str) if seats[seat] & secret] == [COMPUTER]
 
 
 def test_the_job_reads_a_hosted_kind_s_hosts_by_the_service_s_own_plan(
