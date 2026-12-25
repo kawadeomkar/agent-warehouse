@@ -1465,7 +1465,10 @@ job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) give
 fleet key left out of the person's under any comment (review 697), and where the VM runs puts each of them on the
 account its fleet key is on (the helper's `keylines-add` given a person's own line, every character printable, never
 one of the product's comment); a stopped VM is not started, and since no `aw` run starts a VM on the retire's list, the
-person starts it in Proxmox itself and runs the retire again. This computer then proves its login to it, one
+person starts it in Proxmox itself and runs the retire again. Its job opens the VM's host as its grant names it: a kind
+whose grant is opened with hosts (`Allowed.hosted`) takes them from its plan's `reached`, the key holder's own function
+(`opening.hosted_plans`, `_target`), never a second reading of its arguments. This computer then proves its login to it,
+one
 not reached named and left
 with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
