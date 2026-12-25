@@ -73,6 +73,13 @@ MADE_KEY: Final = "its key made at {place}"
 KEPT_KEY: Final = "its key {place}"
 
 
+SEALED_BY_PASSPHRASE: Final = (
+    "it is sealed with a passphrase, as the fleet's own export {control} writes before its hand-over is, where a"
+    " controller's export is sealed to this computer's key to its saves: {sync} collects the controller's last one"
+    " into control_export_dir"
+)
+
+
 class Unhanded(ValueError):
     """The hand-back cannot be imported: the sentence says why, never a secret."""
 
@@ -101,14 +108,18 @@ def opened(
     vault's (fleet/secrets.py), opened by its wrap or, given passphrase, by its passphrase slot once its fleet.json
     names controller (restore.fleet_of, card L25d), each VM's host key, the digest of what it opened (store.handed,
     ruling 694) and its machines.yml's text, "" where none (review 729's M2). Unhanded where it is no control VM's
-    export, neither opens its store, or its machines.yml is no UTF-8 text. Writes nothing."""
+    export (SEALED_BY_PASSPHRASE: a passphrase seals it), neither opens its store, or its machines.yml is no UTF-8."""
     from claude_vm.control import restore
     from claude_vm.control.keys import store
     from claude_vm.fleet import export, secrets
     from claude_vm.secret import Secret
 
+    def asked() -> None:
+        lines = {"control": Line("control", {}, host_flag=""), "sync": Line("control", {"word": "sync"}, host_flag="")}
+        raise Unhanded(printer.said(SEALED_BY_PASSPHRASE, lines))
+
     try:
-        members, _ = export.read_digested(data, [Secret(str(key))], lambda: None)
+        members, _ = export.read_digested(data, [Secret(str(key))], asked)
     except export.Refused as refused:
         raise Unhanded(str(refused).removeprefix("error: ").partition(": nothing is read")[0]) from None
     if export.manifest_of(members).get("mode") != export.CONTROLLER:

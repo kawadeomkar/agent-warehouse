@@ -60,9 +60,14 @@ UNKEYED: Final = (
     " out of the fleet's VMs: nothing was asked of any machine"
 )
 KEYLESS: Final = (
-    "error: the fleet's settings.yml lists no key of yours in vm_ssh_public_keys (unset, it is this computer's"
-    " ~/.ssh/id_ed25519.pub, which the controller cannot read), so the controller has none to put on the VMs in place"
-    " of the fleet key: {line} lists yours, through its approval; nothing was asked of any machine"
+    "error: neither the fleet's settings.yml nor the controller lists a key of yours in vm_ssh_public_keys (unset, it"
+    " is this computer's ~/.ssh/id_ed25519.pub, which the controller cannot read), so the controller has none to put"
+    " on the VMs in place of the fleet key: {line} lists yours, through its approval; nothing was asked of any machine"
+)
+KEYLESS_UNREAD: Final = (
+    "error: the fleet's settings.yml lists no key of yours in vm_ssh_public_keys, and the controller's own was not read"
+    " ({why}), so no key of yours is known to put on the VMs in place of the fleet key: where the controller is dead,"
+    " {take_over} with the last export {sync} collected takes the fleet back instead; nothing was asked of any machine"
 )
 MOVED: Final = (
     "error: {file} names the controller {found} now, where this retire retires {controller}: nothing more was changed"
@@ -341,11 +346,18 @@ def _closing(home: Home, found: records.FleetRecord) -> records.Controller | Non
     return None
 
 
-def planned(home: Home, listed: Callable[[], Sequence[str]], *, environ: Mapping[str, str] | None = None) -> Plan:
+def planned(
+    home: Home,
+    listed: Callable[[], Sequence[str]],
+    *,
+    environ: Mapping[str, str] | None = None,
+    held: Callable[[str], Mapping[str, object] | str] | None = None,
+) -> Plan:
     """The retire's plan from home's record: FRESH where it names a control VM (its VMs those listed gives), LISTED
     where its retire is under way, CLOSING where a retired controller's client folder is left. Refused (exit 1) where
     there is no record, a hand-over to a controller it does not name (card L99a) or an earlier retire's list is under
-    way, no key is kept for it, a fresh one's fleet settings set no vm_ssh_public_keys (KEYLESS), or there is none."""
+    way, no key is kept for it, a fresh one's keys are not listed (_listed_keys, held the controller's settings or why
+    they are not read), or there is none."""
     found = records.read(home)
     file = _file(home)
     if found is None:
@@ -361,7 +373,8 @@ def planned(home: Home, listed: Callable[[], Sequence[str]], *, environ: Mapping
             raise Refused(printer.said(EARLIER, filled), EXITS["refused"])
         if found.controller not in keyed:
             raise Refused(UNKEYED.format(file=file, controller=found.controller), EXITS["refused"])
-        _listed_keys(home, keyed[found.controller], environ)
+        theirs = functools.partial(held, found.controller) if held else None
+        _listed_keys(home, keyed[found.controller], environ, theirs)
         names = tuple(listed())
         return Plan(found.fleet, found.controller, keyed[found.controller], names, FRESH)
     retire = found.retiring
@@ -373,22 +386,35 @@ def planned(home: Home, listed: Callable[[], Sequence[str]], *, environ: Mapping
     return Plan(found.fleet, closing.controller, closing.key, (), CLOSING)
 
 
-def _listed_keys(home: Home, fleet_key: str, environ: Mapping[str, str] | None) -> None:
-    """Refused, KEYLESS, where the fleet's settings.yml, the one file that may set it, leaves vm_ssh_public_keys at
-    its default, as importing.key_said reads it, or lists no person's key but fleet_key's line (keyed.persons; review
-    697 M1)."""
-    from ..fleet import overrides
+def _listed_keys(
+    home: Home, fleet_key: str, environ: Mapping[str, str] | None, held: Callable[[], Mapping[str, object] | str] | None
+) -> None:
+    """Nothing for a fleet with no Proxmox host, which has no VM to key; else refused, KEYLESS, where neither the
+    fleet's settings.yml (left at its default, as importing.key_said reads it) nor the controller's settings held gives
+    lists a person's key but fleet_key's line (keyed.persons; review 697 M1); KEYLESS_UNREAD where held says why it
+    read none."""
+    from ..fleet import hosts, overrides
     from ..schema.words import PLACEHOLDER
     from .job import keyed
 
     try:
+        if not hosts.Layout(home, environ).folders():
+            return
         found = overrides.resolve(home, None, environ=environ)["vm_ssh_public_keys"]
-    except overrides.Refused as refused:
+    except (overrides.Refused, hosts.Refused) as refused:
         raise Refused(f"error: {one_line(str(refused), 300)}", EXITS["refused"]) from None
     key = ssh_keys.parsed(fleet_key)
-    if found.layer == overrides.DEFAULT or key is None or not keyed.persons({keyed.KEYS: found}, key):
-        line = Line("settings", {"name": "vm_ssh_public_keys", "value": PLACEHOLDER}, host_flag="")
-        raise Refused(printer.said(KEYLESS, {"line": line}), EXITS["refused"])
+    if key is not None and found.layer != overrides.DEFAULT and keyed.persons({keyed.KEYS: found}, key):
+        return
+    theirs = held() if held is not None and key is not None else {}
+    if isinstance(theirs, str):
+        lines = {"take_over": Line("init", {"import_": PLACEHOLDER, "take_over": True}, host_flag="")}
+        lines["sync"] = Line("control", {"word": "sync"}, host_flag="")
+        raise Refused(printer.said(KEYLESS_UNREAD, {**lines, "why": theirs}), EXITS["refused"])
+    if key is not None and keyed.persons(theirs, key):
+        return
+    line = Line("settings", {"name": "vm_ssh_public_keys", "value": PLACEHOLDER}, host_flag="")
+    raise Refused(printer.said(KEYLESS, {"line": line}), EXITS["refused"])
 
 
 def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
@@ -413,8 +439,9 @@ def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
     if plan.machines or plan.passed:
         _keep(home, plan.controller, **{ADOPTED: list(plan.machines), PASSED: list(plan.passed)})
     listing = records.Retiring(plan.controller, names) if names else None
-    changed = dataclasses.replace(found, controller=records.NONE, controllers=named, retiring=listing)
-    changed = dataclasses.replace(changed, handing_over=None)
+    changed = dataclasses.replace(
+        found, controller=records.NONE, controllers=named, retiring=listing, handing_over=None
+    )
     records.write(home, changed)
     return changed
 

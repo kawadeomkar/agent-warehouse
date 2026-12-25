@@ -154,14 +154,15 @@ def _stood(monkeypatch, world: World, typed: list[str], answers: object = False)
 
 
 def test_a_dead_controller_s_fleet_is_taken_back_in_order_and_control_retire_then_finishes(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capfd
 ) -> None:
     """The plan names the hosts and what is lost before anything is asked of a host; anything but the controller's ID
     declines, exit 1, nothing done. Typed: the import, the listing, the record (no controller, the dead one retired,
     both VMs listed), the marks, the tokens, then your key on each VM, exit 0. control --retire run again then takes the
     dead key out, says the tell failed as settled by the ID typed at the take-over, never that the controller is
     removed next where no bootstrap.json is kept (card L95a), deletes the control VM and is done, the marks and tokens
-    not asked again. The end deletes the controller only where it is a control VM (review 744's L1)."""
+    not asked again. The end deletes the controller only where it is a control VM (review 744's L1). L43's sitting: the
+    plan is printed at the terminal above the question, and the last report at the end."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     asked = _stood(monkeypatch, world, ["no", CONTROLLER])
@@ -170,8 +171,10 @@ def test_a_dead_controller_s_fleet_is_taken_back_in_order_and_control_retire_the
     assert world.calls == [] and records.read(world.home) == _controlled() and len(said) == 1, said
     for part in (FLEET, f"the controller {CONTROLLER}, which does not answer", "never start it", "Lost:", "token"):
         assert part in said[0], part
+    assert said[0] in capfd.readouterr().out
     _ended()
     assert take_over.take_over(None, import_=str(GIVEN[0]), take_over=True) == EXITS["done"], said
+    assert capfd.readouterr().out.rstrip().endswith(said[-1].rstrip())
     assert world.calls == ["import", "planned", "mark", "tokens", "rekey a b"], world.calls
     assert asked == [take_over.ASKED.format(controller=CONTROLLER)] * 2
     assert records.read(world.home) == _retiring("a", "b") and mark.parse(world.comment) == mark.Mark(FLEET, "none")
@@ -327,6 +330,13 @@ def test_the_export_is_imported_by_the_store_s_passphrase_and_a_wrong_one_writes
     imported = handback.imported(home, CONTROLLER, last, os.environ, passphrase=Secret(PASSPHRASE), again=again)
     assert imported.said.startswith(f"Imported the export {last}: 1 of the fleet's secrets"), imported.said
     assert _vault(home) == ({"token@pve": TOKEN}, {ALPHA: (ALPHA_KEY,)})
+    first = tmp_path / "aw-fleet.age"
+    first.write_bytes(export.AGE + export.PASSPHRASE + b"c2FsdA 10\n" + bytes(64))
+    with pytest.raises(retire.Refused) as refused:
+        handback.imported(home, CONTROLLER, first, os.environ, passphrase=Secret(PASSPHRASE), again=again)
+    assert "none was given" not in refused.value.sentence, "L43's sitting: a passphrase was typed"
+    assert "sealed with a passphrase, as the fleet's own export aw control writes" in refused.value.sentence
+    assert "aw control sync collects the controller's last one" in refused.value.sentence, refused.value.sentence
 
 
 def test_init_s_words_route_the_take_over_and_hold_it_to_import() -> None:

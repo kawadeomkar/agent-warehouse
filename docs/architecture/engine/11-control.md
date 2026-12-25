@@ -833,7 +833,9 @@ and one whose record or a store it numbers is newer than this program reads in a
 rebuild is refused with nothing asked; only a connection that never reached its ssh (refused, timed out, no route, no
 name) is no answer, and any other loss refuses it with what was said. `opened` serves the rebuild and L25's take-over of
 a dead controller; L19c's hand-over reads a fleet's export by `export.read_digested`, as `init --import` does, and the
-retire its hand-back, a controller's export, the same way (`control/client/handback.py`). As the administrator, the run reads the old control VM by the VMID and mark the record keeps, before the record is
+retire its hand-back, a controller's export, the same way (`control/client/handback.py`, where a file sealed with a
+passphrase, as the fleet's export `aw control` writes before its hand-over is, is refused as no controller's export,
+naming `aw control sync`'s: `SEALED_BY_PASSPHRASE`, L43's sitting). As the administrator, the run reads the old control VM by the VMID and mark the record keeps, before the record is
 replaced: one that runs refuses the rebuild, and one stopped is set not to start at boot (`onboot` 0, its one change; it
 stays protected, the person's to remove), which the plan before the yes says with the export and where its trail breaks.
 After the yes the old pin for the address is dropped, the record keeps the export's digest (`rebuild`) and the old VM
@@ -1436,10 +1438,12 @@ the VMs listed as the hand-over lists them); `controller: none` with the record'
 goes on from the mark (`LISTED`); one with no list and the retired controller's client folder still there has the last
 steps left (`CLOSING`); no record, a hand-over under way to a controller the record does not name (a list to the one
 it names, as a rebuild leaves, is passed and dropped by the record: card L99a), an earlier retire's list still standing beside a control VM
-(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire whose fleet
-`settings.yml` leaves `vm_ssh_public_keys` at its default (`KEYLESS`, review 697: the default is the computer's own
-`~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that lists the person's keys is named)
-and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
+(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire of a fleet
+with a Proxmox host whose fleet `settings.yml` leaves `vm_ssh_public_keys` at its default and whose controller's own
+settings, read as `aw settings` reads them at its client, list no person's key either (`KEYLESS`, review 697: the
+default is the computer's own `~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that
+lists the person's keys is named; `KEYLESS_UNREAD`, naming the take-over, where the controller's are not read; a fleet
+of machines alone has no VM to key and is never asked, L43's sitting) and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
 kept as done in the client folder's `retire.json` (the digest of what the import opened, ruling 694; each VM keyed; the
 hold): the hand-back (an export of the controller's store sealed to this computer's key) and its import; for each VM a
 job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) gives its `sshkeys` the person's keys
@@ -1512,7 +1516,9 @@ owed by a computer not revoked and the controller not told it is retired (review
 re-key, done at another computer, leaves the lift (review 723's L4). `--give-up` and `rekey` read the record and this
 computer's client folder before their run, and `rekey` reads the passphrase as `unlock` does (`client/control.py`'s
 `passphrase`: no core dump, a Ctrl-C or text not UTF-8 said); a refusal that stops `retired` is said at the terminal
-and in the run's log (review 717's H1), and so is a VM name two hosts' pools list, before the plan (`TWICE`), or one
+and in the run's log (review 717's H1), as is every line the run says, the plan above its question among them
+(`retire_run.shown`, the take-over's too: L43's sitting), and a controller that cannot be reached or does not hand its
+store back is refused naming the take-over beside the retire run again (`bridged.UNREACHED`, `UNHANDED`), and so is a VM name two hosts' pools list, before the plan (`TWICE`), or one
 pool lists twice (`TWICE_ONE`). A fleet of machines alone (card L95: no host's folder, so `bootstrap.places` with
 `alone` gives none) retires the same way with no host: `retire_run.py`'s `Alone` stands for the administrators, no
 pool's mark or host's token to change (each said: `UNMARKED_ALONE`, `TOKENS_ALONE`), `Here` lists no pool, the vault is

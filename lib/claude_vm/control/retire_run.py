@@ -7,6 +7,7 @@ each a run with its record and text log."""
 from __future__ import annotations
 
 import dataclasses
+import functools
 import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -683,7 +684,7 @@ def control(run: Any, home: Home, values: Mapping[str, object], environ: Mapping
     if values.get(GIVE_UP) is True:
         return given_up(run, home, environ)
     try:
-        plan = retire.planned(home, tuple, environ=environ)
+        plan = retire.planned(home, tuple, environ=environ, held=functools.partial(_their_settings, home, environ))
     except retire.Refused as refused:
         return _said(refused.sentence, refused.status)
     except records.Refused as refused:
@@ -741,6 +742,25 @@ async def _retired(
     finally:
         made.close()
     return ended.status
+
+
+def _their_settings(home: Home, environ: Mapping[str, str], controller: str) -> Mapping[str, object] | str:
+    """The fleet's settings controller keeps, as aw settings reads them at its client (client/settings.py), or why
+    they are not read: no client folder here, or what its asking said."""
+    import io
+
+    from ..fleet import paths
+    from .client import settings, transport
+
+    found = _found(home, controller)
+    if isinstance(found, _Unreached):
+        return found.why
+    said = io.StringIO()
+    command = Line(settings.SHOWN, {"name": "vm_ssh_public_keys"}, host_flag="")
+    answer = settings._answered(found, paths.control_dir(environ), command, transport.connect, said, {})
+    if isinstance(answer, dict):
+        return answer["settings"]
+    return one_line(said.getvalue() or str(answer), 300).removeprefix("error: ").rstrip(".") or "it said nothing"
 
 
 def _on_machine(home: Home) -> bool:
@@ -856,6 +876,12 @@ def _said(sentence: str, status: int) -> int:
     return status
 
 
+def shown(text: str) -> None:
+    """text, a line the run says, printed at the terminal as control --on prints its own: an error on standard error,
+    any other line on standard output."""
+    print(text, file=sys.stderr if text.startswith("error: ") else sys.stdout, flush=True)
+
+
 def _run(
     run: Any,
     home: Home,
@@ -865,7 +891,8 @@ def _run(
     verb: str = "control",
 ) -> int:
     """work(ctx, say) as a run of verb's (control's, or init's for the take-over, card L25d) with values, its record and
-    text log under the fleet's jobs, under the fleet's lock: its exit status."""
+    text log under the fleet's jobs, under the fleet's lock: its exit status. Each line said is reported and printed
+    at once (shown), so the plan stands above the question it asks and the last report ends the run."""
     from .. import runs
     from ..fleet import paths
     from ..runs import textlog
@@ -878,11 +905,15 @@ def _run(
 
         loop, own = asyncio.get_running_loop(), threading.get_ident()
 
+        def told(text: str) -> None:
+            report.say(ctx, None, MATTER, text, "")
+            shown(text)
+
         def say(text: str) -> None:
             if threading.get_ident() == own:
-                report.say(ctx, None, MATTER, text, "")
+                told(text)
             else:
-                loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
+                loop.call_soon_threadsafe(told, text)
 
         return await work(ctx, say)
 
