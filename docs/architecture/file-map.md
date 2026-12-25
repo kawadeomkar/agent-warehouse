@@ -76,7 +76,8 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   guest.md                        what a machine installs, layer 2's steps and sign-ins, layer 1's play, child and roles
   control.md                      the controller's names, service, keys, jobs, grants and approvals
   fleet.md                        the fleet's files: its hosts and its settings
-  tests.md                        what a test never touches, the fakes, the scenarios and xdist's groups
+  tests.md                        what earns a test its place, what a test never touches, the fakes, the scenarios
+                                  and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
 .claude/skills/                   the project's skills, each a folder holding its SKILL.md alone, which Claude Code

@@ -6,7 +6,43 @@ paths:
   - "tools/aw"
 ---
 
-Every test: what a test never touches, the scenarios and xdist's groups. `CLAUDE.md`'s groups hold here too.
+Every test: what earns a test its place, what a test never touches, the scenarios and xdist's groups. `CLAUDE.md`'s
+groups hold here too.
+
+**What earns a test its place.** A test holds behaviour a person, an agent or an operator can observe: it fails when
+that behaviour breaks, and passes through a rename, a restructure, a reorder or a reworded message nobody reads
+([§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit)). These rules bind every file of `tests/`, the
+engine's and the rest, and a reviewer holds a change to them.
+
+- **A static rule is configuration, not a test.** What may import, call or start what is ruff's settings (and
+  import-linter's, once it is a pin) or Pyrefly's types in `pyproject.toml`; what a test's process may write, start or
+  bind is `engine_guard`'s (`tests/unit/aw_kit.py`), an audit hook once it installs one. Until those land, the scanners
+  that stand in for them stay, and no new one is written. A road a reviewer finds is closed by narrowing the API - an
+  argument made keyword-only, one chokepoint - never by a new row in a scan.
+- **A scanner that must stay keeps one planted case it fails, and no list of spellings.**
+- **No test copies a product table**, a file list, hashes, exact argv or a list of the standard library's modules.
+  The invariant over the table is the test: no two options share a spelling, every verb that changes something locks.
+- **A sentence is asserted only where its wording is the contract**: a line the wiki quotes, a NEXT STEPS or retry
+  line a person types back, an MCP result, an exit status. Anywhere else the test asserts the outcome.
+- **An invariant names the mechanism that holds it and its test**: every group of a rules file names a test file or a
+  scenario, and that test holds behaviour someone can observe, run against the real code, not a scan of its source.
+- **A fix adds at most one test, which fails before the fix on what a user sees.** A seam between modules is crossed
+  through both real sides: where the fault sat behind a stand-in, the stand-in is made stricter, never stubbed again.
+  A fixture is made by the real producer - a step's settings, a record, a status read - never by hand.
+- **A review finding is a row of a property or a table that exists**, not a new walk of one example.
+- **A fake does what the real system does on a bad normal day** - the listing's lag, a slow task, its checks on - and
+  a test that needs it kinder turns that off by name.
+- **One process per exit path, not per row.** A table of refusals, sentences or values runs in the test's own process,
+  against the function the verb calls; one run through `tools/aw` holds each distinct exit. A test that starts
+  something has at most three cases and no stacked parametrize, unless a comment beside each further case names the
+  fault only it catches.
+- **No test waits for a product constant at its real value**: it sets the grace, poll or deadline small through the
+  seam the module has, and waits for an event by a short poll, never a `sleep` past 0.1 s. A race hunt runs its full
+  count on CI's schedule and a small one on each push.
+- **A ratchet names the card or release it ends at, and goes then**; a test that compares the new side with the old
+  goes with the old side.
+- **A change says what its tests cost**: the worker-seconds its new and changed tests add, from `--durations=0` over
+  the files it touches, on a lane; past 30, it says why.
 
 Scenarios are slow and disk-hungry. Run the ones your change touches, one at a time, rather than
 `just test`, until you are ready to finish; `--jobs N` runs them N at a time on a machine with the room.
