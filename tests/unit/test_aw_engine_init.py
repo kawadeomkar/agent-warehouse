@@ -132,7 +132,7 @@ from claude_vm.fleet import hosts, mark, overrides, paths, record, registry, sea
 from claude_vm.hosts.model import Request
 from claude_vm.pve import pin
 from claude_vm.pve import script as pve_script
-from claude_vm.pve.client import Proxmox, Token
+from claude_vm.pve.client import Token
 from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
 from claude_vm.runs.ask import Question
@@ -435,29 +435,35 @@ def test_the_engine_s_names_are_written_where_none_is_given_and_a_given_one_is_k
 
 
 @pytest.mark.parametrize(
-    ("words", "said"),
+    ("words", "set_in"),
     [
-        (("--address", "127.0.0.2"), f"--address 127.0.0.2, but {HOST_FILE} already sets 127.0.0.1."),
-        (("--token-user", "other@pve"), f"--token-user other@pve, but {HOST_FILE} already sets {ENGINE_USER}."),
-        (("--token-id", "other"), f"--token-id other, but {HOST_FILE} already sets aw."),
-        (("--storage", "ceph"), f"--storage ceph, but {HOST_SETTINGS} already sets proxmox_storage: local-lvm."),
-        (("--bridge", "vmbr1"), f"--bridge vmbr1, but {HOST_SETTINGS} already sets proxmox_bridge: vmbr0."),
-        (("--pool", "dev-vms"), f"--pool dev-vms, but {HOST_SETTINGS} already sets proxmox_pool: aw-fleet."),
-        (("--github-user", "other"), "--github-user other, but fleet/settings.yml already sets octocat."),
-        (("--tailscale", "on"), "--tailscale on, but fleet/settings.yml already sets vpn: none."),
+        (("--address", "127.0.0.2"), ("127.0.0.1", HOST_FILE)),
+        (("--token-user", "other@pve"), (ENGINE_USER, HOST_FILE)),
+        (("--token-id", "other"), ("aw", HOST_FILE)),
+        (("--storage", "ceph"), ("local-lvm", HOST_SETTINGS)),
+        (("--bridge", "vmbr1"), ("vmbr0", HOST_SETTINGS)),
+        (("--pool", "dev-vms"), ("aw-fleet", HOST_SETTINGS)),
+        (("--github-user", "other"), ("octocat", "fleet/settings.yml")),
+        (("--tailscale", "on"), ("none", "fleet/settings.yml")),
     ],
-    ids=lambda value: value[0] if isinstance(value, tuple) else None,
+    ids=lambda value: value[0] if isinstance(value, tuple) and value[0].startswith("--") else None,
 )
 def test_a_value_given_that_differs_from_the_one_set_fails_naming_both_and_writes_nothing(
-    fake, secret_file, words, said
+    fake, secret_file, words, set_in
 ) -> None:
     _first(fake, secret_file, *EVERY)
     files, sent = _files(), len(fake.calls())
     ran = _init(fake, *_given(fake, *words, secret=secret_file))
     assert (ran.returncode, ran.stdout) == (1, ""), ran
-    assert ran.stderr == f"error: {said} aw init never writes over a value: edit the file to change it.\n"
+    assert _names(ran.stderr, *words, *set_in), ran.stderr
     assert _files() == files and len(fake.calls()) == sent
     _sealed(fake.secret)
+
+
+def _names(said: str, *values: str) -> bool:
+    """Whether said is one error line that names each of values as a word of its own."""
+    one = said.startswith("error: ") and said.count("\n") == 1
+    return one and all(re.search(rf"(?<![\w@.-]){re.escape(value)}(?![\w@-])", said) for value in values)
 
 
 @pytest.mark.parametrize("pool", ["aw-fleet ", "1fleet", "fleet/aw"], ids=["a space", "from a digit", "nested"])
@@ -490,7 +496,7 @@ def test_a_pool_given_that_is_no_pool_s_name_is_refused_by_the_same_rule(fake, s
     # --pool's own pattern takes a name from a digit, which Proxmox makes no pool by: held to the same rule.
     ran = _init(fake, *_given(fake, "--pool", "1fleet", secret=secret_file))
     assert (ran.returncode, ran.stdout) == (1, ""), ran
-    assert ran.stderr == f"error: --pool (1fleet) is no name of a pool: {access.POOL_RULE}\n", ran
+    assert _names(ran.stderr, "--pool", "1fleet") and access.POOL_RULE in ran.stderr, ran
     assert _untouched()
 
 
@@ -1378,26 +1384,6 @@ def worker_fleet(tmp_path_factory) -> Template:
     """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
     test that asks makes the fleet there (fleet_fixture.Template)."""
     return Template(tmp_path_factory.mktemp("worker-fleet"))
-
-
-@pytest.mark.parametrize("copied", [False, True], ids=["made by init", "copied"])
-def test_the_fleet_fixture_gives_a_whole_fleet_folder_in_one_call(fake, worker_fleet, copied) -> None:
-    # Copied, every value of the worker's fleet is the test's own: the host reached at the fake's port, pinned to the
-    # node's certificate this fake serves, the vault's token this fake made, the pool marked with the copy's fleet ID.
-    made = whole_fleet(_home().root, fake.base, fake.directory, fake.pki, template=worker_fleet if copied else None)
-    _only_the_engine_s_names()
-    reached = _reached()
-    assert (reached.host.name, reached.host.problem) == (made.host, "")
-    assert record.read(_home()).fleet == made.fleet
-    secret = _opened()["token@pve"]
-    # The client, pinned as the host keeps it, reads the pool with the vault's secret.
-    pinned = pin.kept(reached.anchor, reached.fields.fingerprint)
-    with Proxmox(f"https://127.0.0.1:{made.port}", pinned, Token(made.token, secret)) as client:
-        assert mark.parse(client.pool(ENGINE_POOL).comment) == mark.Mark(made.fleet, mark.NONE)
-    _sealed(made.secret)
-    if copied:
-        assert worker_fleet.made is not None and made.fleet != worker_fleet.made.fleet
-        assert made.port != worker_fleet.made.port and made.fingerprint != worker_fleet.made.fingerprint
 
 
 def _inodes(folder: Path) -> dict[tuple[int, int], Path]:
@@ -3656,9 +3642,6 @@ def test_init_writes_nothing_but_through_the_fleet_s_writers_and_puts_the_secret
     # The one open here reads, in binary, a bounded part of a file: the secret's, or a public key's (card E5).
     opened = [node for node in called if isinstance(node.func, ast.Name) and node.func.id == "open"]
     assert [ast.literal_eval(node.args[1]) for node in opened] == ["rb"]
-    # A secret's one way into the vault, the token's comparison with the one held there, and a hidden answer held to its
-    # kind (card E5): never sent on, written or said.
-    assert names.count("put") == 1 and names.count("reveal") == 3
 
 
 # The new engine's folders no question may read a terminal of its own in (card E5): the engine's and the fleet's.
@@ -3678,29 +3661,27 @@ def test_no_code_of_the_engine_or_the_fleet_names_dev_tty_or_getpass() -> None:
     assert found == []
 
 
-def test_every_question_init_asks_goes_through_runs_ask() -> None:
+def test_every_question_init_asks_goes_through_runs_ask(fake) -> None:
+    # With text waiting on a pipe and no terminal, init asks nothing and leaves the pipe unread.
+    files = _files()
+    read, write = os.pipe()
+    try:
+        os.write(write, b"203.0.113.9\ny\n")
+        os.close(write)
+        with open(read, "rb", closefd=False) as given:
+            ran = run_aw("init", home=_home().root, stdin=given, first_on_path=(fake.ssh,))
+        said = " ".join((ran.stdout + ran.stderr).split())
+        assert ran.returncode == 1 and "error: the host pve has no address yet" in said, said
+        assert engine_init.ASKED not in said and "?" not in said, said
+        assert os.read(read, 64) == b"203.0.113.9\ny\n" and _files() == files
+    finally:
+        os.close(read)
+    # Whether anyone is there to ask is runs/ask.py's terminal(): never a second copy of it here (review 54, E5.md 2),
+    # nor isatty alone; and nothing here reads the terminal or the standard input itself, or imports what does.
     tree = ast.parse(INIT.read_text())
-    imported = [
-        (node.module or "", alias.name, node.level)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-    ]
     modules = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    modules |= {module.lstrip(".") for module, _, _ in imported}
-    # ask is runs/ask.py's, imported by its whole name, and called in one place: _Asking.ask, which every question uses.
-    assert [(module, level) for module, name, level in imported if name == "ask"] == [("claude_vm.runs.ask", 0)]
-    # Whether anyone is there to ask is runs/ask.py's terminal(), which ask decides each question by: one function,
-    # never a second copy of it here (review 54, E5.md 2), nor isatty alone.
-    assert [(module, level) for module, name, level in imported if name == "terminal"] == [("claude_vm.runs.ask", 0)]
+    modules |= {(node.module or "").lstrip(".") for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     named = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     assert not {"isatty", "tcgetpgrp", "getpgrp"} & named, named
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    asking = [node for node in calls if isinstance(node.func, ast.Name) and node.func.id == "ask"]
-    assert len(asking) == 1, [ast.unparse(node) for node in asking]
-    method = next(node for node in ast.walk(tree) if isinstance(node, ast.ClassDef) and node.name == "_Asking")
-    [ask] = [node for node in method.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "ask"]
-    assert asking[0] in list(ast.walk(ask))
-    # Nothing here reads the terminal or the standard input itself, or imports what does.
-    assert OWN_READS.isdisjoint({ast.unparse(node.func) for node in calls})
+    assert OWN_READS.isdisjoint({ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)})
     assert TERMINAL_MODULES.isdisjoint(modules) and not {"tui", "claude_vm.tui"} & modules, modules

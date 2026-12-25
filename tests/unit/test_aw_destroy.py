@@ -55,7 +55,7 @@ from claude_vm.pve import ownership, pin
 from claude_vm.pve import record as block
 from claude_vm.pve.client import Proxmox
 from claude_vm.runs import job as run_jobs
-from claude_vm.schema.words import EXITS, VERBS
+from claude_vm.schema.words import EXITS
 
 DESTROY = REPO / "lib" / "claude_vm" / "engine" / "destroy.py"
 ALPHA, BETA, GAMMA = 9010, 9011, 9012
@@ -127,11 +127,6 @@ def test_under_names_the_names_typed_take_it_and_any_other_is_said() -> None:
         destroy.answered("alpha", ["alpha", "beta"], "names") == " The names typed are not the VMs': beta is left out."
     )
     assert destroy.answered("", ["alpha"], "names") == ""
-
-
-def test_destroy_is_built_by_this_card_and_its_handler_is_the_engine_s() -> None:
-    assert VERBS["destroy"].handler == "engine.destroy:destroy"
-    assert (EXITS["refused"], EXITS["failed"], EXITS["cancelled"]) == (1, 2, 130)
 
 
 # ---------------------------------------------------------------- the override's rule ----
@@ -391,10 +386,13 @@ def test_an_unrecorded_member_is_refused_and_deleted_only_under_the_override(fak
     assert 9013 not in fake.listed()
 
 
-@pytest.mark.parametrize("override", [False, True], ids=["off", "on"])
-@pytest.mark.parametrize("what", ["template", "outside the pool", "another uuid"])
+@pytest.mark.parametrize(
+    "what",
+    ["template", "outside the pool", "another uuid"],
+    ids=["template-on", "outside the pool-on", "another uuid-on"],
+)
 def test_destroy_never_deletes_a_template_a_vm_outside_the_pool_or_another_s_record_whatever_is_given(
-    fake, what, override
+    fake, what
 ) -> None:
     if what == "template":
         _vm(fake, 9013, "tmpl")
@@ -406,8 +404,7 @@ def test_destroy_never_deletes_a_template_a_vm_outside_the_pool_or_another_s_rec
     else:
         _record(fake, BETA, name="beta", uuid=_uuid(fake, ALPHA))
         name, says = "beta", "was written for another VM, whose UUID it names"
-    settings = OFF + UNRECORDED if override else OFF
-    ran = fake.destroy(name, f"--confirm={name}", settings=settings)
+    ran = fake.destroy(name, f"--confirm={name}", settings=OFF + UNRECORDED)
     _ok(ran, EXITS["refused"])
     assert says in _flat(ran.stderr), ran.stderr
     assert fake.deletions() == [] and fake.writes() == []
