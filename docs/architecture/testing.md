@@ -95,8 +95,7 @@ for a cause found and not yet fixed is marked the same way, its reason naming th
 reader of a pseudo-terminal (`harness._at_a_pseudo_terminal`) keeps its side of the terminal open, as a person's shell
 keeps theirs, until the run has ended and what the terminal holds is read: on macOS a terminal's last close throws away
 what its reader has not taken yet, where Linux keeps it for the reader, so a reader behind at the run's end once got
-none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds both: the reader behind at the end, and the last
-close on each system.
+none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds the reader behind at the end.
 
 `just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `.claude/rules/`,
 `docs/` and `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two

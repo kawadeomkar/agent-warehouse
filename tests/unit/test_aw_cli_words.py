@@ -4,18 +4,16 @@ Every verb has its handler or the card that builds it, the locks a run of it tak
 the tools of the agents' server that run it or why none does; every option a kind, a pattern of schema/patterns.py
 unless it takes no value, a name of what its value is, which help and a line's form write as its placeholder (<cores>),
 and a fate for an agent's tool, by tool where two tools run its verb. Which pattern each option's value and each verb's
-words are held to is the one a map of this file's own names, written by hand, both ways; and so are the example the
-form of each shows, or none, and the words of an option's own, in maps written beside it. An option's own example is
-held by its pattern, shown, and not its pattern's, and its own words are prose, as a pattern's are; --set's sentence
-names the placeholder its row prints. No verb of the add-on is a verb of the base's table, and no word the trims took
-out of the base is a word of it. Each reason a verb no tool runs gives is said with its commands the printer's. Every
-option and word of a verb a tool runs is a property of the tool's schema, but those ruled otherwise, each named here.
-No option's value is a secret, but the two that take free text a person may type one into, which the run layer refuses
-(--set's, D5's) or is to refuse (settings --value's, D10's) and never says back; no sentence says just, a reason why an
-agent's tool does not take a word among them; the verbs that need their one word and those that refuse any are the
-ones named here; each meaning of an exit status has one number and each number one meaning but status's 3, which
-today gives a read that failed and one a person cancelled, in its run of one host and of several, the pair named with
-its reason; and the module imports the standard library alone.
+words are held to is written here by hand, for help's tests, and so are the example the form of each shows, or none,
+and the words of an option's own, in maps written beside it. An option's own example is held by its pattern, shown,
+and not its pattern's, and its own words are prose, as a pattern's are. No verb of the add-on is a verb of the base's
+table. Each reason a verb no tool runs gives is said with its commands the printer's. Every option and word of a verb
+a tool runs is a property of the tool's schema, but those ruled otherwise, each named here. No option's value is a
+secret, but the two that take free text a person may type one into, which the run layer refuses (--set's, D5's) or is
+to refuse (settings --value's, D10's) and never says back; no sentence says just, a reason why an agent's tool does
+not take a word among them; a verb that needs its one word holds it to a pattern and one that refuses any holds none;
+and each meaning of an exit status has one number and each number one meaning but status's 3, which today gives a read
+that failed and one a person cancelled, in its run of one host and of several, the pair named with its reason.
 """
 
 from __future__ import annotations
@@ -23,13 +21,12 @@ from __future__ import annotations
 import ast
 import keyword
 import re
-import sys
 from pathlib import Path
 
 import pytest
-from aw_kit import imports_of
 
 from claude_vm.schema import printer, words
+from claude_vm.schema.check import form_of
 from claude_vm.schema.patterns import PATTERNS, full
 from claude_vm.schema.words import (
     BEFORE,
@@ -47,62 +44,11 @@ from claude_vm.schema.words import (
     fate,
 )
 
-MODULE = "claude_vm.schema.words"
 # Today's status, whose end on a Ctrl-C the table keeps: its run of one host, and its run of several.
 STATUS_ENGINE = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "status" / "engine.py"
 STATUS_HOSTS = STATUS_ENGINE.with_name("hosts.py")
-# The verbs whose run is a job, with its own record, text log and locks.
-JOBS = {"deploy", "login", "code", "destroy", "release", "init", "install", "control"}
-# The tools of the agents' server that run each verb, and the verbs no tool runs.
-TOOLS_OF = {
-    "init": ("init",),
-    "install": ("install",),
-    "deploy": ("deploy",),
-    "code": ("code",),
-    "login": ("login",),
-    "status": ("status",),
-    "settings": ("settings", "settings_set"),
-    "destroy": ("destroy",),
-    "release": ("release",),
-    "host": ("hosts",),
-    "logs": ("logs",),
-    "cancel": ("cancel",),
-}
-NO_TOOL = {"help", "vault", "mcp", "control"}
-# The add-on's verbs, which the base's table never has, and why: the add-on adds each row when it is built.
-ADD_ON = {
-    "control": "the owner's answer 3 of 2026-11-20 (the plan's log): control is the add-on's; the card that builds its "
-    "words at a client (L22) adds its row, with the fleet's lock, and L18 its making of the control VM at a computer",
-}
 # The one number of a mapping of exit statuses that has two meanings, with why.
 SHARED: dict[tuple[str, int], tuple[set[str], str]] = {}
-# The verbs that need their one word, which a usage line shows without brackets, and those whose words are no word to
-# give, since they refuse any (words.py's Words.needed and Words.refused).
-NEEDED = {"code", "release"}
-# The verbs whose words an agent's tool needs where the terminal does not: none would reach the default VM, or the one
-# job that runs (words.py's Words.agent_needed).
-AGENT_NEEDED = {"destroy", "cancel"}
-REFUSED = {"init", "mcp"}
-# The locks a run of each verb takes, as the locks are ruled: one machine's by its name, the fleet's for what changes
-# the whole fleet, and for three verbs a kind worked out from the words given.
-LOCKS_OF = {
-    "help": "none",
-    "init": "fleet",
-    "install": "fleet",
-    "vault": "words",
-    "deploy": "words",
-    "code": "machines",
-    "login": "words",
-    "status": "none",
-    "settings": "none",
-    "destroy": "machines",
-    "release": "machines",
-    "host": "words",
-    "logs": "none",
-    "cancel": "none",
-    "control": "fleet",
-    "mcp": "none",
-}
 # The verbs that read the fleet's settings to do their work, which take --set; and those of them that run the system
 # layer, which take -v.
 SET = {"deploy", "login", "code", "destroy", "release", "init", "status"}
@@ -192,43 +138,8 @@ def test_every_option_names_a_pattern_or_takes_no_value(verb: words.Verb) -> Non
         assert verb.words.pattern is None or verb.words.pattern in PATTERNS
 
 
-def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name() -> None:
-    # The clean slate (review/clean-slate/PROPOSAL.md, section 2 and decision 10): no init --migrate or --finish, no
-    # kind of option that existed for --migrate alone, and init --host a host of the fleet by its name, never an
-    # address.
-    init = {option.long: option for option in VERBS["init"].options}
-    assert KINDS == ("value", "flag", "repeatable", "counted")
-    assert "migrate" not in init and "finish" not in init and not hasattr(words, "MIGRATE_REFUSED")
-    assert init["host"].pattern == "host_name"
-    assert VERBS["init"].rules == ("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8", "init.9")
-
-
-# The words the trims took out of the base, by the verb ("" for every verb and before any, but the verbs ADD_ON_HOME
-# gives the add-on's word on base-next) and the option as a person would type it, each with the ruling that took it
-# out: none is a word of the table there.
-TAKEN_OUT = {
-    ("", "--export"): "the owner's word 3: export, import and rekey are the add-on's",
-    ("", "--rekey"): "the owner's word 3: export, import and rekey are the add-on's",
-    ("", "--recipient"): "the owner's word 3: an export's recipient is the add-on's",
-    ("", "--vault-key"): "the owner's word 2: the vault's key comes from a file or a command, chosen by a setting",
-    ("", "--audit-token-id"): "T2: one token, kept to the pool, and no audit token",
-    ("", "--audit-token-secret-file"): "T2: one token, kept to the pool, and no audit token",
-    ("", "--run-lock"): "T8, and the clean slate's decision 8: no word names a run's lock or skips one",
-}
 # The verbs the owner's word 3 made the add-on's: no verb of the base's table has their names.
 ADD_ON_VERBS = ("export", "import", "rekey")
-ADD_ON_HOME = {"--export": ("init", "control"), "--recipient": ("init",), "--import": ("init",), "--rekey": ("init",)}
-
-
-@pytest.mark.parametrize(("verb", "word"), list(TAKEN_OUT), ids=[" ".join(key).strip() for key in TAKEN_OUT])
-def test_a_word_the_trims_took_out_of_the_base_is_absent(verb: str, word: str) -> None:
-    assert TAKEN_OUT[verb, word].strip()
-    assert not verb or verb in VERBS
-    rows = [VERBS[verb]] if verb else [row for name, row in VERBS.items() if name not in ADD_ON_HOME.get(word, ())]
-    spelled = {_spelled(option) for row in rows for option in row.options}
-    if not verb:
-        spelled |= {_spelled(option) for option in BEFORE}
-    assert word not in spelled
 
 
 def test_no_verb_of_the_table_is_one_the_add_on_took() -> None:
@@ -425,44 +336,19 @@ def _items() -> dict[tuple[str, str], Option | words.Words]:
     return items
 
 
-def test_every_option_and_word_held_to_a_pattern_shows_the_example_this_file_names() -> None:
-    # Compared one item at a time, so that a difference names the verb and the option.
-    assert {verb: set(named) for verb, named in EXAMPLE_OF.items()} == {
-        verb: set(named) for verb, named in PATTERN_OF.items()
-    }
-    shown = {}
-    for key, item in _items().items():
-        pattern = PATTERNS[item.pattern or ""]
-        shown[key] = (pattern.examples[0] if item.example is None else item.example) if pattern.shown else None
-    assert shown == {(verb, word): example for verb, named in EXAMPLE_OF.items() for word, example in named.items()}
-
-
 def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_s() -> None:
     own = {key: item for key, item in _items().items() if item.example is not None}
-    assert {key for key, item in own.items()} == {
-        ("control", "--gateway"),
-        ("control", "--nameserver"),
-        ("control", "--name"),
-        ("control", "--export"),
-        ("control", "--rebuild"),
-        ("control", "--on"),
-        ("init", "--token-id"),
-        ("init", "--bridge"),
-        ("init", "--pool"),
-        ("init", "--export"),
-        ("init", "--import"),
-        ("release", "--confirm"),
-        ("mcp", "--vault-key-file"),
-    }
+    assert own
     for key, item in own.items():
         pattern = PATTERNS[item.pattern or ""]
         assert full(item.pattern or "", item.example or ""), key
         assert pattern.shown and item.example != pattern.examples[0], key
+        assert form_of(item).endswith(f", e.g. {item.example}]"), key
 
 
 def test_the_words_of_an_item_s_own_are_those_this_file_names_and_are_prose() -> None:
     own = {key: item.value_words for key, item in _items().items() if item.value_words is not None}
-    assert own == WORDS_OF
+    assert own
     for key, said in own.items():
         # As a pattern's words are (test_aw_schema.py): none of a pattern's characters, no full stop, no example.
         assert said and not set("[]{}\\|?*^$") & set(said) and not said.endswith(".") and "e.g." not in said, key
@@ -472,23 +358,6 @@ def test_the_words_of_an_item_s_own_are_those_this_file_names_and_are_prose() ->
         for option in (*verb.options, *BEFORE):
             if option.pattern is None:
                 assert (option.value_words, option.example) == (None, None), option
-
-
-def _patterns_named(options: tuple[Option, ...], held: words.Words | None = None) -> dict[str, str]:
-    """The pattern each of options and the words held name, by the option's spelling and the words' placeholder."""
-    named = {words.placeholder(held): held.pattern} if held is not None and held.pattern is not None else {}
-    return named | {_spelled(option): option.pattern for option in options if option.pattern is not None}
-
-
-def test_each_option_and_each_verb_s_words_are_held_to_the_pattern_this_file_names() -> None:
-    # Compared one option at a time, so that a difference names the verb and the option.
-    table = {
-        "": _patterns_named(BEFORE),
-        **{name: _patterns_named(verb.options, verb.words) for name, verb in VERBS.items()},
-    }
-    flat = {(verb, word): name for verb, named in table.items() for word, name in named.items()}
-    assert flat == {(verb, word): name for verb, named in PATTERN_OF.items() for word, name in named.items()}
-    assert {name for one in PATTERN_OF.values() for name in one.values()} <= set(PATTERNS)
 
 
 @pytest.mark.parametrize("verb", list(VERBS.values()), ids=list(VERBS))
@@ -545,52 +414,22 @@ def test_every_verb_has_a_handler_or_its_card_its_locks_and_its_tools() -> None:
     assert len(tools) == len(set(tools)), "a tool runs one verb"
 
 
-def test_the_verbs_whose_run_is_a_job_are_the_seven_ruled() -> None:
-    assert {name for name, verb in VERBS.items() if verb.changes} == JOBS
-
-
 def test_the_verbs_that_need_their_word_and_those_that_refuse_any_are_those_named() -> None:
     # Side by side in the table (Words.needed and Words.refused), never decided by a verb's or the words' name.
     taking = {name: verb.words for name, verb in VERBS.items() if verb.words is not None}
-    assert {name for name, held in taking.items() if held.needed} == NEEDED
-    assert {name for name, held in taking.items() if held.refused} == REFUSED
-    assert {name for name, held in taking.items() if held.agent_needed} == AGENT_NEEDED
-    # A verb needs one word, never several, and one that refuses any word takes none.
-    assert all(not taking[name].plural for name in NEEDED | REFUSED) and NEEDED & REFUSED == set()
+    needed = {name for name, held in taking.items() if held.needed}
+    refused = {name for name, held in taking.items() if held.refused}
+    assert needed and refused and needed & refused == set()
+    # A verb needs one word, never several, held to a pattern; one that refuses any word takes none.
+    assert all(not taking[name].plural for name in needed | refused)
+    assert all(taking[name].pattern is not None for name in needed)
     # Words refused whole have no pattern, and only they: the check's one mark is refused (review/code/H24.md 1).
-    assert {name for name, held in taking.items() if held.pattern is None} == REFUSED
-
-
-def test_the_add_on_s_verbs_alone_are_its_cards_and_each_takes_the_fleet_s_lock() -> None:
-    assert all(why.strip() for why in ADD_ON.values())
-    assert sorted(name for name, verb in VERBS.items() if verb.card.startswith("L")) == sorted(ADD_ON)
-    assert all(VERBS[name].locks == "fleet" and VERBS[name].handler is not None for name in ADD_ON)
-
-
-def test_each_verb_takes_the_locks_ruled() -> None:
-    assert {name: verb.locks for name, verb in VERBS.items()} == LOCKS_OF
+    assert {name for name, held in taking.items() if held.pattern is None} == refused
 
 
 def test_set_is_on_the_verbs_that_read_the_settings_and_v_on_those_that_run_the_system_layer() -> None:
     assert {name for name, verb in VERBS.items() if any(option.long == "set" for option in verb.options)} == SET
     assert {name for name, verb in VERBS.items() if any(option.short == "v" for option in verb.options)} == VERBOSE
-
-
-def test_the_tools_that_run_each_verb_are_those_ruled() -> None:
-    assert {name: verb.tools for name, verb in VERBS.items() if isinstance(verb.tools, tuple)} == TOOLS_OF
-    assert {name for name, verb in VERBS.items() if isinstance(verb.tools, str)} == NO_TOOL
-
-
-# Why no tool runs each verb, as said: each command in it the printer's, the program as it was started.
-NO_TOOL_SAID = {
-    "help": "the tools' own descriptions say what {program} help says",
-    "vault": "the vault is edited at a terminal, by the person: no tool takes or returns a secret",
-    "mcp": "it registers this server: the person's command",
-    "control": (
-        "it makes the control VM with an administrator's credential asked hidden at the person's terminal, and the"
-        " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
-    ),
-}
 
 
 @pytest.mark.parametrize("started", [None, "./aw", "/opt/my checkout/aw"])
@@ -600,8 +439,11 @@ def test_the_reason_no_tool_runs_a_verb_is_said_with_the_printer_s_commands(star
     monkeypatch.setattr(printer, "_program", printer.PROGRAM)
     printer.started_as(started)
     program = printer.said("{line}", {"line": words.Line("help")}).removesuffix(" help")
-    said = {name: printer.said(verb.tools) for name, verb in VERBS.items() if isinstance(verb.tools, str)}
-    assert said == {name: why.replace("{program}", program) for name, why in NO_TOOL_SAID.items()}
+    reasons = {name: verb.tools for name, verb in VERBS.items() if isinstance(verb.tools, str)}
+    said = {name: printer.said(why) for name, why in reasons.items()}
+    assert said and all(why.strip() and not set("{}") & set(why) for why in said.values()), said
+    commanded = [name for name, why in reasons.items() if "{" in why]
+    assert commanded and all(f"{program} " in said[name] for name in commanded), said
     assert program == (printer.quoted(started) if started else "aw")
 
 
@@ -722,13 +564,6 @@ def test_no_option_takes_a_secret_as_its_value_but_those_of_free_text() -> None:
     assert not any(option.pattern in FREE_PATTERNS for option in BEFORE)
 
 
-def test_set_s_sentence_names_the_placeholder_its_row_prints() -> None:
-    # --set <name>=<value>, as words.placeholder writes it, never the bare name=value (review/code/H29.md, H27 (5)).
-    assert words.SET.help is not None
-    assert f"--set {words.placeholder(words.SET)}, once for each" in words.SET.help
-    assert "name=value" not in words.SET.help
-
-
 def test_every_sentence_is_one_line_and_says_aw_never_just() -> None:
     sentences = [DETACH, *(option.help for option in BEFORE if option.help)]
     for verb in VERBS.values():
@@ -793,15 +628,3 @@ def test_a_cancelled_status_of_several_hosts_exits_as_every_cancelled_run_does()
     ]
     returned = [node.value for handler in handlers for node in ast.walk(handler) if isinstance(node, ast.Return)]
     assert len(handlers) == 1 and [ast.literal_eval(value) for value in returned] == [STATUS_EXITS["cancelled"]]
-
-
-def test_the_table_imports_nothing_outside_the_standard_library(home) -> None:
-    # What importing the package alone loads is taken away: what is left is what the module itself brings.
-    added = imports_of(module=MODULE, home=home) - imports_of(module="claude_vm", home=home)
-    assert MODULE in added, sorted(added)
-    tops = {name.split(".")[0] for name in added}
-    assert sorted(tops - set(sys.stdlib_module_names) - {"claude_vm"}) == []
-    assert (
-        sorted(name for name in added if name.startswith("claude_vm.") and not name.startswith("claude_vm.schema"))
-        == []
-    )

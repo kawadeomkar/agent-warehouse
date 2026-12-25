@@ -1152,8 +1152,7 @@ character), and each line of a report or a failure visible (`text.visible_text`)
 and last lines dropped. Nothing in it prints, reads a clock, a file or the terminal: the caller, the live view, prints
 what it gets. Provision's row says no VM ID or address: nothing declared carries them, and the
 run's report that the machine is up says its address above and under the machine in the summary.
-`tests/unit/test_aw_run_view.py` holds it with canned runs, each timed as the matching run of
-`tests/unit/test_run_view.py` and compared with it row for row where the two have the same stages, at every width and
+`tests/unit/test_aw_run_view.py` holds it with canned runs, each run's rows and words asserted, at every width and
 with `tests/unit/vt.py`, which counts no line wrapped at 80 or 100 columns, and each rule above with a test of its own.
 
 **The live view: `live.py`.** A run draws itself, in its own process, from the events it emits: no event file, and no
