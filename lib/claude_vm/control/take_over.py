@@ -120,6 +120,10 @@ OLD_DOWN: Final = (
     "The control VM {name} (VMID {vmid}) on the host {host} is stopped and set not to start at boot; {retire} deletes"
     " it once the take-over is done."
 )
+OLD_UNBOOTED: Final = (
+    "The control VM {name} (VMID {vmid}) on the host {host} is stopped and was set not to start at boot already, so"
+    " nothing of it is changed; {retire} deletes it once the take-over is done."
+)
 OLD_GONE: Final = "The control VM {name} (VMID {vmid}) is not on the host {host} any more: nothing of it is changed."
 OLD_OTHER: Final = "VMID {vmid} on the host {host} holds a VM the record did not make: nothing of it is changed."
 UNANSWERED: Final = (
@@ -279,9 +283,9 @@ class Here(retire_run.Here):
 
     async def kept_down(self) -> str:
         """The control VM bootstrap.json keeps read as its host's administrator, refused while it runs, then set not to
-        start at boot (rebuilt.standing and unbooted, in the take-over's words; review 726's M4), a controller it keeps
-        on a machine left as it is (OLD_ON_LEFT, card L95a): what is said of it. retire.Refused where it runs, is not
-        read or written, or its record is not read."""
+        start at boot where it does (rebuilt.standing and unbooted, in the take-over's words; review 726's M4; OLD_DOWN,
+        else OLD_UNBOOTED), a controller it keeps on a machine left as it is (OLD_ON_LEFT, card L95a): what is said of
+        it. retire.Refused where it runs, is not read or written, or its record is not read."""
         import asyncio
 
         from . import bootstrap, rebuilt
@@ -306,12 +310,13 @@ class Here(retire_run.Here):
         words = rebuilt.Words(OLD_RUNS, OLD_UNREAD, OLD_UNWRITTEN, {"again": self.again})
         try:
             found = await asyncio.to_thread(rebuilt.standing, admins, old, words)
-            await asyncio.to_thread(rebuilt.unbooted, admins, old, found, words)
+            written = await asyncio.to_thread(rebuilt.unbooted, admins, old, found, words)
         except rebuilt.Refused as refused:
             raise retire.Refused(str(refused), EXITS["refused"]) from None
         if found is None:
             return OLD_GONE.format(**filled)
-        return printer.said(OLD_DOWN if found.marked else OLD_OTHER, {**filled, "retire": retire.RETIRE})
+        said = OLD_OTHER if not found.marked else OLD_DOWN if written else OLD_UNBOOTED
+        return printer.said(said, {**filled, "retire": retire.RETIRE})
 
     async def taken_in(self, export: Path, passphrase: Secret, again: Line) -> retire.Imported:
         import asyncio

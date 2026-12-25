@@ -522,6 +522,8 @@ def test_a_take_over_runs_over_two_hosts_at_the_fake_proxmox_and_keeps_the_contr
     )  # fmt: skip
     kept = bootstrap._record(state.folder(where), plan, 9020)
     _pve_vm(pve.base, 9020, "control-dead", running=True, onboot="1", description=f"{outside.MARK}{kept['mark']}")
+    # test: finding 30 of card L43: Proxmox gives onboot back as the number 1, which the take-over reads as on
+    assert _pve(pve.base, "GET", "nodes/pve/qemu/9020/config")["data"]["onboot"] == 1
     real = retire._recorded
 
     def joined(home: paths.Home, plan: retire.Plan) -> None:

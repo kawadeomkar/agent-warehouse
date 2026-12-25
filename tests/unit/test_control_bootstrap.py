@@ -4567,7 +4567,7 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert on.SECOND not in _yes(asked) and on.PERSON in _yes(asked), "review 628's M1: a rebuild says its own words"
     assert rebuilt.OLD_KEPT.format(vmid=old["vmid"], host="pve") in _yes(asked)
     after = _config(base, old["vmid"])
-    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == ("0", "1", True)
+    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == (0, 1, True)
     assert after == before and after["protection"] == "1"
     assert [step for step in ("store", "computer", "passkey", "approvers", "saves") if _calls(ssh, step)] == []
     stored = len(found.document) + len(found.packed)
@@ -4882,7 +4882,7 @@ def test_a_rebuild_beside_its_old_control_vm_running_is_refused_after_the_login_
     assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
     assert err == rebuilt.OLD_RUNS.format(vmid=old["vmid"], node=NODE, host="pve")
     assert _guests(base) == guests and control.recorded(folder) == old
-    assert _config(base, old["vmid"])["onboot"] == "1"
+    assert _config(base, old["vmid"])["onboot"] == 1
 
 
 def test_a_rebuild_beside_a_controller_that_answers_is_refused_before_anything_is_asked_or_made(
@@ -5047,7 +5047,7 @@ def test_a_controller_of_two_hosts_is_rebuilt_whole_its_old_vm_read_and_kept_dow
     assert rebuilt.OLD_KEPT.format(vmid=old["vmid"], host="pve") in yes
     assert control.OTHER_HOSTS.format(hosts="pve") in yes
     after = _config(host[0], old["vmid"])
-    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == ("0", "1", True)
+    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == (0, 1, True)
     assert after == before
     kept = control.recorded(folder)
     assert kept["host"] == TWO and _guests(two[0]) - guests[1] == {kept["vmid"]} and _guests(host[0]) == guests[0]
