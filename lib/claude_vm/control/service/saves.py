@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.store import Store
 
 LIST: Final = "save.list"
+NEXT_EXPORT: Final = "next_export"
 COLLECTED: Final = "save.collected"
 RECIPIENTS: Final = "saves.recipients"
 KEEP: Final = "saves.keep"
@@ -176,10 +177,11 @@ class Saves:
         return said
 
     def operations(self) -> tuple[api.Operation, ...]:
-        """save.list, the saves waiting; save.collected, a save removed once the caller names the digest of what it
-        seals, which only a computer that opened it knows; saves.keep, root's: the enrolled computer's recipient kept
-        with a recovery key's, unless it is kept already, beside every recovery key kept before; saves.kept, the
-        recovery keys' fingerprints and when each was kept; with approving, saves.unkeep, one removed at approval."""
+        """save.list, the saves waiting and when the export is next due (NEXT_EXPORT); save.collected, a save removed
+        once the caller names the digest of what it seals, which only a computer that opened it knows; saves.keep,
+        root's: the enrolled computer's recipient kept with a recovery key's, unless it is kept already, beside every
+        recovery key kept before; saves.kept, the recovery keys' fingerprints and when each was kept; with approving,
+        saves.unkeep, one removed at approval."""
         from claude_vm.control.job import verbs
 
         recipient = verbs.RECIPIENT.fullmatch
@@ -237,7 +239,12 @@ class Saves:
         return {"recipients": [computer, recovery, *before], "changed": True, "recoveries": 1 + len(before)}
 
     async def _list(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        return {"saves": await self.waiting()}
+        import functools
+
+        from claude_vm.control.service import backup, schedule
+
+        due = await self.store.read(functools.partial(schedule.due_at, backup.ROW))
+        return {"saves": await self.waiting(), NEXT_EXPORT: due}
 
     async def _collected(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         import asyncio

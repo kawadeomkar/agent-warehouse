@@ -64,6 +64,14 @@ EXPORT_WAITS: Final = (
     " for control sync to collect it into."
 )
 EXPORT_UNCOLLECTED: Final = "The control VM's export {save} waits there: it could not be collected here ({why})."
+EXPORT_UNFLEETED: Final = (
+    "The control VM's export {save} was made before the control VM was handed the fleet, so {take_over} refuses it:"
+    " the control VM makes its next export at {due}; run {sync} again after then."
+)
+EXPORT_UNFLEETED_UNDUE: Final = (
+    "The control VM's export {save} was made before the control VM was handed the fleet, so {take_over} refuses it:"
+    " run {sync} again once the control VM has made its next export."
+)
 
 Opening = Callable[[str], transport.Session]
 Connect = Callable[[state.Controller, Path], transport.Session]
@@ -270,6 +278,12 @@ def exported(save: str, root: Path, key: object, bulk: Opening) -> tuple[Path, s
     digest, opened with key by the base's reader (fleet/export.py's read) as a control VM's, then kept whole under a
     name of its own, never over a file: its path and the SHA-256 of what it seals. Failed with why, the file it
     fetched into removed either way."""
+    kept, opened, _ = _exported(save, root, key, bulk)
+    return kept, opened
+
+
+def _exported(save: str, root: Path, key: object, bulk: Opening) -> tuple[Path, str, dict[str, bytes]]:
+    """exported's path and digest, and the fleet's folder the export carries by member name."""
     from claude_vm.control.service.saves import NAME
     from claude_vm.fleet import export
     from claude_vm.secret import Secret
@@ -295,11 +309,18 @@ def exported(save: str, root: Path, key: object, bulk: Opening) -> tuple[Path, s
             os.link(part, kept, follow_symlinks=False)
         except OSError as error:
             raise Failed(f"{kept} could not be made: {error.strerror or error}") from None
-        return kept, opened
+        return kept, opened, _fleet_folder(members)
     finally:
         if made:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(part)
+
+
+def _fleet_folder(members: Mapping[str, bytes]) -> dict[str, bytes]:
+    """The members of an export's fleet's folder (export.folder_member), by name: a function of its own (§16.8)."""
+    from claude_vm.fleet import export
+
+    return {name: data for name, data in members.items() if export.folder_member(name)}
 
 
 def handed_back(controller: state.Controller, control_dir: Path, save: str, bulk: Opening | None = None) -> Path:
@@ -428,7 +449,10 @@ def sync(
     connect: Connect | None = None,
 ) -> int:
     """Every save waiting on the controller collected into root with this computer's key: done where each was, failed
-    where one was not, refused where this computer holds no key or cannot read it."""
+    where one was not, refused where this computer holds no key or cannot read it; the newest export collected said
+    where it was made before the hand-over (EXPORT_UNFLEETED), with when the next is due."""
+    from claude_vm.control.service.saves import NEXT_EXPORT
+
     try:
         key = identity(controller)
     except Failed as failed:
@@ -457,28 +481,55 @@ def sync(
     sessions = [each for each in waiting if each.get(KIND) not in (EXPORT, HANDBACK)]
     named = [_named(each.get("vm"), each.get("save"), err) for each in sessions]
     collected = [each is not None and _one(*each, root, key, opening, connected, err) for each in named]
-    collected += [_export(each, key, opening, connected, err) for each in exports]
+    done = [(save, *_export(save, key, opening, connected, err, controller.controller)) for save in exports]
+    collected += [ok for _, ok, _ in done]
+    newest = [(save, fleeted) for save, _, fleeted in done if fleeted is not None]
+    if newest and newest[-1][1] is False:
+        due = answer.get(NEXT_EXPORT) if isinstance(answer, dict) else None
+        print(_unfleeted(str(newest[-1][0]), due), file=err)
     return EXITS["done"] if all(collected) else EXITS["failed"]
 
 
-def _export(save: object, key: object, bulk: Opening, connect: Callable[[], transport.Session], err: IO[str]) -> bool:
+def _unfleeted(save: str, due: object) -> str:
+    """EXPORT_UNFLEETED for save, the next export's time due (seconds since the epoch) in UTC, where it is one."""
+    from claude_vm.control.client.bridged import DEAD
+
+    try:
+        when = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(due)) if type(due) is int and due >= 0 else None
+    except (OverflowError, OSError, ValueError):
+        when = None
+    sentence = EXPORT_UNFLEETED if when else EXPORT_UNFLEETED_UNDUE
+    return printer.said(sentence, {**DEAD, "save": save, "due": when})
+
+
+def _export(
+    save: object, key: object, bulk: Opening, connect: Callable[[], transport.Session], err: IO[str], controller: str
+) -> tuple[bool, bool | None]:
     """The export save collected into exports_root and removed on the controller, each said; one left waiting where
-    no folder is named: whether nothing failed."""
+    no folder is named: whether nothing failed, and, where it was collected, whether it carries the fleet's record
+    naming controller that a take-over reads (restore.fleet_of), else None."""
+    from claude_vm.control import restore
     from claude_vm.control.service.saves import NAME, UNKNOWN
 
     if not (isinstance(save, str) and NAME.fullmatch(save)):
         print(printer.said(UNNAMED, {"vm": "an export", "save": one_line(save, 64)}), file=err)
-        return False
+        return False, None
     try:
         root = exports_root()
         if root is None:
             print(printer.said(EXPORT_WAITS, {"save": save}), file=err)
-            return True
-        kept, opened = exported(save, root, key, bulk)
+            return True, None
+        kept, opened, folder = _exported(save, root, key, bulk)
     except Failed as failed:
         print(printer.said(EXPORT_UNCOLLECTED, {"save": save, "why": str(failed)}), file=err)
-        return False
+        return False, None
     print(printer.said(EXPORT_COLLECTED, {"save": save, "path": kept}), file=err)
+    try:
+        restore.fleet_of(folder, controller)
+    except restore.Refused:
+        fleeted = False
+    else:
+        fleeted = True
     try:
         session = connect()
         try:
@@ -490,7 +541,7 @@ def _export(save: object, key: object, bulk: Opening, connect: Callable[[], tran
             print(printer.said(KEPT, {"vm": "the export", "save": save, "why": str(answered)}), file=err)
     except (transport.Lost, transport.Skewed) as error:
         print(printer.said(KEPT, {"vm": "the export", "save": save, "why": str(error)}), file=err)
-    return True
+    return True, fleeted
 
 
 def _bulk(controller: state.Controller, control_dir: Path) -> Opening:

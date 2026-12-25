@@ -315,6 +315,27 @@ class Opened:
             raise layer.Unread(f"the fleet's record cannot be read ({why})")
         return await asyncio.to_thread(layer.folder, self.home if opened else None)
 
+    async def handed(self) -> int | None:
+        """When home's fleet's record, naming a controller with no hand-over under way, was written: its fleet.json's
+        time, the whole second after; None where it names none or is not read."""
+        import asyncio
+
+        return await asyncio.to_thread(self._handed)
+
+    def _handed(self) -> int | None:
+        import math
+
+        from claude_vm.fleet import record
+
+        try:
+            held = record.read(self.home)
+            written = record.path(self.home).stat().st_mtime
+        except (record.Refused, OSError):
+            return None
+        if held is None or held.controller == record.NONE or held.handing_over is not None:
+            return None
+        return math.floor(written) + 1
+
     def _held(self) -> bool:
         from claude_vm.fleet import paths
 

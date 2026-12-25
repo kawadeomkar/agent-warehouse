@@ -179,9 +179,9 @@ def _fault(where: str) -> Callable[..., None]:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
-    renewal's facts and use (github_auth); its layer, own rows and folder; a host's seed route; a machine's address,
-    place and whether it is held, None where unknown, with no wait; a take kept (took), dropped (untook), read back
-    (taken_kept); a computer's machines.yml made its copy (relist); changed, which waits for a change since last."""
+    renewal's facts and use (github_auth); its layer, own rows, folder and record's time (handed); a host's seed route;
+    a machine's address, place and whether it is held, None where unknown, with no wait; a take kept (took), dropped
+    (untook), read back (taken_kept); machines.yml made its copy (relist); changed, which waits for a change since."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -210,6 +210,8 @@ class Fleet(Protocol):
     async def files(self) -> Mapping[str, object]: ...
 
     async def folder(self) -> Mapping[str, str]: ...
+
+    async def handed(self) -> int | None: ...
 
     def seeded(self, host: str) -> bool: ...
 
@@ -302,6 +304,9 @@ class Unopened:
 
     async def folder(self) -> Mapping[str, str]:
         return {}
+
+    async def handed(self) -> int | None:
+        return None
 
     def seeded(self, host: str) -> bool:
         return False
@@ -1025,8 +1030,8 @@ async def rows(made: Parts) -> list[str]:
     """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
     read, the renewal's where it can succeed (renews, else it is dropped), and the status read's and each host's
     images' where there is a host and its pool's mark names this controller, else the pool read's alone until it does
-    (_marked), none where there is no host; a mint's for each machine the App mints for, none for one gone. The
-    names put."""
+    (_marked), none where there is no host; a mint's for each machine the App mints for, none for one gone; the
+    export's made due where the fleet's record is newer than it (_exported). The names put."""
     from claude_vm.control.job import github, github_app, images, status_read
 
     scheduler, now = made.scheduler, made.scheduler.clock()
@@ -1055,6 +1060,7 @@ async def rows(made: Parts) -> list[str]:
             if await scheduler.keep(mint_row(identity), names.MINT_GITHUB, given, due_at=now, period=github_app.PERIOD):
                 put.append(mint_row(identity))
         await scheduler.drop(MINT_ROW, [mint_row(identity) for identity in minted])
+    await _exported(made)
     return put
 
 
@@ -1141,6 +1147,14 @@ async def _rowed(made: Parts) -> None:
         else:
             await _sent(made)
         await asyncio.sleep(max(0.0, began + PAUSE - loop.time()))
+
+
+async def _exported(made: Parts) -> None:
+    """The export made due now where the fleet's record naming the controller is newer than the newest export begun
+    (backup.again; card L43's finding 29)."""
+    from claude_vm.control.service import backup
+
+    await backup.again(made.scheduler, made.store, await made.fleet.handed())
 
 
 async def _sent(made: Parts) -> None:

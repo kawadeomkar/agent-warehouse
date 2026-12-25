@@ -802,8 +802,13 @@ collects every save waiting into the same `root` (card L18j: `client/control.py`
 
 **The scheduled export** (card L24). Each day the scheduler starts a job of the kind `backup.export`
 (`names.EXPORT_BACKUP`), its row put at the service's start where missing (`service/backup.py`'s `put`), and put again
-due now each time `saves.keep` keeps the keys (`due`), so the first export follows the hand-over at once; it takes no
-lock, so nothing the fleet runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
+due now each time `saves.keep` keeps the keys (`due`). The keys are kept at the hand-over's recovery-key step, before
+its last step writes the fleet's record naming the controller, so that first export carries no such record and a
+take-over refuses it (card L43's finding 29). So the row is also made due now wherever the fleet's record names a
+controller with no hand-over under way and was written after the newest export not failed began (`again`, by
+`fleet.json`'s time, `Opened.handed`): at the service's start and at each change of the fleet (`main.rows`), so the
+export after the hand-over follows its record at once, never a day later. It takes no lock, so nothing the fleet
+runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
 computer's key and the recovery key, as the job's own `sealed`, never a caller's, refused `backup.export.unsealed` where
 none are kept, and removes the exports waiting past the newest six, so that seven wait with the new one, each an audit
 row (`backup.pruned`). A save counts as an export only where its job's row in the store is `backup.export`, never by its
@@ -838,11 +843,14 @@ past each break, the row's stored hash the next one's anchor, and the last row i
 event (`backup.broken`), which the attention list keeps as one item by that row (`audit.broken`): a dismissal holds for
 each export after that finds the same last break, and a row changed after it is an item of its own. Health's last backup
 is the newest export job that ended, its ID, state and end, with the copy's time and check and the store's size against
-the bound. `save.list` gives an export's kind; `aw control sync` collects it into the computer's `control_export_dir`,
-in neither the fleet's folder nor a git work tree, fetched as a save is, opened by the base's reader with `saves_key`
-and kept whole as `export-<time>-<save>.age`, never over a file, then removed on the controller by the digest of what it
-seals; with no folder named, each waits and is said to (`tests/unit/test_control_backup.py`). A control VM made again
-from it is the rebuild's, below.
+the bound. `save.list` gives an export's kind and when the export's row is next due (`next_export`); `aw control sync`
+collects it into the computer's `control_export_dir`, in neither the fleet's folder nor a git work tree, fetched as a
+save is, opened by the base's reader with `saves_key` and kept whole as `export-<time>-<save>.age`, never over a file,
+then removed on the controller by the digest of what it seals; with no folder named, each waits and is said to
+(`tests/unit/test_control_backup.py`). Where the newest export it collects carries no fleet's record naming the
+controller (`restore.fleet_of`, the take-over's own check), it says the export was made before the hand-over, that the
+take-over refuses it, and when the next is due (`EXPORT_UNFLEETED`). A control VM made again from it is the rebuild's,
+below.
 
 **A controller rebuilt from its export** (card L24b). `aw control --rebuild <file>` makes a lost or broken control VM
 again from an export collected here, never a second copy beside one that runs. `remote.py` hands it to `bootstrap.py`'s
