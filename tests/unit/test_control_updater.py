@@ -2998,6 +2998,28 @@ def test_the_first_install_runs_only_before_the_hand_over_and_names_control_upda
     assert host.place.current.resolve().name == "v1.0.0" and not (host.place.releases / "v1.1.0").exists()
 
 
+def test_the_updater_whose_reader_went_once_the_request_was_handed_on_exits_0_with_no_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L15a, found live at L43's sitting three times: at each switch the old updater's request process died at its
+    last flush with BrokenPipeError, its reader gone once the request was handed on, and exited 120, so its unit read
+    failed though the update went on. A broken pipe there is expected: main ends 0, nothing raised, and its stdout is
+    /dev/null after, so the interpreter's own flush at exit fails not either."""
+    monkeypatch.setattr(updater, "Place", lambda: None)
+    monkeypatch.setattr(updater, "closed", lambda _place: [])
+    monkeypatch.setattr(updater, "peer", lambda _handle, _account: None)
+    monkeypatch.setattr(updater, "answer", lambda line, _given: {"ok": True, "said": line.decode().strip()})
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(fileno=lambda: 0, buffer=io.BytesIO(b"asked\n")))
+    reader, writer = os.pipe()
+    os.close(reader)
+    with open(writer, "w", encoding="utf-8") as out:
+        monkeypatch.setattr(sys, "stdout", out)
+        assert updater.main([]) == 0
+        out.write("after\n")
+        out.flush()
+        assert os.path.samestat(os.fstat(out.fileno()), os.stat(os.devnull))
+
+
 def test_a_handed_over_controller_closes_the_bootstrap_account_at_each_start_of_the_updater(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -637,16 +637,29 @@ async def test_due_makes_a_row_held_due_at_once_wakes_the_loop_and_never_makes_o
                 await service.scheduler.due(name, at)
 
 
+# test: what each job kind's end changes of what status shows, by status's columns: a VM's state (made, started,
+# deleted), whatever the end; and, where it succeeded, Claude's sign-in, Tailscale's join and GitHub's token.
+CHANGES_ENDED = {names.DEPLOY, names.DESTROY}
+CHANGES_SUCCEEDED = {
+    names.COMPLETE_SIGNIN, names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB, names.MINT_GITHUB,
+}  # fmt: skip
+
+
 @pytest.mark.anyio
-async def test_a_deploy_s_or_a_destroy_s_job_makes_the_status_read_due_once_it_has_closed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("outcome", ["succeeded", "failed"])
+async def test_every_job_kind_whose_end_changes_what_status_shows_makes_the_status_read_due_once_it_has_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
 ) -> None:
-    """Card L88 (review 725's M1): once a deploy's or a destroy's job has closed (Jobs' ended), whatever its end, the
-    service makes the status read's row due at once, so a VM it made or deleted is known then, never a period later;
-    another kind's job leaves the row due when it was, and a job still open makes nothing due."""
+    """Card L88 (review 725's M1) and card L21k, found live at L43's sitting (finding 20): eight minutes after a sign-in
+    status still said to sign in, as the read was made due after a deploy or a destroy alone, the old test holding that
+    another kind left it. Every job kind (each the key holder grants) closed through Jobs' settle in the state its exit
+    record says makes the status read's row due at once where its end changes what status shows; any other kind, and a
+    job still open, leaves the row due when it was."""
     from claude_vm.control.job import status_read
+    from claude_vm.control.keys import service as keys_service
     from claude_vm.control.service import admission, audit
     from claude_vm.control.service import main as service_main
+    from claude_vm.runs import job as runs
 
     monkeypatch.setattr(admission, "accounts", lambda: {})
 
@@ -657,9 +670,9 @@ async def test_a_deploy_s_or_a_destroy_s_job_makes_the_status_read_due_once_it_h
             return self.living
 
     units, folder = Living(), tmp_path / "jobs"
-    kinds = {"2026121612000001": names.RENEW_GITHUB, "2026121612000002": names.DEPLOY}
-    kinds["2026121612000003"] = names.DESTROY
-    due: list[object] = []
+    kinds = {f"20261216120{index:05d}": kind for index, kind in enumerate(sorted(keys_service.GRANTS))}
+    assert CHANGES_ENDED | CHANGES_SUCCEEDED <= set(kinds.values())
+    due: dict[str, list[object]] = {}
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
         starter = cast("Any", lambda granted: units)
@@ -669,6 +682,7 @@ async def test_a_deploy_s_or_a_destroy_s_job_makes_the_status_read_due_once_it_h
             (folder / job).mkdir(parents=True)
             (folder / job / jobs.INPUTS).write_text(json.dumps({"method": kind, jobs.MACHINES: []}))
             (folder / job / jobs.EVENTS).write_text("")
+            (folder / job / runs.RECORD).write_text(json.dumps({"outcome": outcome}))
             await opened.write(
                 lambda connection, job=job, kind=kind: connection.execute(
                     "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
@@ -676,19 +690,22 @@ async def test_a_deploy_s_or_a_destroy_s_job_makes_the_status_read_due_once_it_h
                     (job, kind, job),
                 )
             )
-        for job in kinds:
+        for job, kind in kinds.items():
             await made.scheduler.put(status_read.ROW, names.READ_STATUS, {}, due_at=1900, period=status_read.PERIOD)
             for living in (True, False):
                 units.living = living
                 await made.jobs.settle(job)
                 await asyncio.gather(*made.watching)
-                due += await opened.read(
-                    lambda connection: connection.execute(
-                        "SELECT due_at FROM schedules WHERE name = ?", (status_read.ROW,)
-                    ).fetchone()
+                due.setdefault(kind, []).extend(
+                    await opened.read(
+                        lambda connection: connection.execute(
+                            "SELECT due_at FROM schedules WHERE name = ?", (status_read.ROW,)
+                        ).fetchone()
+                    )
                 )
         await trail.aclose()
-    assert due == [1900, 1900, 1900, 1000, 1900, 1000]
+    changes = CHANGES_ENDED | (CHANGES_SUCCEEDED if outcome == "succeeded" else set())
+    assert due == {kind: [1900, 1000 if kind in changes else 1900] for kind in kinds.values()}, due
 
 
 def _found() -> dict[str, object]:

@@ -21,6 +21,7 @@ import contextlib
 import dataclasses
 import functools
 import io
+import itertools
 import json
 import os
 import re
@@ -388,7 +389,7 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
 ) -> None:
     values, configures, settings, status, how = CASES[case]
-    Links(monkeypatch, configures=configures)
+    links = Links(monkeypatch, configures=configures)
     provisioned, plans = create.provisioned, []
 
     async def kept(ctx: object, host: object, chosen: object, plan: create.Plan, **more: object) -> object:
@@ -415,6 +416,9 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
         if case == FIRST:
             a_minute_on(clock)
         there = _at_the_controller(values, _host(**settings), case, **given, stop=stop if how.get("stop") else None)
+    # test: card L21a (finding 18), what ran: a controller's job opens no window, a stage that needs the person's
+    # computer, where the computer's same deploy below may
+    assert links.windows == [], links.windows
     stop.clear()
     here = _at_a_computer(
         monkeypatch, tmp_path, values, _host(**settings), case, **given, stop=stop if how.get("stop") else None
@@ -847,9 +851,10 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
     monkeypatch, running, approval, asked, status, starts
 ) -> None:
     """L46g's run-time check (card L59c): a deploy --start each VM of which ran at the ask waits for no approval, so
-    the job, let in with none, reads its VMs again as it runs and refuses one no longer running, by its name exactly as
-    a run takes it (ALPHA running is not alpha); walked, it is handed no start and keeps stopped VMs stopped (review
-    685's H1 and M1: a VM stopped after the read, a repair), as an approval's or a --check's is not."""
+    the job, let in with none, reads its VMs again as it runs and refuses one no longer running, by its name exactly;
+    walked, it is handed no start and keeps stopped VMs stopped (review 685's H1 and M1: a VM stopped after the read, a
+    repair), as an approval's or a --check's is not. A fleet holds no two VMs whose names differ only in case (card
+    L37's ruling, finding 17: fleet.CASED), so the read holds alpha alone."""
     from claude_vm.control.job import status_read
     from claude_vm.control.service import approvals
     from claude_vm.engine import deploy, fleet
@@ -865,7 +870,7 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
 
     def requested(*given: object, **reading: object) -> object:
         if reading == {"change": False, "addresses": False}:
-            vms = (SimpleNamespace(name="alpha", running=running), SimpleNamespace(name="ALPHA", running=True))
+            vms = (SimpleNamespace(name="alpha", running=running),)
             return SimpleNamespace(targets=vms)
         return walked(*given, **reading)
 
@@ -885,8 +890,9 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
     assert ("start" in steps) == (starts is not None and starts[1] and not asked.get("check"))
     # test: card L21a (L43's fourth round), a controller's job declares no editor's stage
     assert "editor" not in [stage["key"] for stage in stages], stages
-    # test: review 685's L1, the way on waits for the status read that finds the VM stopped
-    assert f"status read, every {status_read.PERIOD // 60} minutes, finds it stopped" in STOPPED
+    # test: review 685's L1 and card L21k, the way on waits for the read the job's end starts, never the period
+    assert "status read starts as this job ends and finds it stopped" in STOPPED and "half a minute" in STOPPED
+    assert f"every {status_read.PERIOD // 60} minutes" not in STOPPED and "15" not in STOPPED
 
 
 def test_the_job_s_approved_machines_and_its_agent_are_what_its_inputs_carry(tmp_path: Path) -> None:
@@ -1069,6 +1075,27 @@ def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base
     assert verbs.grant(names.DEPLOY, {verbs.HOSTED: "nuc"}) == (names.DEPLOY, "nuc")
     assert [verbs.grant(names.DEPLOY, {}), verbs.grant(names.DEPLOY, {verbs.HOSTED: "-"})] == [None, None]
     assert verbs.grant(names.BUILD_IMAGES, {verbs.HOSTED: "lab"}) is None
+
+
+def test_every_spelling_of_one_vm_holds_its_one_lock_at_a_controller_and_at_a_computer() -> None:
+    """Finding 17: a VM's name has one identity (patterns.named_vm) wherever it is locked, so two runs naming one VM
+    in two spellings never run at once: a deploy's, a destroy's and a sign-in's place's lock at a controller, and a
+    computer's lock file, each the same for every spelling of a-b, each letter in either case and - as _, and another
+    for c-d."""
+    from claude_vm.runs import locks
+
+    def held(name: str) -> tuple[object, ...]:
+        named = {verbs.HOSTED: "lab", "names": [name]}
+        return (
+            dict(verbs.plan().locks(named)),
+            dict(verbs.destroying().locks(named)),
+            dict(verbs.placed({verbs.HOST: "lab", "name": name})),
+            locks.machine_lock("lab", name),
+        )
+
+    spellings = ["".join(chars) for chars in itertools.product("aA", "-_", "bB")]
+    assert len(spellings) == 8 and {repr(held(name)) for name in spellings} == {repr(held("a-b"))}
+    assert held("c-d") != held("a-b")
 
 
 def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_them_alone() -> None:

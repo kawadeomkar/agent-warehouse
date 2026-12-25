@@ -20,7 +20,7 @@ without a control VM has in the place of each.
 | 5 | Status at once, with ages, and the last known state of a machine that is off | A live read of about two seconds; nothing for a machine that does not answer |
 | 6 | GitHub as the owner with no sign-in on each VM, no limit of ten, and tokens of at most eight hours renewed round the clock | A sign-in on each VM, counted against GitHub's ten, or one pasted token on every VM |
 | 7 | A GitHub App's hourly token narrowed to one VM | Refused by name; a fine-grained token with an expiry is the narrow choice |
-| 8 | Approvals a second party verifies: a passkey, two approvers | A typed confirmation that only the command itself checks: the names, or `--confirm`; for an agent, a dialog with a code |
+| 8 | Approvals a second party verifies: a passkey, two approvers; a destroy still takes the names typed at the terminal, or `--confirm=<names>` with none | A typed confirmation that only the command itself checks: the names, or `--confirm`; for an agent, a dialog with a code |
 | 9 | `every_change` for an agent, and a gate on a change to the whole fleet and on starting a stopped VM | The two gates on a destroy and a setting; the rest under Claude Code's own rules |
 | 10 | A cap on an agent's VMs that the agent's own account cannot reach around | The MCP server holds the cap, and a shell passes it |
 | 11 | Accounts kept apart: the service, each job, the key holder, the bridge and the jump ([below](#what-runs-on-the-control-vm)) | One account, yours, holds the engine and the token in one process tree |

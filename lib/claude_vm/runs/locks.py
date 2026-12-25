@@ -175,13 +175,13 @@ def policy_of(run_lock: str) -> str:
 
 def machine_lock(host: str, name: str) -> str:
     """A machine's lock file's name, from its host and its name in the fleet alone: never from what Proxmox or the
-    machine says of it. The host is a host's name or ADOPTED, and the name one name of the command line's, folded to
-    lower case so that the lock is the same on every disk."""
+    machine says of it. The host is a host's name or ADOPTED, and the name one name of the command line's, taken as the
+    VM it names (patterns.named_vm) so that the lock is the same on every disk and for every spelling of one VM."""
     if not isinstance(host, str) or not (host == ADOPTED or patterns.full("current_host", host)):
         raise ValueError(f"{host!r} is no host's name, nor {ADOPTED!r} for an adopted machine")
     if not isinstance(name, str) or "," in name or not patterns.full("vm_name", name):
         raise ValueError(f"{name!r} is not one machine's name")
-    return f"{MACHINE}{host}@{name.lower()}"
+    return f"{MACHINE}{host}@{patterns.named_vm(name)}"
 
 
 def described(name: str) -> str:

@@ -543,11 +543,13 @@ async def delivered(
             ctx.register(machine.job)
             registered.append(machine.job)
         offer = _Offer(step.held(GitHubAuth()))
-        settings = {**machine.settings, "github_auth": True, METHOD: "auto", SECRET: token}
+        own = {"vm_name": (called or {}).get(machine.machine) or machine.machine, "host_flag": ""}
+        settings = {**own, **machine.settings, "github_auth": True, METHOD: "auto", SECRET: token}
         settings.update({APP: True, MINTED: True} if minted else {})
         ran = await step.run_steps(replace(machine, settings=settings), [offer])
         did = offered(offer.state, ran)
-        ctx.emit("github.delivered", machine.machine, OFFERED[did], outcome=did, **_named(called, machine.machine))
+        text = f"{OFFERED[did]}: {one_line(ran.why, 300).rstrip('.')}" if did == "failed" and ran.why else OFFERED[did]
+        ctx.emit("github.delivered", machine.machine, text, outcome=did, **_named(called, machine.machine))
         if did != "failed":
             ended.add(machine.machine)
             continue

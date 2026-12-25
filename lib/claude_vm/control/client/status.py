@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import IO, Any, Final, cast
 
 from claude_vm.control.client import remote, state, transport
-from claude_vm.schema import printer
+from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import EXITS, STATUS_EXITS, Line
 
 SHOWN: Final = "status"
@@ -202,9 +202,9 @@ def fitted(made: dict[str, Any], sections: Sequence[str], names: Sequence[str]) 
     """made as values ask it: its sections those asked, its VMs and their items those named (where any is), its
     title naming them as status's does, and its counts and exit counted again."""
     if names:
-        wanted = {_taken(name) for name in names}
-        vms = {_taken(str(vm.get("name"))) for vm in made["vms"]}
-        made["vms"] = [vm for vm in made["vms"] if _taken(str(vm.get("name"))) in wanted]
+        wanted = {patterns.named_vm(name) for name in names}
+        vms = {patterns.named_vm(str(vm.get("name"))) for vm in made["vms"]}
+        made["vms"] = [vm for vm in made["vms"] if patterns.named_vm(str(vm.get("name"))) in wanted]
         made["attention"] = [item for item in made["attention"] if _kept(item, wanted, vms)]
         made["settings"] = {**made["settings"], "names": list(names)}
         parts = str(made["title"]).split(" · ")
@@ -364,12 +364,8 @@ def _one(value: str) -> str:
 def _kept(item: object, wanted: set[str], vms: set[str]) -> bool:
     """Whether an item stays where names are asked: one of a VM named, or of no VM of the report's (a storage, the
     template, Proxmox)."""
-    vm = _taken(str(item.get("vm"))) if isinstance(item, Mapping) else ""
+    vm = patterns.named_vm(str(item.get("vm"))) if isinstance(item, Mapping) else ""
     return vm in wanted or vm not in vms
-
-
-def _taken(name: str) -> str:
-    return name.lower().replace("_", "-")
 
 
 def _counted(made: dict[str, Any]) -> None:
@@ -404,11 +400,11 @@ def _unnamed(reports: Mapping[str, dict[str, Any]], names: Sequence[str]) -> Non
     """Each name no host's report holds a VM of, said in the first report as status says it: unread."""
     if not names or not reports:
         return
-    held = {_taken(str(vm.get("name"))) for made in reports.values() for vm in made["vms"]}
+    held = {patterns.named_vm(str(vm.get("name"))) for made in reports.values() for vm in made["vms"]}
     first = next(iter(reports.values()))
     tag = str(first["settings"].get("tag") or "agent-warehouse")
     for name in names:
-        if _taken(name) not in held:
+        if patterns.named_vm(name) not in held:
             said = printer.said(UNNAMED, {"tag": tag, "name": name})
             way = printer.said(LISTS, {"command": Line("status", host_flag="")})
             item = {"level": "unread", "vm": name, "source": "status", "subject": name, "text": said, "command": way}

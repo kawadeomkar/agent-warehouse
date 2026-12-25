@@ -439,9 +439,11 @@ class Signins:
         for name in left:
             kept[name] = (FINDING, FINDING_SAID.format(machine=name))
         for _ in range(max(1, math.ceil(CHAINED_MOST / CHAINED_EVERY))):
-            found = {machine.name.casefold(): machine for machine in await self.machines("login", {"names": left})}
+            found = {
+                patterns.named_vm(machine.name): machine for machine in await self.machines("login", {"names": left})
+            }
             for name in list(left):
-                machine = found.get(name.casefold())
+                machine = found.get(patterns.named_vm(name))
                 if machine is None:
                     continue
                 try:

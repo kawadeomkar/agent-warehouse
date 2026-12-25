@@ -74,8 +74,8 @@ handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
-server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval, so that no device of
-the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
+server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
+so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
 the controller's own acts, `controller.update`, `controller.reboot`, `device.add`, `device.enrol` and `device.set`
 (below): one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
@@ -362,7 +362,13 @@ refused. Where no login is kept on the controller, or GitHub refused it, the ren
 GitHub's, state `wanted`, before it ends: under `--only github` at a terminal the client then asks a renewal with
 `signin` too, the first sign-in, which waits on the person for up to `FLOW` (the one job that does), says its code and
 GitHub's page and opens that page here; otherwise the VMs are left under NEXT STEPS (`aw login <names> --only github`),
-no failure. A Ctrl-C cancels the renewal and stops the run. An `--only` with no name (`aw status --only sign-ins` reads
+no failure. A Ctrl-C cancels the renewal and stops the run. Before any renewal, `--only github` reads the fleet's
+`github_auth` as the controller's jobs read it (`_github_off`): where it is off nothing more is asked and no device flow
+starts, the run refused naming the setting (`GIVE_OFF`); where the renewal finds it off on every VM named the run fails
+in the same words, and where on some alone those take the token and the rest are said off. A delivery that fails says
+why on its line and in the job's log, and the machine's settings layer 2's step runs with carry the run's own, as a
+configure's do (`reach.step_settings`: `vm_name`, `host_flag`; card L21l). An `--only` with no name (`aw status --only
+sign-ins` reads
 every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
 computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
 (Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a
@@ -675,7 +681,12 @@ automation account is configured at a controller the same way (`Configuring._cha
 which alone holds the fleet key after the hand-over, never again as vm_user, which holds none (card L43's third round);
 and once the VM is taken (`aw control take`, the service's `layer.TAKEN`), common's include that gives the automation
 account `vm_ssh_public_keys` is skipped (`common_automation_user_taken`, handed by `wiring.role_variables`' `taken`), so
-the take's "fleet key alone" holds after every configure. Where `aw-auto` is
+the take's "fleet key alone" holds after every configure. A destroy at a controller takes the same rule (card L88, with
+F23 and L20d; `destroy.through`): it reaches a VM whose record names an automation account as that account, and its save
+(`export.save`, its `tar` run as vm_user through `remote.person_command`, so the files stay vm_user's) and its release
+(`release.Machine`'s `person`) act as vm_user through that account's sudo; nothing logs in as vm_user, and a refused
+login's words name the account tried and the fleet key (`destroy.FLEET_KEY_REFUSED`), never the ssh-agent of a computer.
+At a computer nothing changes. Where `aw-auto` is
 not made whole as itself there is no second try (`deploy._automated`). A machine the key holder files no key of is never a first use
 here, `--check`'s neither: it is refused with the way a computer of the fleet hands it over
 (`deploy.UNKEYED_AT_CONTROLLER`, its ruling (5)), and one whose key changed is said with a release and a hand-over
@@ -2402,8 +2413,10 @@ The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `name
 the schedules is `ROW`, of no arguments, kept by `put` through the scheduler's `keep`: put only where it is missing or
 its period changed. A deploy's or a destroy's job, once closed, whatever its end, makes that row due at once (the
 scheduler's `due`; `main._reread`), so a VM it made or deleted is read then and not a period later (card L88, review
-725's M1); so does each start of the service (`main._start_reread`), so a read a stop cut short between a job's close
-and its `_reread` is made then (review 728's L1). `due` takes the scheduler's lock, as `put` does, so a tick's start
+725's M1), as does a sign-in's completion that succeeded (`signin.complete`), so its machine is read signed in then and
+status stops asking for the sign-in just made (card L21k, found live at L43's sitting); so does each start of the
+service (`main._start_reread`), so a read a stop cut short between a job's close and its `_reread` is made then (review
+728's L1). `due` takes the scheduler's lock, as `put` does, so a tick's start
 is recorded on the row before it is made due again (review 728's L3).
 No read compares against settings or digests older than the read: its operation (`operation(jobs,
 fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
@@ -2828,9 +2841,11 @@ approved `destroy` runs confirmed, the approved names its `confirm`; the identit
 hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
 approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
 page and expiry; once given, `approved` with the job and its state, and `refused`, `approval.spent`, where the audit
-row says its start spent it; an ID never made, expired unsigned or another
-device's alike `approval.unknown`, which says nothing of which (an agent polls with it, as X22's Claude Code did, and
-never approves). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
+row says its start spent it; an ID never made, expired unsigned or another device's alike `approval.unknown`, which says
+nothing of which (an agent polls with it, as X22's Claude Code did, and never approves). A person's computer, the kind
+that approves (`APPROVER`), reads any device's approval as its asker does, since `approval.get` already shows it every
+pending one: an agent's approval read at the person's terminal was answered "never made" (card L10/L38, found live at
+L43's sitting). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
 `destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device, never
 from an agent's, whose approval asks the person for them; a name that differs is refused `confirm.differs`, which names
 none, since a name typed is the caller's word. A destroy naming a machine the service's newest read of the host it
@@ -3396,7 +3411,10 @@ options at each touch, so a fresh challenge after a refusal, and posts the asser
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
 said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
-ends unsigned at its expiry.
+ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
+no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
+seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at
+L43's sitting).
 
 A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over three templates and one script,
 `static/runs.js`, each served to a session's caller alone and acting as that caller through `Api.dispatch`, so the page

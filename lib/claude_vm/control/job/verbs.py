@@ -92,8 +92,9 @@ HELD: Final = (
 )
 STOPPED: Final = (
     "error: deploy --start: {name} runs no longer, and the job was let in with no person's approval because each VM it"
-    " names ran then: nothing was started. Ask again once the controller's status read, every 15 minutes, finds it"
-    " stopped, and the request waits for a person's approval of the start."
+    " names ran then: nothing was started. The controller's status read starts as this job ends and finds it stopped:"
+    " ask again once that read ends, in about half a minute, and the request waits for a person's approval of the"
+    " start."
 )
 ROUTED: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -396,7 +397,7 @@ def plan() -> jobs.Plan:
         typed = [str(name) for name in named] if isinstance(named, list) and stage != template.STAGE else []
         fixed = arguments.get(NAMED_MACHINES)
         mine = [str(each) for each in fixed] if isinstance(fixed, list) and typed else []
-        vms = [_taken(name) for name in typed if _listed_identity(name) not in mine]
+        vms = [patterns.named_vm(name) for name in typed if _listed_identity(name) not in mine]
         exclusive, shared = jobs.Mode.EXCLUSIVE, jobs.Mode.SHARED
         if host == ALONE:
             return {jobs.machine(identity): exclusive for identity in mine}
@@ -431,7 +432,10 @@ def placed(place: object) -> jobs.Locks:
     host, name = held.get(HOST), held.get("name")
     if not isinstance(host, str) or not isinstance(name, str):
         return {}
-    return {VMS.format(host=host): jobs.Mode.SHARED, VM.format(host=host, name=_taken(name)): jobs.Mode.EXCLUSIVE}
+    return {
+        VMS.format(host=host): jobs.Mode.SHARED,
+        VM.format(host=host, name=patterns.named_vm(name)): jobs.Mode.EXCLUSIVE,
+    }
 
 
 def destroying() -> jobs.Plan:
@@ -445,7 +449,7 @@ def destroying() -> jobs.Plan:
         if not isinstance(host, str):
             return {}
         named = arguments.get("names")
-        vms = [_taken(str(name)) for name in named] if isinstance(named, list) else []
+        vms = [patterns.named_vm(str(name)) for name in named] if isinstance(named, list) else []
         held = {VMS.format(host=host): jobs.Mode.SHARED if vms else jobs.Mode.EXCLUSIVE}
         held.update({VM.format(host=host, name=name): jobs.Mode.EXCLUSIVE for name in vms})
         return held
@@ -1002,8 +1006,11 @@ async def _held(host: Any, chosen: Sequence[str], approved: Sequence[str]) -> st
     from claude_vm.engine import fleet
 
     found = await asyncio.to_thread(fleet.requested, host, change=False, addresses=False)
-    holding, named = {_taken(name) for name in found.names}, {_taken(name) for name in approved}
-    return next((name for name in chosen if _taken(name) in holding - named), None)
+    holding, named = (
+        {patterns.named_vm(name) for name in found.names},
+        {patterns.named_vm(name) for name in approved},
+    )
+    return next((name for name in chosen if patterns.named_vm(name) in holding - named), None)
 
 
 async def _halted(host: Any, chosen: Sequence[str]) -> str | None:
@@ -1023,10 +1030,6 @@ def _unstarting(asked: Any) -> Any:
     person approved (§16.11)."""
     plan = dataclasses.replace(asked.plan, start=False, kept_stopped=True)
     return dataclasses.replace(asked, plan=plan, configuring=dataclasses.replace(asked.configuring, start=False))
-
-
-def _taken(name: str) -> str:
-    return name.lower().replace("_", "-")
 
 
 @contextlib.contextmanager

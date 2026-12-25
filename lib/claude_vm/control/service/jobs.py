@@ -861,7 +861,7 @@ def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -
 
 
 def _agents_made(capped: Capped, connection: sqlite3.Connection) -> set[str]:
-    """The names agents' rows record that count, compared exactly, as a run finds a VM: an open job's, and an ended
+    """The names agents' rows record that count (_creates folds their case): an open job's, and an ended
     job's, whatever it ended in, until a destroy of the name succeeds after it or the name is freed on its row; the
     listing is no way out, being read outside the transaction that judges it."""
     return set(_counting(capped, connection))
@@ -915,15 +915,25 @@ def _stale(capped: Capped, connection: sqlite3.Connection) -> set[str]:
 
 
 def _creates(capped: Capped | None, device: int | None, connection: sqlite3.Connection) -> list[str] | None:
-    """The names capped makes, recorded on device's job: none where device is no agent's; None past the cap. A name
+    """The names capped makes, recorded on device's job: none where device is no agent's; None past the cap. Names
+    compare with case folded, as a run refuses a name a VM's differs from only in case (fleet.CASED, card L37). A name
     the listing holds is a create still where a destroy of it succeeded that no job has made it again since."""
     kind = None if device is None else connection.execute("SELECT kind FROM devices WHERE id = ?", (device,)).fetchone()
     if capped is None or kind != (AGENT,):
         return []
     held = capped.held
     stale: set[str] = set() if held is None else _stale(capped, connection)
-    creates = sorted({name for name in capped.names if held is None or name not in held or name in stale})
-    if capped.most and creates and len(_agents_made(capped, connection) | set(creates)) > capped.most:
+    folded = None if held is None else {patterns.named_vm(name) for name in held}
+    gone = {patterns.named_vm(name) for name in stale}
+    creates = sorted(
+        {
+            name
+            for name in capped.names
+            if folded is None or patterns.named_vm(name) not in folded or patterns.named_vm(name) in gone
+        }
+    )
+    counted = {patterns.named_vm(name) for name in _agents_made(capped, connection) | set(creates)}
+    if capped.most and creates and len(counted) > capped.most:
         return None
     return creates
 

@@ -5,7 +5,7 @@
   {% if asked %}
   <h2>{{ asked.title }}</h2>
   <p class="small muted">Asked by {{ asked.device }}, {{ asked.kind }}{% if asked.ends %} · ends at {{ asked.ends }}, in {{ asked.minutes }} min{% endif %}</p>
-  {% for one in asked.going %}<p><b>{{ one.name }}</b> <span class="muted">{% if one.host %}{{ one.host }} · {% endif %}VM {{ one.vmid }}</span></p>{% endfor %}
+  {% for one in asked.going %}<p><b>{{ one.name }}</b> <span class="muted">{% if one.host %}{{ one.host }} · {% endif %}VM {{ one.vmid }}{% if one.state %} · {{ one.state }}{% endif %}</span></p>{% endfor %}
   {% for said in asked.effects %}<p class="small">{{ said }}</p>{% endfor %}
   {% if asked.command %}<div class="cline"><code>{{ asked.command }}</code></div>{% else %}<ul class="small">{% for one in asked.arguments %}<li>{{ one }}</li>{% endfor %}</ul>{% endif %}
   {% if asked.typed %}

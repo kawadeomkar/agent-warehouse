@@ -537,7 +537,8 @@ def parts(
         import asyncio
 
         told.ended(job_id, state)
-        for each in (_untook(made, read, job_id), _reread(made, scheduler, job_id), _named(whole, job_id, state)):
+        reread = _reread(made, scheduler, job_id, state)
+        for each in (_untook(made, read, job_id), reread, _named(whole, job_id, state)):
             task = asyncio.create_task(each)
             watching.add(task)
             task.add_done_callback(watching.discard)
@@ -855,14 +856,22 @@ async def _untook(made: Jobs, read: Fleet, job: str) -> None:
         _fault("takes")(job, error)
 
 
-async def _reread(made: Jobs, scheduler: Scheduler, job: str) -> None:
-    """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a deploy's or a destroy's
-    job has closed (Jobs' ended), whatever its end, so a VM it made, started or deleted is read then, never a period
-    later; another kind's passed over, a fault said."""
+REREAD_ENDED: Final = frozenset({names.DEPLOY, names.DESTROY})
+REREAD_SUCCEEDED: Final = frozenset(
+    {names.COMPLETE_SIGNIN, names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB, names.MINT_GITHUB}
+)
+
+
+async def _reread(made: Jobs, scheduler: Scheduler, job: str, state: str = "") -> None:
+    """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a job whose end changes
+    what status shows has closed (Jobs' ended): a deploy's or a destroy's whatever its end, a VM made, started or
+    deleted; a sign-in's, a join's or a delivery's that succeeded (REREAD_SUCCEEDED, card L21k); another passed over."""
     from claude_vm.control.job import status_read
+    from claude_vm.control.service import schedule
 
     try:
-        if await made.kind(job) in (names.DEPLOY, names.DESTROY):
+        kind = await made.kind(job)
+        if kind in REREAD_ENDED or (kind in REREAD_SUCCEEDED and state == schedule.SUCCEEDED):
             await scheduler.due(status_read.ROW, scheduler.clock())
     except Exception as error:
         _fault("schedule")(job, error)

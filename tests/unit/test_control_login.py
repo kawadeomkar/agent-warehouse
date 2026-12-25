@@ -915,6 +915,37 @@ def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_b
         assert all(f"{text}\n" in out for _, text, _ in minted) and names.MINT_GITHUB in out
 
 
+@pytest.mark.parametrize("case", ["the fleet's off", "each VM's off", "one VM's off"])
+def test_only_github_where_github_auth_is_off_is_refused_naming_the_setting_and_starts_no_sign_in(
+    tmp_path: Path, case: str
+) -> None:
+    """Card L21l, found live at L43's sitting: --only github with the fleet's github_auth off signed the controller in
+    to GitHub and gave the token to nothing, and the run exited 0. Where the fleet's is off it is refused before any
+    renewal, so no device flow starts, naming the setting; where the renewal finds it off on every VM named the run
+    fails in those words; where on some alone, those take it and the rest are named."""
+    off = {name: ("github.delivered", github.OFFERED["off"], {"outcome": "off", "name": name}) for name in ("a", "b")}
+    took = ("github.delivered", TOOK, {"outcome": "took", "name": "b"})
+    renewal, renewed = _given(1, off["a"], off["b"] if case == "each VM's off" else took)
+    fleet = {"github_auth": case != "the fleet's off"}
+    controller = Controller(
+        {SETTINGS: [{"settings": {}, "stale": {}, "fleet": fleet}], RENEW: [renewal]}, events=renewed
+    )
+    got, out, err, _ = _login(tmp_path, {"names": ["a", "b"], "only": "github"}, controller, [])
+    refused = printer.said(
+        login.GIVE_OFF, {"names": "a, b", "line": printer.Line("settings", {"name": "github_auth", "value": "true"})}
+    )
+    assert refused.endswith("aw settings github_auth --value <value> with true as its value turns it on"), refused
+    if case == "the fleet's off":
+        assert (got, controller.methods(), out) == (EXITS["refused"], [SETTINGS], ""), (out, err)
+        assert err == f"{refused}\n"
+        return
+    assert controller.methods() == [SETTINGS, RENEW] and f"a: {github.OFFERED['off']}" in out
+    if case == "each VM's off":
+        assert (got, err) == (EXITS["failed"], f"{refused}\n"), (out, err)
+        return
+    assert (got, err) == (EXITS["done"], "") and f"b: {TOOK}" in out
+
+
 @pytest.mark.parametrize("only", ["claude", "github", "tailscale"])
 def test_a_login_s_only_as_the_parser_reads_it_asks_that_one_sign_in_alone_at_a_client(
     tmp_path: Path, only: str
@@ -931,7 +962,11 @@ def test_a_login_s_only_as_the_parser_reads_it_asks_that_one_sign_in_alone_at_a_
     controller = Controller({**answers, JOIN: joining[JOIN], RENEW: [renewal]}, events={**joined, **renewed})
     values = parse.read(["login", "alpha", "--only", only]).values
     got, out, err, _ = _login(tmp_path, values, controller, [CODE] if only == "claude" else [])
-    asked = {"claude": [START, "signin.read", COMPLETE, "signin.read"], "github": [RENEW], "tailscale": [JOIN]}
+    asked = {
+        "claude": [START, "signin.read", COMPLETE, "signin.read"],
+        "github": [SETTINGS, RENEW],
+        "tailscale": [JOIN],
+    }
     assert (got, err, controller.methods()) == (EXITS["done"], "", asked[only]), (out, err)
 
 

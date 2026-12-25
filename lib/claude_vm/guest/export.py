@@ -370,6 +370,8 @@ async def receive(
     env: Mapping[str, str],
     idle: float = IDLE,
     whole: float = WHOLE,
+    person: str = "",
+    become_exe: str = remote.SUDO,
 ) -> Received:
     """names of the account's ~/.claude/projects sent by the machine's tar (TAR), as the account, and unpacked into
     dest, made here: at most most bytes of files, within idle seconds of silence and whole in all. Failed where
@@ -382,9 +384,28 @@ async def receive(
 
     held = f"; what arrived before is in {dest}"
     files, left_out, refused, _ = await _streamed(
-        job, target, names, unpacked, most=most, env=env, idle=idle, whole=whole, held=held, into=f"written in {dest}"
+        job,
+        target,
+        names,
+        unpacked,
+        most=most,
+        env=env,
+        idle=idle,
+        whole=whole,
+        held=held,
+        into=f"written in {dest}",
+        person=person,
+        become_exe=become_exe,
     )
     return Received(files, tuple(left_out), refused)
+
+
+def tar(person: str = "", become_exe: str = remote.SUDO) -> list[str]:
+    """TAR as the account, or as person through its sudo (become_exe) from person's home (remote.person_command), so
+    the files and the archive stay person's (card L88, F23)."""
+    if not person:
+        return list(TAR)
+    return remote.person_command([remote.SH, "-c", 'cd && exec "$@"', "sh", *TAR], person, become_exe)
 
 
 def _asked(names: Sequence[str], most: object) -> None:
@@ -408,6 +429,8 @@ async def _streamed(
     whole: float,
     held: str,
     into: str,
+    person: str = "",
+    become_exe: str = remote.SUDO,
 ) -> _Unpacked:
     """The machine's tar (TAR) of names, as the account, its stream handed to consume in a thread, at most 2 * most +
     ROOM bytes, within idle seconds of silence and whole in all: what consume found. Failed where anything of it fails,
@@ -416,7 +439,7 @@ async def _streamed(
 
     loop = asyncio.get_running_loop()
     end = loop.time() + whole
-    child = await runner.hold(job, target, list(TAR), env, deadline=whole)
+    child = await runner.hold(job, target, tar(person, become_exe), env, deadline=whole)
     feeding = work = None
     try:
 
@@ -475,12 +498,28 @@ def manifest(projects: str = "", editor_files: str = "") -> str:
 
 
 async def listed(
-    job: Job, target: runner.Target, *, manifest: str, env: Mapping[str, str], python: str = bundle.PYTHON
+    job: Job,
+    target: runner.Target,
+    *,
+    manifest: str,
+    env: Mapping[str, str],
+    python: str = bundle.PYTHON,
+    person: str = "",
+    become_exe: str = remote.SUDO,
 ) -> tuple[list[Mapping[str, object]], list[str]]:
     """The helper's export run as the account, its sessions and memory folders, the manifest at manifest read there;
     Failed where it gave none, reached false where the machine could not be reached."""
     answer = await remote.helper(
-        job, target, "export", asked={"manifest": manifest}, as_root=False, limits=LISTING, env=dict(env), python=python
+        job,
+        target,
+        "export",
+        asked={"manifest": manifest},
+        as_root=False,
+        limits=LISTING,
+        env=dict(env),
+        python=python,
+        person=person,
+        become_exe=become_exe,
     )
     if isinstance(answer, remote.NotAnswered):
         raise Failed(f"its sessions could not be read: {answer.why}", answer.reached)
@@ -533,19 +572,33 @@ async def save(
     python: str = bundle.PYTHON,
     idle: float = IDLE,
     whole: float = WHOLE,
+    person: str = "",
+    become_exe: str = remote.SUDO,
 ) -> Saved | NotSaved:
     """What of vm's Claude Code sessions exists only there, saved into folder (made here, 0700, only where there is
     some): each with a message that is not a copy still as aw code wrote it, its folder, and every auto memory folder
     (sessions.claude_sessions_saved), under folder/projects, with sessions.json beside it. host is vm's Proxmox host,
-    for sessions.json; manifest the helper's; most, idle and whole receive's."""
+    for sessions.json; manifest the helper's; most, idle and whole receive's; person, the account each read is made as
+    through target's sudo where it is not target's own (a controller's reach of a VM's automation account)."""
     folder = Path(folder)
     try:
-        found, memory = await listed(job, target, manifest=manifest, env=env, python=python)
+        found, memory = await listed(
+            job, target, manifest=manifest, env=env, python=python, person=person, become_exe=become_exe
+        )
         chosen = sessions.claude_sessions_saved(found, memory, str(folder))
         if not chosen["files"]:
             return Saved(None, (), (), 0, 0, "", 0, chosen["refused"])
         received = await receive(
-            job, target, folder / "projects", chosen["files"], most=most, env=env, idle=idle, whole=whole
+            job,
+            target,
+            folder / "projects",
+            chosen["files"],
+            most=most,
+            env=env,
+            idle=idle,
+            whole=whole,
+            person=person,
+            become_exe=become_exe,
         )
         _listed_beside(folder, vm, host, chosen)
     except Failed as failed:
@@ -639,12 +692,16 @@ async def seal(
     python: str = bundle.PYTHON,
     idle: float = IDLE,
     whole: float = WHOLE,
+    person: str = "",
+    become_exe: str = remote.SUDO,
 ) -> Sealed | Saved | NotSaved:
     """What save saves of vm's sessions, sealed instead: its list on a first line, then the machine's tar of it under
     receive's bounds, piped into age encryption to sealing's recipients, into the file sealing opens, dropped where
     anything of it fails; a Saved of no folder where nothing of vm's own is there."""
     try:
-        found, memory = await listed(job, target, manifest=manifest, env=env, python=python)
+        found, memory = await listed(
+            job, target, manifest=manifest, env=env, python=python, person=person, become_exe=become_exe
+        )
         chosen = sessions.claude_sessions_saved(found, memory, "")
         if not chosen["files"]:
             return Saved(None, (), (), 0, 0, "", 0, chosen["refused"])
@@ -664,7 +721,18 @@ async def seal(
         try:
             with out:
                 files, size, digest, opened = await _sealed(
-                    job, target, out, line, recipients, chosen["files"], most=most, env=env, idle=idle, whole=whole
+                    job,
+                    target,
+                    out,
+                    line,
+                    recipients,
+                    chosen["files"],
+                    most=most,
+                    env=env,
+                    idle=idle,
+                    whole=whole,
+                    person=person,
+                    become_exe=become_exe,
                 )
         except BaseException:
             sealing.dropped(name)
@@ -716,6 +784,8 @@ async def _sealed(
     env: Mapping[str, str],
     idle: float,
     whole: float,
+    person: str = "",
+    become_exe: str = remote.SUDO,
 ) -> tuple[int, int, str, str]:
     """line, then names sent by the machine's tar under receive's bounds, sealed to recipients into out, made whole on
     the disk: the files read, the bytes written, their SHA-256 and that of what they seal."""
@@ -761,7 +831,18 @@ async def _sealed(
         return found
 
     found = await _streamed(
-        job, target, names, sealing, most=most, env=env, idle=idle, whole=whole, held="", into="sealed"
+        job,
+        target,
+        names,
+        sealing,
+        most=most,
+        env=env,
+        idle=idle,
+        whole=whole,
+        held="",
+        into="sealed",
+        person=person,
+        become_exe=become_exe,
     )
     out.flush()
     os.fsync(out.fileno())

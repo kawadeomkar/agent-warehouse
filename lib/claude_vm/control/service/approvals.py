@@ -77,7 +77,11 @@ REFUSALS: Final = MappingProxyType(
             " that, and so does a copy: where neither of the first is so, revoke it and enrol a new one",
         ),
         "confirm.agent": api.Error(api.LIVE, "an agent's request carries no typed names: a person types them"),
-        "confirm.needed": api.Error(api.LIVE, "the machines' names, as a person typed them, are needed"),
+        "confirm.needed": api.Error(
+            api.LIVE,
+            "the machines' names, as a person typed them, are needed: run the destroy at a terminal, which asks them,"
+            " or add --confirm=<names>",
+        ),
         "confirm.differs": api.Error(api.LIVE, "the names typed are not the machines the operation reaches"),
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
         NOT_READ: api.Error(
@@ -200,18 +204,22 @@ class Fleet:
     states: Mapping[str, str] | None = None
 
     def holds(self, name: object) -> bool:
-        """Whether the fleet holds a machine of that name, - and _ and case alike: a run takes a name exactly, so the
-        fold only widens what waits for a person, where the agents' cap, a count, compares names exactly (jobs)."""
+        """Whether the fleet holds a machine of that name, - and _ and case alike (patterns.named_vm, the one fold
+        of every comparison of VMs' names, the agents' cap's too: finding 17)."""
         if self.machines is None:
             return True
-        return _taken(str(name)) in {_taken(each) for each in self.machines}
+        return patterns.named_vm(str(name)) in {patterns.named_vm(each) for each in self.machines}
 
     def stopped(self, names: Sequence[object]) -> bool:
-        """Whether a start of names starts a machine not running: one whose state, by its name exactly as a run takes
-        it, is another or unread, or none named (the default VM, which the list does not resolve)."""
+        """Whether a start of names starts a machine not running: one named whose state is another or unread, a name
+        read as the VM it names (patterns.named_vm, finding 17), so where two VMs' names are one VM's, either one not
+        running; or none named (the default VM, which the list does not resolve)."""
         if self.states is None or not names:
             return True
-        return any(self.states.get(str(name)) != RUNNING for name in names)
+        states: dict[str, list[str]] = {}
+        for each, state in self.states.items():
+            states.setdefault(patterns.named_vm(each), []).append(state)
+        return any(state != RUNNING for name in names for state in states.get(patterns.named_vm(str(name)), [""]))
 
 
 RUNNING: Final = "running"
@@ -496,10 +504,6 @@ def listed(verb: str | None, arguments: Mapping[str, object], fleet: Fleet) -> R
     return None if row is None else row(arguments, fleet)
 
 
-def _taken(name: str) -> str:
-    return name.lower().replace("_", "-")
-
-
 def _sets(arguments: Mapping[str, object]) -> bool:
     return arguments.get("value") is not None or arguments.get("reset") is True
 
@@ -534,8 +538,8 @@ def placing(missing: Sequence[str], placed: Placed) -> tuple[str, dict[str, str]
     else ELSEWHERE where another host's VM carries one, else NOT_READ (card L88, review 728's M1)."""
 
     def among(names: frozenset[str]) -> list[str]:
-        known = {name.lower().replace("_", "-") for name in names}
-        return [one for one in missing if one.lower() in known]
+        known = {patterns.named_vm(name) for name in names}
+        return [one for one in missing if patterns.named_vm(one) in known]
 
     listed, elsewhere = among(placed.listed), among(placed.elsewhere)
     if listed:
@@ -719,7 +723,8 @@ class Approvals:
     def operations(self, made: jobs.Jobs) -> tuple[api.Operation, api.Operation, api.Operation]:
         """approval.get, an approval's operation and the options a passkey signs it by; approval.approve, the
         assertion as it arrived checked against the approval's stored row and its job admitted by made; and
-        approval.read, the asking device's read of its own approval by its ID, auditing nothing."""
+        approval.read, the asking device's read of its own approval by its ID, or a person's computer's of any, auditing
+        nothing."""
         held = api.Own("value", _ID.fullmatch, True)
         names = api.Own("value", functools.partial(patterns.full, "vm_names"))
         own = {APPROVAL: held, RESPONSE: api.Own("value", None, True), CONFIRM: names}
@@ -1234,13 +1239,16 @@ def _operation(approval: str, connection: sqlite3.Connection) -> tuple[str] | No
 def _own(
     approval: str, device: str | None, now: int, connection: sqlite3.Connection
 ) -> tuple[str, bytes, str, int, str | None, str | None, bool] | None:
+    """The approval device asked, or any where device is a person's computer, which approves it (card L10/L38)."""
+    mine = _device(device, connection)
+    person = mine is not None and mine[1] == APPROVER and mine[2] is None
     row = connection.execute(
         "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state, "
         "EXISTS (SELECT 1 FROM audit WHERE audit.approval = approvals.id AND audit.outcome = ?) "
         "FROM approvals JOIN devices ON devices.id = approvals.device LEFT JOIN jobs ON jobs.approval = approvals.id "
-        "WHERE approvals.id = ? AND devices.name = ? AND devices.revoked_at IS NULL "
+        "WHERE approvals.id = ? AND (devices.name = ? OR ?) AND devices.revoked_at IS NULL "
         "AND (approvals.state = ? OR approvals.expires_at > ?)",
-        (SPENT, approval, device, CONSUMED, now),
+        (SPENT, approval, device, person, CONSUMED, now),
     ).fetchone()
     return None if row is None else (row[0], bytes(row[1]), row[2], row[3], row[4], row[5], bool(row[6]))
 

@@ -492,10 +492,49 @@ def test_a_destroy_collects_each_save_its_job_said_once_it_ends_and_a_deploy_col
     notice = {"jsonrpc": "2.0", "method": follow.EVENT, "params": {"id": JOB, "seq": 2, "event": said}}
     for verb in ("destroy", "deploy"):
         session = Fake([_event(1), notice, _ended("succeeded")], answers={verb: {"id": JOB, "state": "running"}})
-        got, _, err, _ = _asked(tmp_path, verb, {"names": ["alpha"]}, session)
+        got, _, err, _ = _asked(tmp_path, verb, {"names": ["alpha"], "confirm": "alpha"}, session)
         assert (got, err) == (EXITS["done"], ""), err
     [(saved, root)] = handed
     assert saved == [said] and root.name == ".sessions"
+
+
+def test_a_destroy_at_a_client_asks_the_names_typed_at_a_terminal_and_with_none_is_refused_naming_confirm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L88/L21, found live at L43's sitting: a destroy at a client asked nothing and sent no confirm, and the
+    controller refused it with no word of --confirm. At a terminal it asks the names, holds them to the names given and
+    sends them as confirm, never asking where --confirm was given; with stdin /dev/null it is refused before any call,
+    naming --confirm, as the controller's own confirm.needed does."""
+    from claude_vm.control.service import approvals
+    from claude_vm.runs import ask
+
+    def destroyed() -> Fake:
+        return Fake([_event(1), _ended("succeeded")], answers={"destroy": {"id": JOB, "state": "running"}})
+
+    with open(os.devnull) as nothing:
+        monkeypatch.setattr(sys, "stdin", nothing)
+        got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha", "beta"]}, destroyed())
+    line = "aw destroy alpha beta --confirm alpha,beta"
+    assert (got, opened) == (EXITS["refused"], []) and err == printer.said(
+        remote.UNTYPED,
+        {"line": Line("destroy", {"names": ["alpha", "beta"], "confirm": "alpha,beta"}, host_flag="")}
+        | {"controller": CONTROLLER},
+    ) + "\n", err
+    assert "--confirm=<names>" in err and line in err
+    monkeypatch.setattr(ask, "terminal", lambda: 0)
+    sent = []
+    for typed in ("beta, alpha\n", "alpha\n"):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(typed))
+        session = destroyed()
+        got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha", "beta"]}, session)
+        sent.append((got, [given.get("confirm") for method, given in session.calls if method == "destroy"]))
+        assert "Type their names to continue:" in err, err
+    assert sent == [(EXITS["done"], ["beta, alpha"]), (EXITS["refused"], [])], sent
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    session = destroyed()
+    assert _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, session)[0] == EXITS["done"]
+    assert [given.get("confirm") for method, given in session.calls if method == "destroy"] == ["alpha"]
+    assert "--confirm=<names>" in approvals.REFUSALS["confirm.needed"].message
 
 
 def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_is_refused_unasked(
@@ -526,7 +565,7 @@ def test_a_refusal_an_unreachable_or_skewed_controller_a_stop_and_a_lost_follow_
     tmp_path: Path,
 ) -> None:
     held = transport.Answered("lock.held", "a lock the request takes is held by another run", {"holder": JOB})
-    got, _, err, _ = _asked(tmp_path, "destroy", {"names": ["a"]}, Fake([], answers={"destroy": held}))
+    got, _, err, _ = _asked(tmp_path, "destroy", {"names": ["a"], "confirm": "a"}, Fake([], answers={"destroy": held}))
     assert got == EXITS["refused"]
     assert err == "error: the controller refused aw destroy: a lock the request takes is held by another run" + (
         f" (job {JOB} holds it)\n"
@@ -579,14 +618,14 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
         return True
 
     session = Fake([_event(1), _ended("succeeded")], answers={"destroy": REQUIRED, "approval.read": [PENDING, GIVEN]})
-    got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"]}, session, browse)
+    got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, session, browse)
     assert got == EXITS["done"] and out == "step: step 1\n" and opened == [PAGE]
     assert err.splitlines()[0] == control.OPENED.format(approval=APPROVAL, controller=CONTROLLER, link=PAGE)
     assert [method for method, _ in session.calls] == ["destroy", "approval.read", "approval.read", follow.FOLLOW]
     gone = transport.Lost("gone")
     flaky = [gone] * (follow.TRIES - 1) + [PENDING] + [gone] * (follow.TRIES - 1) + [GIVEN]
     session = Fake([_event(1), _ended("succeeded")], answers={"destroy": REQUIRED, "approval.read": flaky})
-    got, out, _, opened_again = _asked(tmp_path, "destroy", {"names": ["alpha"]}, session)
+    got, out, _, opened_again = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, session)
     assert (got, out, len(opened_again)) == (EXITS["done"], "step: step 1\n", 1 + 2 * (follow.TRIES - 1))
     named = {"approval": APPROVAL, "controller": CONTROLLER}
     lost = Fake([], answers={"destroy": REQUIRED, "approval.read": transport.Lost("gone")})
@@ -597,7 +636,7 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
         (None, EXITS["failed"], remote.WAIT_LOST),
     ):
         stopped = lost if answers is None else Fake([], answers={"destroy": REQUIRED, "approval.read": answers})
-        got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"]}, stopped)
+        got, out, err, _ = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, stopped)
         line = printer.said(last, {**named, "list": Line("logs", host_flag=""), "why": "gone"})
         assert (got, out, err.splitlines()[-1]) == (status, "", line)
         assert err.splitlines()[0] == control.LINKED.format(link=PAGE, **named)
@@ -639,7 +678,7 @@ def test_a_start_whose_answer_is_lost_or_interrupted_is_asked_again_with_its_req
     assert err == follow.CANCELLING.format(job=JOB) + "\n"
     assert interrupted.calls[0][1][remote.REQUEST_ID] == then.calls[0][1][remote.REQUEST_ID]
     lost = Fake([], answers={"destroy": transport.Lost("gone")})
-    got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha"]}, [lost])
+    got, _, err, opened = _asked(tmp_path, "destroy", {"names": ["alpha"], "confirm": "alpha"}, [lost])
     assert len(opened) == follow.TRIES + 1
     assert got == EXITS["failed"] and "Nothing was asked" not in err
     assert err == (
@@ -1066,3 +1105,81 @@ def test_a_verb_naming_no_vm_is_asked_of_the_controller_in_values_its_operation_
             decoded = api._decode(operation, {**sent, remote.REQUEST_ID: "0" * 32})
             assert decoded.get("names") == form.get("names"), (name, form, decoded)
             assert "default_vm" not in sent and ("names" in sent) is ("names" in form), (name, form, sent)
+
+
+# ------------------------------------------------- every option of every client verb ----
+
+# test: what each verb a client asks of its controller is typed with, before an option of it: the words it needs.
+# control's and mcp's options at a client, the controller's administration and an agent device's enrolment, are each
+# held by their own files (test_control_controller.py, test_control_agents.py).
+TYPED = {
+    "deploy": ["alpha"], "destroy": ["alpha", "--confirm", "alpha"], "login": ["alpha"], "logs": ["3f9a0c1e7b2d4a68"],
+    "vault": ["github_token"], "host": ["pve"], "settings": ["github_auth"], "status": [],
+}  # fmt: skip
+# test: an option given with none of its verb's words, or with words beside it, to be taken at all; a value of its own.
+ALONE = {
+    ("host", "json"), ("host", "for_"), ("host", "host"), ("vault", "list"), ("vault", "rotate"), ("settings", "all"),
+    ("settings", "changed"), ("settings", "json"),
+}  # fmt: skip
+BESIDE = {("logs", "save"): ["--follow"], ("host", "for_"): ["--json"], ("host", "host"): ["--json"]}
+VALUE = {("destroy", "confirm"): "alpha", ("settings", "value"): "true", ("host", "for_"): "alpha"}
+# test: the controller's answer a verb is given where an option shows only in how the answer is said.
+# A job's verb is answered held, so the run ends once it has asked, never following a job.
+HELD = transport.Answered("lock.held", "a lock the request takes is held by another run", {"holder": JOB})
+ANSWERS: dict[str, dict[str, object]] = {
+    "vault": {"vault": {"secrets": [], "hosts": []}}, "deploy": {"deploy": HELD}, "destroy": {"destroy": HELD},
+}  # fmt: skip
+# test: the options a client refuses by design, each saying so, nothing asked: card L92 found login's --only among
+# them, refused at once as "not built yet", as the handler read it by another name than its field.
+REFUSED = {
+    ("login", "host"), ("login", "take_over"), ("login", "set"), ("login", "detach"), ("settings", "host"),
+    ("vault", "host"), ("vault", "remove"), ("vault", "rotate"), ("host", "remove"), ("host", "json"), ("host", "for_"),
+    ("host", "host"),
+}  # fmt: skip
+
+
+def _client_options() -> list[tuple[str, str]]:
+    from claude_vm.schema import check
+
+    return [
+        (name, option.long)
+        for name in sorted(TYPED)
+        for option in check.options_of(VERBS[name])
+        if option.long is not None and option.help is not None
+    ]
+
+
+@pytest.mark.parametrize(("verb", "spelled"), _client_options())
+def test_every_option_of_every_client_verb_typed_changes_what_its_controller_is_asked_or_is_refused_by_design(
+    tmp_path: Path, verb: str, spelled: str
+) -> None:
+    """Card L92, found live at L43's sitting: `aw login <vm> --only github` at a client was refused at once as not built
+    yet, as the handler read --only by another name than the field the parser hands it by. Each option of each verb a
+    client asks of its controller, typed through the real parser (parse.read) and asked through remote.asked of a
+    session stood in: the run with it differs from the run without it, in what the controller is asked or what is
+    said, and is no "not built yet"; or it is one of REFUSED, refused by design, saying so, and nothing asked."""
+    from claude_vm.cli import parse
+    from claude_vm.schema import check
+    from claude_vm.schema.patterns import PATTERNS
+
+    [option] = [each for each in check.options_of(VERBS[verb]) if each.long == spelled]
+    key = (verb, option.field)
+    example = VALUE.get(key) or option.example or (PATTERNS[option.pattern].examples[0] if option.pattern else "")
+    given = [f"--{spelled}", example] if option.kind in ("value", "repeatable") else [f"--{spelled}"]
+    words = [*([] if key in ALONE else TYPED[verb]), *BESIDE.get(key, [])]
+    if key == ("destroy", "confirm"):
+        words = ["alpha"]
+    values = parse.read([verb, *words, *given]).values
+    assert values.get(option.field) is not None, values
+    without = {name: value for name, value in values.items() if name != option.field}
+    ran = []
+    for each in (values, without):
+        session = Fake([], answers=ANSWERS.get(verb, {}))
+        status, out, err, _ = _asked(tmp_path, verb, each, session)
+        ran.append((status, out, err, session.calls))
+    (status, _, err, calls), unchanged = ran
+    if key in REFUSED:
+        assert status == EXITS["refused"] and not calls, (status, err)
+        assert f"--{spelled}" in err or "controller" in err, err
+    else:
+        assert "is not built yet" not in err and ran[0] != unchanged, (status, err, calls)
