@@ -68,8 +68,8 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
 .claude/settings.json             Claude Code's settings for every session in the checkout: no Read of a vault, an ask
                                   before a push, a pull request or a release (§10)
 .claude/rules/                    each area's rules beside CLAUDE.md, which Claude Code loads when a file their paths:
-                                  globs name is read or edited; with settings.json the only files under .claude/ that
-                                  git and the tracked-file guard admit
+                                  globs name is read or edited; with settings.json and the skills the only files under
+                                  .claude/ that git and the tracked-file guard admit
   engine.md                       the deploy chain, a run, its locks and record, the command line's checks, the
                                   transport, ssh, the routes, aw code and the repository sync
   proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, init, status, the client

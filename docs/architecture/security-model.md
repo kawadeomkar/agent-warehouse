@@ -199,9 +199,9 @@ Two independent mechanisms:
   under `inventory/` any `hosts` file, any `.ini` and `*proxmox.yml`; anything named `local*`, `vault*` or `secret*` in
   a `group_vars/` tree, every `host_vars/`, and `local`, `secret(s)` and `vault*` YAML or JSON anywhere; every file of
   Claude Code's under a `.claude/` folder, `settings.local.json` (the rules one person approved) and the worktrees among
-  them. Only the project's `.claude/settings.json` and `.claude/rules/*.md`, `.example` templates and the YAML fixtures
-  in `molecule/*/host_vars/` are exempt, by name: anchoring the rules away from those fixtures
-  is what once let `playbooks/group_vars/all/vault.yml` through. `tests/unit/test_tracked_files.py` asserts both
+  them. Only the project's `.claude/settings.json`, `.claude/rules/*.md` and `.claude/skills/*/SKILL.md`, `.example`
+  templates and the YAML fixtures in `molecule/*/host_vars/` are exempt, by name: anchoring the rules away from those
+  fixtures is what once let `playbooks/group_vars/all/vault.yml` through. `tests/unit/test_tracked_files.py` asserts both
   directions — every blocked path is also gitignored, no fixture trips the guard or is gitignored, and no tracked file
   is gitignored.
 
