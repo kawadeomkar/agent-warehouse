@@ -1006,6 +1006,7 @@ def _control(
     vault_tokens=None,
     current_two: bool = False,
     unanswered: str = "",
+    node: tuple[str, ...] = (),
     **values,
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
@@ -1020,10 +1021,11 @@ def _control(
     second host TWO the fake two (its pool marked too), whose pool lists vms_two and whose host.yml is fields_two, and
     with current_two TWO the current host, the first its other, and the host named unanswered reached through a proxy
     at a closed port (card L24d); and each host's token in the vault vault_tokens' by its name, HOST_UUID where it
-    names none, an exception raised (card L19b)."""
+    names none, an exception raised (card L19b); this computer's tailscale node's program none unless given (L18f)."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
+    monkeypatch.setattr(control, "HERE_TAILSCALE", node or (str(tmp_path / "no-tailscale"),))
     _ssh(tmp_path / "ssh", guard, INSTALLED, **(steps or {}))
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     if fleet and record.read(home) is None:
@@ -3645,6 +3647,61 @@ def test_a_fleet_with_no_record_is_refused_before_anything_is_asked_or_made(
     assert not (tmp_path / "state" / "controller").exists() and not (tmp_path / "ssh" / "calls.jsonl").exists()
 
 
+TAILNET_STATUS = {"BackendState": "Running", "Self": {"ID": "n1", "UserID": 7}, "User": {"7": {"LoginName": "me@x"}}}
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ((0, TAILNET_STATUS), ""),
+        ((0, {**TAILNET_STATUS, "Self": {"ID": "n1", "UserID": 7, "Tags": ["tag:aw"]}}), "by a tagged key"),
+        ((0, {**TAILNET_STATUS, "User": {"7": {"LoginName": "tagged-devices"}}}), "names no person's login"),
+        ((0, {**TAILNET_STATUS, "User": {}}), "names no person's login"),
+        ((0, {**TAILNET_STATUS, "BackendState": "NeedsLogin"}), "is not running (NeedsLogin)"),
+        ((0, b"not json"), "said no status this program reads"),
+        ((1, b""), "did not say its state (exit 1)"),
+        (FileNotFoundError("tailscale"), ""),
+        (subprocess.TimeoutExpired("tailscale", 1), "did not say its state (TimeoutExpired)"),
+    ],
+)
+def test_the_plan_reads_this_computer_s_own_tailnet_node_a_person_s_or_refuses_it(answer, why) -> None:
+    """Card L18f (the sitting's finding 1): control's plan reads this computer's node by tailscale status, Running,
+    untagged and of a person's login (guard.own), refused UNNODED_HERE where it is not; a computer with no tailscale
+    to ask goes on, the enrolment's whois then the rule's one judge."""
+
+    def run(words, **given):
+        if isinstance(answer, BaseException):
+            raise answer
+        out = answer[1] if isinstance(answer[1], bytes) else json.dumps(answer[1]).encode()
+        assert words == ["ts", "status", "--json"] and given["stdin"] == subprocess.DEVNULL
+        return subprocess.CompletedProcess(words, answer[0], out, b"")
+
+    said, head, tail = control.noded(("ts",), run), *handover.UNNODED_HERE.split("{why}")
+    assert why in said and (said == "") == (why == "")
+    assert not said or (said.startswith(head) and said.endswith(tail))
+
+
+def test_a_computer_on_the_tailnet_by_a_tagged_key_is_refused_at_the_plan_before_anything_is_made(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L18f (the sitting's finding 1, 12 min 35 s lost): a computer whose own node is tagged is refused at the
+    plan with UNNODED_HERE, before any question, login or step, not at the enrolment after the control VM is made."""
+    status_file = tmp_path / "status.json"
+    status_file.write_text(json.dumps({**TAILNET_STATUS, "Self": {"ID": "n1", "UserID": 7, "Tags": ["tag:aw"]}}))
+    tailscale = tmp_path / "tailscale"
+    tailscale.write_text(f"#!/bin/sh\nexec cat {shlex.quote(str(status_file))}\n")
+    tailscale.chmod(0o755)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.78/24", "gateway": "192.0.2.1", "name": "control-tagged"}
+    node = (str(tailscale),)
+    status, asked = _control(host, pki, tmp_path / "run", monkeypatch, login, engine_guard, node=node, **given)
+    why = "joined the tailnet by a tagged key, so its node is the tag's"
+    said = f"error: {handover.UNNODED_HERE.format(why=why)}"
+    assert (status, asked, capsys.readouterr().err.strip()) == (control.EXITS["refused"], [], said)
+    assert not (tmp_path / "run" / "state" / "controller").exists()
+    assert not (tmp_path / "run" / "ssh" / "calls.jsonl").exists()
+
+
 def test_a_first_run_whose_output_is_no_terminal_is_refused_before_anything_is_made(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
@@ -3729,6 +3786,40 @@ def test_a_refused_secret_s_shape_says_its_length_prefix_and_refused_characters_
     ]
     assert [control.shape(plain, kind) for plain, kind, _ in rows] == [said for _, _, said in rows]
     assert not [plain for plain, kind, _ in rows if len(plain) > 3 and plain.strip() in control.shape(plain, kind)]
+
+
+def test_a_hidden_answer_holding_keys_alone_is_said_and_asked_again_taking_no_try_away(monkeypatch) -> None:
+    """Card L43's third round (the sitting's step 6, L46u's _hidden): arrow keys typed at the store's passphrase (Esc
+    sequences, Tab) are said and asked again however often, never one of the ASKS tries, so they end no run; a refusal
+    of any other shape still takes one, and ASKS of those end the asking with nothing taken (in this process)."""
+    from claude_vm.runs import ask
+
+    asked: list[str] = []
+
+    def typing(*answers: str):
+        async def stood(ctx, question, default, *given, **more):
+            asked.append(question)
+            return Secret(answers[len(asked) - 1]) if len(asked) <= len(answers) else default
+
+        return stood
+
+    monkeypatch.setattr(ask, "shows", lambda: False)
+    keyed = ("\x1b[A", "pass\x1b[Dword", "pass\tword\x1b[B", "\x1b[A\x1b[A")
+    for answers, wanted, count in (
+        ((*keyed, "a good passphrase"), "a good passphrase", 5),
+        (("x" * 1025, "\x1b[A", "y" * 1025, "z" * 1025, "never asked"), "", 4),
+        (("pass\u2028word\x1b[A", "x" * 1025, "x" * 1025), "", 3),
+    ):
+        del asked[:]
+        monkeypatch.setattr(ask, "ask", typing(*answers))
+        found = asyncio.run(control._hidden(None, control.PASSPHRASE, "password", control.PASSPHRASE_REFUSED))
+        assert (found, len(asked)) == (wanted, count), asked
+    rekeyed = f"{control.REKEYED.format(refused=control.PASSPHRASE_REFUSED)} {control.PASSPHRASE}"
+    assert asked[0] == control.PASSPHRASE and rekeyed not in asked
+    del asked[:]
+    monkeypatch.setattr(ask, "ask", typing(*keyed, ""))
+    asyncio.run(control._hidden(None, control.PASSPHRASE, "password", control.PASSPHRASE_REFUSED))
+    assert asked[1:] == [rekeyed] * len(keyed), asked
 
 
 class _Typed:

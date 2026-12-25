@@ -877,6 +877,55 @@ def test_an_opted_machine_s_configure_goes_as_the_account_for_the_system_the_key
         assert {who for name, who in seen if name == "_layer_2 as root"} == ({root} if opted.automation else set())
 
 
+def test_a_taken_vm_s_configure_at_a_controller_reaches_it_once_as_the_account_and_acts_as_the_person_by_its_sudo(
+    monkeypatch,
+) -> None:
+    """Card L43's third round (the sitting's step 6; L19c, L46s): a Proxmox VM with an automation account, configured at
+    a controller, whose job holds the fleet key the hand-over put on that account alone, is reached once, as the
+    account: layer 2 and the home go through its sudo as vm_user (Configuring.person, as_root), never a second reach as
+    vm_user, which sshd would refuse; at a computer the person's own account is reached for them, as before."""
+    vm = fleet.Target(
+        kind=fleet.QEMU, name="m1", identity="u1", host="h", node="n", vmid=101, user="me", automation="aw-auto"
+    )
+    reached: list[str] = []
+    seen: list[tuple[str, str, str, str]] = []
+
+    def at(name: str):
+        async def recorded(self, *given, **more):
+            account_ = next((each.account for each in given if isinstance(each, SimpleNamespace)), "")
+            root = self.as_root.account if self.as_root is not None else ""
+            seen.append((name, account_, self.person, root))
+            return {"_holding": [], "_left": True, "_system": ()}.get(name, ())
+
+        return recorded
+
+    async def reach(self, account_: str = ""):
+        reached.append(account_)
+        return SimpleNamespace(account=account_ or self.target.user)
+
+    monkeypatch.setattr(configure.Configuring, "_reach", reach)
+    monkeypatch.setattr(configure.Configuring, "_passed", lambda self: None)
+    monkeypatch.setattr(configure.Configuring, "_automation", lambda self, found: found.automation)
+    monkeypatch.setattr(configure.Configuring, "_say_late", lambda self: None)
+    stood = ("_holding", "_left", "_remove_key", "_system", "_layer_2", "_tailscale", "_home", "_vm_reader", "_alias")
+    for name in (*stood, "_still", "_record"):
+        monkeypatch.setattr(configure.Configuring, name, at(name))
+    found = SimpleNamespace(automation="aw-auto", keyed=True, joined=())
+    plan = SimpleNamespace(parts=configure.LAYER_2[:-1], system_parts=(), remove_key="")
+    for handed, wanted in ((SimpleNamespace(controller="c"), ["aw-auto"]), (None, ["aw-auto", ""])):
+        made = object.__new__(configure.Configuring)
+        host = SimpleNamespace(home=SimpleNamespace(handed=handed), environ={})
+        given = {"target": dataclasses.replace(vm, running=True), "plan": plan, "rules": None, "host": host}
+        for key, value in {**given, "late": "", "as_root": None, "person": ""}.items():
+            object.__setattr__(made, key, value)
+        del reached[:], seen[:]
+        asyncio.run(made._change(found))
+        assert reached == wanted, (handed, reached)
+        layer = {(account_, person, root) for name, account_, person, root in seen if name == "_layer_2"}
+        assert layer == ({("aw-auto", "me", "aw-auto")} if handed else {("me", "", "")}), (handed, seen)
+        assert {account_ for name, account_, *_ in seen if name in ("_home", "_alias")} == {wanted[-1] or "me"}, seen
+
+
 def test_remove_key_at_a_controller_takes_the_key_off_the_person_s_account_through_the_automation_account_s_sudo(
     monkeypatch,
 ) -> None:

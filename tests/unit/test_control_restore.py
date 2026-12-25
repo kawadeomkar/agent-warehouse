@@ -181,8 +181,8 @@ def test_an_export_is_read_with_the_computer_s_key_and_its_store_checked_against
     tmp_path: Path, exported
 ) -> None:
     """The export opens with the computer's key alone; its store is the controller's, whole and of a schema this program
-    reads, and its trail's last row and hash are the head it carries; a head of another row, a fleet's export and a
-    key holder's document of no form are each refused."""
+    reads, and its trail's last row and hash are the head it carries; a head of another row, a fleet's export, a
+    key holder's document of no form and a file sealed with a passphrase (L43's sitting) are each refused."""
     data, key, _, store = exported
     found = restore.opened(data, [Secret(str(key))])
     assert (found.store, found.seq, found.broken, found.breaks) == (store, 2, None, 0)
@@ -205,6 +205,11 @@ def test_an_export_is_read_with_the_computer_s_key_and_its_store_checked_against
     with pytest.raises(restore.Refused):
         fleets = exporting.sealed(export.archive(fleet, 0.0), (str(key.to_public()),))  # type: ignore[attr-defined]
         restore.opened(fleets, [Secret(str(key))])
+    # test: L43's sitting, the fleet's own export control writes is sealed with a passphrase, never "none was given"
+    first = export.AGE + export.PASSPHRASE + b"c2FsdA 10\n" + bytes(64)
+    with pytest.raises(restore.Refused, match="sealed with a passphrase, as the fleet's own export aw control") as got:
+        restore.opened(first, [Secret(str(key))])
+    assert "none was given" not in str(got.value) and "aw control sync collects" in str(got.value), got.value
 
 
 def test_the_store_taken_back_clears_sessions_enrolments_pending_approvals_and_push_subscriptions(exported) -> None:

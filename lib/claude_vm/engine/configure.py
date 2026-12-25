@@ -841,7 +841,9 @@ class Configuring:
             self.target = await self._start()
         keyed = found.keyed
         reached = await self._reach(automation)
-        person = reached if not automation else None
+        through = bool(automation) and self.host.home.handed is not None
+        self.person = target.user if through else ""
+        person = reached if not automation or through else None
         if self.plan.remove_key and person is None:
             person = await self._reach()
         holds = await self._holding(reached, person)
@@ -852,6 +854,7 @@ class Configuring:
         if whole and not (TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE):
             self.after = await self._converged(reached)
         person = person or await self._reach()
+        self.as_root = reached if through else None
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
                 await self._layer_2(person, part)

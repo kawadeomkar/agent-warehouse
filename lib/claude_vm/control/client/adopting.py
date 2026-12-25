@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from claude_vm.runs.attached import Context
     from claude_vm.ssh import hostkeys, runner
 
+ENDED: Final = "the controller's job of {names} ended with exit {there}, so this command's exit is {status}"
 UNASKED_REST: Final = (
     "The adoption was stopped, so {command} was not asked of the controller (machines.yml sent where it changed, and"
     " the controller's scans asked): {command} asks it"
@@ -79,6 +80,7 @@ class AtClient:
     ask: Callable[[list[str], threading.Event], int] | None = None
     others: list[str] = field(default_factory=list)
     asked: bool = False
+    job: Any = None
 
     def going(self, names: tuple[str, ...]) -> None:
         self.went[:] = names
@@ -88,6 +90,7 @@ class AtClient:
 
         from claude_vm.control.client import remote
 
+        self.job = ctx.job
         if self.ask is None:
             return status
         self.asked = True
@@ -189,12 +192,11 @@ def run(
     run: Any,
     values: Mapping[str, object],
     environ: Mapping[str, str],
-) -> tuple[int, dict[str, object] | None] | None:
+) -> tuple[int, dict[str, object] | None, Any] | None:
     """A deploy's listed machines adopted here, as the module says: None where it names none (or is an agents' device's
-    run, which the controller's job refuses); else its exit status and the values the controller's job is asked with
-    after it (the rest of the names, with those the walk did not stop on), None where nothing is left to ask: none
-    after a cancel (UNASKED), or in a detached run, which asks it inside its own job (AtClient.finished) or says the
-    line that asks it (review 720's M1). machines.yml is sent before it, by remote.client (remote.relisted)."""
+    run, which the controller's job refuses); else its exit status, the values the controller's job is asked with after
+    it (the rest of the names, with those the walk did not stop on), None where nothing is left to ask (after a cancel,
+    UNASKED; a detached run asks it inside its job, AtClient.finished: review 720's M1), and the run's job (ended)."""
     from claude_vm.control.client import remote
     from claude_vm.engine import deploy
     from claude_vm.engine import fleet as fleets
@@ -208,13 +210,13 @@ def run(
         listed = fleets.listed_names(where, tuple(names))
     except fleets.Refused as refused:
         print(f"error: {refused.sentence.removeprefix('error: ')}", file=sys.stderr)
-        return EXITS["refused"], None
+        return EXITS["refused"], None, None
     if not listed:
         return None
     key = _key_of(record)
     if key is None:
         print(printer.said(UNKEYED, {"controller": record.controller}), file=sys.stderr)
-        return EXITS["refused"], None
+        return EXITS["refused"], None, None
     held: dict[str, tuple[str, ...]] = {}
     relayed = handing.Relayed(record.controller, controller, paths.control_dir(environ), held)
     spelled = {each.casefold() for each in listed}
@@ -224,12 +226,28 @@ def run(
     status = deploy.deploy(run, handing=at_client, **{**values, "names": list(listed)})
     rest = others + at_client.went
     if not rest or at_client.asked:
-        return status, None
+        return status, None, at_client.job
     there = {**values, "names": rest, "adopt": None}
     if status == EXITS["cancelled"] or run.detached_run:
         print(printer.said(UNASKED_REST, {"command": Line("deploy", there, host_flag="")}), file=sys.stderr)
-        return status, None
-    return status, there
+        return status, None, at_client.job
+    return status, there, at_client.job
+
+
+def ended(job: Any, names: object, there: int, status: int, here: int) -> None:
+    """Where the controller's job of names, asked after the run here ended with here, ended there and makes the
+    command's status worse, that status into the run's record and a line of it into its text log (card L21)."""
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import textlog
+
+    if job is None or status == here:
+        return
+    shown = ", ".join(str(each) for each in names) if isinstance(names, (list, tuple)) else ""
+    why = ENDED.format(names=shown, there=there, status=status)
+    outcome = "cancelled" if status == EXITS["cancelled"] else "failed"
+    with contextlib.suppress(OSError, ValueError, jobs.Gone):
+        job.update(outcome=outcome, exit=status, why=why)
+    textlog.after(job, f"end: {why} · outcome={outcome} · exit={status}")
 
 
 def _asking(

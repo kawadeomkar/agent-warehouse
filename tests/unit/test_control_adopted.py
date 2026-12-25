@@ -115,6 +115,7 @@ class Box:
     writes: int = 0
     acts: list[str] = dataclasses.field(default_factory=list)
     filed: bool = True
+    command: bool = False
 
     def after(self, step: str) -> None:
         self.acts.append(step)
@@ -157,7 +158,7 @@ def _stand_in(monkeypatch, boxes: dict[str, Box]) -> None:
         if not found:
             box.lines.append(f"{key.type} {key.data} {keylines.PRODUCT.format(fleet=fleet, controller=controller)}")
         box.after("add")
-        return keylines.Added(WORD, "held" if found else "added", keylines.SSHD)
+        return keylines.Added(WORD, "held" if found else "added", keylines.SSHD, box.command)
 
     async def listed(job, at, **_):
         box = boxes[at.identity]
@@ -550,6 +551,36 @@ def test_a_failed_proof_takes_out_the_hand_over_s_own_line_and_keeps_an_owner_s_
     assert edited.lines == [PERSON, _line(1, "renamed by the owner", "no-pty")]
     assert [box.writes for box in (elsewhere, shut, no)] == [0, 0, 0] and ended.status == EXITS["failed"]
     assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("elsewhere", "shut"))
+
+
+def test_a_machine_whose_sshd_names_an_authorized_keys_command_is_refused_before_the_proof(tmp_path, monkeypatch):
+    """X77a's dry run, case (b) (L25 against L20b/L20c): a machine the retire's proof refuses (its sshd takes keys from
+    an AuthorizedKeysCommand) is refused by the hand-over too, before the controller's proof: the line it added taken
+    out again, no marker written, and it stays on the list, said with its way."""
+    commanded, plain = _box("commanded", command=True), _box("plain")
+    boxes = _boxes(commanded, plain)
+    _stand_in(monkeypatch, boxes)
+    home, ctl, overs = _home(tmp_path), Ctl(boxes), _overs(tmp_path, boxes)
+    plan, ended = _run(home, ctl, overs)
+    said = dict(zip(_ways(plan), ended.said, strict=False))
+    assert commanded.acts == ["add", "undo"] and commanded.lines == [PERSON] and commanded.writes == 0, commanded
+    assert said["commanded"].startswith("commanded: its sshd takes keys from an AuthorizedKeysCommand"), said
+    assert adopted.UNDONE in said["commanded"] and plain.acts == ["add", "prove", "swap"], said
+    assert ended.status == EXITS["failed"], ended
+    assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("commanded",))
+
+
+def test_a_file_the_account_does_not_own_is_said_in_words_wherever_an_add_left_it() -> None:
+    """X77a's dry run, case (a) (L20b): an AuthorizedKeysFile the account does not own is said as UNOWNED, never its
+    raw reason, by the hand-over's, the VMs' and a job's sentence alike; any other reason keeps its word."""
+    from claude_vm.control import machines
+
+    unowned = keylines.File("/etc/ssh/authorized_keys/%u", "refused", keylines.NOT_THE_ACCOUNTS)
+    said = keylines.UNOWNED.format(file=unowned.file)
+    assert keylines.unadded(unowned) == adopted._file_said(unowned) == machines._file_said(unowned) == said
+    assert keylines.NOT_THE_ACCOUNTS not in said and "give it to the account" in said
+    linked = dataclasses.replace(unowned, why="hard-links")
+    assert adopted._file_said(linked) == "/etc/ssh/authorized_keys/%u was not changed (hard-links)"
 
 
 def test_the_owner_s_no_is_left_off_the_list_so_the_hand_over_finishes(tmp_path, monkeypatch) -> None:

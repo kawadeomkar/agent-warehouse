@@ -508,6 +508,9 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     assert lines[-1] == taken.UNVAULTED.format(vault=sealed.path(where)) + taken.KEY_GONE.format(
         key=paths.key_file(where)
     )
+    # test: L43's prep (L19c), the key's clause has its own verb
+    tail = f"and its vault key {paths.key_file(where)} is gone too, since it opens nothing kept here."
+    assert lines[-1].endswith(tail), lines[-1]
     assert not sealed.path(where).exists() and not paths.key_file(where).exists()
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
     assert every and started == [VM, OTHER_VM, OTHER_VM]
@@ -732,6 +735,49 @@ def test_a_vm_gone_from_the_fleet_drops_out_and_one_reached_as_vm_user_s_account
 class _Session:
     def close(self) -> None:
         pass
+
+
+def test_a_hand_over_whose_first_status_read_lands_after_its_takes_are_asked_still_takes_every_vm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L43's third round (the sitting's step 6, L19c): the controller refuses a take while no status read that
+    landed gave the VM an address (signins.UNPLACED), as its first read, started at the import, may land after the
+    hand-over's last step asks the takes; the take waits for it (said once, PLACED_MOST at most) and every VM is taken.
+    Past PLACED_MOST the refusal is the VM's line, as before, and any other refusal is never waited on."""
+    from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.service.signins import UNPLACED
+
+    starts: list[object] = []
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return {"taken": True}
+
+    def start(*given: object) -> object:
+        answer = starts.pop(0) if starts else ("j", Session(), None)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def followed(job: str, draw: Any, *given: object, **named: object) -> object:
+        return SimpleNamespace(stopped=False, state="succeeded")
+
+    unplaced = transport.Answered(UNPLACED, "no status read that landed gave this machine an address", {})
+    monkeypatch.setattr(remote, "_start", start)
+    monkeypatch.setattr(follow, "follow", followed)
+    monkeypatch.setattr(taken, "PLACED_EVERY", 0.0)
+    monkeypatch.setattr(taken, "KEPT_EVERY", 0.0)
+    where, controller = _computer(tmp_path / "late")
+    starts[:] = [unplaced, unplaced, unplaced]
+    err = io.StringIO()
+    every, lines = taken.take(controller, tmp_path, where, {}, err=err, connect=lambda *given: Session())
+    assert every and lines[:2] == [taken.TOOK.format(machine=f"alpha ({VM})"), taken.TOOK.format(machine=OTHER_VM)]
+    assert err.getvalue().count(taken.PLACED_WAIT.format(most=round(taken.PLACED_MOST))) == 1, err.getvalue()
+    for refused, most in ((transport.Answered("job.unknown", "no such job", {}), taken.PLACED_MOST), (unplaced, 0.0)):
+        monkeypatch.setattr(taken, "PLACED_MOST", most)
+        starts[:] = [refused]
+        ended = taken._one(controller, tmp_path, VM, lambda *given: Session(), io.StringIO())
+        assert ended == f"the controller refused {names.TAKE_MACHINE}: {refused.message}" and not starts
 
 
 def test_a_take_refused_skewed_or_gone_is_said_as_a_line_never_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:

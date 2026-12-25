@@ -471,6 +471,8 @@ UNCLIENTED: Final = (
 )
 SSH: Final = "ssh"
 PORT: Final = 22
+HERE_TAILSCALE: Final = ("tailscale",)
+NODE_MOST: Final = 30.0
 SUDO: Final = ("sudo", "-n", "/usr/bin/python3", "-I", "-S", "-c")
 RELEASE_FILE: Final = "release.json"
 SIGNERS: Final = names.SIGNERS_NAME
@@ -611,6 +613,10 @@ UNKEYED: Final = (
 # §16.11
 ASKS: Final = 3
 REASKED: Final = "{refused}: asked again, {left} more {times} at most."
+REKEYED: Final = (
+    "{refused}: a key typed there (an arrow, Esc, Tab or the like) is no character of it, and takes no try away: asked"
+    " again."
+)
 SHAPED: Final = "What was refused, never shown: {shape}."
 KEY_REFUSED: Final = "That is no Tailscale auth key (tskey-auth-...)"
 PASSPHRASE_REFUSED: Final = "That is no passphrase of one line of text, at most 1024 characters"
@@ -1794,6 +1800,47 @@ def device_name(hostname: str | None = None) -> str:
     return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
 
 
+def noded(program: Sequence[str] | None = None, run: Callable[..., Any] | None = None) -> str:
+    """handover.UNNODED_HERE where this computer's own tailnet node is no person's by program's status
+    (service/page/guard.py's own, card L18f), the plan's refusal before anything is made; "" where it is one, or where
+    program (HERE_TAILSCALE) is not here to say, the enrolment's whois then the rule's one judge."""
+    import subprocess
+
+    from . import handover
+    from .service.page import guard
+
+    try:
+        words = [*(HERE_TAILSCALE if program is None else program), "status", "--json"]
+        done = (run or _status)(words, stdin=subprocess.DEVNULL, timeout=NODE_MOST)
+    except FileNotFoundError:
+        return ""
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = f"did not say its state ({type(error).__name__})"
+    else:
+        said = one_line(done.stderr.decode("utf-8", "replace"), 200) or f"exit {done.returncode}"
+        why = guard.own(done.stdout) if done.returncode == 0 else f"did not say its state ({said})"
+    return handover.UNNODED_HERE.format(why=why) if why else ""
+
+
+def _status(words: list[str], *, stdin: int, timeout: float) -> Any:
+    """words run as runs/children.py's read that no run starts, stdin its standard input, and what they said; its tree
+    ended where it outlasts timeout (TimeoutExpired raised) or the wait is stopped."""
+    import subprocess
+
+    from claude_vm import proc
+    from claude_vm.runs import children
+
+    process = children.start_read(words, os.environ, "/", stdin)
+    with process:
+        try:
+            out, err = process.communicate(timeout=timeout)
+        except BaseException:
+            if process.returncode is None:
+                proc.end(process.pid)
+            raise
+    return subprocess.CompletedProcess(words, process.returncode, out, err)
+
+
 def headless(link: str, device: str, computer: str | None = None) -> str:
     """HEADLESS for link's page and device (computer_device's), the SSH forward's end this computer by computer, its
     own host name unless given, COMPUTER where that is no host name (card L67): a port forward to the person's
@@ -2406,23 +2453,41 @@ def shape(plain: str, kind: str) -> str:
 
 
 async def _hidden(ctx: Context, asked: str, kind: str, refused: str) -> str:
-    """A hidden answer of kind, asked ASKS times in all where the kind refuses it, each refusal's shape shown at the
-    terminal alone before the question again (SHAPED, ask's shown: in no event, record or log, review 664's M2): the
-    answer, "" where none was taken."""
+    """A hidden answer of kind, asked ASKS times in all where the kind refuses it, but a refusal of control characters
+    alone (_keys_alone), never counted (REKEYED), each refusal's shape shown at the terminal alone before the question
+    again (SHAPED, ask's shown: in no event, record or log, review 664's M2): the answer, "" where none was taken."""
     from ..fleet.secrets import KINDS
     from ..runs import ask
     from ..secret import Secret
 
-    question, shown = asked, None
-    for left in range(ASKS - 1, -1, -1):
+    question, shown, left = asked, None, ASKS - 1
+    while True:
         given = await ask.ask(ctx, question, Secret(""), hidden=True, shown=shown)
         plain = given if isinstance(given, str) else given.reveal()
         if not plain or KINDS[kind].allows(plain):
             return plain
-        times = "time" if left == 1 else "times"
-        question = f"{REASKED.format(refused=refused, left=left, times=times)} {asked}"
+        if _keys_alone(plain, kind):
+            question = f"{REKEYED.format(refused=refused)} {asked}"
+        elif left == 0:
+            return ""
+        else:
+            times = "time" if left == 1 else "times"
+            question = f"{REASKED.format(refused=refused, left=left, times=times)} {asked}"
+            left -= 1
         shown = Secret(SHAPED.format(shape=shape(plain, kind))) if ask.shows() else None
-    return ""
+
+
+def _keys_alone(plain: str, kind: str) -> bool:
+    """Whether every character of plain that kind's class refuses is a control character, a key's (an arrow's
+    sequence begins with Esc)."""
+    import re
+    import unicodedata
+
+    from ..fleet.secrets import KINDS
+
+    one = re.compile(re.findall(r"\[[^\]]*\]", KINDS[kind].pattern)[0])
+    refused = [char for char in plain if not one.fullmatch(char)]
+    return bool(refused) and all(unicodedata.category(char) == "Cc" for char in refused)
 
 
 async def _passphrase(
@@ -3640,6 +3705,8 @@ def control(run: Any, **values: object) -> int:
         filled = {"file": records.path(place.home), "init": Line("init", {}, host_flag="")}
         return _refused(printer.said(UNRECORDED, filled))
     handing = fleet_record.handing_over
+    if handing is None and not rebuilding and (unnoded := noded()):
+        return _refused(unnoded)
     restoring, again_run, freed, rebuild_of = None, False, None, cast("Rebuilding | None", None)
     if rebuilding:
         try:

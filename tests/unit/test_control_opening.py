@@ -34,7 +34,7 @@ from test_aw_destroy import Fake
 from test_control_destroy import fake, pki  # noqa: F401
 
 from claude_vm.control import layer, names
-from claude_vm.control.job import images, opening, verbs
+from claude_vm.control.job import images, opening, status_read, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, attention
@@ -1501,6 +1501,38 @@ def test_a_host_the_grant_does_not_name_or_the_service_did_not_hand_is_refused(
         ctx, _ = _ctx(tmp_path / str(files is None), names.DEPLOY, {verbs.HOSTED: host}, keys, unhanded)
         with pytest.raises(fleet.Refused, match="handed the job no fleet's record"):
             _opened(ctx, host)
+
+
+@pytest.mark.parametrize("kind", sorted(opening.hosted_plans()))
+def test_a_hosted_kind_opens_the_host_its_plan_s_reached_names_as_its_grant_does(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+) -> None:
+    """Card L68b, found live at L43's sitting: a retire's keyed job, its place on a Proxmox host, was refused that host,
+    "pve is not the host the job's grant names ()", since the job read its host only for Tailscale's kinds while the
+    key holder's grant reads it by the kind's plan (keyed.PLAN's reached). Each kind whose grant is opened with its
+    plan's hosts (Allowed.hosted) takes the host the same way: retire.keyed with a place on host opens host, through
+    the real check, and refuses another; every such kind's hosts are its plan's reached's."""
+    from claude_vm.control.service.signins import PLACE
+
+    host, vault, handed = _host(), _vault(), _handed()
+    hosted = {each for each, allowed in service.GRANTS.items() if allowed.hosted}
+    assert set(opening.hosted_plans()) == hosted
+    settings = json.dumps({"hosts": {host: {}, "far": {}}})
+    arguments = {status_read.SETTINGS: settings} if kind == names.READ_STATUS else {PLACE: {"host": host}}
+    plan = opening.hosted_plans()[kind]
+    assert plan.reached is not None and host in plan.reached({"arguments": arguments})
+    ctx, _ = _ctx(tmp_path, kind, arguments, Keys(kind, host, vault), handed)
+    assert opening._target(ctx) == plan.reached({"arguments": arguments})
+    if kind != names.RETIRE_KEYED:
+        return
+    _unvaulted(monkeypatch)
+    with _opened(ctx, host).host as found:
+        assert found.name == host
+    with pytest.raises(fleet.Refused, match=f"^nuc is not the host the job's grant names \\({host}\\)"):
+        _opened(ctx, "nuc")
 
 
 def test_a_deploy_job_s_template_stage_judges_the_pool_s_mark_before_the_template_is_read_or_built(

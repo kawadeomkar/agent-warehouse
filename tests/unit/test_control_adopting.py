@@ -116,7 +116,7 @@ def test_a_detached_run_s_finished_asks_nothing_after_a_cancel_and_hands_its_ask
     asked: list[tuple[object, ...]] = []
     at_client.ask = lambda rest, stopping: asked.append((rest, stopping)) or EXITS["done"]
     at_client.others = ["vm1"]
-    ctx = SimpleNamespace(stopping=threading.Event())
+    ctx = SimpleNamespace(stopping=threading.Event(), job=None)
     assert asyncio.run(at_client.finished(ctx, EXITS["cancelled"])) == EXITS["cancelled"]  # type: ignore[arg-type]
     assert asked == [] and "aw deploy vm1 was not asked of the controller" in capsys.readouterr().err
     assert asyncio.run(at_client.finished(ctx, EXITS["done"])) == EXITS["done"]  # type: ignore[arg-type]
@@ -277,16 +277,17 @@ def test_run_adopts_the_listed_alone_and_asks_the_controller_the_rest(tmp_path, 
     assert adopting.run(home, CLIENT, "agent", words, values, {}) is None  # type: ignore[arg-type]
     assert adopting.run(home, CLIENT, "c", words, {"names": ["box"]}, {}) is None  # type: ignore[arg-type]
     assert acts == []
-    status, rest = adopting.run(home, CLIENT, "c", words, values, {})  # type: ignore[arg-type,misc]
+    status, rest, _ = adopting.run(home, CLIENT, "c", words, values, {})  # type: ignore[arg-type,misc]
     assert status == EXITS["done"] and rest == {"names": ["box", "pi"], "adopt": None}
     assert acts == [("deploy", words, ["pi"], True)] and acts[0][1] is words
     acts.clear()
-    status, rest = adopting.run(home, CLIENT, "c", words, {**values, "check": True}, {})  # type: ignore[arg-type,misc]
+    checked = {**values, "check": True}
+    status, rest, _ = adopting.run(home, CLIENT, "c", words, checked, {})  # type: ignore[arg-type,misc]
     assert acts == [("deploy", words, ["pi"], True)] and rest == {"names": ["box", "pi"], "adopt": None, "check": True}
     acts.clear()
     capsys.readouterr()
     ending[0] = EXITS["cancelled"]
-    assert adopting.run(home, CLIENT, "c", words, values, {}) == (EXITS["cancelled"], None)  # type: ignore[arg-type]
+    assert adopting.run(home, CLIENT, "c", words, values, {})[:2] == (EXITS["cancelled"], None)  # type: ignore[index]
     err = capsys.readouterr().err
     # test: review 706's L2, the sentence says what was asked (the send, the scans) and the line that asks the rest
     assert adopting.UNASKED_REST.split("{command}")[0] in err and "aw deploy box pi was not asked" in err, err
@@ -395,7 +396,7 @@ def test_a_client_s_deploy_detach_that_adopts_here_runs_detached_and_asks_the_co
 
     def adopted_here(where, record, controller, run, values, environ):
         events.append(("adopt", run.detached_run))
-        return (0, {**values, "names": ["box"]}) if "pi" in values["names"] else None
+        return (0, {**values, "names": ["box"]}, None) if "pi" in values["names"] else None
 
     def asked(controller, at, verb, run, values, **_):
         events.append(("asked", values["names"], run.detach or run.detached_run))
@@ -595,9 +596,11 @@ def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_relea
                 return adopted.Proof(False, prove.filed_said(name, "host.differs"))
             return await super().proved(name)
 
+    answering = [EXITS["done"]]
+
     def asked(controller, control_dir, verb, run, values, *, browse=None, repair=None) -> int:
         acts.append(("asked", verb.name, tuple(values["names"]), values.get("adopt")))
-        return EXITS["done"]
+        return answering[0]
 
     async def answered(ctx, question, default, *_, machine=None, **__):
         acts.append(("question",))
@@ -640,6 +643,19 @@ def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_relea
     assert "aw deploy ours makes aw-auto" in way
     assert remote.client(where, client, VERBS["deploy"], run, {"names": ["ours"]}, environ=environ) == EXITS["done"]
     assert acts == [(controls.LISTED, "taken"), ("asked", "deploy", ("ours",), None)], acts
+    assert _let_go(before) == []
+    acts.clear()
+    # test: L43's second round (item 5), the controller's refusal of the rest is the run's record's and log's end too
+    from claude_vm.runs import job as jobs
+
+    answering[0] = EXITS["refused"]
+    logged = RunWords(verbosity=1, log_dir=str(where.root / "logs"))
+    assert remote.client(where, client, VERBS["deploy"], logged, {"names": ["ours"]}, environ=environ) == 1
+    newest = jobs.listed(paths.jobs_dir(where))[0].read()
+    assert (newest.get("outcome"), newest.get("exit")) == ("failed", EXITS["refused"]), newest
+    log = Path(str(newest.get("log"))).read_text().splitlines()
+    assert log[-1].endswith("ended with exit 1, so this command's exit is 1 · outcome=failed · exit=1"), log
+    answering[0] = EXITS["done"]
     assert _let_go(before) == []
     acts.clear()
     back = boxes[runner.listed_identity("back")]

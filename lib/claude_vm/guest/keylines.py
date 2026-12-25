@@ -39,6 +39,10 @@ PORT = re.compile(r"[1-9][0-9]{0,4}")
 TIMEOUT = "timeout"
 BAD_ANSWER = "it answered as the key lines' verbs never do"
 NOT_THE_ACCOUNTS = "not-the-account-s"
+UNOWNED = (
+    "{file} is not the account's own, so it was not changed: a key file sshd reads for the account is written only"
+    " where the account owns it, so give it to the account"
+)
 FAILURES = frozenset(errno.errorcode.values())
 REASONS = frozenset(
     {
@@ -742,10 +746,19 @@ async def add_reader(
     return added_outcome(outcome, words, source, command)
 
 
+def commanded(found: Listed | Added) -> bool:
+    """Whether sshd named an AuthorizedKeysCommand where found was read or put: a machine whose keys no file shows, so
+    the retire's proof refuses it (control/machines.py's UNSHOWN) and the hand-over before its proof (X77a's case b)."""
+    return found.command
+
+
 def unadded(found: File) -> str:
-    """Why found, a file keylines-add left as it was (absent, refused or failed), did not take the line."""
+    """Why found, a file keylines-add left as it was (absent, refused or failed), did not take the line: UNOWNED's
+    words where the account does not own it (X77a's case (a))."""
     if found.state == "absent":
         return f"{found.file}'s folder is not there"
+    if found.state == "refused" and found.why == NOT_THE_ACCOUNTS:
+        return UNOWNED.format(file=found.file)
     return f"{found.file} was not changed ({found.why})"
 
 

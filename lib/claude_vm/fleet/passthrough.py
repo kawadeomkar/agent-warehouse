@@ -75,6 +75,7 @@ LEFT_OUT = MappingProxyType(
     {
         "tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN",
         "common_automation_user": THROUGH.format(row="vm_automation_user"),
+        "common_automation_user_taken": "is set by the run alone, at a controller's configure of a VM it took",
     }
 )
 

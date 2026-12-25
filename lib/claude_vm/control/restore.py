@@ -89,12 +89,17 @@ class Restored:
 
 def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
     """source, a control VM's export, read by the base's reader with the first of keys that opens it, its store checked
-    against the trail's head it carries (checked) and its key holder's document parsed; Refused where any is not."""
+    against the trail's head it carries (checked) and its key holder's document parsed; Refused where any is not, one
+    sealed with a passphrase as handback.SEALED_BY_PASSPHRASE says (card L25d)."""
+    from claude_vm.control.client import handback
     from claude_vm.control.keys import store as keys_store
     from claude_vm.fleet import export
 
+    def asked() -> None:
+        raise Refused(f"error: {handback.sealed_by_passphrase()}: {NOTHING}")
+
     try:
-        members, digest = export.read_digested(source, keys, lambda: None)
+        members, digest = export.read_digested(source, keys, asked)
         manifest = export.manifest_of(members)
         if manifest.get("mode") != export.CONTROLLER:
             raise Refused(FLEETS)

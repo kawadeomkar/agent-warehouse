@@ -119,6 +119,12 @@ else):
 aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 ```
 
+The computer you run it at is on your tailnet as yourself: signed in to Tailscale with your own login, never by a
+tagged auth key, since the control VM enrols this computer's passkey from this computer's own node, and a tagged node
+is no person's. The plan reads `tailscale status` first and refuses, before anything is made, a computer that is not
+(not running, tagged, or no person's login); where `tailscale` is not on its PATH, the enrolment's own check refuses
+it later, after the control VM is made.
+
 `--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once, at the start: the
 login is kept in memory for the run's last step, which names the control VM in the pool's mark, and asked again only
 where Proxmox no longer takes it (a login lasts two hours) or a run again begins at that step; the administrator's
@@ -154,7 +160,8 @@ which names the control VM in every host's pool mark.
 
 ### A computer with no browser
 
-The page admits this computer's passkey only from this computer's own tailnet node. Where `aw control` runs on a
+The page admits this computer's passkey only from this computer's own tailnet node, so this computer too is on the
+tailnet as yourself, never by a tagged key, as above. Where `aw control` runs on a
 computer with no browser (a server, say), the run shows, above the passkey's link and its question, two commands for
 your own computer, filled in with this run's names: an SSH forward of the page's port (443) to your own computer's
 loopback, through this computer, and a Chrome of its own (its own profile folder) that takes the page's name to that
@@ -258,7 +265,15 @@ commented out is your no, and the machine is left), the controller proves a logi
 where `machines.yml` sets `automation`, else as the machine's user), reads the marker and runs `sudo -n true`, and
 only then this computer writes the marker naming the controller. A machine whose sudo asks that account a password
 is never handed over, whatever the vault holds: its proof fails at every run, so give the account sudo with no
-password, or opt the machine in to `automation`, first. A machine whose proof fails has the line taken out again, its
+password, or opt the machine in to `automation`, first. Nor is a machine whose sshd takes keys from an
+`AuthorizedKeysCommand`: no retire could prove the controller's key gone from it, so the line is taken out again and
+it stays on the list until that command is out of its sshd. A key file sshd reads that the account does not own
+(root's, say, under `/etc/ssh`) is never written: give it to the account. A configuration manager that rewrites
+`authorized_keys` from a copy of its own puts back what that copy holds: a rewrite between the line's add and the
+controller's proof fails the proof, nothing left; later, a copy without the controller's line locks the controller
+out, and a copy with it puts the line back after a retire, so the retired fleet key logs in again (the retire reads
+the file back once, as it takes the key out). Put the controller's line in the manager's copy once the machine is
+handed over, and take it out again before `aw control --retire`. A machine whose proof fails has the line taken out again, its
 file as it was, and stays on the fleet's record's list with the reason said; so does each machine not begun when you
 stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, bare or with the first
 run's own options (`--address` and the rest) and no other, goes on from them; a later word, `--retire`, `--replace` or

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.job.images import Opened, Unopened
     from claude_vm.control.job.main import Context
+    from claude_vm.control.service import jobs
     from claude_vm.fleet import hosts, overrides, paths
     from claude_vm.fleet.opened import Held
     from claude_vm.runs import attached
@@ -63,8 +64,8 @@ class Fleet:
         from claude_vm.fleet.opened import Refused, connect, sentence
 
         target = _target(ctx)
-        if target is not None and host != target:
-            raise Refused(UNNAMED.format(host=host, target=target))
+        if target is not None and host not in target:
+            raise Refused(UNNAMED.format(host=host, target=", ".join(target)))
         where = await asyncio.to_thread(home, ctx)
         reached = await asyncio.to_thread(_reached, where, host)
         vault = await vaulted(ctx, host, leave=_left(ctx, host, words))
@@ -114,19 +115,31 @@ def _closed(found: Sequence[Opened | Unopened]) -> None:
             each.host.close()
 
 
-def _target(ctx: Context) -> str | None:
-    """The host the job's grant names (verbs' hosted, the images' host, a Tailscale job's place's), None where the
-    grant is every host's."""
-    from claude_vm.control.job import images, tailscale, verbs
+def hosted_plans() -> Mapping[str, jobs.Plan]:
+    """Each kind whose grant is opened with the hosts its plan's reached names (Allowed.hosted), and that plan."""
+    from claude_vm.control import names
+    from claude_vm.control.job import keyed, status_read, tailscale
+
+    return {
+        names.READ_STATUS: status_read.PLAN, names.RETIRE_KEYED: keyed.PLAN,
+        **dict.fromkeys(tailscale.KINDS, tailscale.PLAN),
+    }  # fmt: skip
+
+
+def _target(ctx: Context) -> tuple[str, ...] | None:
+    """The hosts the job's grant names: a hosted kind's, by its plan's reached, the grant's own function (card L68b);
+    else verbs' hosted or the images' host; None where the grant is every host's."""
+    from claude_vm.control.job import images, verbs
     from claude_vm.control.keys.service import GRANTS
 
     allowed = GRANTS.get(ctx.method)
     if allowed is not None and allowed.every_host:
         return None
-    if ctx.method in tailscale.KINDS:
-        return next(iter(tailscale.hosted({"arguments": ctx.arguments})), "")
+    plan = hosted_plans().get(ctx.method)
+    if plan is not None and plan.reached is not None:
+        return plan.reached({"arguments": ctx.arguments})
     named = ctx.arguments.get(verbs.HOSTED, ctx.arguments.get(images.HOST))
-    return named if isinstance(named, str) else ""
+    return (named,) if isinstance(named, str) and named else ()
 
 
 def home(ctx: Context) -> paths.Home:

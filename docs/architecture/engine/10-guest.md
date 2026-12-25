@@ -858,7 +858,9 @@ three roles' specs, every entry point's, its source: a row of the settings table
 and `dev_tools_user` are `vm_user`'s value, `common_user_ssh_public_keys` `vm_ssh_public_keys`', `common_extra_packages`
 `vm_extra_packages`', `vscode_server_enabled` `vscode_remote`'s, and the six of `dev_tools` that are rows of their own
 name those rows'); the machine's name (`common_hostname`, whose role default reads `inventory_hostname`, the identity in
-layer 1's inventory); or the role's own option of the same name, passed through (`passthrough.py`), handed only where
+layer 1's inventory); whether the run is a controller's configure of a VM it took (`common_automation_user_taken`,
+handed true then alone, which leaves the automation account's keys as the take left them, card L19c); or the role's own
+option of the same name, passed through (`passthrough.py`), handed only where
 the settings hold it, so that set nowhere the role's own default applies, those worked out from the machine's facts
 among them. `INTERNALS` names `common_user_password`, with its reason: it is the VMs' password, which layer 1 hands the
 play by the run's lookup in the inventory (above), so it is never in the file, and the role's default, empty, stands

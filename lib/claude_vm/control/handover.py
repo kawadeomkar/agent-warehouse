@@ -113,9 +113,15 @@ NAME_FIELDS: Final = frozenset({"name", "agents", "address"})
 HAND_FIELDS: Final = frozenset({"name", "address"})
 APPROVERS_MOST: Final = 2
 WAIT_MOST: Final = 240
+ENROLS: Final = (
+    "control enrols the computer it runs at from that computer's own node, so put it on the tailnet as yourself"
+)
 UNNODED: Final = (
-    "The computer's connection came from {peer}, which is no person's tailnet node: control enrols the computer it runs"
-    " at from that computer's own node, so put it on the tailnet as yourself, and run control again."
+    f"The computer's connection came from {{peer}}, which is no person's tailnet node: {ENROLS}, and run control again."
+)
+UNNODED_HERE: Final = (
+    f"this computer's Tailscale {{why}}, so it is no person's tailnet node: {ENROLS} (your own login, never a tagged"
+    " key), and run control again: this run made nothing"
 )
 UNWHOIS: Final = "tailscale whois did not say which node {peer} is: run control again."
 UNOPENED: Final = (

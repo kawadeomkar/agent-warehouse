@@ -446,7 +446,11 @@ this computer's whose log holds the adoption; that run (`cli/dispatch.py` begins
 the controller's job of the rest detached inside its own job (`Handing.finished`, `AtClient.ask`; review 716's M2):
 the job's ID, a refusal and an approval's wait are in its log, its exit status the worse of the two, an unattended run
 opens no approval's page but says its line, and `aw cancel` ends the wait at once, saying the approval still waits
-(`remote.asked`'s `stopping`, `UNWAITED`; review 720's L1). A client's detached run asks no vault key before its job
+(`remote.asked`'s `stopping`, `UNWAITED`; review 720's L1). A verb is asked of the controller in the values its
+operation takes (`remote.sent`): never the habits' own `default_vm` (`printer.HABITS_OWN`), which the service's one
+decode refuses, so a verb typed with no names sends none and the controller's job reads that as a computer's handler
+does (a deploy the default VM, a configure every VM; a destroy at a controller names the VMs it deletes; card L43's
+third round). A client's detached run asks no vault key before its job
 (the draft's `ready` is None where a `Handing` is given; review 720's H1), as its opening needs none; one refused before
 its walk, or cancelled in it, asks the controller nothing and says the line that asks it (`UNASKED_REST`; 720's M1). A `--detach` naming no listed
 machine asks the controller's job detached at once. A machine whose marker names the controller already is never adopted here, so its configure is the
@@ -661,7 +665,12 @@ on (`machine.prove` logs in as it, `Opened.listed`): its marker, its account mad
 controllers' lines kept (`deploy._handing`), its system layer and layer 2's acts as root, and layer 2's other acts as
 the machine's own account through `aw-auto`'s sudo (`Configuring.person`, `remote.person_command`), never a login as
 that account, which takes no key of the controller's; `--remove-key` reads and takes the key off that account the same
-way (`keylines`' `person`, `remote.helper`'s), and `aw-auto`'s own files after (review 708's H1). Where `aw-auto` is
+way (`keylines`' `person`, `remote.helper`'s), and `aw-auto`'s own files after (review 708's H1). A Proxmox VM with an
+automation account is configured at a controller the same way (`Configuring._change`), reached once, as that account,
+which alone holds the fleet key after the hand-over, never again as vm_user, which holds none (card L43's third round);
+and once the VM is taken (`aw control take`, the service's `layer.TAKEN`), common's include that gives the automation
+account `vm_ssh_public_keys` is skipped (`common_automation_user_taken`, handed by `wiring.role_variables`' `taken`), so
+the take's "fleet key alone" holds after every configure. Where `aw-auto` is
 not made whole as itself there is no second try (`deploy._automated`). A machine the key holder files no key of is never a first use
 here, `--check`'s neither: it is refused with the way a computer of the fleet hands it over
 (`deploy.UNKEYED_AT_CONTROLLER`, its ruling (5)), and one whose key changed is said with a release and a hand-over
@@ -1234,7 +1243,10 @@ asked in the same run `ASKS` times in all, each refusal's shape shown before it 
 but a passphrase's, the prefix an auth key begins with, and each character its kind refuses by place, kind and code
 point, never the text: X19 saw five pasted keys refused, unexplained), at the terminal alone, through `ask`'s `shown`,
 in no event, record or log, since a passphrase pasted at the key's prompt would be kept by its shape (review 664's M2);
-then it ends as before (`UNKEYED`, `UNTYPED`). `runs/ask.py` takes a
+then it ends as before (`UNKEYED`, `UNTYPED`). An answer whose every refused character is a control character (an
+arrow key's Esc sequence, a Tab: `_keys_alone`) takes none of those tries: it is said (`REKEYED`) and asked again
+however often, since keys typed out of habit at a hidden prompt ended L43's sitting's run (card L43's third round);
+Enter alone still ends the asking. `runs/ask.py` takes a
 hidden answer without a bracketed paste's markers (`tui/choose.py`'s `PASTED`), which a terminal left in that mode adds around a paste;
 a key typed before the question, as after a menu, is flushed by the question's change of mode. The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
@@ -1258,7 +1270,9 @@ first label in lowercase letters and digits, or `computer`, kept), written again
 in `known_hosts` under that ID too, which is what the client's transport checks (`HostKeyAlias`, review 582's item
 5). Then the step runs as root with the address its connection came from (`handover.PEER`, `SSH_CONNECTION`'s first
 word, which sshd sets and the computer cannot, expanded by the account's shell): `tailscale whois` names the node, a
-person's alone (a tagged node, or an address that is no node, is refused), and root's `device.first` on the API's
+person's alone (a tagged node, or an address that is no node, is refused; control's plan refuses a computer whose
+own `tailscale status` is not a person's node before anything is made, `bootstrap.noded` by guard's `own`, card L18f,
+the enrolment's whois then the rule's one judge where no `tailscale` is on its PATH), and root's `device.first` on the API's
 socket writes the computer's row with its key, fingerprint and node and the bridge's key file from the store (review
 553's M1: `enrol.link` writes a keyless device and `device.add` needs an approver, so neither can). `device.first` is
 root's alone (admission's `ROLES`). Where the same row (a computer, that key, that node, not revoked) is there it
@@ -1451,7 +1465,10 @@ job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) give
 fleet key left out of the person's under any comment (review 697), and where the VM runs puts each of them on the
 account its fleet key is on (the helper's `keylines-add` given a person's own line, every character printable, never
 one of the product's comment); a stopped VM is not started, and since no `aw` run starts a VM on the retire's list, the
-person starts it in Proxmox itself and runs the retire again. This computer then proves its login to it, one
+person starts it in Proxmox itself and runs the retire again. Its job opens the VM's host as its grant names it: a kind
+whose grant is opened with hosts (`Allowed.hosted`) takes them from its plan's `reached`, the key holder's own function
+(`opening.hosted_plans`, `_target`), never a second reading of its arguments. This computer then proves its login to it,
+one
 not reached named and left
 with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
@@ -2012,7 +2029,10 @@ service's, no host's folder and no hop's key. At this computer, the adopted mach
 opens it by the current host's.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
 handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
-(`verbs.placed`, review 685's L3): the job reaches the VM through `Reach.machine` as its automation account,
+(`verbs.placed`, review 685's L3); a take the controller refuses for no status read having landed with the VM's
+address (`signins.UNPLACED`: its first read, made due by the import, may land after the takes are asked) is asked
+again, said once, for `taken.PLACED_MOST` at most (`taken._placed`, card L43's third round). The job reaches the VM
+through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
 fleet key is its only entry; vm_user's account is never so changed. Nothing is taken where sshd did not say which
@@ -2156,7 +2176,9 @@ untouched and refused (3), naming whose run holds it or why, and a lock lost dur
 and the next goes on): (a) the controller's key line by J17's `keylines.add` (a line the owner edited found by its key and left;
 a copy commented out the owner's no, which leaves the machine, says so, `DECLINED`, and takes it off the list, so the
 hand-over finishes; a run again leaves it alike while the copy stands, as J17's read does not report it before the
-yes); (b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer,
+yes; a machine whose sshd names an `AuthorizedKeysCommand`, which the retire's proof refuses as unshown, is refused
+here too before its proof, its line taken out again, `COMMANDED`, by `keylines.commanded`, the one rule of both: X77a's
+case b); (b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer,
 never the controller, writes the marker naming the controller by L20's `marker.swap` with the token of the plan's own
 read, the days of the marker kept only where it is this fleet's, and only then takes the machine off the list
 (`bootstrap._off`, which drops the hand-over once the record names the controller with none left). A proof that fails
