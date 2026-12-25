@@ -366,9 +366,20 @@ def main(argv: list[str] | None = None) -> int:
         said = {"ok": False, "said": str(refused)}
     else:
         said = answer(sys.stdin.buffer.readline(KEYS_LINE + 1), place)
-    sys.stdout.write(json.dumps(said) + "\n")
-    sys.stdout.flush()
+    _flushed(json.dumps(said) + "\n")
     return 0
+
+
+def _flushed(text: str) -> None:
+    """text written on stdout and flushed; a reader gone by then (BrokenPipeError), as the old updater's is once the
+    request is handed on at a switch (card L15a), is expected: stdout is then /dev/null, so no later flush fails."""
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, sys.stdout.fileno(), inheritable=False)
+        os.close(null)
 
 
 def peer(handle: int, account: str) -> None:
