@@ -1168,6 +1168,21 @@ def test_a_line_the_printer_will_not_write_is_said_by_main_never_shown_as_a_trac
     assert str(refused.value).startswith("error: a form of aw status ") and "Traceback" not in err
 
 
+def test_a_ctrl_c_in_a_verb_that_does_not_end_it_itself_ends_cancelled_as_one_at_the_staging_question(
+    monkeypatch, capsys
+) -> None:
+    """Card L43's finding 36: a Ctrl-C during a verb's run that reaches main (the take-over's first reach) ends it as
+    one at deploy's question does, exit 130 with nothing more said, never a traceback."""
+    monkeypatch.delenv(main.STARTED_AS, raising=False)
+
+    def handler(*_: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(dispatch, "dispatch", handler)
+    assert main.main([str(REPO / "tools" / "aw"), "status"]) == EXITS["cancelled"] == 130
+    assert capsys.readouterr() == ("", "")
+
+
 # A handler's run that meets a line the printer will not write, in a child of the test's: a run with a call still in a
 # thread ends its process at once (runs/attached.py's _end_now). main.main dispatches a handler that runs runs.run
 # with a body that says aw status <name>... the way given: with no thread (plain), with a call still in a thread
