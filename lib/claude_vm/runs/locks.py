@@ -133,6 +133,7 @@ _HOLDING: dict[tuple[int, int], tuple[int, int]] = {}  # §16.8
 _INSIDE: dict[str, threading.Lock] = {}  # §16.8
 _ENTERED: dict[str, _Entered] = {}  # §16.8
 _SHORT_BY: dict[str, int] = {}  # §16.8
+_KNOWN: dict[int, tuple[int, int]] = {}  # §16.8
 
 
 class _Entered:
@@ -266,7 +267,9 @@ def _open(path: Path, *, make: bool = True) -> int:
     made = os.O_CREAT if make else 0
     held = os.open(path, os.O_RDWR | made | os.O_NOFOLLOW | os.O_CLOEXEC, paths.FILE_MODE)
     try:
-        if stat.S_IMODE(os.fstat(held).st_mode) != paths.FILE_MODE:
+        found = os.fstat(held)
+        _KNOWN[held] = _inode(found)
+        if stat.S_IMODE(found.st_mode) != paths.FILE_MODE:
             os.fchmod(held, paths.FILE_MODE)
     except BaseException:
         os.close(held)
@@ -530,7 +533,9 @@ def folder_held(folder: str | os.PathLike[str]) -> int | None:
     finally:
         os.close(where)
     try:
-        if stat.S_IMODE(os.fstat(held).st_mode) != paths.FILE_MODE:
+        found = os.fstat(held)
+        _KNOWN[held] = _inode(found)
+        if stat.S_IMODE(found.st_mode) != paths.FILE_MODE:
             os.fchmod(held, paths.FILE_MODE)
         if not _try(held, fcntl.LOCK_EX):
             _close(held)
@@ -624,6 +629,17 @@ def locks_held() -> dict[int, str]:
     lock's name: what a child of the run is never handed (runs/children.py)."""
     held = {each: f"the lock of {described(name)}" for taken in _TAKEN.values() for name, each, _ in taken}
     held.update({each: f"the lock of {name}" for each, name in _IN_BLOCKS.items()})
+    return held
+
+
+def held_files() -> dict[tuple[int, int], str]:
+    """locks_held's locks by each file's identity, as it was opened, read by copies alone: what another thread lets go
+    meanwhile is neither read again nor taken for the file a number names after it."""
+    # test: tests/unit/test_aw_locks.py::test_a_lock_closed_on_another_thread_never_fails_a_child_s_check
+    blocks, taken = dict(_IN_BLOCKS), [tuple(each) for each in list(_TAKEN.values())]
+    known = dict(_KNOWN)
+    held = {known[each]: f"the lock of {described(name)}" for one in taken for name, each, _ in one if each in known}
+    held.update({known[each]: f"the lock of {name}" for each, name in blocks.items() if each in known})
     return held
 
 

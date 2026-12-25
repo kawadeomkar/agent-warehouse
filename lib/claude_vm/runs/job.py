@@ -125,6 +125,7 @@ CREATED = ("id", "pid", "started")
 OWN_WRITER = ("cloning", "sent")  # §16.8
 
 _HELD: dict[str, int] = {}  # §16.8
+_FILES: dict[str, tuple[int, int]] = {}  # §16.8
 
 
 class Unheard(OSError):
@@ -756,6 +757,8 @@ def create(
     try:
         os.fchmod(held, paths.FILE_MODE)
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        found = os.fstat(held)
+        _FILES[_key(folder)] = (found.st_dev, found.st_ino)
     except BaseException:
         os.close(held)
         shutil.rmtree(folder, ignore_errors=True)
@@ -778,6 +781,12 @@ def locks_held() -> dict[int, str]:
     """The descriptors by which this process holds a job's lock, each with the lock's name: what a child of the run is
     never handed (runs/children.py)."""
     return {held: f"job {os.path.basename(key)}'s lock" for key, held in _HELD.items()}
+
+
+def held_files() -> dict[tuple[int, int], str]:
+    """locks_held's locks by each file's identity, as it was made, read by copies alone (locks.held_files)."""
+    held, files = dict(_HELD), dict(_FILES)
+    return {files[key]: f"job {os.path.basename(key)}'s lock" for key in held if key in files}
 
 
 def lock_held(job: Job) -> bool:
@@ -897,6 +906,7 @@ def drop(job: Job) -> str | None:
     except OSError as error:
         kept = error
     del _HELD[key]
+    _FILES.pop(key, None)
     os.close(held)
     shutil.rmtree(job.folder, ignore_errors=True)
     if kept is None:

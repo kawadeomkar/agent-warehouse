@@ -1191,6 +1191,45 @@ def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state, tmp_path
     assert locks.locks_held.__module__ in {holder.__module__ for holder in children.HOLDERS}
 
 
+def test_a_lock_closed_on_another_thread_never_fails_a_child_s_check(state, tmp_path, monkeypatch) -> None:
+    """Review 2026-12-24's O1, base-next main's EBADF in a three-VM configure: a short lock is let go on a worker
+    thread (asyncio.to_thread's) between the check's copy of the locks held and its look at each, the number then
+    closed and opened again for the child's own pipe. The check never reads a lock's file again by its number, so it
+    neither fails with EBADF nor refuses the pipe as a lock."""
+    inside, go, closed = threading.Event(), threading.Event(), threading.Event()
+
+    def held() -> None:
+        with locks.short(state, tmp_path / "file"):
+            inside.set()
+            go.wait(5)
+        closed.set()
+
+    worker = threading.Thread(target=held)
+    worker.start()
+    assert inside.wait(5)
+    others, copy = children.HOLDERS
+    handed: list[int] = []
+    pipes: list[int] = []
+
+    def between() -> dict:
+        copied = copy()
+        go.set()
+        assert closed.wait(5)
+        pipes.extend(os.pipe())
+        handed.append(pipes[0])
+        return copied
+
+    monkeypatch.setattr(children, "HOLDERS", (others, between))
+    try:
+        children._refuse_locks(handed)
+    finally:
+        go.set()
+        worker.join(5)
+        for each in pipes:
+            os.close(each)
+    assert not [name for name in locks.locks_held().values() if "short lock" in name]
+
+
 def test_a_take_refused_part_way_holds_nothing_of_what_it_took(start, own_job, state) -> None:
     # All or none: refused at beta, the fleet's lock and alpha's, taken before it, are let go before the refusal is
     # said, so that no run beside this one is refused for a lock this one no longer wants.

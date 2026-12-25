@@ -360,13 +360,14 @@ def _run_s_locks(tmp_path: Path) -> list[int]:
 def test_the_locks_a_test_s_run_left_held_are_let_go_at_its_end(tmp_path: Path) -> None:
     """Each closed and forgotten, the test passing: its state folder moved first, as a test that renames its home does
     (test_aw_mixed_mark.py's import), which leaves each descriptor its lock's all the same."""
-    from claude_vm.runs import children
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import locks
 
     before = conftest._locks_now()
     numbers = _run_s_locks(tmp_path)
     os.rename(tmp_path / "state", tmp_path / "moved")
     assert len(numbers) == 4 and not conftest._let_go(before)
-    held = {number for holder in children.HOLDERS for number in holder()}
+    held = {*jobs.locks_held(), *locks.locks_held()}
     for number in numbers:
         assert number not in held
         with pytest.raises(OSError):
