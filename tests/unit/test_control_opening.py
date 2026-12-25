@@ -368,7 +368,7 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
         unread.setattr(images, "_settings", _unread)
         repairs = {verbs.REPAIRS: [waits]}
         end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked, inputs=repairs)
-    unfiled = fleet.UNFILED.format(names="alpha", be="is", why="", them="it")
+    unfiled = fleet.UNREAD.format(host=host, names="alpha", be="is", why="", them="it")
     assert end == "failed" and any(unfiled in line for line in said), said
     assert said.index(str(waits["text"])) + 1 == said.index(REPAIR), said
     layout = hosts.Layout(where)

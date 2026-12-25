@@ -29,6 +29,7 @@ import tempfile
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import test_control_keyfiles
@@ -196,6 +197,9 @@ class Fleet:
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
         named = arguments.get("names")
         return [approvals.Machine("alpha", IDENTITY, 100)] if named == ["alpha"] else []
+
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        return approvals.Placed()
 
     async def approving(self) -> approvals.Fleet:
         return approvals.Fleet(self.app, frozenset({"alpha"}))
@@ -867,6 +871,76 @@ async def test_a_closed_destroy_s_drop_of_the_vms_taken_is_made_again_at_the_nex
         await main.started(made)
     assert (closed, early) == (["2026121612000002"], [gone])
     assert sorted(fleet.untaken) == sorted([gone, going])
+
+
+class _Placing(Fleet):
+    """The fleet of lab and far, its newest reads finding delta on far alone and its machines.yml listing pi: where a
+    destroy's names lie, as Opened.whereabouts says it, of the host its arguments name (review 733's M1)."""
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        return []
+
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        hosted = arguments.get(verbs.HOSTED)
+        elsewhere = frozenset({"delta"}) if hosted == "lab" else frozenset[str]()
+        return approvals.Placed(hosted if isinstance(hosted, str) else "", elsewhere, frozenset({"pi"}))
+
+
+@pytest.mark.anyio
+async def test_a_destroy_of_another_host_s_vm_or_of_a_listed_machine_is_refused_by_where_it_is_and_said_so(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 733's M1 (card L88): through the service's parts, a destroy asked at lab of a VM far's read found is
+    refused confirm.elsewhere, and one of a machine machines.yml lists confirm.listed, each with its facts from the
+    fleet's whereabouts of the request's own arguments; the client says the first with its names and host."""
+    from claude_vm.control.client import remote, transport
+    from claude_vm.schema import printer
+    from claude_vm.schema.words import Line
+
+    fleet = _Placing()
+    fleet.hosted = ["lab", "far"]
+    caller = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
+    async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
+        await made.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+                " VALUES ('laptop1', 'computer', 'ssh-ed25519 laptop1', 'SHA256:laptop1', 0, NULL)"
+            )
+        )
+        asked = [{"names": [one], verbs.HOST: "lab", "confirm": one, "request_id": one} for one in ("delta", "pi")]
+        other, listed = [await made.api.dispatch(api.Request(names.DESTROY, one), caller) for one in asked]
+    assert other["error"]["data"] == {"code": approvals.ELSEWHERE, "host": "lab", "names": "delta"}, other
+    assert listed["error"]["data"] == {"code": approvals.LISTED_NAMED, "names": "pi"}, listed
+    facts = {key: value for key, value in other["error"]["data"].items() if key != "code"}
+    answered = transport.Answered(approvals.ELSEWHERE, other["error"]["message"], facts)
+    line = Line("destroy", {"names": ["delta"]}, host_flag="")
+    said = remote.refusal(answered, line, cast("Any", None), cast("Any", None))
+    filled = {"command": line, "names": "delta", "be": "is", "them": "it", "host": "lab"}
+    assert said == printer.said(remote.ELSEWHERE_NAMED, filled), said
+
+
+@pytest.mark.anyio
+async def test_each_start_makes_the_status_read_due_at_once_its_operation_and_period_kept(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 728's L1 (card L88): each start makes the status read's row due at once (main._start_reread), so a read
+    the last run's stop cut short between a job's close and its _reread is made then; rows alone keep its due time."""
+    fleet = Fleet()
+    fleet.hosted = ["lab"]
+    async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
+        made.scheduler.clock = lambda: 5000
+        made.scheduler.start = lambda served: None  # type: ignore[method-assign]
+        later = 5000 + status_read.PERIOD
+        await made.scheduler.put(status_read.ROW, names.READ_STATUS, {}, due_at=later, period=status_read.PERIOD)
+        await main.rows(made)
+        kept = await made.store.read(functools.partial(_due, status_read.ROW))
+        await main.started(made)
+        due = await made.store.read(functools.partial(_due, status_read.ROW))
+    assert (kept, due) == ((later, status_read.PERIOD), (5000, status_read.PERIOD))
+
+
+def _due(name: str, connection: sqlite3.Connection) -> tuple[int, int]:
+    return connection.execute("SELECT due_at, period FROM schedules WHERE name = ?", (name,)).fetchone()
 
 
 # ------------------------------------------------------------------ the rows and the list ----

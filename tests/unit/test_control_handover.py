@@ -939,6 +939,27 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     assert str(out_of_form.value) == "The hand-over's request is not of its form: nothing was done."
 
 
+def test_the_last_step_says_first_the_wait_the_updater_made_for_the_service_s_status_read(tmp_path: Path) -> None:
+    """Card L88a: where bridged waited for the service's own status read before it installed, the step's words say that
+    first, then the hand-over as ever."""
+    place = types.SimpleNamespace(handed=tmp_path / "handed.json")
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    waited = "Waited 12 s for the controller's status read to end."
+
+    def bridge(where: object, *given: str) -> dict[str, object]:
+        return {"ok": True, "said": f"{waited} v1.0.0 is installed.", "waited": waited}
+
+    def run(words: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(words, 0, b"", b"")
+
+    request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
+    made = handover.hand(request, bridge=bridge, place=place, home=home, run=run, rules=[], sshd=lambda: "port 22\n")
+    said = f"{waited} The controller control.tail0123.ts.net is handed over: the agents' bridge named, the bootstrap"
+    said += " account's keys removed, no sudo rule of its left and the account expired."
+    assert made == {"ok": True, "said": said, "handed": True}
+
+
 CLOUD_INIT_HEADER = "# Created by cloud-init v. 25.1 on Mon, 21 Dec 2026 09:00:00 +0000\n"
 BOOTSTRAP_RULES = f"\n# User rules for {names.BOOTSTRAP}\n{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n"
 OTHER_RULES = "\n# User rules for dev\ndev ALL=(ALL) NOPASSWD:ALL\n"

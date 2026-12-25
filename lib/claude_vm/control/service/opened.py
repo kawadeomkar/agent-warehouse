@@ -344,6 +344,23 @@ class Opened:
             approvals.Machine(one.name, one.identity, one.vmid) for name in named for one in every if one.name == name
         ]
 
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        """Where a destroy's names its machines lack may be (approvals.Placed), from the machines as machines() last
+        held them and the fleet's machines.yml, one it cannot read listing none (card L88, review 728's M1)."""
+        from claude_vm.control.job.verbs import HOSTED
+        from claude_vm.control.service import approvals
+        from claude_vm.fleet import machines
+
+        hosted = arguments.get(HOSTED)
+        host = hosted if isinstance(hosted, str) else ", ".join(sorted(self.held))
+        others = [self.held[name] for name in sorted(self.held) if isinstance(hosted, str) and name != hosted]
+        vms = [one.name for name in sorted(self.held) for one in self.held[name]]
+        try:
+            listed = frozenset(one.name for one in machines.load(self.home, vms=vms))
+        except (ValueError, OSError):
+            listed = frozenset()
+        return approvals.Placed(host, frozenset(one.name for each in others for one in each), listed)
+
     async def approving(self) -> approvals.Fleet:
         import asyncio
 

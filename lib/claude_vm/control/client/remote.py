@@ -19,7 +19,7 @@ from typing import IO, TYPE_CHECKING, Final, cast
 from claude_vm.control.client import control, follow, state, transport
 from claude_vm.control.job import drawn
 from claude_vm.schema import check, printer
-from claude_vm.schema.words import EXITS, VERBS, Line, Verb
+from claude_vm.schema.words import EXITS, NOT_YET_READ, VERBS, Line, Verb
 
 if TYPE_CHECKING:
     from claude_vm.cli.before import RunWords
@@ -66,6 +66,15 @@ TEMPLATE_BUILT: Final = (
     "error: the controller refused {command}: job {holder}, the golden image's build on {host}, holds that host's base"
     " template while it may build it again; it ends by itself, and {command} runs once it has"
 )
+UNREAD_NAMED: Final = (
+    "error: the controller refused {command}: {names} {be} not among the VMs its newest status read of {host} found:"
+    f" {NOT_YET_READ}"
+)
+ELSEWHERE_NAMED: Final = (
+    "error: the controller refused {command}: {names} {be} not among the VMs of {host}, the host it runs against, but"
+    " its status reads found {them} on another host: name that host with --host"
+)
+LISTED_NAMED: Final = "error: the controller refused {command}: {listed}"
 TEMPLATE_HELD: Final = (
     "error: the controller refused {command}: job {holder}, a run of {kind}, holds the base template of {host}; ask"
     " again once it has ended: {follow}"
@@ -716,6 +725,9 @@ def refusal(
     holder, resource, kind = (answered.facts.get(name) for name in ("holder", "resource", "kind"))
     message = one_line(transport.told(answered), 400)
     filled = {"command": command, "message": message, "holder": one_line(holder, 64) if holder else holder}
+    named = _placed_said(answered, command)
+    if named is not None:
+        return named
     head, _, host = str(resource or "").partition(":")
     if holder and host and images.TEMPLATE.format(host=host) == resource and head:
         if kind == names.BUILD_IMAGES:
@@ -724,6 +736,29 @@ def refusal(
         held = {"host": one_line(host, 64), "kind": known, "follow": _again(one_line(str(holder), 64))}
         return printer.said(TEMPLATE_HELD, {**filled, **held})
     return printer.said(HELD if holder else REFUSED, filled)
+
+
+def _placed_said(answered: transport.Answered, command: Line) -> str | None:
+    """A destroy's names refused at the ask (card L88, review 728's M1) said with the names and the host its facts
+    give; None for any other refusal."""
+    from claude_vm.control.service import approvals
+    from claude_vm.engine import fleet
+    from claude_vm.text import one_line
+
+    names, host = answered.facts.get("names"), answered.facts.get("host")
+    given = [one_line(each, 64) for each in names.split(", ")] if isinstance(names, str) and names else []
+    if not given:
+        return None
+    if answered.code == approvals.LISTED_NAMED:
+        return printer.said(LISTED_NAMED, {"command": command, "listed": fleet.listed_destroy(given)})
+    sentence = {approvals.NOT_READ: UNREAD_NAMED, approvals.ELSEWHERE: ELSEWHERE_NAMED}.get(answered.code)
+    if sentence is None or not isinstance(host, str):
+        return None
+    one = len(given) == 1
+    filled: dict[str, object] = {"names": ", ".join(given), "be": "is" if one else "are"}
+    filled["them"] = "it" if one else "them"
+    filled.update({"command": command, "host": one_line(host, 64)})
+    return printer.said(sentence, filled)
 
 
 class _Replayed:

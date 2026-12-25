@@ -132,6 +132,7 @@ async def _service(
     cap: jobs.Cap | None = None,
     signing: bool = False,
     machines: approvals.Machines = _machines,
+    placed: approvals.Place = approvals.unplaced,
 ) -> AsyncIterator[Service]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
@@ -140,7 +141,7 @@ async def _service(
     async with await store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_put)
         trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0], faults.append)
-        made = approvals.Approvals(opened, trail.job, machines, RP, lambda: clock[0], fleet=fleet)
+        made = approvals.Approvals(opened, trail.job, machines, RP, lambda: clock[0], fleet=fleet, placed=placed)
         unit = Unit()
         work = jobs.Jobs(opened, unit, trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=made.gate, cap=cap)
         operations = (
@@ -689,6 +690,76 @@ async def test_an_agent_s_typed_names_are_not_accepted_and_the_person_types_them
     assert _code(agent_named) == "confirm.agent" and _code(person_unnamed) == "confirm.needed"
     assert said == ["confirm.needed", "confirm.differs", "confirm.differs", None]
     assert _code(by_agent) == "method.not_admitted" and _code(twice) == "confirm.unasked" and asked_by == "agent1"
+
+
+@pytest.mark.anyio
+async def test_a_destroy_naming_a_vm_the_newest_read_did_not_find_is_said_not_read_yet_never_differs(
+    tmp_path: Path,
+) -> None:
+    """Card L88 (review 725's M1): a destroy naming a VM the service's newest status read did not find, one a job has
+    just made, is refused confirm.unread at the ask, typed by a person or an agent's untyped, never confirm.differs;
+    names all found ask for the approval. Review 728's M1: its data names the host and the names; one another host's
+    read found is confirm.elsewhere, one machines.yml lists confirm.listed, said as the job says it (listed_destroy),
+    whatever else is named; the client says each with its facts (remote._placed_said)."""
+    from claude_vm.control.client import remote, transport
+    from claude_vm.engine import fleet
+    from claude_vm.schema import printer
+    from claude_vm.schema.words import Line
+
+    async def found(verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        named = arguments.get("names")
+        return [FLEET[str(name)] for name in named if str(name) in FLEET] if isinstance(named, list) else []
+
+    async def placed(arguments: Mapping[str, object]) -> approvals.Placed:
+        return approvals.Placed("lab", frozenset({"delta"}), frozenset({"Pi"}))
+
+    async with _service(tmp_path, machines=found, placed=placed) as service:
+        typed = await service.ask(
+            "vm.destroy", LAPTOP, request_id="u1", names=["alpha", "gamma"], confirm="alpha,gamma"
+        )
+        untyped = await service.ask("vm.destroy", AGENT, request_id="u2", names=["gamma"])
+        asked = await service.ask("vm.destroy", LAPTOP, request_id="u3", names=["alpha"], confirm="alpha")
+        two = {"names": ["gamma", "delta"], "confirm": "gamma,delta"}
+        other = await service.ask("vm.destroy", LAPTOP, request_id="u4", **two)
+        listed = await service.ask("vm.destroy", AGENT, request_id="u5", names=["delta", "pi", "gamma"])
+    assert _code(typed) == _code(untyped) == approvals.NOT_READ and _code(asked) == approvals.REQUIRED
+    said = typed["error"]["message"]
+    assert said == approvals.REFUSALS[approvals.NOT_READ].message and "ask again once that read has landed" in said
+    assert typed["error"]["data"] == {"code": approvals.NOT_READ, "host": "lab", "names": "gamma"}
+    assert other["error"]["data"] == {"code": approvals.ELSEWHERE, "host": "lab", "names": "delta"}
+    assert listed["error"]["data"] == {"code": approvals.LISTED_NAMED, "names": "pi"}
+    assert "machines.yml lists" in listed["error"]["message"] and "ask again" not in other["error"]["message"]
+    assert [approvals.unfound(given, list(FLEET)) for given in (["alpha"], ["beta", "gamma", "gamma"], "alpha")] == [
+        [],
+        ["gamma"],
+        [],
+    ]
+    line, lab = Line("destroy", {"names": ["gamma"]}, host_flag=""), {"host": "lab"}
+    replies = [one["error"]["data"] for one in (typed, other, listed)]
+    answered = [transport.Answered(str(one.pop("code")), "", one) for one in replies]
+    assert [remote._placed_said(each, line) for each in answered] == [
+        printer.said(remote.UNREAD_NAMED, {"command": line, "names": "gamma", "be": "is", **lab}),
+        printer.said(remote.ELSEWHERE_NAMED, {"command": line, "names": "delta", "be": "is", "them": "it", **lab}),
+        printer.said(remote.LISTED_NAMED, {"command": line, "listed": fleet.listed_destroy(["pi"])}),
+    ]
+    assert remote._placed_said(transport.Answered("confirm.differs", "", {}), line) is None
+
+
+def test_the_not_read_yet_and_the_listed_sentences_are_each_one_constant_wherever_they_are_said() -> None:
+    """Review 733's L3 (card L88): the not-read-yet way out, as the ask, the client and a controller's job say it, is
+    words.NOT_YET_READ in each; the listed machine's refusal, at the ask and in the job, is words.LISTED_DESTROY's."""
+    from claude_vm.control.client import remote, transport
+    from claude_vm.engine import fleet
+    from claude_vm.schema.words import LISTED_DESTROY, NOT_YET_READ, Line
+
+    answered = transport.Answered(approvals.NOT_READ, "", {"host": "lab", "names": "gamma"})
+    client = remote._placed_said(answered, Line("destroy", {"names": ["gamma"]}, host_flag=""))
+    job = fleet.UNREAD.format(host="lab", names="gamma", be="is", why="", them="it")
+    unread = [approvals.REFUSALS[approvals.NOT_READ].message, str(client), job]
+    assert all(one.endswith(f": {NOT_YET_READ}") for one in unread), unread
+    tail = LISTED_DESTROY.format(them="")
+    listed = [approvals.REFUSALS[approvals.LISTED_NAMED].message, fleet.listed_destroy(["pi"])]
+    assert all(one.endswith(tail) for one in listed), listed
 
 
 @pytest.mark.anyio

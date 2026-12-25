@@ -1173,8 +1173,17 @@ stub that writes the updater and `names.py` sent on its standard input into a fo
 (`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
 computer's tag where `current` names none, the same or an older one, and otherwise the release `current` names (review
 538: a newer release, which an update refuses, is installed here, its whole plan applied); refuses while an update a
-crash cut short stands, which only the controller's own update finishes, and while a job runs; installs git where the
-machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get update`, then
+crash cut short stands, which only the controller's own update finishes, and while a job runs, naming its unit, but
+the service's own status read (card L88a), which it waits for, `READ_WAIT` at most (a read's longest deadline and its
+unit's stop), its answer then saying it waited (`updater._idle`): a running unit is a read where each job folder
+under `names.JOBS_STATE` whose `unit.json` names it holds `inputs.json` naming `names.READ_STATUS`, both the service's
+account's, a method the scheduler alone asks, as no seat of `admission.table` holds it; a unit no `unit.json` names
+yet (the starter writes it once the unit has answered) is looked at again, `NAMING` at most from its first sighting,
+its unit's start bound, but only while a read's folder names no unit yet and its `inputs.json` is younger than
+`NAMING` (a read whose start failed leaves such a folder for retention). A read still running at the bound, or any
+other job beside it, is refused as before, nothing installed; installs git
+where the machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get
+update`, then
 git alone, noninteractive, dpkg's lock waited for up to `APT_LOCK`, a failure said in apt's words naming git); checks a
 kept release again, or fetches the tag as an update does (`_fetched`: the signature against the
 computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
@@ -1333,7 +1342,9 @@ The last step, `hand` (cards L18i and L18j), goes over the tailnet too and is th
 controller is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
 the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
-after which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the
+after which `first` is refused and a release is reached by `control --update` alone (review 560's M1); `first`'s
+wait for the service's own status read is this step's and the `name` step's too: this step's words begin with its
+sentence, and the `name` step's carry it after the name (card L88a). Then the
 bootstrap account's sudo rule is taken out of each file that may hold it (`handover.RULES`): `--on`'s own,
 `names.BOOTSTRAP_RULE`, and cloud-init's `/etc/sudoers.d/90-cloud-init-users`, where a control VM Proxmox made has it
 (review 701's M2, card L83). Only that account's lines go (its rules and cloud-init's heading of them), another
@@ -2285,7 +2296,12 @@ standard input and output are pipes it holds (`start(..., piped=True)`).
 
 The status read job is `lib/claude_vm/control/job/status_read.py`, of kind `names.READ_STATUS` (card L14). Its row of
 the schedules is `ROW`, of no arguments, kept by `put` through the scheduler's `keep`: put only where it is missing or
-its period changed. No read compares against settings or digests older than the read: its operation (`operation(jobs,
+its period changed. A deploy's or a destroy's job, once closed, whatever its end, makes that row due at once (the
+scheduler's `due`; `main._reread`), so a VM it made or deleted is read then and not a period later (card L88, review
+725's M1); so does each start of the service (`main._start_reread`), so a read a stop cut short between a job's close
+and its `_reread` is made then (review 728's L1). `due` takes the scheduler's lock, as `put` does, so a tick's start
+is recorded on the row before it is made due again (review 728's L3).
+No read compares against settings or digests older than the read: its operation (`operation(jobs,
 fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
 text of each host's settings as `fresh` works them out at that ask (the service's `Fleet` is to call
 `lib/claude_vm/cli/status_given.py`'s `settings` for each host, no secret and no function in them, worked out with no
@@ -2532,7 +2548,8 @@ the rows are held, and a row due meanwhile runs once when it is released. A row 
 row due at the time it is given; `keep` puts it only where the schedules hold none of its name, or one of another
 operation, arguments or period, and else leaves it as it is, so that a kind's rows put at each start of the service
 never move their due times; `drop` deletes the rows whose names start with a prefix, a row's name up to a dot, but
-those kept (a gone host's). Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
+those kept (a gone host's); `due` makes a row it holds due now, where it was due later, and wakes the loop, never
+making one missing. Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
 would wait for the lock its own tick holds, and its start would pass its deadline at every tick. No module but the
 scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the kick timer (`names.KICK_TIMER`) sends a minute after each boot
 (`install.KICK_AFTER_BOOT`, since the service starts on a connection alone, X5) and hourly, wakes the loop at once
@@ -2705,11 +2722,18 @@ device's alike `approval.unknown`, which says nothing of which (an agent polls w
 never approves). A `destroy` that names no VM is refused `approval.unnamed` at the ask, before any passkey is asked.
 `destroy` carries `confirm`, the machines' names as a person typed them: with the request from a person's device, never
 from an agent's, whose approval asks the person for them; a name that differs is refused `confirm.differs`, which names
-none, since a name typed is the caller's word. `approval.get` and `approval.approve` answer a computer's page alone. A
-passkey is registered for a computer alone, resident and with user verification required, at the same exact origin, and
-once. The weaker point of item 8, approvals, in the design's review: the process that verifies is the one that serves
-the page, so a bug in the page's request handling could reach the check; the check computes nothing from the page but
-the string it relays and the names a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group
+none, since a name typed is the caller's word. A destroy naming a machine the service's newest read of the host it
+chose did not find is refused at the ask, from any device, by where the name is (`approvals.placing`, from
+`Opened.whereabouts`): one machines.yml lists `confirm.listed`, in the words the job refuses it by
+(`fleet.listed_destroy`);
+else one the newest reads found on another host `confirm.elsewhere`; else `confirm.unread`, since a VM made since is
+found by the read its job's end starts (card L88). Each gives the names, and all but the first the host, as facts,
+which the client says (`remote._placed_said`; review 728's M1).
+`approval.get` and `approval.approve` answer a computer's page alone. A passkey is registered for a computer
+alone, resident and with user verification required, at the same exact origin, and once. The weaker point of item 8,
+approvals, in the design's review: the process that verifies is the one that serves the page, so a bug in the page's
+request handling could reach the check; the check computes nothing from the page but the string it relays and the names
+a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group
 `control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
@@ -2847,7 +2871,8 @@ two hours at the read's period) that landed each host, whichever hosts the newes
 the last address any of them gave, and a host or machine none of them landed is gone after a restart. A request's
 machines are those it names, whole, of the host the service named for its run where it named one, a change to the whole
 fleet's every machine found there, and a nameless deploy's the default VM (`vm_default_name`), which it acts on (review
-632's L1); the approvals list is given
+632's L1), each as these reads found it, so one a job has just made is a request's once the read its end makes due has
+landed (card L88); the approvals list is given
 the opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier, with
 each machine's state by its name; a renewal is handed each machine found running (`Fleet.renewing`), its scopes and
 opt-in the layer's; the App mints for every machine found while the opt-in is on. A status read is given each host's
@@ -2980,14 +3005,21 @@ answers for those alone and one the run did not name is refused (`grant.refused`
 filed. The run's worker threads ask the key holder over the job's one connection, one ask at a time (`Keys.ask`'s
 lock, review 683). `fleet._unfiled` asks the key holder for the keys the job's known-hosts file lacks (`fleet_keys.taken`)
 before it refuses a VM whose key is still lacking: one the service's read did not find, or whose key the controller
-never filed, or a VM a stopped run made before its step 8 filed its key, until a computer deploys it. A VM the deploy
-makes is to have the key its first use took filed with the key holder (`host.file`) by the route a job settles
-(`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay. Unless the login
-made again succeeds, a key filed so is taken back out (`host.unfile`, which a deploy's grant may ask only of a key it
-filed itself, `Grant.filed`, recorded once the line is written, before the agent's load): where that login fails again,
-where the filing was refused or went unanswered (an ask past `HELD_SECONDS` is cancelled, and the take-back waits for
-the filing's answer), and where the run is stopped meanwhile, the take-back shielded from the stop's cancel; a key the
-key holder had filed before is never taken back. Where the take-back cannot run, the key stays filed for that VM
+never filed, or a VM a stopped run made before its step 8 filed its key. One the service's newest read of the host
+did not find (`Handed.vms`) is refused `fleet.UNREAD`, which says to ask again once the read its maker's end starts has
+landed; any other `fleet.UNFILED`, whose way out at a controlled fleet is the VM destroyed from a terminal or an agent
+with `--set destroy_release=false --set destroy_save_sessions=false` (the page's Delete sends no settings), since a
+release and a save reach it by its key and a destroy with either on is refused alike, then deployed again (card L88,
+review 728's H1, review 733's L1). Its not-read-yet words are `schema/words.py`'s `NOT_YET_READ`, which the ask's
+`confirm.unread` and the client say too, and a listed machine's refusal is `LISTED_DESTROY`, at the ask as in the job
+(review 733's L3).
+A VM the deploy makes is to have the key its first use took filed with the key holder (`host.file`) by the route a
+job settles (`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay. Unless
+the login made again succeeds, a key filed so is taken back out (`host.unfile`, which a deploy's grant may ask only of a
+key it filed itself, `Grant.filed`, recorded once the line is written, before the agent's load): where that login fails
+again, where the filing was refused or went unanswered (an ask past `HELD_SECONDS` is cancelled, and the take-back waits
+for the filing's answer), and where the run is stopped meanwhile, the take-back shielded from the stop's cancel; a key
+the key holder had filed before is never taken back. Where the take-back cannot run, the key stays filed for that VM
 though no login with it succeeded, and a later job that names the VM is handed it: a key holder that refuses or does
 not answer it (after a login that failed, the run fails saying so), the job's connection to it lost, or the job's
 process killed. A key the key holder files otherwise under that identity is never put in its place
@@ -3394,7 +3426,11 @@ waits, or is refused, while an instance of `names.JOB_UNIT` is in any state but 
 the switch with the job socket (`names.JOB_SOCKET_UNIT`) stopped for that last listing alone: where a job still runs
 then, the socket is started again and the jobs waited for with it open, a start meanwhile admitted, then stopped and
 listed again, all within `WAIT`, which an update that never drains ends at, refused with the socket started and nothing
-marked. Found idle, it stays stopped until the plan's units are reloaded and restarted, and is started again however the
+marked. A request without `wait` (the service's carry it; the scenario's does not) waits so for the service's own
+status read alone, `READ_WAIT` at most, at both looks, and says so first in its answer in one sentence, the seconds
+added up, as `first` does (card L88a, `updater._waits`, `updater._waited`); any other job refuses it at once.
+`patch`'s second look waits the same way without saying so. Found idle, it stays stopped until the plan's
+units are reloaded and restarted, and is started again however the
 update ends, a failure too: a job started between that last listing and the reload would run the older release's code
 and then, after its stop, the newer one's `ExecStopPost` (X21). A job that runs is untouched by the socket's stop; a
 start meanwhile is refused as a busy controller (above), never for longer than the switch. A start that fails is said
