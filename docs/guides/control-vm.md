@@ -496,9 +496,11 @@ again (it then says what is left, and asks for the fleet's ID again):
    form, which may be yours, keeps all its lines, said with where they are. The control VM's read account on each VM,
    `aw-reader`, is removed whole with its sudo rule and its key line. One that agent-warehouse did not make is left,
    and its VM stays on the list until you remove or rename that account there (or take the control VM's line out of
-   its keys and `/etc/sudoers.d/90-aw-reader` out by hand). The hop key's line on a host is not among them: its writer takes it out. A VM that is not
-   reached, or whose read account is not removed, stays on the retire's list, said, until a run again goes on, and
-   nothing below runs before the list is empty.
+   its keys and `/etc/sudoers.d/90-aw-reader` out by hand). The GitHub login the control VM gave a VM's gh is taken
+   out too, with its marker, and nothing is signed out on GitHub or revoked: `aw login <vm> --only github` signs that
+   VM in again. The hop key's line on a host is not among them: its writer takes it out. A VM that is not
+   reached, or whose read account or GitHub login is not removed, stays on the retire's list, said, until a run again
+   goes on, and nothing below runs before the list is empty.
 5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
    login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
    status reads' token deleted, so that nothing the control VM held opens anything.

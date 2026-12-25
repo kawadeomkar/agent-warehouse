@@ -1526,8 +1526,14 @@ by that listing. The read job's account `aw-reader` a controller made on the VM,
 removed next by its writer's verb (`machines._reader_dropped`: the helper's `reader-drop`, read back, refusing an
 `aw-reader` agent-warehouse did not make; card L93, [§16.10](10-guest.md)), and a VM where it is not removed stays on
 the list, said (`UNREMOVED`; `FOREIGN_READER` for one not the product's, whose way on is to remove or rename that
-account, as the retire cannot tell a person's own from one whose comment changed, review 739's L4);
-the hop key's line is its writer's to take out. Then the controller is told it is retired
+account, as the retire cannot tell a person's own from one whose comment changed, review 739's L4).
+Last, the gh login the controller delivered (card L21l) is taken out (`machines._gh_dropped`, card L43's finding 35):
+where the marker `~/.config/agent-warehouse/gh-login` records the token gh holds for vm_user, github.com's entry is
+taken out of gh's `hosts.yml` in place (`github.UNSTORE`) and the marker removed, never by `gh auth logout` and with
+nothing revoked, and read back, said with `aw login <vm> --only github`; a marker whose token gh holds no longer goes
+alone, a login of the person's own (another digest) stays, and a VM where it is not taken out stays on the list
+(`GH_KEPT`), since the client's next configure would sign that login out as the product's own by its marker. The hop
+key's line is its writer's to take out. Then the controller is told it is retired
 (`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
 lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
 none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run
