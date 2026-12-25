@@ -257,6 +257,7 @@ NOT_WAITING_SIGNIN: Final = "signin.not_waiting"
 SIGNIN_WORDS: Final = (READ_SIGNIN, NOT_WAITING_SIGNIN)
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
+READ_POOLS: Final = "pool.read"  # §16.11
 EXPORT_BACKUP: Final = "backup.export"
 RETIRE_KEYED: Final = "retire.keyed"  # §16.11
 RETIRE_HANDED: Final = "retire.handed"  # §16.11
@@ -277,6 +278,7 @@ JOB_KINDS: Final = (
     CANCEL_SIGNIN,
     BUILD_IMAGES,
     COLLECT_IMAGES,
+    READ_POOLS,
     EXPORT_BACKUP,
     RETIRE_HANDED,
     RETIRE_KEYED,

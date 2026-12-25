@@ -67,6 +67,7 @@ HOSTS: Final = {
 }
 HELD: Final = "Job {holder} ({kind}) holds {resource}: the create is refused until that job ends."
 UNREAD_HOSTS: Final = "The controller did not say its hosts: {said}"
+UNOPENED: Final = "its fleet is not opened yet"
 UNLISTED: Final = "The controller did not answer its list of runs: {said}"
 WAITS: Final = "The create was not started: {said}"
 OPEN_STATES: Final = frozenset({"admitted", "running"})
@@ -234,12 +235,6 @@ def _pattern(field_name: str) -> str:
     return ""
 
 
-def _hosts(answer: Mapping[str, object]) -> tuple[str, ...]:
-    result = answer.get("result")
-    hosts = result.get("hosts") if isinstance(result, Mapping) else None
-    return tuple(sorted(str(host) for host in hosts if patterns.full("current_host", str(host)))) if hosts else ()
-
-
 def _run(one: Mapping[str, object], now: float) -> Run:
     ident, state = one_line(one.get("id"), 64), one_line(one.get("state"), 32)
     kind = one_line(one.get("kind"), 64)
@@ -323,13 +318,13 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         context = {"ceremony": "", **said}
         return request.app.state.templates.TemplateResponse(request, name, context, status_code=code)
 
-    async def hosts(caller: api.Caller) -> tuple[tuple[str, ...], list[str]]:
-        answer = await page.api.dispatch(api.Request(screens.STATUS, {}), caller)
-        if "result" in answer:
-            return _hosts(answer), []
-        error = answer.get("error")
-        message = error.get("message") if isinstance(error, Mapping) else None
-        return (), [UNREAD_HOSTS.format(said=one_line(message, TEXT_MOST) or "no answer")]
+    async def hosts() -> tuple[tuple[str, ...], list[str]]:
+        """The hosts a deploy takes, from the fleet the deploy's ask reads (page.hosts, verbs.operation's hosts), never
+        the status read's report, whose hosts hold the listed machines' section (card L37)."""
+        found = None if page.hosts is None else await page.hosts()
+        if found is None:
+            return (), [UNREAD_HOSTS.format(said=UNOPENED)]
+        return tuple(sorted(str(host) for host in found if patterns.full("current_host", str(host)))), []
 
     def drawn(given: Mapping[str, str], answer: Mapping[str, object]) -> Form:
         values = {name: one_line(given.get(name, ""), TEXT_MOST) for name in FIELDS}
@@ -341,7 +336,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
-        found, said = await hosts(caller)
+        found, said = await hosts()
         values = dict.fromkeys(FIELDS, "") | {"host": found[0] if found else ""}
         made = arguments(values | {SIGNIN: ON})
         form = Form(values, found, said=tuple(said), line=line(made), request=secrets.token_hex(16))
@@ -379,7 +374,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if isinstance(job, str) and patterns.full("job_id", job):
             return RedirectResponse(path(job), 303)
         form = drawn(given, answer if "error" in answer else {"error": {"message": WAITS.format(said="no job")}})
-        found, unread = await hosts(caller)
+        found, unread = await hosts()
         again = Form(
             form.values,
             found,
@@ -430,6 +425,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return PlainTextResponse("Not found.\n", 404)
         now = clock()
         found: list[dict[str, object]] = [] if page.signins is None else await page.signins.of_job(job)
+        found += [] if page.signins is None else page.signins.chained(job)
         seconds = 0 if page.code_seconds is None else await page.code_seconds()
         host = await page.jobs.store.read(lambda connection: _hosted(job, connection)) if found else None
         if found and host is None:

@@ -694,6 +694,40 @@ async def test_a_create_with_then_signin_starts_an_attempt_once_its_job_succeede
 
 
 @pytest.mark.anyio
+async def test_a_create_with_then_signin_starts_its_attempt_once_a_status_read_lands_the_vm_it_made(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L37, found live at L43's sitting: the VM a create makes is in no status read that landed before its job
+    ended, so the chain found nothing and started nothing, silently. It asks again, CHAINED_EVERY apart, until a read
+    lands the VM (the deploy's close makes one due), said meanwhile, and starts the sign-in then."""
+    monkeypatch.setattr(signins, "CHAINED_EVERY", 0.02)
+    gated = Gated()
+    async with _service(tmp_path, short, None, {"deploy": _succeeded, **gated.works()}) as service:
+        try:
+            real, looked = service.signins.machines, []
+
+            async def landed_late(verb: str, arguments: Mapping[str, object]) -> list[approvals.Machine]:
+                looked.append(verb)
+                return [] if len(looked) < 4 else await real(verb, arguments)
+
+            service.signins.machines = landed_late
+            created = (await service.ask("deploy", names=["alpha"], then="signin", request_id="create-1"))["result"]
+            assert isinstance(created, dict), created
+
+            async def waiting() -> bool:
+                return await service.rows("SELECT state FROM signins") == [("waiting",)]
+
+            assert await _polled(waiting) and len(looked) >= 4
+            assert service.signins.chained(str(created["id"])) == [] and service.faults == []
+        finally:
+            gated.opened()
+
+
+async def _succeeded(ctx: main.Context) -> str:
+    return "succeeded"
+
+
+@pytest.mark.anyio
 async def test_a_create_that_waits_for_an_approval_keeps_then_signin_in_what_is_approved_and_follows_its_job(
     tmp_path: Path, short: Path
 ) -> None:

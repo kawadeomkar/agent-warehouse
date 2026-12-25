@@ -301,6 +301,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         ),
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True, public=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
+        names.READ_POOLS: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
         names.RETIRE_HANDED: Allowed(frozenset(), export=True, wrap=True),
         names.DEPLOY: Allowed(
@@ -884,9 +885,11 @@ class Holder:
                         self._wrote(peer, verb, entry, version, into=log)
 
     def _granted(self, grant: Grant, entry: str, allowed: frozenset[str]) -> None:
+        from claude_vm.hosts import model
+
         store.rule(entry)
         name, at, owner = entry.partition(AT)
-        mine = owner in grant.hosts if grant.allowed.hosted else owner == grant.target
+        mine = owner in grant.hosts if grant.allowed.hosted else owner == grant.target and not model.name_refusal(owner)
         if name not in allowed or (at and not grant.allowed.every_host and not mine):
             raise Refused("grant.refused")
 

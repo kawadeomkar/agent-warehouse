@@ -24,6 +24,7 @@ ASKED: Final = (MACHINE, PLACE)
 TAKEN: Final = "keys.taken"
 UNACCOUNTED: Final = "keys.unaccounted"
 GONE: Final = "machine.gone"
+REMOVED: Final = "removed"
 LIST_MOST: Final = 5.0
 UNASKED: Final = f"{names.TAKE_MACHINE} takes machine, a machine's identity, and its place alone"
 ELSEWHERE: Final = "the machine reached is not the one the job names, so nothing was taken off it"
@@ -127,5 +128,7 @@ class Take:
         left = [each.said(step.machine) for each in found.files if each.state in ("refused", "failed")]
         if left:
             raise Refused("; ".join(left))
-        ctx.emit(TAKEN, identity, SAID.format(machine=step.machine, account=account), account=account)
+        removed = sum(each.count for each in found.files if each.state == "removed")
+        said = SAID.format(machine=step.machine, account=account)
+        ctx.emit(TAKEN, identity, said, account=account, **{REMOVED: removed})
         return "succeeded"

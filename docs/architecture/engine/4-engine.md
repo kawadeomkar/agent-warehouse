@@ -792,8 +792,9 @@ members with one UUID, both; and a template.
   host, and for a deploy that would create no name another host's alias records and none Proxmox takes for no VM (the
   client's `VM_NAME`). A deploy that would create is a changing run: asked without `change`, it is refused. A changing
   run then reads the pool's mark by `mark.py`'s rule before anything else. Named, each is the one member of its name: a
-  name two members carry is refused, one none carries is `Missing`, or for a deploy that would create, a name to
-  create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
+  name two members carry is refused, one none carries but a member's differs from only in case is refused naming that
+  member (`fleet.CASED`, card L37: host names, SSH aliases and tailnet names ignore case, so it would collide there),
+  one none carries otherwise is `Missing`, or for a deploy that would create, a name to create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
   after a host, one whose name another carries and, changing, one it may not change each left out and said, and given
   with the line that says it (`Requested.left`). A deploy that would create refuses a VM of a new name outside the pool
   wherever the token may read `/vms` (`VM.Audit`), with its sentence, a clone in flight there said as one, and says
@@ -1313,7 +1314,10 @@ window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any fai
 skips the window with the line that opens it later), which opens `--project`'s folder where one is given, said in
 `opening` as `<project> on <name>` and kept by every line that opens the window later (`Opening.again`, and
 `Opening.start` where `deploy_code` is on), and for a deploy of several no window but each VM's `code` line,
-counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
+counting every VM named (`FLEET_WINDOWS`); a controller's job (`controlled`) declares no editor's stage
+(`declared(controller=True)`, the job's `verbs` drawing) and opens no window, since it holds the fleet key alone and
+never vm_user's, but names each VM's `code` line for the person's computer (`AT_COMPUTER`, and `opening`'s clause
+says so; card L21a, found live at L43's sitting); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
 listener of the job's: `left stopped`, `configured, finished`). Last, once every VM is done and the window open, the

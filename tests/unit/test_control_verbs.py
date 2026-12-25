@@ -40,7 +40,19 @@ from test_control_client import JOB, Fake, _asked
 from test_control_client import _ended as _job_ended
 from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
-from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redeemed, _unsealed
+from test_control_keys import (
+    AUDIT,
+    HOST_UUID,
+    SERVICE,
+    _call,
+    _code,
+    _group,
+    _kept,
+    _ok,
+    _redeemed,
+    _unit,
+    _unsealed,
+)
 
 from claude_vm.control import names
 from claude_vm.control.client import remote, transport
@@ -324,6 +336,18 @@ def _at_a_computer(
 CLOCK = re.compile(r"(?m)( · (?:started )?)[0-9]{2}:[0-9]{2}(?= ·|$)")
 
 
+def _editorless(said: tuple[int, str, str], *, computer: bool = False) -> tuple[int, str, str]:
+    """A deploy's exit and output, its lines unwrapped and the editor's clause of its first sentence cut, leaving out
+    what a controller's job says otherwise by design (card L21a): the editor's stage a computer's declares, and the
+    window a computer's opens where the job names the line that opens it at the person's computer."""
+
+    def cut(text: str) -> str:
+        flat = re.sub(r", and (?:opening|naming the line that opens) [^.…]*", "", " ".join(text.split()))
+        return flat.replace(" · editor", "") if computer else flat
+
+    return said[0], cut(said[1]), cut(said[2])
+
+
 def unclocked(said: tuple[int, str, str]) -> tuple[int, str, str]:
     """A run's exit and output, the clock its view says made HH:MM: two runs of one ask say the same across a minute."""
     return said[0], CLOCK.sub(r"\1HH:MM", said[1]), CLOCK.sub(r"\1HH:MM", said[2])
@@ -399,7 +423,7 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
         # a computer opens its host once its view is up, which draws the summary; a job opens it before it can declare
         assert (there[0], there[1], there[2]) == (here[0], "", here[2]) and here[2] == f"error: {UNREAD}\n"
     else:
-        assert unclocked(there) == unclocked(here)
+        assert _editorless(unclocked(there)) == _editorless(unclocked(here), computer=True)
     assert here[0] == status and (here[1] if status != EXITS["refused"] else here[2]), here
     assert plans == ([how.get("agent", False)] * 2 if plans else [])
     assert (f" · {HOST}" in here[1]) == bool(how.get("many")), here[1]
@@ -761,7 +785,12 @@ def test_with_no_reach_deploy_destroy_and_the_images_open_hosts_from_what_the_se
     assert isinstance(deploying, verbs.Deploy)
     assert isinstance(getattr(deploying.opened, "__self__", None), opening.Fleet)
     assert deploying.opted is github.opted_now
-    for kind, made in ((names.BUILD_IMAGES, images.Build), (names.COLLECT_IMAGES, images.Collect)):
+    kinds = (
+        (names.BUILD_IMAGES, images.Build),
+        (names.COLLECT_IMAGES, images.Collect),
+        (names.READ_POOLS, images.Pools),
+    )
+    for kind, made in kinds:
         worked = job_main.WORK[kind]
         assert isinstance(worked, made) and isinstance(getattr(worked.hosts, "__self__", None), opening.Fleet)
 
@@ -854,6 +883,8 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
     stages = cast("list[dict[str, Any]]", declared["stages"])
     steps = [step["key"] for stage in stages if stage["key"] == configure.STAGE for step in stage["steps"]]
     assert ("start" in steps) == (starts is not None and starts[1] and not asked.get("check"))
+    # test: card L21a (L43's fourth round), a controller's job declares no editor's stage
+    assert "editor" not in [stage["key"] for stage in stages], stages
     # test: review 685's L1, the way on waits for the status read that finds the VM stopped
     assert f"status read, every {status_read.PERIOD // 60} minutes, finds it stopped" in STOPPED
 
@@ -894,7 +925,7 @@ class Made:
     ("hosts", "given", "answer"),
     [
         (None, {}, "deploy.unopened"),
-        ([], {}, "deploy.unopened"),
+        ([], {}, "deploy.hostless"),
         (["lab"], {}, "lab"),
         (["lab", "nuc"], {}, "deploy.unhosted"),
         (["lab", "nuc"], {"host": "nuc"}, "nuc"),
@@ -914,6 +945,82 @@ def test_the_service_names_the_host_at_the_ask_and_refuses_where_it_cannot(hosts
     else:
         assert reply["result"][verbs.HOSTED] == answer  # type: ignore[index]
         assert reply["result"].get(verbs.MANY, False) is (len(hosts) > 1)  # type: ignore[index]
+
+
+def _alone(hosts: list[str] | None) -> api.Api:
+    """The deploy's operation over a fleet of hosts whose machines.yml lists pi alone, as the service serves it."""
+    from claude_vm.ssh import runner
+
+    async def found() -> list[str] | None:
+        return hosts
+
+    def listed(identity: str) -> dict[str, object] | None:
+        return {"name": "pi"} if identity == runner.listed_identity("pi") else None
+
+    return api.Api("3.1.0", (verbs.operation(Made(), found, listed=listed),))  # type: ignore[arg-type]
+
+
+def test_a_deploy_of_listed_machines_alone_runs_on_no_host_and_one_naming_a_vm_with_none_is_refused_in_words() -> None:
+    """L43's fourth round (L21a's gap): a deploy whose every typed name machines.yml lists runs on no Proxmox host
+    (verbs.ALONE, the computer's fleet.LISTED) whatever hosts the fleet holds, never MANY, its locks each machine's row
+    alone and its grant ALONE's; where the fleet holds no host, a name it does not
+    list (a VM's, beside listed ones or not) is refused, said (deploy.hostless); no fleet at all stays unopened."""
+    from claude_vm.ssh import runner
+
+    pi = runner.listed_identity("pi")
+    caller = api.Caller(frozenset({names.DEPLOY}))
+    rows: list[tuple[list[str] | None, dict[str, object], object]] = [
+        ([], {"names": ["pi"]}, verbs.ALONE),
+        (["lab"], {"names": ["pi"]}, verbs.ALONE),
+        (["lab", "nuc"], {"names": ["Pi"]}, verbs.ALONE),
+        (["lab"], {"names": ["pi"], "host": "nuc"}, verbs.ALONE),
+        (["lab"], {"names": ["pi"], "only": "configure"}, verbs.ALONE),
+        (["lab"], {"names": ["pi", "alpha"]}, "lab"),
+        ([], {"names": ["pi", "alpha"]}, "deploy.hostless"),
+        ([], {"names": ["alpha"]}, "deploy.hostless"),
+        (None, {"names": ["pi"]}, "deploy.unopened"),
+    ]
+    assert verbs.ALONE == fleet.LISTED
+    for hosts, given, answer in rows:
+        reply = asyncio.run(_alone(hosts).dispatch(api.Request(names.DEPLOY, given), caller))
+        if answer in verbs.refusals(names.DEPLOY):
+            assert reply["error"]["data"] == {"code": answer}, (given, reply)  # type: ignore[index]
+            continue
+        result = reply.get("result")
+        assert isinstance(result, dict) and result[verbs.HOSTED] == answer, (hosts, given, reply)
+        assert result.get(verbs.MANY, False) is (answer != verbs.ALONE and len(hosts or ()) > 1), (given, result)
+        assert verbs.grant(names.DEPLOY, result) == (names.DEPLOY, answer)
+        if answer == verbs.ALONE:
+            assert dict(verbs.plan().locks(result)) == {f"machine:{pi}": jobs.Mode.EXCLUSIVE}, result
+    said = verbs.refusals(names.DEPLOY)["deploy.hostless"].message
+    assert said == verbs.HOSTLESS and "no Proxmox host" in said and "machines.yml" in said
+
+
+@pytest.mark.anyio
+async def test_the_grant_of_a_deploy_of_listed_machines_alone_holds_no_host_s_secret(tmp_path: Path) -> None:
+    """L43's fourth round: the key holder opens the grant the service names for a deploy of listed machines alone in a
+    fleet with a host (verbs.grant of the ask's arguments, ALONE) with the machine's identity, and it gives the fleet's
+    own values and pi's host key, never the host's token or any host's other row."""
+    from claude_vm.ssh import runner
+
+    caller = api.Caller(frozenset({names.DEPLOY}))
+    reply = await _alone(["lab"]).dispatch(api.Request(names.DEPLOY, {"names": ["pi"]}), caller)
+    result = reply["result"]
+    assert isinstance(result, dict)
+    grant = verbs.grant(names.DEPLOY, result)
+    assert grant is not None
+    kind, target = grant
+    holder = _unsealed(tmp_path / "keys")
+    _kept(holder, {"token@lab": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
+    hosts = ",".join(verbs.reached({verbs.NAMED_MACHINES: result[verbs.NAMED_MACHINES]}))
+    assert hosts == runner.listed_identity("pi")
+    given = {"job_id": "job-1", "kind": kind, "target": target, "unit": _unit("job-1"), "hosts": hosts}
+    opened = await _ok(holder, SERVICE, "grant.open", **given)
+    peer = service.Peer(103, names.Role.JOB, _group("job-1"))
+    await _ok(holder, peer, "grant.redeem", grant=opened["grant"])
+    assert await _ok(holder, peer, "secret.get", name="vm_password") == {"value": PASSWORD, "version": 1}
+    for entry in ("token@lab", "audit_token@lab", f"token@{target}"):
+        assert _code(await _call(holder, peer, "secret.get", name=entry)) == "grant.refused", entry
 
 
 def test_the_service_fixes_a_deploy_s_listed_machines_at_the_ask_and_refuses_a_caller_s_own() -> None:

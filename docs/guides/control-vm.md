@@ -178,7 +178,8 @@ once where its port is taken), open the link in that Chrome, compare the code an
 own name, so the passkey's check holds; nothing else of your computer goes through the forward, as a SOCKS proxy of
 everything would. The passkey is your own computer's, enrolled as this computer's device: its keychain, a security
 key or that Chrome's own folder holds it, so keep the folder. Signing in at the page as this device later, and adding
-your phone after it, take the same road.
+your phone after it, take the same road. Each device's passkey is its own, even where one password manager syncs
+them all; where the place you pick holds this device's passkey already, the page says so: pick another place.
 
 ## The hand-over
 
@@ -345,6 +346,13 @@ and, for a computer or a phone, its own passkey. At an enrolled computer, `aw co
 `computer`, `agent`, `editor`) makes a single-use link for one, behind your passkey: an agent's or an editor's key is
 made at that computer, a phone opens the link itself, and a new computer, with the fleet's folder copied to it, joins
 by it with `aw control --join`. The controller's page lists every device and revokes one at your passkey's approval.
+
+On an iPhone, open the phone's link in Safari and make the passkey there; then, in Safari, Share, then Add to Home
+Screen. Open the page from that icon and sign in once with the passkey, since the Home Screen app keeps its sign-in
+apart from Safari's. Notifications are offered only there, in the Home Screen app, and never asked by themselves:
+in that app, go to Set up, then Notifications (`/setup#notifications`, which the enrolment's end links), and turn
+them on. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
+`aw control --add-device phone` again.
 
 A revoke closes the device's connections to the control VM and ends its page sessions at once. Its next login over
 SSH fails once the control VM has written again the key file `sshd` reads: the key is not looked up at each login.

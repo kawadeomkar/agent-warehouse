@@ -228,6 +228,10 @@ async def test_root_mints_a_first_link_for_a_node_its_device_written_before_the_
     assert links == [(passkeys.digest(token), 7, 0, NOW + 600)]
     assert trail == [("root", "admitted", "phone1")] * 2
     assert shown.status_code == 200 and "One-time link for phone1 only." in shown.text
+    # test: card L35 (L43's fourth round, finding 14), the page says how it is put on an iPhone's Home Screen
+    said = " ".join(shown.text.split())
+    assert "in Safari, Share, then Add to Home Screen. Open it from the icon and sign in there once" in said
+    assert '<a href="/setup#notifications">Set up, then Notifications</a> and turn them on' in said
     assert _code(later) == "enrol.not_first"
 
 

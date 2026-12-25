@@ -871,6 +871,27 @@ async def test_a_registration_asks_a_resident_key_is_good_once_within_its_time_a
     assert count == 1
 
 
+@pytest.mark.anyio
+async def test_an_enrolment_excludes_its_own_device_s_passkeys_alone_never_another_device_s(tmp_path: Path) -> None:
+    """L43's fourth round (L10, found live at the sitting): a registration's excludeCredentials holds the enrolling
+    device's own passkeys alone, so a second device whose password manager syncs the first's passkey is not refused
+    (InvalidStateError); the same device enrolling again excludes its own."""
+
+    def excluded(options: Mapping[str, object]) -> list[bytes]:
+        given = options.get("excludeCredentials") or []
+        assert isinstance(given, list), options
+        ids = [str(one["id"]) for one in given]
+        return [base64.urlsafe_b64decode(one + "=" * (-len(one) % 4)) for one in ids]
+
+    async with _service(tmp_path) as service:
+        laptop, phone = Soft(), Soft(scalar=KEY_SCALAR + 1, credential=bytes(reversed(CREDENTIAL)))
+        await _enrolled(service, laptop)
+        _, second = await service.approvals.enrol("phone1")
+        await _enrolled(service, phone, "phone1")
+        _, again = await service.approvals.enrol("laptop1")
+    assert excluded(second) == [] and excluded(again) == [laptop.credential], (second, again)
+
+
 def test_an_act_s_approval_subject_and_detail_reach_its_audit_row(tmp_path: Path) -> None:
     connection = sqlite3.connect(tmp_path / "audit.sqlite")
     connection.executescript(store.SCHEMA_1)

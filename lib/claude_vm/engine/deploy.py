@@ -71,6 +71,7 @@ LINKS: dict[str | None, tuple[str, ...]] = {
 WAITS = "opens a page in your browser, and the run waits for you there."
 FLEET_WINDOWS = "{editor} opens one VM at a time, so this deploy for {count} VMs opened none."
 OPENS = "{name}: {line} opens it in {editor}."
+AT_COMPUTER = "{name}: {line} at your computer opens it in {editor}; the controller opens no editor."
 SIGN_INS = "claude"
 UNBUILT = "No golden template is built: {why}"
 UNTENDED = "The golden templates could not be looked after, which changes none of this deploy's VMs: {why}"
@@ -375,10 +376,12 @@ def opening(
     sign_in: bool,
     project: str = "",
     machines: Mapping[str, Sequence[str]] = MappingProxyType({}),
+    controller: bool = False,
 ) -> str:
     """What the chain says once its template is settled, before the minutes of configuring (§16.4): the VMs, the listed
     machines it configures alone (machines, each with the pages its own settings open), the sign-ins that open a page
-    where it signs in, the editor where it opens one VM, on project where one is given, and that it waits there."""
+    where it signs in, the editor where it opens one VM (at a controller, the line that opens it at the person's
+    computer), on project where one is given, and that it waits there."""
     found = {*(pages(settings, secrets) if names else ()), *(name for each in machines.values() for name in each)}
     asked = tuple(name for name in PAGES if name in found) if sign_in else ()
     doing = [f"provisioning and configuring {_listed(names)}"] if names else []
@@ -387,7 +390,9 @@ def opening(
     if asked:
         text += f", then signing in to {_listed(asked)}"
     editor = code.EDITORS.get(str(settings.get("editor") or ""), {}).get("name")
-    if settings.get("deploy_code") is True and len(names) == 1 and not machines and editor:
+    if settings.get("deploy_code") is True and len(names) == 1 and not machines and editor and controller:
+        text += f", and naming the line that opens {names[0]} in {editor} at your computer"
+    elif settings.get("deploy_code") is True and len(names) == 1 and not machines and editor:
         text += f", and opening {f'{project} on ' if project else ''}{names[0]} in {editor}"
     if not asked:
         return f"{text}."
@@ -422,6 +427,16 @@ def _windows(ctx: Context, host: fleet.Host, ready: Sequence[configure.Configure
         opens = Line("code", {"name": each.name}, host_flag=host.host_flag)
         left = line(opens.verb, opens.values, refused=False, host_flag=opens.host_flag)
         text = said(OPENS, {"name": each.name, "line": opens, "editor": editor})
+        report.say(ctx, each.identity, code.MATTER, text, left)
+
+
+def _at_computer(ctx: Context, host: fleet.Host, ready: Sequence[configure.Configured], editor: str) -> None:
+    """Each VM's code line for the person's computer, where the run is a controller's job, which opens no window: it
+    holds the fleet key alone, never vm_user's (card L21a, found live at L43's sitting)."""
+    for each in ready:
+        opens = Line("code", {"name": each.name}, host_flag=host.host_flag)
+        left = line(opens.verb, opens.values, refused=False, host_flag=opens.host_flag)
+        text = said(AT_COMPUTER, {"name": each.name, "line": opens, "editor": editor})
         report.say(ctx, each.identity, code.MATTER, text, left)
 
 
@@ -468,16 +483,20 @@ class Kept:
             self.said[event.machine] = event.text
 
 
-def declared(stage: str | None, images: bool, plan: configure.Plan, *, check: bool = False) -> Declared:
-    """What a run of the stage declares: the chain's golden template only where golden images are on (images), and
-    configure's steps those its plan may run (configure.declared, a dry run's where check)."""
+def declared(
+    stage: str | None, images: bool, plan: configure.Plan, *, check: bool = False, controller: bool = False
+) -> Declared:
+    """What a run of the stage declares: the chain's golden template only where golden images are on (images), the
+    editor's stage never at a controller (controller, which opens no window), and configure's steps those its plan may
+    run (configure.declared, a dry run's where check)."""
     configuring = configure.declared(plan, check=check)
     if stage == configure.STAGE:
         return configuring
     if stage is not None:
         return DECLARED.get(stage, create.DECLARED)
     stages = (configuring.stages[0] if each.key == configure.STAGE else each for each in CHAIN.stages)
-    return Declared(CHAIN.title, tuple(each for each in stages if images or each.key != GOLDEN))
+    kept = (each for each in stages if (images or each.key != GOLDEN) and not (controller and each.key == code.STAGE))
+    return Declared(CHAIN.title, tuple(kept))
 
 
 async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: Sequence[golden.Choice]) -> None:
@@ -531,7 +550,8 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
     kept = Kept()
     ctx.job.listen(kept)
     own = {each.name: _own_pages(host, each) if sign_in else () for each in machines}
-    said_first = opening(vms, settings, host.secrets, sign_in, asked.project, machines=own)
+    at = controlled(host) is not None
+    said_first = opening(vms, settings, host.secrets, sign_in, asked.project, machines=own, controller=at)
     report.say(ctx, None, "vm", said_first, "")
     choices: list[golden.Choice] = []
     made = await create.provisioned(ctx, host, vms, asked.plan, route=route, choices=choices) if vms else {}
@@ -553,7 +573,10 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
     editor = code.EDITORS.get(str(settings.get("editor") or ""), {}).get("name")
     opened = [name for name, ended in made.items() if ended != create.FAILED and name not in going]
     opened += [each.name for each in configured if each.ok and each.name not in adopted]
-    if settings.get("deploy_code") is True and len(asked.chosen) == 1 and opened:
+    if at:
+        if settings.get("deploy_code") is True:
+            _at_computer(ctx, host, ready, str(editor or "your editor"))
+    elif settings.get("deploy_code") is True and len(asked.chosen) == 1 and opened:
         window = code.Asked(
             name=opened[0], project=asked.project, take_over=asked.take_over, given=asked.given, source=asked.source
         )
@@ -1501,11 +1524,12 @@ def asked_of(
     )
 
 
-def drawn(asked: Asked, settings: Mapping[str, Any]) -> Declared:
+def drawn(asked: Asked, settings: Mapping[str, Any], *, controller: bool = False) -> Declared:
     """What a run of asked declares, its live view's stages, the host's settings resolved: at a computer and at a
-    controller's client alike."""
+    controller's client alike, a controller's job declaring no editor's stage (controller)."""
     stage = configure.STAGE if asked.check else asked.stage
-    return declared(stage, settings[golden.SETTING].value is True, asked.configuring, check=asked.check)
+    images = settings[golden.SETTING].value is True
+    return declared(stage, images, asked.configuring, check=asked.check, controller=controller)
 
 
 def title_of(values: Mapping[str, object], host_name: str, many: bool) -> str:

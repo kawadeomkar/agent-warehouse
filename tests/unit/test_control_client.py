@@ -33,6 +33,7 @@ from aw_kit import Guard
 
 from claude_vm.cli import dispatch
 from claude_vm.control.client import control, follow, remote, state, transport
+from claude_vm.control.job import drawn
 from claude_vm.control.service import api
 from claude_vm.fleet import paths, record
 from claude_vm.runs import locks
@@ -438,6 +439,26 @@ def _asked(
         stopping=stopping,
     )
     return status, out.getvalue(), err.getvalue(), opened
+
+
+def test_a_job_whose_connection_broke_before_it_began_is_said_with_the_line_that_asks_it_again(tmp_path: Path) -> None:
+    """L43's fourth round (L15a's drain, found live): a failed job whose end carries drawn.UNSTARTED, its connection
+    broken before it began, is said in its end's sentence and the command again (ASK_AGAIN); a failed job's end with no
+    such code, or another, says no such line."""
+
+    def ending(code: str | None) -> dict[str, object]:
+        data = {"outcome": "failed", **({"code": code} if code else {})}
+        event = {"time": 0, "kind": "end", "machine": None, "text": "nothing ran", "data": data}
+        return {"jsonrpc": "2.0", "method": follow.EVENT, "params": {"id": JOB, "seq": 1, "event": event}}
+
+    said = []
+    for code in (drawn.UNSTARTED, None, "job.other"):
+        session = Fake([ending(code), _ended("failed")], answers={"deploy": {"id": JOB, "state": "running"}})
+        got, out, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"], "check": None}, session)
+        said.append((got, "nothing ran" in out, err))
+    again = printer.said(remote.ASK_AGAIN, {"command": Line("deploy", host_flag="")})
+    assert said[0] == (EXITS["failed"], True, again + "\n"), said
+    assert said[1:] == [(EXITS["failed"], True, "")] * 2, said
 
 
 def test_a_job_s_verb_is_asked_with_a_fresh_request_id_and_exits_as_the_run_would_at_a_computer(tmp_path: Path) -> None:

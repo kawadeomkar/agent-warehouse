@@ -87,7 +87,7 @@ import math
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from .. import checks
 from ..fleet import hosts, machines, mark, overrides, paths, sealed, vaultkey
@@ -852,11 +852,19 @@ def _every(
     return candidates, lines, left
 
 
+CASED: Final = (
+    "{name} is no VM of the pool {pool} on {host}, but the VM {other} differs from it only in case, and host names, SSH"
+    " aliases and tailnet names ignore case, so nothing was made: name it {other} to change that VM, or choose a name"
+    " no VM carries in any case"
+)
+
+
 def _by_name(
     host: Host, everyone: Sequence[Target], names: Sequence[str], create: bool
 ) -> tuple[list[Target], list[str]]:
     """The one VM of the pool each name names, in the order given; and the names no member carries, which a deploy that
-    would create makes (Missing for any other run). Refused for a name two members carry, or a build VM's."""
+    would create makes (Missing for any other run). Refused for a name two members carry, a build VM's, or one no
+    member carries that a member's differs from only in case (CASED, card L37)."""
     targets: list[Target] = []
     new: list[str] = []
     for name in dict.fromkeys(names):
@@ -869,8 +877,11 @@ def _by_name(
             )
         if carry and ownership.image_vm(_read(carry[0])):
             raise NotOwned(refusal(carry[0]))
+        alike = sorted({each.name for each in everyone if each.name and each.name.casefold() == name.casefold()})
         if carry:
             targets.append(carry[0])
+        elif alike:
+            raise Refused(said(CASED, {"name": name, "other": alike[0], "pool": host.pool, "host": host.name}))
         else:
             new.append(name)
     if new and not create:
@@ -1335,6 +1346,26 @@ def marked(host: Host, controller: str | None = None) -> None:
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
     _marked(host, comment, controller)
+
+
+def unnamed(host: Host) -> bool:
+    """Whether host's pool's mark is this fleet's naming no control VM where the record, as the service handed it,
+    names this one: the wait a hand-over's last step ends by naming it (card L43's fourth round, §16.11). False where
+    marked lets the run; else Refused as marked."""
+    try:
+        comment = _pool(host).comment
+    except (ProxmoxError, TransportError) as error:
+        raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
+    handed = host.home.handed
+    try:
+        found = mark.parse(comment)
+    except mark.Refused:
+        found = None
+    if found is not None and handed is not None and (found.fleet, found.controller) == (host.fleet.fleet, mark.NONE):
+        if host.fleet.controller == handed.controller:
+            return True
+    _marked(host, comment)
+    return False
 
 
 def _marked(host: Host, comment: str, controller: str | None = None) -> None:

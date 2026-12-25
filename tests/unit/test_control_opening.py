@@ -729,6 +729,70 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
     assert _marker(pi).read_text() == handed
 
 
+def test_a_deploy_job_of_listed_machines_alone_at_a_controller_of_a_fleet_with_no_host_configures_them_to_its_end(
+    made: Any,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine_guard: Any,
+) -> None:
+    """L43's fourth round (L21a's gap): production's deploy job on no Proxmox host (verbs.ALONE, the host the service
+    names for listed machines alone) in a fleet the service hands no host of opens the machines alone, as
+    fleet.open_machines does, and configures pi, handed over, to its end under its own lock row; its grant ALONE's
+    asks the key holder no host's row (no entry with an owner) and no vm_password."""
+    import datetime
+
+    from test_aw_adopt import _listed, _marker, _planted, _stood
+    from test_aw_configure import TOUCHED, Swapped
+
+    from claude_vm.engine import configure
+    from claude_vm.guest import system
+    from claude_vm.ssh import runner
+
+    vault = {entry: value for entry, value in _vault().items() if secrets.AT not in entry}
+    _unvaulted(monkeypatch)
+    machines = _listed(made, "pi", unkeyed=("pi",))
+    pi, identity = machines["pi"], runner.listed_identity("pi")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    fleet_id = record.read(_where())
+    assert fleet_id is not None
+    today = datetime.date.today().isoformat()
+    handed = f"adopted as pi on {today}\nfleet={fleet_id.fleet}\ncontroller={CONTROLLER}\nconfigured={today}\n"
+    _planted(machines, pi=handed.encode())
+    swapped = Swapped(monkeypatch, tmp_path / "play", True)
+    swapped.machines[identity] = pi
+
+    async def add_reader(job_: Any, target: Any, key: Any, **_: Any) -> Any:
+        return configure.keylines.Added(".ssh/authorized_keys", "added", configure.keylines.SSHD)
+
+    monkeypatch.setattr(configure.keylines, "add_reader", add_reader)
+    arguments = {verbs.HOSTED: verbs.ALONE, "names": ["pi"], "only": "configure", verbs.NAMED_MACHINES: [identity]}
+    given = _handed_at(tmp_path / "me")
+    hostless = {**given, layer.FILES: {**given[layer.FILES], layer.HOSTS: {}}}  # type: ignore[dict-item]
+    keys = Granted(names.DEPLOY, verbs.ALONE, vault, (identity,), {identity: pi.key})
+    ctx, job = _ctx(tmp_path / "alone", names.DEPLOY, arguments, keys, hostless)
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
+    job.inputs = {verbs.NAMED_VMS: [], verbs.REPAIRS: [], verbs.NAMED_MACHINES: [identity]}
+    short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
+    job.control = str(short / "cp")
+
+    async def run() -> str:
+        job.stopping = asyncio.Event()
+        return await job_main.works()[names.DEPLOY](ctx)
+
+    try:
+        end = asyncio.run(run())
+    finally:
+        shutil.rmtree(short)
+    said = [str(event["text"]) for event in job.events.said]
+    assert end == "succeeded" and keys.keyed == [identity], "\n".join(said)
+    assert not any(secrets.AT in entry or entry == "vm_password" for entry in keys.asked), keys.asked
+    ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
+    assert ran == list(configure.SYSTEM_PARTS), ran
+    assert _marker(pi).read_text() == handed
+    assert dict(verbs.plan().locks(arguments)) == {f"machine:{identity}": verbs.jobs.Mode.EXCLUSIVE}
+
+
 def test_a_deploy_job_decides_as_the_control_vm_and_reaches_an_opted_machine_as_its_automation_account_alone(
     made: Any,  # noqa: F811
     tmp_path: Path,

@@ -154,6 +154,32 @@ async def _secret_free(page: Page, *tokens: str) -> bool:
 
 
 @pytest.mark.anyio
+async def test_a_spent_or_unknown_link_s_answer_says_one_load_spends_it_and_how_a_fresh_one_is_made(
+    tmp_path: Path,
+) -> None:
+    """L43's fourth round (L35, L35c, found live): a reloaded enrolment or join page meets its link spent, and the
+    page's answer to a link it does not know, an enrolment's or a join's, says that one load spends a link, so it is
+    never reloaded, and the line that makes a fresh one, never the bare "no one-time link of that token"."""
+    async with _joining(tmp_path) as (page, _, _):
+        phone = Soft()
+        await page.enrol(phone)
+        minted = (await _approved(page, phone, {"kind": "phone"}, "j1"))["result"]
+        handle, _ = _parts(str(minted["link"]))
+        joined = (await page.post(f"/join/{handle}/open", {"link": "A" * 22}, PHONE2)).json()
+        enrolled = (await page.post("/enrol/begin", {"link": "A" * 22})).json()
+    said = {
+        _code(reply): str(reply["error"]["message"])
+        for reply in (joined, enrolled)
+        if isinstance(reply.get("error"), dict)
+    }
+    assert set(said) == {controller.JOIN_UNKNOWN, passkeys.UNKNOWN}, (joined, enrolled)
+    assert all("One load of the page spends its link, so it is never reloaded" in each for each in said.values())
+    fresh = "aw control --add-device phone (or aw control --add-device computer, for a computer) at a computer"
+    assert fresh in said[controller.JOIN_UNKNOWN]
+    assert "aw control --add-device passkey at the computer" in said[passkeys.UNKNOWN]
+
+
+@pytest.mark.anyio
 async def test_a_phone_adds_a_second_phone_by_a_link_its_node_opens_once_behind_the_approval(tmp_path: Path) -> None:
     async with _joining(tmp_path) as (page, _, _):
         phone = Soft()

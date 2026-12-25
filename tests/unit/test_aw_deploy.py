@@ -124,9 +124,10 @@ class Run:
         return [text for kind, _, text, _ in self.events if kind == "next" and text]
 
 
-def _host(host_flag: str = "", **settings: object) -> SimpleNamespace:
+def _host(host_flag: str = "", controller: str | None = None, **settings: object) -> SimpleNamespace:
     values = {name: SimpleNamespace(value=value) for name, value in {**SETTINGS, **settings}.items()}
-    return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={}, keys=())
+    home = SimpleNamespace(handed=None if controller is None else SimpleNamespace(controller=controller))
+    return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={}, keys=(), home=home)
 
 
 def _ended(name: str, outcome: str = "succeeded", late: str = "") -> configure.Configured:
@@ -240,6 +241,27 @@ def test_two_names_open_no_window_and_record_each_vm_s_code_line(monkeypatch) ->
     assert "delta: aw code delta opens it in VS Code." in said and "echo: aw code echo opens it in VS Code." in said
     ends = [(machine, data["outcome"]) for kind, machine, _, data in run.events if kind == "end"]
     assert ends == [("id-delta", "succeeded"), ("id-echo", "succeeded")], ends
+
+
+@pytest.mark.parametrize("host_flag", ["", "lab"])
+def test_a_controller_s_deploy_declares_no_editor_stage_opens_no_window_and_names_the_computer_s_code_line(
+    monkeypatch, host_flag
+) -> None:
+    """Card L21a, found live at L43's sitting: a whole deploy as the controller's job reached the editor's stage, whose
+    SSH as vm_user from the controller, which holds the fleet key alone, failed and said the editor could not connect,
+    false for the person, whose computer reaches vm_user. A controller's job declares no editor's stage, opens no
+    window (so no SSH as vm_user) and names `aw code <vm>`, with the host flag's rule, for the person's computer."""
+    links = Links(monkeypatch)
+    status, run = _walk(None, ("delta",), host=_host(host_flag=host_flag, controller="c1"))
+    assert status == EXITS["done"] and links.windows == [], links.ran
+    shown = f"aw code delta{' --host lab' if host_flag else ''}"
+    assert run.next_steps() == [shown], run.next_steps()
+    said = [text for kind, _, text, _ in run.events if kind == "report"]
+    assert f"delta: {shown} at your computer opens it in VS Code; the controller opens no editor." in said, said
+    stages = [stage.key for stage in deploy.declared(None, True, configure.Plan(), controller=True).stages]
+    assert code.STAGE not in stages and code.STAGE in [each.key for each in deploy.CHAIN.stages], stages
+    first = deploy.opening(["delta"], SETTINGS, {}, False, controller=True)
+    assert first.endswith(", and naming the line that opens delta in VS Code at your computer."), first
 
 
 def test_the_code_lines_name_the_host_and_count_every_vm_named(monkeypatch) -> None:
