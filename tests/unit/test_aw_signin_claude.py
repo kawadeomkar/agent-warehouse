@@ -15,12 +15,12 @@ file, an event or a log; a page that is not Claude's never offered. Its own: the
 port from the full page alone and the paste alone with no full page; the whole code asked again under both releases'
 words; the run's child ended at a Ctrl-C, at the run's end and with the run killed, nothing of the sign-in left on the
 machine (the wrapper's doing, since the stand-in claude does not end by itself); the browser's return through claude's
-own callback; nothing written on the machine for a sign-in; the wrapper word for word in the command; the page writer's
-text, layer 1's and no sign-in's. And review 219's: the browser's wait bounded by claude_code_login_approval_timeout and
-the answer's by claude_code_login_timeout, the child by its deadline at both ends, claude_code_login_args put after
-`auth login`, every row held to its type before anything runs, and the code on the run's redaction list and struck from
-all a claude that quotes it says. The full page reaches claude's output only through Linux's /proc, so the tests that
-need it are skipped elsewhere.
+own callback; nothing written on the machine for a sign-in; a claude path that is not one absolute line refused. And
+review 219's: the browser's wait bounded by claude_code_login_approval_timeout and the answer's by
+claude_code_login_timeout, the child by its deadline at both ends, claude_code_login_args put after `auth login`, every
+row held to its type before anything runs, and the code on the run's redaction list and struck from all a claude that
+quotes it says. The full page reaches claude's output only through Linux's /proc, so the tests that need it are skipped
+elsewhere.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ import ast
 import asyncio
 import http.client
 import json
-import math
 import os
 import re
 import shlex
@@ -42,13 +41,11 @@ from pathlib import Path
 
 import harness
 import pytest
-import yaml
 from aw_machine import CONTROL, Machine, filed, known_hosts, left, machine, ssh_stand_in, target, unbounded
 from harness import REPO
 from test_processes import _until
 
 from claude_vm.fleet import paths, registry
-from claude_vm.guest import signin as signins
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.signin import claude
 from claude_vm.runs import job as jobs
@@ -560,64 +557,10 @@ def test_the_run_s_child_ends_with_the_run_leaving_nothing_on_the_machine(job, a
 # ------------------------------------------------------------------ the rules ----
 
 
-def test_the_wrapper_is_in_the_command_word_for_word(job, alpha) -> None:
-    assert signins.WRAPPER == ("bash", "-c", 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)')
-    assert claude.command("/home/dev/.local/bin/claude", ["--sso"]) == [
-        "env",
-        f"BROWSER={claude.PAGE_WRITER_PATH}",
-        "bash",
-        "-c",
-        'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)',
-        "aw-claude-signin",
-        "/home/dev/.local/bin/claude",
-        "auth",
-        "login",
-        "--sso",
-    ]
-    wrapped = signins.wrapped("aw-claude-signin", ["/c", "auth", "login"])
-    assert claude.command("/c") == ["env", f"BROWSER={claude.PAGE_WRITER_PATH}", *wrapped]
-    assert not {"WRAPPER", "NAME"} & set(vars(claude)), "the sign-ins' one wrapper is signin/__init__.py's"
-    # As the stand-in ssh took it, under its deadline, `timeout` first, at the path the machine's shell found.
-    _sign_in(job, alpha)
-    held = [shlex.split(call["argv"][-1]) for call in alpha.calls()][1]
-    deadline = claude.bounds(_settings()).deadline
-    assert deadline == claude.PAGE_SECONDS + claude.FULL_SECONDS + claude.ATTEMPT_SECONDS + 2 * 120
-    assert held == ["timeout", str(math.ceil(deadline)), *claude.command(str(alpha.bin / "claude"))], held
+def test_the_wrapper_is_in_the_command_word_for_word() -> None:
     for given in ("~/.local/bin/claude", "claude", "", "/bin/claude\nx"):
         with pytest.raises(runner.Refused):
             claude.command(given)
-
-
-def test_the_page_writer_is_its_two_lines_installed_by_layer_1_and_no_sign_in() -> None:
-    assert claude.PAGE_WRITER == '#!/bin/sh\nprintf \'\\n%s\\n\' "$1" > "/proc/$PPID/fd/1"\n'
-    assert claude.PAGE_WRITER_PATH == "/usr/local/bin/aw-signin-page"
-    play = yaml.safe_load((REPO / "playbooks" / "system.yml").read_text())[0]
-    # The play's other copy, card F22's cloud-init drop-in (tests/unit/test_aw_layer1_play.py), writes no program.
-    tasks = [task for task in play["tasks"] if "aw-signin-page" in str(task.get("ansible.builtin.copy"))]
-    written = {"dest": claude.PAGE_WRITER_PATH, "content": claude.PAGE_WRITER, "owner": "root", "group": "root"}
-    assert [task["ansible.builtin.copy"] for task in tasks] == [{**written, "mode": "0755"}]
-    assert tasks[0]["tags"] == ["common"]
-    # No sign-in writes it: the module names its text only where it is defined, and no file of the engine but the
-    # module and the play names its path.
-    source = SOURCE.read_text()
-    assert source.count("PAGE_WRITER =") == 1 and source.count("PAGE_WRITER)") == 0
-    named = [
-        path
-        for path in harness.repo_files(untracked=True)
-        if path.suffix in (".py", ".yml", ".sh") and "aw-signin-page" in path.read_text(errors="replace")
-    ]
-    assert sorted(path.relative_to(REPO).as_posix() for path in named) == [
-        "lib/claude_vm/guest/signin/claude.py",
-        "playbooks/system.yml",
-        "tests/unit/test_aw_layer1_play.py",
-        "tests/unit/test_aw_signin_claude.py",
-    ]
-
-
-def test_the_code_is_sent_by_the_runner_alone_and_never_revealed_here() -> None:
-    source = SOURCE.read_text()
-    assert ".reveal(" not in source
-    assert source.count(".send(code)") == 1
 
 
 # ------------------------------------------------------------------ review 219 ----

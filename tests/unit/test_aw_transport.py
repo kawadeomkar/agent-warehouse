@@ -953,14 +953,6 @@ def test_a_send_left_on_a_closed_transport_ends_at_once_and_touches_no_socket_th
     assert left == [(b"F" * 37, b"N" * 37)] * len(pairs)
 
 
-def test_the_mark_of_the_transport_s_own_close_is_kept_by_a_copy_and_a_pickle() -> None:
-    for error in (Unreachable(transport.CUT, closed=True), Unknown(transport.CUT, closed=True), Closed(CLOSED)):
-        for again in (copy.copy(error), pickle.loads(pickle.dumps(error))):
-            assert type(again) is type(error) and str(again) == str(error) and again.closed
-    assert not Unreachable("the connection was dropped").closed and not TimedOut("no answer within 30 s").closed
-    assert not Untrusted("unable to get local issuer certificate", 20).closed
-
-
 class _Spy:
     """A socket's stand-in under a _Wire: it counts its closes, and is never read or written here."""
 

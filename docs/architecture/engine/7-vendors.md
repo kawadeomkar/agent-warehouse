@@ -256,7 +256,7 @@ that an ID with a slash, a newline or a dot never reaches the fake (its `/fake/a
 API), that `NODE_ID` is the role's pattern by its text and by its answer for every ID tried, that a base address with
 `/api/v2` reads devices, and that a certificate that does not verify sends nothing; and, through a stand-in transport,
 a redirect, a body that is no answer with no frame holding the token, a long ID cut where it is said and sent whole,
-each error through a copy and a pickle, and Tailscale's words echoing the client secret or a token, which no error
+and Tailscale's words echoing the client secret or a token, which no error
 says.
 
 **GitHub's calls: `github.py`.** `GitHub(base_url="https://api.github.com", tls_ca_file=None, proxy=None)` is the

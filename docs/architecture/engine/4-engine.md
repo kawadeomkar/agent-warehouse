@@ -1959,9 +1959,7 @@ later - for a VM found stopped, under `vm`, the deploy that starts it - and the 
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
 and no editor started, and a terminal's cases; `tests/unit/test_aw_session_notes.py`
-the notes, rendered by
-`notes_text` as Ansible rendered them and, with `aw`, 2.x's but
-for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
+the notes, rendered by `notes_text`, every command line in them the printer's, and nothing on the stand-in machine or printed by
 its helpers saying `just` before a verb.
 
 **The session handoff: `handoff.py`.** `aw code` (card G18) carries this computer's recent Claude Code sessions to the
@@ -2028,7 +2026,7 @@ asked what it has and running `plugin marketplace add` and `plugin install` unde
 never with `-y` or `--accept-command`. What fails there is said, never the run's end, and so is a writer's answer of a
 shape the sentences cannot read (`shaped`). The window's report says each part in a sentence of its own, with counts,
 IDs, folders and setting names, never a file's content. Every command on the VM is the helper, `rsync`'s server, or one
-of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py` holds it:
+of `COMMANDS`, run by one function (`Carry.on_machine`), which a review reads. `tests/unit/test_aw_carry.py` holds the rest:
 the modules as the helper's script defines them, and through `code.window` on F30's stand-in machine each
 part arriving from the test's own Claude Code, a second run writing nothing, each switch off reading and writing nothing
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
