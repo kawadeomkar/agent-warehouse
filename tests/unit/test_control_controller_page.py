@@ -257,6 +257,7 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     assert refused == 403 and unsigned.status_code == 303 and unsigned.headers["location"] == "/signin"
     assert shown.status_code == 200 and 'data-ceremony="control"' in text
     for said in (
+        '<p class="small"><a href="/">Fleet</a> · <a href="/operations">All operations</a></p>',
         '<b>control</b><span class="pill warn">Needs attention</span>',
         "Up 6 days · release 3.1.0",
         control.RESTART,

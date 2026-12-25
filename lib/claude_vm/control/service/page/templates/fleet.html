@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block shape %}main{% endblock %}
 {% block main %}
-<header class="ph"><h1>Fleet</h1><a class="btn" href="/new">New VM</a><a class="btn" href="/runs">Runs</a><a class="small" href="/control">Controller</a></header>
+<header class="ph"><h1>Fleet</h1><a class="btn" href="/new">New VM</a><a class="btn" href="/runs">Runs</a><a class="small" href="/control">Controller</a><a class="small" href="/operations">All operations</a></header>
 {% if locked %}
 <div class="card signcard">
   <h2>The store is locked</h2>

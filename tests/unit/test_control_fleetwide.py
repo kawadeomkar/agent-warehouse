@@ -312,6 +312,9 @@ async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_oth
             asks = {"request_id"} if method == "deploy" else set()
             assert _read(answer.text).names == generated | asks
         every = (await shown.get("/operations")).text
+        # test: finding 33 of card L43: a Home Screen app has no back button, so each fleet-wide page links the fleet
+        for path in ("/operations", "/settings", "/hosts", "/credentials"):
+            assert '<p class="small"><a href="/">Fleet</a></p>' in (await shown.get(path)).text, path
         for link in sorted(set(re.findall(r'<a href="(/[^"]*)"', every))):
             assert (await shown.get(link)).status_code == 200, link
         assert (await shown.get(operations.path("destroy"))).status_code == 200

@@ -357,6 +357,10 @@ in that app, go to Set up, then Notifications (`/setup#notifications`, which the
 them on. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
 `aw control --add-device phone` again.
 
+The Home Screen app has no address bar, so every operation is reached by the page's links: from the Fleet's header or
+the Controller screen, All operations (`/operations`) lists each operation you may run from the page, with its form
+(a configure is `deploy` there, `/operations/deploy`), and each page links back to the Fleet.
+
 A revoke closes the device's connections to the control VM and ends its page sessions at once. Its next login over
 SSH fails once the control VM has written again the key file `sshd` reads: the key is not looked up at each login.
 Where that write fails, the revoke says so and holds all the same, and the key's line stays until the next write
