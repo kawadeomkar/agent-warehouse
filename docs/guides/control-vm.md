@@ -164,16 +164,18 @@ The page admits this computer's passkey only from this computer's own tailnet no
 tailnet as yourself, never by a tagged key, as above. Where `aw control` runs on a
 computer with no browser (a server, say), the run shows, above the passkey's link and its question, two commands for
 your own computer, filled in with this run's names: an SSH forward of the page's port (443) to your own computer's
-loopback, through this computer, and a Chrome of its own (its own profile folder) that takes the page's name to that
-forward. The forward names this computer by its own host name; where you reach it over SSH by another name, put
-that one in its place:
+loopback, through this computer, and a Chrome of its own (its own profile folder, named for this computer's device
+and the controller, the control VM's name) that takes the page's name to that forward. The forward names this
+computer by its own host name; where you reach it over SSH by another name, put that one in its place:
 
 ```
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:<the control VM's name>:443 <this computer's name>
-open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
+open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-<controller>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
 ```
 
-On Linux the second is `google-chrome` or `chromium` with the same two options. Keep the forward open (it stops at
+On Linux the second is `google-chrome` or `chromium` with the same two options. Quit any Chrome already open on that
+folder first: `open` hands the link to it, with its own options, not these, and the page then sees your own
+computer's node and answers "Not admitted.". Keep the forward open (it stops at
 once where its port is taken), open the link in that Chrome, compare the code and enrol. The page sees the request come from this computer's node and its
 own name, so the passkey's check holds; nothing else of your computer goes through the forward, as a SOCKS proxy of
 everything would. The passkey is your own computer's, enrolled as this computer's device: its keychain, a security

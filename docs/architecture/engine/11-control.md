@@ -1323,10 +1323,10 @@ is missing. Where `guest/signin`'s opener finds no browser at this computer, ste
 person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`), in the question's `shown`
 text, which the terminal alone shows: an SSH forward of the page's port to that computer's loopback through this one
 (`ExitOnForwardFailure`, its SSH end this computer by its own host name, card L67, the placeholder `COMPUTER` where
-that is no host name), never a SOCKS proxy of everything, and a Chrome of its own
-that takes the page's name to it, so the page still sees this computer's node and its own name. The device the
-`computer` step answers is refused unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes
-into those lines. A no (said as no wait)
+that is no host name), never a SOCKS proxy of everything, and a Chrome of its own (its folder the device's and the
+controller's, with a line to quit a Chrome open on it first, L43's finding 28) that takes the page's name to it,
+so the page still sees this computer's node and its own name. The device the `computer` step answers is refused
+unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes into those lines. A no (said as no wait)
 and waits that end in vain are refused, what was made staying; a run again makes a
 new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
 is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's

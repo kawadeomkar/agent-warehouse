@@ -3501,7 +3501,7 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         ("last", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED, APPROVED]}, ""),
     )
     seen = []
-    road = control.headless(LINKED["link"], "laptop")
+    road = control.headless(LINKED["link"], "laptop", "control-passkeyed")
     for run, steps, _ in runs:
         found = [] if run in ("first", "last") else ["open", LINKED["link"]]
         monkeypatch.setattr(signin, "opener", lambda page, env, found=found: found)
@@ -3538,19 +3538,27 @@ def test_a_computer_with_no_browser_is_told_a_port_forward_and_a_chrome_of_its_o
     """Card L46x: the page's port forwarded to the person's loopback through this computer, never a SOCKS proxy, and a
     Chrome that takes the page's name to it; each command parses, its names this run's, the SSH end this computer by
     its own host name (card L67, X25a's F2), the placeholder where that is no host name; a device the hand-over
-    answers not of a device's form is refused before it reaches a line (review 659)."""
-    said = control.headless(LINKED["link"], "laptop", "worktop-7.lan")
+    answers not of a device's form is refused before it reaches a line (review 659). Chrome's folder is the device's
+    and the controller's, with a line to quit a Chrome open on it first: a Chrome left open on another controller's
+    folder took the link with its old rules (L43's finding 28)."""
+    said = control.headless(LINKED["link"], "laptop", "x25a-ctl", "worktop-7.lan")
     page = "aw-control.tail0000.ts.net"
     forward, browser = (line.strip() for line in said.splitlines() if line.startswith("    "))
     through = ["-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{control.FORWARD}:{page}:443"]
     assert shlex.split(forward) == ["ssh", "-N", *through, "worktop-7.lan"]
     assert "worktop-7.lan by its own name" in " ".join(said.split()) and control.COMPUTER not in said
     for odd in ("x$(echo INJECTED)y", "-oProxyCommand=x", ""):
-        lines = control.headless(LINKED["link"], "laptop", odd).splitlines()
+        lines = control.headless(LINKED["link"], "laptop", "x25a-ctl", odd).splitlines()
         assert shlex.split(next(line for line in lines if line.startswith("    ")))[-1] == control.COMPUTER, odd
     words = shlex.split(browser)
-    assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.chrome-laptop-page"]
+    assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.chrome-laptop-x25a-ctl-page"]
     assert words[5:] == [f"--host-resolver-rules=MAP {page} 127.0.0.1:{control.FORWARD}"]
+    folders = set()
+    for controller in ("x25a-ctl", "l43-ctl"):
+        road = control.headless(LINKED["link"], "laptop", controller, "worktop-7.lan")
+        folders.add(shlex.split([line for line in road.splitlines() if line.startswith("    ")][1])[4])
+        assert "Quit any Chrome already open on that folder first" in " ".join(road.split()), controller
+    assert len(folders) == 2
     assert "-D" not in shlex.split(forward) and "SOCKS" not in said and LINKED["link"].split("#")[1] not in said
     assert "enrolled as laptop" in said and said.count("laptop") == 4 and "keep the folder" in said
     assert control.computer_device(COMPUTED) == ("laptop", COMPUTED["node"])
