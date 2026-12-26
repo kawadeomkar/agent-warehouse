@@ -143,7 +143,7 @@ file, behind globs that name every file and module it names or rests on, and its
   `vault_key_file` (`.aw/vault-key` in a checkout), is never in the fleet's folder, and no secret is taken from a
   command line ([Secrets](docs/architecture/security-model.md#secrets)). `tests/check_no_local_files.sh`, in CI and the
   lint job, refuses `.aw/` at any depth, `vault-key`, `*.age`, `.vault_pass*`, `hosts.yml`, `local`, `vault` and
-  `secret` YAML, `host_vars/` and every `.claude/` but the project's `settings.json` and `rules/*.md`.
+  `secret` YAML, `host_vars/` and every `.claude/` but `settings.json`, `rules/*.md` and `skills/*/SKILL.md`.
   `tests/unit/test_tracked_files.py` holds it both ways (extend it with the patterns), `.claude/settings.json`'s Read
   deny of the vaults and keys and ask before a push, and `.gitleaks.toml`'s two rules against a session's link or
   trailer ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_ci.py`).

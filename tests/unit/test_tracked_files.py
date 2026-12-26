@@ -142,9 +142,10 @@ MUST_BLOCK = [
     "fleet-home/fleet/vault.age",
     "backup/secrets.age",
     # Claude Code's local settings hold what one person approved, and a session's worktree is a checkout of its own;
-    # at any depth. So is every other file of Claude Code's under .claude/ but the project's settings and its rules,
-    # and a file of a folder in the rules' or none of theirs: near misses of what is allowed. A rules file named as a
-    # secret is, with a dot before it, refused all the same.
+    # at any depth. So is every other file of Claude Code's under .claude/ but the project's settings, its rules and
+    # its skills, and a file of a folder in the rules' or none of theirs: near misses of what is allowed. A rules file
+    # named as a secret is, with a dot before it, refused all the same, and so is a skill's folder; a skill is its
+    # SKILL.md alone, one folder down.
     ".claude/settings.local.json",
     ".claude/scheduled_tasks.lock",
     ".claude/worktrees.md",
@@ -152,6 +153,12 @@ MUST_BLOCK = [
     ".claude/rules/x.txt",
     ".claude/rules/.env.md",
     ".claude/rules/.vault_pass.md",
+    ".claude/skills/SKILL.md",
+    ".claude/skills/x.md",
+    ".claude/skills/verify/notes.md",
+    ".claude/skills/verify/sub/SKILL.md",
+    ".claude/skills/.env/SKILL.md",
+    "lib/.claude/skills/verify/SKILL.md",
     "lib/.claude/settings.json",
     "lib/.claude/rules/x.md",
     ".claude/worktrees/a39-repo-settings/CLAUDE.md",
@@ -181,8 +188,9 @@ MUST_ALLOW = [
     "molecule/system/host_vars/claude-dev.yml",
     "molecule/system/group_vars/all/defaults.yml",
     "molecule/system/group_vars/all/fake_api.yml",
-    # Each area's rules for Claude Code beside CLAUDE.md, tracked as the shared settings are.
+    # Each area's rules for Claude Code beside CLAUDE.md, tracked as the shared settings are, and a skill.
     ".claude/rules/engine.md",
+    ".claude/skills/verify-control-grants/SKILL.md",
     # The code that reads hosts/: only the folder at the top is.
     "lib/claude_vm/hosts/model.py",
     # A split-out defaults file is not the proxmox inventory plugin's config:

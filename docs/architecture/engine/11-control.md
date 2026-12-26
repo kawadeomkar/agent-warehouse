@@ -3838,6 +3838,19 @@ machine slot exists, below). Its names are the vault's
 closed list and the add-on's own, the audit token, the probe key and the hop's key; age, the names' checks and the atomic write are the
 base's ([§16.9](9-fleet.md)) (`tests/unit/test_control_keys.py`).
 
+**The authorization checked whole** (`tests/unit/test_control_grants.py`; the skill that says when and how to run it,
+`.claude/skills/verify-control-grants/SKILL.md`). One spec written by hand says which seats may ask for each method of
+the service's API (root, a job, a device the bridge attached by its kind, the page), and, for each kind of job, the
+names its grant may get, put, sign with and read as settings, the rest of what it may do, and how its hosts are given:
+every host, its plan's `reached`, its target, or none. The test holds the real code to it over a bounded domain (three
+hosts, the controller's own name among them, the listed machines' place, two devices), every case run through the
+service's own `Jobs.launch` and the starter's grant, the key holder's `_granted` and the job's `opening.Fleet.opened`,
+none of it a model: `admission.table` admits each method to exactly the spec's seats; the hosts a job opens are the
+hosts its grant names; the key holder releases a name only where its kind lists it, and a host's own entry and
+status's facts only for those hosts; and `opening.hosted_plans` names exactly the kinds `GRANTS` marks hosted, each
+with the service's own plan. It caught L43's finding 27 (a retire's key job refused its machine's host) when that fix
+was reverted.
+
 The machine slot, `lib/claude_vm/control/keys/slots.py`, lets the key holder open the store at its start with no person:
 a slot whose secret, 32 random bytes, systemd hands the key holder's unit as a credential. Root makes it while the store
 is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and, wherever the kernel's TPM device

@@ -106,9 +106,11 @@ allowed=(
   '^docs/stylesheets/[^/]+\.css$'
   # Claude Code's files of the project's, at the checkout's top: its settings, and each area's rules (CLAUDE.md), a
   # file of their folder's own, never one of a folder in it, nor one whose name starts with a dot (.env.md, which the
-  # secrets' rules above refuse).
+  # secrets' rules above refuse); and each skill, its SKILL.md alone, in a folder of its own whose name starts with
+  # no dot.
   '^\.claude/settings\.json$'
   '^\.claude/rules/[^./][^/]*\.md$'
+  '^\.claude/skills/[^./][^/]*/SKILL\.md$'
 )
 
 pattern=$(IFS='|'; echo "${patterns[*]}")

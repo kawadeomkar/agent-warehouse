@@ -68,8 +68,8 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
 .claude/settings.json             Claude Code's settings for every session in the checkout: no Read of a vault, an ask
                                   before a push, a pull request or a release (§10)
 .claude/rules/                    each area's rules beside CLAUDE.md, which Claude Code loads when a file their paths:
-                                  globs name is read or edited; with settings.json the only files under .claude/ that
-                                  git and the tracked-file guard admit
+                                  globs name is read or edited; with settings.json and the skills the only files under
+                                  .claude/ that git and the tracked-file guard admit
   engine.md                       the deploy chain, a run, its locks and record, the command line's checks, the
                                   transport, ssh, the routes, aw code and the repository sync
   proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, init, status, the client
@@ -79,6 +79,11 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   tests.md                        what a test never touches, the fakes, the scenarios and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
+.claude/skills/                   the project's skills, each a folder holding its SKILL.md alone, which Claude Code
+                                  offers by its description
+  verify-control-grants/          the controller's authorization checked whole against a spec written by hand
+                                  (tests/unit/test_control_grants.py, §16.11): when a change touches it, the one
+                                  command, how to read a failure, the bounds and the commit it was last held to
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
                                   files end their lines
 
