@@ -269,9 +269,15 @@ jobs:
   # since 2026-12-21), is tried again: runners-1 reads the run's jobs once the
   # engine's have ended and lists each half no try has run, and engine-2 runs
   # those alone, as the engine job runs them (its steps are the same list,
-  # by the anchor); runners-2 and engine-3 once more. No runner is a job
-  # cancelled with no step run, and only such a half is tried again: one that
-  # ran is never, whatever it did, nor one that ended otherwise with no step.
+  # by the anchor); runners-2 and engine-3 once more. Each try carries the
+  # engine job's own name: a commit's checks, the pull request's among them,
+  # show the latest check run of a name alone, so a try that runs takes the
+  # place of the cancelled one before it, as a re-run's job does, and a half
+  # run at a later try leaves no cancelled check behind (a try named apart
+  # left one, and the pull request unstable, at every run that took one). No
+  # runner is a job cancelled with no step run, and only such a half is tried
+  # again: one that ran is never, whatever it did, nor one that ended
+  # otherwise with no step.
   # The reading is one step, which CI result takes too, to name each half
   # that never got a runner; it reads the run's jobs through the API, with
   # the token given actions: read alone, which reads every run of the
@@ -300,7 +306,7 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
             --jq '.jobs[]' > "$RUNNER_TEMP/jobs.json"
           jq -s '[.[] | select(.status == "completed" and .conclusion != "skipped")
-              | (.name | capture("^Engine tests \\((?<os>[^,]+), Python (?<python>[^,]+), (?<half>[0-9]+)/2(, try [0-9]+)?\\)$")) as $half
+              | (.name | capture("^Engine tests \\((?<os>[^,]+), Python (?<python>[^,]+), (?<half>[0-9]+)/2\\)$")) as $half
               | $half + {half: ($half.half | tonumber), ran: ((.steps | length) > 0), conclusion}]
             | group_by([.os, .python, .half])
             | map({os: .[0].os, python: .[0].python, half: .[0].half, tries: length,
@@ -314,7 +320,7 @@ jobs:
           echo "again=$(jq -c 'map(select(.norunner) | {os, python, half})' "$RUNNER_TEMP/halves.json")" >> "$GITHUB_OUTPUT"
 
   engine-2:
-    name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2, try 2)
+    name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2)
     needs: runners-1
     if: >-
       !cancelled() && needs.runners-1.result == 'success' && needs.runners-1.outputs.again != '[]'
@@ -344,7 +350,7 @@ jobs:
       - *halves
 
   engine-3:
-    name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2, try 3)
+    name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2)
     needs: runners-2
     if: >-
       !cancelled() && needs.runners-2.result == 'success' && needs.runners-2.outputs.again != '[]'
