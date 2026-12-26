@@ -18,6 +18,7 @@ import hashlib
 import inspect
 import json
 import sqlite3
+import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -205,7 +206,7 @@ def _approval(reply: Mapping[str, object]) -> str:
 @dataclass
 class Soft:
     """A passkey in software: a P-256 key from a fixed scalar and a fixed credential ID, which signs what a browser
-    would relay, its counter, flags, origin, type and crossOrigin as each case sets them."""
+    would relay, its counter, flags, origin, type, crossOrigin and topOrigin as each case sets them."""
 
     scalar: int = KEY_SCALAR
     credential: bytes = CREDENTIAL
@@ -238,7 +239,9 @@ class Soft:
 
     def _client(self, kind: str, challenge: str, **said: object) -> bytes:
         origin, cross = said.get("origin", ORIGIN), said.get("cross", False)
-        return json.dumps({"type": kind, "challenge": challenge, "origin": origin, "crossOrigin": cross}).encode()
+        top = {"topOrigin": said["top"]} if "top" in said else {}
+        data = {"type": kind, "challenge": challenge, "origin": origin, "crossOrigin": cross, **top}
+        return json.dumps(data).encode()
 
 
 async def _enrolled(service: Service, soft: Soft, device: str = "laptop1", **said: object) -> bytes:
@@ -575,6 +578,7 @@ ORIGINS = [
     {"origin": "http://localhost"},
     {"cross": True},
     {"cross": "yes"},
+    {"top": "https://other.test"},
     {"rp": f"sub.{RP}"},
     {"kind": "webauthn.create"},
 ]
@@ -582,8 +586,9 @@ ORIGINS = [
 
 @pytest.mark.anyio
 async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_site_s_frame(tmp_path: Path) -> None:
-    """fido2's own verify_origin takes another port, a subdomain, :443, a trailing / and upper case, and never reads
-    crossOrigin (X12): the service compares the origin whole and refuses crossOrigin but false."""
+    """fido2's own verify_origin takes another port, a subdomain, :443, a trailing / and upper case, and its default
+    verify_top_origin takes crossOrigin true or a topOrigin (X12): the service compares the origin whole, refuses
+    crossOrigin but false and has fido2 refuse any topOrigin."""
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -594,6 +599,22 @@ async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_sit
                 _code(await _approve(service, approval, soft.asserted(await _challenge(service, approval), 0, **case)))
             )
     assert said == ["assertion.invalid"] * len(ORIGINS) + [None]
+
+
+@pytest.mark.anyio
+async def test_no_passkey_is_enrolled_from_another_site_s_frame_and_fido2_s_server_warns_of_nothing(
+    tmp_path: Path,
+) -> None:
+    """fido2 2.3.0's default verify_top_origin takes a topOrigin and warns as its server is made: the service's server
+    is made with no warning and refuses a registration with a topOrigin, crossOrigin false, as an approval's."""
+    async with _service(tmp_path) as service:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            type(service.approvals).server.func(service.approvals)
+        soft = Soft()
+        with pytest.raises(ValueError):
+            await _enrolled(service, soft, top="https://other.test")
+        await _enrolled(service, soft)
 
 
 @pytest.mark.anyio

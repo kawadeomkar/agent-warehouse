@@ -2843,11 +2843,12 @@ stored operation. `approval.approve` takes the assertion as it arrived, a string
 transaction of the store the check, given only that string and the approval's row, sweeps the approvals that expired
 unsigned (an approval that expires leaves nothing), refuses an approval consumed or unknown, recomputes the digest from
 the stored operation and refuses a row whose digest differs (else a row rewritten with its digest kept would admit the
-other operation), makes the challenge from that recomputed digest, and verifies the assertion with fido2 2.2.1's
-`Fido2Server` against the passkeys of the store's own computers not revoked, with user verification required and one
+other operation), makes the challenge from that recomputed digest, and verifies the assertion with fido2 2.3.0's
+`Fido2Server` against the passkeys of the store's own computers not revoked, with user verification required, one
 exact origin, `https://` and the relying party's ID, compared whole (fido2's default `verify_origin` takes another port,
-a subdomain, `:443`, a trailing `/` and upper case); it refuses client data whose `crossOrigin` is not false, which
-fido2 never reads, and an assertion without both user presence and verification. A verified assertion is spent whatever
+a subdomain, `:443`, a trailing `/` and upper case), and `reject_cross_origin` as its `verify_top_origin`, which
+refuses any `topOrigin` (the default takes one); it refuses client data whose `crossOrigin` is not false before fido2
+checks it, and an assertion without both user presence and verification. A verified assertion is spent whatever
 follows: from there on the approval's nonce is replaced in the same transaction, so that where the approval stays
 pending the same bytes are refused for the challenge (the page asks `approval.get` again and the person touches again),
 never as `counter.not_rising`. fido2 does not compare the signature counter, so the check does, after the signature: it

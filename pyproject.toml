@@ -69,7 +69,7 @@ mcp = [
 # Starlette and uvicorn for its service, at the versions the MCP SDK, which brings them to every install with mcp, has.
 # Not one of default-groups: just install names it, a release's aw install never; no module outside control/
 # imports one of them, and every other subpackage imports without fido2 and segno (tests/unit/test_aw_guards.py).
-# fido2 2.2.1 holds the lock's cryptography below 52. Dependabot groups the four.
+# fido2 2.3.0 holds the lock's cryptography below 54. Dependabot groups the four.
 control = [
     "fido2==2.3.0",
     "segno==1.6.6",
