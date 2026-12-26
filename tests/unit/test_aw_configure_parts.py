@@ -44,7 +44,6 @@ from claude_vm.guest.layer2 import step, tailscale
 from claude_vm.hosts.model import Request
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
-from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.status.lines import checkouts_unnamed
@@ -214,15 +213,11 @@ def _reports(heard: list[jobs.Event], since: int = 0) -> list[str]:
 
 
 def test_layer_2_s_steps_are_today_s_order_each_of_its_part() -> None:
-    assert configure.LAYER_2 == CONFIGURE_ROLES[3:]
-    for part, names in {**STOOD_IN, "tailscale": ("vpn-join",)}.items():
-        made = configure.layer_2(part)
-        assert tuple(each.name for each in made) == names and {each.part for each in made} == {part}
-        assert configure.PART_STEPS[part] == names
-    declared = [each.key for each in configure.STEPS]
-    assert [key for key in declared if key in ORDER] == ORDER
-    with pytest.raises(ValueError):
-        configure.layer_2("common")
+    made = {part: LAYER_2(part) for part in configure.LAYER_2}
+    assert all(each.part == part for part, steps in made.items() for each in steps)
+    started = [each.name for steps in made.values() for each in steps]
+    [stage] = configure.declared(configure.Plan.read()).stages
+    assert [each.key for each in stage.steps if each.key in started] == started
 
 
 def test_a_configure_declares_only_the_steps_its_options_leave_it() -> None:

@@ -825,9 +825,9 @@ members with one UUID, both; and a template.
   how many of the fleet's own an agent's run made.
 
 `tests/unit/test_aw_fleet.py` holds it on a whole fleet folder against the fake Proxmox under enforcement, with
-the guest addresses' cases of `tests/unit/test_filters.py` and scans that nothing
-here reads a label or a listing's status (the fake lags a pool's listing as it lags the cluster's), that `requested`
-returns a target for a change through `owned`, that nothing here holds a record to its VM and nothing but
+the guest addresses' cases of `tests/unit/test_aw_pve_agent.py`: a VM's tags deciding nothing, the listing's status
+never read for what a run just changed (the fake lags a pool's listing as it lags the cluster's), and scans that
+`requested` returns a target for a change through `owned`, that nothing here holds a record to its VM and nothing but
 `ownership.py`'s `refusal` (and `build_refusal`) reads the UUID a record names; and that every writer refuses a target,
 a deletion of a VM changed since its read is refused and the VM stays, a VM asked alone or just started that reports a
 sibling's address is not given it, a target given a record after its read and a `Member` made by hand are never
@@ -1959,9 +1959,7 @@ later - for a VM found stopped, under `vm`, the deploy that starts it - and the 
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
 and no editor started, and a terminal's cases; `tests/unit/test_aw_session_notes.py`
-the notes, rendered by
-`notes_text` as Ansible rendered them and, with `aw`, 2.x's but
-for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
+the notes, rendered by `notes_text`, every command line in them the printer's, and nothing on the stand-in machine or printed by
 its helpers saying `just` before a verb.
 
 **The session handoff: `handoff.py`.** `aw code` (card G18) carries this computer's recent Claude Code sessions to the
@@ -2028,7 +2026,7 @@ asked what it has and running `plugin marketplace add` and `plugin install` unde
 never with `-y` or `--accept-command`. What fails there is said, never the run's end, and so is a writer's answer of a
 shape the sentences cannot read (`shaped`). The window's report says each part in a sentence of its own, with counts,
 IDs, folders and setting names, never a file's content. Every command on the VM is the helper, `rsync`'s server, or one
-of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py` holds it:
+of `COMMANDS`, run by one function (`Carry.on_machine`), which a review reads. `tests/unit/test_aw_carry.py` holds the rest:
 the modules as the helper's script defines them, and through `code.window` on F30's stand-in machine each
 part arriving from the test's own Claude Code, a second run writing nothing, each switch off reading and writing nothing
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the

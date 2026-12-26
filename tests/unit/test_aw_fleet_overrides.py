@@ -1212,25 +1212,29 @@ def test_network_proxy_is_its_two_words_or_an_http_url_with_a_host_when_it_is_ty
         assert overrides.typed(registry.row("network_proxy"), taken) == taken
 
 
-def test_network_proxy_is_held_by_one_check_which_typed_and_choose_both_make(monkeypatch) -> None:
-    asked = []
-
-    def stand_in(setting: str) -> str | None:
-        asked.append(setting)
-        return "is held by the stand-in"
-
-    monkeypatch.setattr(proxy, "setting_refusal", stand_in)
-    with pytest.raises(Refused, match="network_proxy is held by the stand-in"):
-        overrides.typed(registry.row("network_proxy"), "http://proxy.invalid:3128")
-    with pytest.raises(ValueError, match="network_proxy is held by the stand-in"):
-        proxy.choose("http://proxy.invalid:3128", {}, "https://api.github.com/")
-    assert asked == ["http://proxy.invalid:3128", "http://proxy.invalid:3128"]
-    # And its sentence is written in proxy.py alone: no module keeps a copy of the rule.
-    rule = proxy.CREDENTIALS.split(":")[0]
-    written = sorted(
-        str(path.relative_to(REPO)) for path in (REPO / "lib" / "claude_vm").rglob("*.py") if rule in path.read_text()
-    )
-    assert written == ["lib/claude_vm/vendors/proxy.py"]
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "https://proxy.invalid:3128",
+        "socks5://proxy.invalid:1080",
+        "proxy:3128",
+        "http://",
+        "http://proxy.invalid:0",
+        "http://proxy.invalid:99999",
+        "http://[::1",
+    ],
+)
+def test_network_proxy_is_held_by_one_check_which_typed_and_choose_both_make(text: str) -> None:
+    with pytest.raises(Refused) as typed:
+        overrides.typed(registry.row("network_proxy"), text)
+    with pytest.raises(ValueError) as chosen:
+        proxy.choose(text, {}, "https://api.github.com/")
+    assert str(typed.value).startswith(f"network_proxy {proxy.NOT_ONE}"), typed.value
+    assert str(chosen.value) == f"network_proxy {proxy.NOT_ONE}"
+    taken = "http://proxy.invalid:3128"
+    assert overrides.typed(registry.row("network_proxy"), taken) == taken
+    assert proxy.choose(taken, {}, "https://api.github.com/") == taken
 
 
 def test_a_proxy_s_user_and_password_still_reach_the_transport_as_a_secret_from_the_environment() -> None:

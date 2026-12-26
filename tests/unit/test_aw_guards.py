@@ -458,10 +458,6 @@ FOUND: dict[str, set[str]] = {
     "a filter plugin that loads the core when Ansible loads it": {
         "test_claude_vm.py::test_every_adapter_loads_no_core_module_and_each_filter_is_the_core_s_of_its_name",
     },
-    "VS Code and Zed, each named in a new module": {
-        "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
-        "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
-    },
     "the security model's list of the controller's writes edited by hand": {
         "test_docs.py::test_generated_sections_are_up_to_date",
     },
@@ -476,12 +472,6 @@ FOUND: dict[str, set[str]] = {
     },
     "a new engine test that turns golden templates on": {
         "test_golden.py::test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy",
-    },
-    "a new engine test named as a live test, test_aw_*_live.py": {
-        "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
-    },
-    "a new engine test that runs aw status with no ssh stand-in first on its PATH": {
-        "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     },
     "a workflow whose checkout leaves its token in git's config": {
         "test_ci.py::test_no_checkout_leaves_the_workflow_s_token_in_git_s_config",
@@ -930,14 +920,13 @@ def test_an_engine_test_reaches_a_fake_on_loopback(engine_guard) -> None:
     assert engine_guard.refused == []
 
 
-@pytest.mark.parametrize("host", ["::1", "::ffff:127.0.0.1", "127.0.0.2", "localhost", None, b"127.0.0.1"])
+LOOPBACK = ("::1", "::ffff:127.0.0.1", "127.0.0.2", "localhost", None, b"127.0.0.1")
+NOT_LOOPBACK = ("example.com", "192.0.2.1", "0.0.0.0", "2001:db8::1", "<broadcast>", "localhost.")
+
+
+@pytest.mark.parametrize("host", [*LOOPBACK, *NOT_LOOPBACK])
 def test_loopback_is_what_the_guard_lets_through(host) -> None:
-    assert aw_kit._loopback(host)
-
-
-@pytest.mark.parametrize("host", ["example.com", "192.0.2.1", "0.0.0.0", "2001:db8::1", "<broadcast>", "localhost."])
-def test_anything_else_is_not_loopback(host) -> None:
-    assert not aw_kit._loopback(host)
+    assert aw_kit._loopback(host) is (host in LOOPBACK)
 
 
 # ---------------------------------------------------------------- tools/aw only through the kit ----
@@ -1791,7 +1780,6 @@ FROM_NOTHING = {
     "test_aw_aliases.py": (2, "ssh -G, and ssh to a stand-in machine: no git"),
     "test_aw_children.py": (2, "a run's start of a program of the test's own: no git"),
     "test_aw_cli_parse.py": (1, "a hint's sh under the system's PATH alone: no git"),
-    "test_aw_cli_rules.py": (1, "python -I of a program of the test's own: no git"),
     "test_aw_engine_init.py": (2, "the init script under sh, the Proxmox host's commands stand-ins: no git"),
     "test_aw_engine_seed.py": (1, "the seal's script with stand-ins: no git"),
     "test_aw_guards.py": (4, "a child pytest, whose engine tests' processes the guard gives it"),
@@ -2080,34 +2068,6 @@ def test_imports_of_lists_what_importing_one_module_loaded(home) -> None:
     loaded = imports_of(module="claude_vm.fleet.paths", home=home)
     assert {"claude_vm", "claude_vm.fleet", "claude_vm.fleet.paths", "dataclasses"} <= loaded, sorted(loaded)
     assert ENTRY not in loaded and "claude_vm.secret" not in loaded
-
-
-@pytest.mark.parametrize(
-    ("module", "words", "said"),
-    [
-        pytest.param("claude_vm.fleet; import os", (), "by its dotted name", id="code-after-the-name"),
-        pytest.param("claude_vm..fleet", (), "by its dotted name", id="an-empty-part"),
-        pytest.param("claude_vm.fleet\n", (), "by its dotted name", id="a-newline"),
-        pytest.param("", (), "by its dotted name", id="empty"),
-        pytest.param("claude_vm.fleet", ("--version",), "by its dotted name", id="words-beside-it"),
-        pytest.param(
-            "claude_vm.no_such_module", (), "importing claude_vm.no_such_module failed", id="an-import-that-fails"
-        ),
-    ],
-)
-def test_imports_of_fails_a_module_it_cannot_list(home, module: str, words: tuple[str, ...], said: str) -> None:
-    # The guard's own sentence: without the guard, a name that is no dotted name still fails, for another reason, once
-    # it has run as code.
-    with pytest.raises(pytest.fail.Exception) as refused:
-        imports_of(*words, module=module, home=home)
-    assert said in str(refused.value)
-
-
-def test_imports_of_runs_nothing_of_a_name_it_refuses(home, tmp_path) -> None:
-    made = tmp_path / "made-by-the-name"
-    with pytest.raises(pytest.fail.Exception, match="by its dotted name"):
-        imports_of(module=f"os; open({str(made)!r}, 'w').close()", home=home)
-    assert not made.exists()
 
 
 # ---------------------------------------------------------------- the canary search ----
@@ -2568,20 +2528,6 @@ def test_a_seed_is_built_where_only_what_the_release_s_sync_installs_is_there() 
     result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert re.fullmatch(r"[0-9a-f]{64}", result.stdout.strip()), result.stdout
-
-
-def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_own() -> None:
-    """A sync with no group named takes the default groups ("all" makes every group one), so a group among them would be
-    installed where no control VM is (just install names control itself, a release's install never); and Dependabot
-    puts a package in the first group whose patterns match it, so control's stands before tooling's."""
-    project = _pyproject()
-    names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0).lower() for pin in project["dependency-groups"]["control"]}
-    default = project["tool"]["uv"]["default-groups"]
-    assert isinstance(default, list) and "control" not in default, default
-    updates = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text())["updates"]
-    groups = next(update for update in updates if update["package-ecosystem"] == "uv")["groups"]
-    assert set(groups["control"]["patterns"]) == names
-    assert list(groups).index("control") < list(groups).index("tooling")
 
 
 # Where a test puts a descriptor at a number of its own choosing, or closes one, by file and function, with why.

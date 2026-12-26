@@ -10,7 +10,6 @@ GIT_CONFIG_GLOBAL=/dev/null.
 
 from __future__ import annotations
 
-import ast
 import contextlib
 import io
 import json
@@ -23,7 +22,7 @@ from types import SimpleNamespace
 import pytest
 from aw_machine import SSH_FOLDER
 from fleet_fixture import Template
-from harness import REPO, _lines
+from harness import _lines
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
@@ -1144,22 +1143,6 @@ def test_the_plugin_commands_run_under_gnu_timeout_on_the_vm() -> None:
     assert carry.COMMANDS["plugin"] == ("/usr/bin/timeout", "-k", "30", "300")
 
 
-def test_the_module_runs_each_command_through_one_function_of_its_kind() -> None:
-    tree = ast.parse((REPO / "lib" / "claude_vm" / "engine" / "carry.py").read_text())
-    called = [ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    calls = {}
-    for function in ast.walk(tree):
-        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            for node in ast.walk(function):
-                if isinstance(node, ast.Call):
-                    calls.setdefault(ast.unparse(node.func), set()).add(function.name)
-    assert calls["runner.run"] == {"on_machine"}
-    assert not {"remote.helper", "children.start", "bundle.script"} & set(called)
-    imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)
-                for alias in node.names}  # fmt: skip
-    assert not {"subprocess", "pty", "os"} & imported
-
-
 # ---------------------------------------------------------------- through code, on the stand-in ----
 
 
@@ -1303,26 +1286,27 @@ def asked(monkeypatch) -> list[tuple[str, dict]]:
     return made
 
 
-SAID = (
-    "The auto memory of octo/demo is in its folder on delta (3 files written now). claude_memory_sync: false keeps it"
-    " here. Your global instructions (CLAUDE.md) are on delta (1 written now). claude_instructions_sync: false keeps"
-    " them here. Settings: 2 on delta (model, permissions.allow written now). Left here: hooks (they run a program;"
-    " claude_settings_sync_keys carries them); enabledPlugins, env, permissions.additionalDirectories (never carried)."
-    " claude_settings_sync: false keeps them here. Plugins installed on delta: lsp@octo-plugins. claude_plugins_sync:"
-    " false keeps them here. Your skills, agents and commands: 1 file on delta (1 written now). claude_extensions_sync:"
-    " false keeps them here. 2 of their prompts added to delta's history, for the up arrow there (claude_history_sync:"
-    " false keeps them here)."
-)
+NAMED = (
+    "octo/demo",
+    "1 of this machine's Claude Code sessions",
+    "1 copied now",
+    "1 subagent file copied now",
+    "/resume and then Ctrl+A",
+    "3 files written now",
+    "model, permissions.allow written now",
+    "lsp@octo-plugins",
+    "2 of their prompts added",
+    *(f"{switch}: false" for switch in ("claude_sessions_sync", "claude_sessions_sync_subagents", "claude_memory_sync",
+                                        "claude_instructions_sync", "claude_settings_sync", "claude_plugins_sync",
+                                        "claude_extensions_sync", "claude_history_sync")),
+)  # fmt: skip
+CONTENT = (MARKER, "how to work here", "Be brief.", "Review it.", "claude-opus-5-5", "Bash(just test:*)", "/Users/me")
 
 
 def test_the_sync_copies_the_vm_s_repositories_sessions_with_their_edits(world) -> None:
     said = _done(_code(world))
-    assert (
-        "1 of this machine's Claude Code sessions of the last 30 days, of octo/demo, is on delta (1 copied now): in"
-        " claude there, /resume and then Ctrl+A lists them. With them, 1 subagent file copied now"
-        " (claude_sessions_sync_subagents: false keeps them here). claude_sessions_sync: false turns the copying off. "
-        + SAID
-    ) in said
+    assert [named for named in NAMED if named not in said] == []
+    assert [content for content in CONTENT if content in said] == []
     copies = world.there / "projects"
     folder = world.folder(world.demo).name
     assert sorted(path.name for path in copies.iterdir()) == sorted(

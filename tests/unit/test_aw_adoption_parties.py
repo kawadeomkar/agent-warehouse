@@ -54,6 +54,7 @@ from test_aw_adoption import (
     M,
     Z,
     _fuzzed,
+    _ids,
     _read_from,
     _up,
 )
@@ -168,39 +169,14 @@ def _token(entry: Read | bytes) -> str:
 KINDS = {name: _read(read) for name, read in CLASSES.items()} | {"this fleet, another controller": _fields(F, Z)}
 
 
-DRIVEN = f"which control VM {C} drives"
-HERE = f"which this control VM, {C}, drives"
 ENROLLED = "at a terminal of a computer enrolled at this control VM"
 HANDOVER = (
     f" Then it is handed over to control VM {C}: your key adds its key line, the control VM proves a login, and only"
     " then is its marker written."
 )
-WRITES_NONE = "This control VM writes no marker: "
-WHY_NOT = {
-    Kind.CLIENT: {Asked.YES: A_Y, Asked.ADOPT: SCRIPT, Asked.PLAIN: "", Asked.AGENT: AGENT},
-    Kind.CONTROLLER: {
-        Asked.TYPED: WRITES_NONE,
-        Asked.YES: WRITES_NONE,
-        Asked.ADOPT: WRITES_NONE,
-        Asked.PLAIN: "",
-        Asked.AGENT: AGENT,
-    },
-}
 
-
-def _held(drives: str, to: str) -> dict[str, str]:
-    return {
-        "absent": f"pi: it carries no marker, so it is not adopted into this fleet, {F}, {drives}.",
-        "unreadable": f"pi: its marker cannot be read (permission); this fleet is {F}, {drives}.",
-        "legacy": f"pi: its marker cannot be read (content); this fleet is {F}, {drives}.",
-        "malformed": f"pi: its marker cannot be read (content); this fleet is {F}, {drives}.",
-        "names-none": f"pi: its marker says fleet {F}, controller none: it was not handed over to {to}.",
-        "names-other": f"pi: its marker says fleet {F}, controller {Z}: another control VM holds it; this fleet is {F},"
-        f" {drives}.",
-        "other-fleet": f"pi: its marker says fleet {G}, controller none, another fleet's; this fleet is {F}, {drives}.",
-        "other-fleet-controller": f"pi: its marker says fleet {G}, controller {Z}: another fleet's control VM holds it;"
-        f" this fleet is {F}, {drives}.",
-    }
+WHY_NOT = {Kind.CLIENT: {Asked.YES: A_Y, Asked.ADOPT: SCRIPT, Asked.PLAIN: "", Asked.AGENT: AGENT}}
+TAKEN = {"names-none": f"pi: handed over to control VM {C}: its marker said fleet {F}, controller none."}
 
 
 def _ways(at: str, to: str) -> dict[str, str]:
@@ -217,10 +193,6 @@ def _ways(at: str, to: str) -> dict[str, str]:
     }
 
 
-HELD = {
-    Kind.CLIENT: _held(DRIVEN, f"this fleet's control VM, {C}"),
-    Kind.CONTROLLER: _held(HERE, f"this control VM, {C}"),
-}
 WAYS = {
     Kind.CLIENT: _ways("at a terminal", f"this fleet's control VM, {C}"),
     Kind.CONTROLLER: {
@@ -229,46 +201,33 @@ WAYS = {
         " fleet retired this control VM, this copy is out of date and should not run.",
     },
 }
-TAKEN = {
-    "absent": f"pi: adopted into this fleet, {F}, and handed over to control VM {C}: it carried no marker.",
-    "unreadable": f"pi: taken into this fleet, {F}, and handed over to control VM {C}: its marker could not be read"
-    " (permission).",
-    "legacy": f"pi: taken into this fleet, {F}, and handed over to control VM {C}: its marker could not be read"
-    " (content).",
-    "malformed": f"pi: taken into this fleet, {F}, and handed over to control VM {C}: its marker could not be read"
-    " (content).",
-    "names-none": f"pi: handed over to control VM {C}: its marker said fleet {F}, controller none.",
-    "names-other": f"pi: handed over to control VM {C}: its marker said fleet {F}, controller {Z}.",
-    "other-fleet": f"pi: taken into this fleet, {F}, and handed over to control VM {C}: its marker said fleet {G},"
-    " controller none.",
-    "other-fleet-controller": f"pi: taken into this fleet, {F}, and handed over to control VM {C}: its marker said"
-    f" fleet {G}, controller {Z}.",
-}
 
 
-def _expected(kind: Kind, row: str, asked: Asked, outcome: Outcome) -> tuple[Question, str, str, int]:
-    """A cell's question, token, sentence and exit status, as the rows above and the rule say them."""
+def _expected(kind: Kind, row: str, asked: Asked, outcome: Outcome) -> tuple[Question, str, frozenset[str], str, int]:
+    """A cell's question, token, the fleets and controllers its sentence names, the way out it ends with, and exit
+    status, as the rows above and the rule say them."""
     entry = ROWS[kind][row][0]
     read, shown = _read(entry), _token(entry)
     if kind is Kind.COMPUTER:
         j6 = adoption.decide(F, read, asked, machine=M)
         token = ANY if outcome is A and read == PERMISSION and asked is Asked.TYPED else shown
-        return j6.question, token, j6.sentence, j6.exit
+        return j6.question, token, _ids(j6.sentence), j6.sentence.partition(" on it. ")[2], j6.exit
     if row == "equal":
-        return Question.NONE, shown, "", DONE
+        return Question.NONE, shown, frozenset(), "", DONE
     question = Question.YES if row == "absent" else Question.NAME
     if kind is Kind.CONTROLLER:
         question = Question.REFUSED
+    named = {read.fleet, read.controller} - {NONE} if isinstance(read, marker.Fields) else set()
+    ids = frozenset({F, C} | named)
     if outcome is A:
-        return question, ANY if read == PERMISSION and asked is Asked.TYPED else shown, TAKEN[row], DONE
-    after = HANDOVER if kind is Kind.CLIENT else ""
-    sentence = HELD[kind][row] + NOT + _up(WHY_NOT[kind][asked] + WAYS[kind][row]) + after
-    return question, shown, sentence, REFUSED
+        return question, ANY if read == PERMISSION and asked is Asked.TYPED else shown, ids, "", DONE
+    return question, shown, ids, WAYS[kind][row] + (HANDOVER if kind is Kind.CLIENT else ""), REFUSED
 
 
 def test_the_table_cell_by_cell() -> None:
     # M-3's 104 cells and the column yes: 26 rows by five ways of asking, named; a computer's cells are J6's, cell for
-    # cell, and carried out by itself, a client's and the controller's by the controller.
+    # cell, and carried out by itself, a client's and the controller's by the controller. A sentence is held to the
+    # machine it names, the fleets and controllers it names, and the way out it ends with.
     cells = 0
     for kind, rows in ROWS.items():
         party = {Kind.COMPUTER: COMPUTER, Kind.CLIENT: CLIENT, Kind.CONTROLLER: CONTROLLER}[kind]
@@ -278,8 +237,14 @@ def test_the_table_cell_by_cell() -> None:
                 outcome = OUTCOMES[letter]
                 found = adoption.decide_party(party, _read(read), asked, machine=M)
                 actor = SELF if kind is Kind.COMPUTER else C
-                said = (found.outcome, found.actor, found.question, found.token, found.sentence, found.exit)
-                assert said == (outcome, actor, *_expected(kind, row, asked, outcome)), (kind, row, asked)
+                question, token, ids, way, status = _expected(kind, row, asked, outcome)
+                cell = (kind, row, asked)
+                said = (found.outcome, found.actor, found.question, found.token, found.exit)
+                assert said == (outcome, actor, question, token, status), cell
+                assert found.sentence.startswith(f"{M}: ") or (outcome is CH and found.sentence == ""), cell
+                assert _ids(found.sentence) == ids, cell
+                if way:
+                    assert found.sentence.endswith((way, _up(way))), cell
     assert cells == 130 and [len(rows) for rows in ROWS.values()] == [8, 9, 9]
 
 
@@ -508,21 +473,8 @@ def _carried(decide: PartyDecide) -> list[str]:
     return found
 
 
-def test_only_an_exact_match_changes_only_a_person_or_adopt_adopts_and_the_controller_adopts_nothing() -> None:
-    assert _admitted(adoption.decide_party) == []
-
-
 def test_no_unattended_run_and_no_agent_gets_past_another_controller_s_marker_or_an_unreadable_one() -> None:
     assert _past_a_controller(adoption.decide_party) == []
-
-
-def test_the_kind_of_party_decides_who_carries_an_answer_out_and_the_token_is_the_read_s() -> None:
-    assert _carried(adoption.decide_party) == []
-    assert adoption.decide_party(COMPUTER, PERMISSION, Asked.TYPED, machine=M).token == ANY
-    assert adoption.decide_party(CLIENT, marker.Unreadable("not-root-only"), Asked.TYPED, machine=M).token == ANY
-    for party, reason in product((COMPUTER, CLIENT), sorted(marker.REASONS)):
-        found = adoption.decide_party(party, marker.Unreadable(reason), Asked.TYPED, machine=M)
-        assert (found.token == ANY) is (reason in ROOT and found.outcome is A), (party.kind, reason)
 
 
 def test_the_token_is_the_sha_256_of_the_bytes_read_and_the_reason_only_where_none_were_read() -> None:
@@ -590,7 +542,8 @@ def test_every_refusal_has_a_way_out_for_a_person_and_the_question_is_the_party_
             continue
         assert asked is not Asked.TYPED or refused, where
         way = decision.sentence.partition(" on it. ")[2]
-        assert (LINE in way and " and " in way) or f"run {CONTROLLING} again" in way.lower(), where
+        terminal = "at a terminal and" if party.kind is Kind.COMPUTER else " and "
+        assert (LINE in way and terminal in way) or f"run {CONTROLLING} again" in way.lower(), where
 
 
 def test_a_computer_s_cells_are_j6_s_cell_for_cell() -> None:
@@ -708,8 +661,10 @@ def test_j15_s_rows_a_machine_handed_over_or_still_on_the_list_says_control_agai
     for asked, letter in zip(Asked, "ARRRR", strict=True):
         # A machine the client's list does not hold is J6a's row, its way out the typed name's hand-over too.
         found = adoption.decide_party(elsewhere, _fields(F, NONE), asked, machine=M)
-        want = _expected(Kind.CLIENT, "names-none", asked, OUTCOMES[letter])
-        assert (found.question, found.token, found.sentence, found.exit) == want, asked
+        question, token, ids, way, status = _expected(Kind.CLIENT, "names-none", asked, OUTCOMES[letter])
+        assert (found.question, found.token, found.exit) == (question, token, status), asked
+        assert found.sentence.startswith(f"{M}: ") and _ids(found.sentence) == ids, asked
+        assert not way or found.sentence.endswith((way, _up(way))), asked
 
 
 def test_three_stand_in_machines_in_three_states_of_m4_s_table_under_one_run(
@@ -884,8 +839,6 @@ def test_a_way_out_by_control_is_the_printer_s_line_and_unwritten_until_the_add_
 ) -> None:
     found = adoption.decide_party(HANDING, _fields(F, C), Asked.TYPED, machine=M)
     assert f": run {CONTROLLING} again to finish the hand-over." in found.sentence
-    source = (REPO / "lib" / "claude_vm" / "engine" / "adoption.py").read_text()
-    assert re.findall(r"\brun control\b", source, re.IGNORECASE) == []
     monkeypatch.setattr(printer, "VERBS", {name: row for name, row in words.VERBS.items() if name != "control"})
     with pytest.raises(printer.Unwritten):
         adoption.decide_party(HANDING, _fields(F, C), Asked.TYPED, machine=M)

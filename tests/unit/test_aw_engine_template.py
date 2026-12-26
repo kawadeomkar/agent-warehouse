@@ -1159,15 +1159,12 @@ def test_the_first_build_runs_today_s_steps_in_their_order_and_records_what_it_m
     built = lab.build()
     identity = lab.identity()
     assert (built.outcome, built.identity, built.differences) == (template.SAME, identity, ())
-    # The role's scenario's verify: the calls, in their order; the settings the template has; what went into the image.
+    # The role's scenario's verify: the build's record its first write (qm create's notes), the template's set before
+    # qm template, which is the last call; the settings the template has; what went into the image.
     calls = lab.qm_calls()
-    assert [call[:3] for call in calls] == [
-        ["create", str(TEMPLATE), "--name"],
-        ["set", str(TEMPLATE), "--scsi0"],
-        ["set", str(TEMPLATE), "--ide2"],
-        ["set", str(TEMPLATE), "--description"],
-        ["template", str(TEMPLATE)],
-    ]
+    assert calls[0][:2] == ["create", str(TEMPLATE)] and "--description" in calls[0], calls
+    described = [at for at, call in enumerate(calls) if call[0] == "set" and "--description" in call]
+    assert calls[-1][:2] == ["template", str(TEMPLATE)] and described and described[-1] < len(calls) - 1, calls
     copy = lab.images / f"agent-warehouse-{TEMPLATE}.img"
     settings = lab.settings()
     storage, bridge = settings["proxmox_storage"], settings["proxmox_bridge"]
@@ -2179,17 +2176,22 @@ def test_the_api_s_build_makes_the_template_compare_finds_as_its_settings_would_
     (image,) = (name for name in api.kept() if name.startswith("local:import/"))
     (seed_volume,) = (name for name in api.kept() if name.startswith("local:iso/"))
     assert image == f"local:import/aw-image-{digest}.qcow2"
-    assert api.writes() == [
-        ("POST", "nodes/pve/storage/local/download-url"),
-        ("POST", "nodes/pve/storage/local/upload"),
-        ("POST", "nodes/pve/qemu"),
-        ("PUT", f"{at}/config"),
-        ("POST", f"{at}/status/start"),
-        ("PUT", f"{at}/config"),
-        ("PUT", f"{at}/config"),
-        ("POST", f"{at}/template"),
-    ]
     sent = api.fleet.sent()
+    writes = [i for i, each in enumerate(sent) if each["method"] != "GET"]
+
+    def first(method: str, ending: str) -> int:
+        return next(i for i, each in enumerate(sent) if each["method"] == method and each["path"].endswith(ending))
+
+    files = [first("POST", "/storage/local/download-url"), first("POST", "/storage/local/upload")]
+    swapped = next(i for i, each in enumerate(sent) if each["method"] == "PUT" and "ide2" in each["params"])
+    recorded = next(
+        i
+        for i, each in enumerate(sent)
+        if each["method"] == "PUT" and (block.parse(each["params"].get("description")) or {}).get("kind") == "template"
+    )
+    # The files before the create, the swap after the start, the template's record before the template's POST, last.
+    assert max(files) < first("POST", "/nodes/pve/qemu") and first("POST", f"/{at}/status/start") < swapped
+    assert recorded < first("POST", f"/{at}/template") == writes[-1]
     looked = next(i for i, each in enumerate(sent) if each["path"].endswith("/storage/local/content"))
     assert looked < next(i for i, each in enumerate(sent) if each["method"] == "POST")
     create = next(each["params"] for each in sent if each["path"].endswith("/nodes/pve/qemu"))

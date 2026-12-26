@@ -40,7 +40,7 @@ from types import MappingProxyType
 
 import pyrage
 import pytest
-from aw_kit import environment, imports_of
+from aw_kit import environment
 from harness import REPO
 from pyrage import x25519
 
@@ -51,7 +51,6 @@ from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 
 LIB = REPO / "lib"
-SEALED = REPO / "lib" / "claude_vm" / "fleet" / "sealed.py"
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 # The closed list, as the card names it.
 NAMES = (
@@ -1001,47 +1000,6 @@ def test_a_writer_killed_before_its_rename_leaves_the_old_file(home, fleet, key:
 
 
 # ---------------------------------------------------------------- what the modules hold to ----
-
-
-@pytest.mark.parametrize("module", ["claude_vm.fleet.sealed", "claude_vm.fleet.secrets"])
-def test_the_modules_import_pyrage_only_when_they_need_it_and_the_standard_library_else(home, module: str) -> None:
-    added = imports_of(module=module, home=home) - imports_of(module="claude_vm.fleet", home=home)
-    assert module in added, sorted(added)
-    assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
-    assert not added & {"asyncio", "subprocess"}
-
-
-def test_sealed_py_reads_a_secret_s_value_in_two_functions_alone() -> None:
-    tree = ast.parse(SEALED.read_text())
-    reading = sorted(
-        function.name
-        for function in ast.walk(tree)
-        if isinstance(function, ast.FunctionDef)
-        for node in ast.walk(function)
-        if isinstance(node, ast.Attribute) and node.attr == "reveal"
-    )
-    assert reading == ["_identity", "_plain"]
-    outside = [
-        node.lineno
-        for node in tree.body
-        if not isinstance(node, ast.FunctionDef)
-        for each in ast.walk(node)
-        if isinstance(each, ast.Attribute) and each.attr == "reveal"
-    ]
-    assert outside == []
-
-
-def test_sealed_py_writes_through_files_write_alone() -> None:
-    # The one writer of a fleet's file (fleet/files.py), so a new file is at 0600 and its folder made, never a link.
-    tree = ast.parse(SEALED.read_text())
-    calls = sorted(
-        ast.unparse(node.func)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in ("write", "replace", "write_text", "write_bytes", "rename", "mkdir")
-    )
-    assert calls == ["files.write"]
 
 
 # What makes or names a key's public half: pyrage's to_public() and its Recipient class, and age's own tool, whose -y

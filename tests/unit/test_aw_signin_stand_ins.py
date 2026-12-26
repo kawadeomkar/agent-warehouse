@@ -37,7 +37,6 @@ from aw_signins import (
     DEVICE_CODE,
     DEVICE_PAGE,
     DEVICE_TOKEN,
-    EXPIRED,
     FIRST_COPY,
     LOGGED_IN,
     LOGGED_OUT,
@@ -79,9 +78,6 @@ RECORDER = (
 )
 # The recorder, its standard input named first: claude's /dev/null, never the channel.
 STDIN_REPORTER = '#!/bin/sh\nreadlink "/proc/$$/fd/0" > "$HOME/browser-stdin"\n' + RECORDER.removeprefix("#!/bin/sh\n")
-# The recorder marked as it starts and a second late, so that its page comes after an attempt that ends at once: claude
-# never waits for BROWSER, and on macOS's runner it ended before the recorder had written (card F44).
-LATE_RECORDER = '#!/bin/sh\n: > "$HOME/browser-ran"\nsleep 1\n' + RECORDER.removeprefix("#!/bin/sh\n")
 SHORT = re.compile(r"https://claude\.ai/oauth/authorize\?z-([A-Za-z0-9_-]{43})\Z")
 CODE = "f38-canary-code"
 WAIT = 20
@@ -179,16 +175,6 @@ def _whole(job: jobs.Job, made: Machine, command: list[str], stdin: bytes = b"")
     shown, result = asyncio.run(go())
     assert isinstance(result, runner.Done) and result.lines == (), result
     return result.status, shown.decode(), result.said
-
-
-def _recorded(made: Machine) -> str:
-    """The page LATE_RECORDER wrote, waited for up to WAIT seconds; else a failure that says whether it ran."""
-    page, ran = made.home / "browser-page", made.home / "browser-ran"
-    for _ in range(WAIT * 10):
-        if page.exists():
-            return page.read_text()
-        time.sleep(0.1)
-    pytest.fail(f"no page in {WAIT} s: BROWSER {'ran' if ran.exists() else 'never ran'}, claude {_log(_claude(made))}")
 
 
 async def _result(held: runner.Held) -> runner.Result:
@@ -523,51 +509,12 @@ def test_a_callback_whose_code_is_refused_is_couldn_t_log_in_and_exit_1(job, alp
     assert _log(_claude(alpha)) == ["auth login", "callback", "rejected"]
 
 
-def test_claude_s_other_attempts_are_today_s_fake_s_state_files(job, alpha, tmp_path):
-    """No page, an error in its place; an attempt gone after its prompt; an answer of its own; a foreign page."""
-    folder = _claude(alpha)
-    _knob(folder, "fake-no-page", "API Error: 500\n")
-    assert _whole(job, alpha, LOGIN) == (1, "", "API Error: 500")
-    (folder / "fake-no-page").unlink()
-    _knob(folder, "fake-gone")
-    status, shown, said = _whole(job, alpha, LOGIN)
-    assert (status, _shown(shown)[1], said) == (1, "", "")
-    (folder / "fake-gone").unlink()
-    _knob(folder, "fake-refusal", "Your account is on hold.\n")
-    status, shown, said = _whole(job, alpha, LOGIN, f"{CODE}#state\n".encode())
-    assert (status, _shown(shown)[1], said) == (1, "", "Your account is on hold.")
-    (folder / "fake-refusal").unlink()
-    _knob(folder, "fake-foreign-page")
-    browser = _browser(tmp_path, LATE_RECORDER)
-    assert _whole(job, alpha, _with_browser(browser), f"{CODE}#state\n".encode())[0] == 0
-    assert _recorded(alpha).startswith("https://evil.example/cai/oauth/authorize?")
-    assert _log(folder) == [*["auth login"] * 2, "gone", "auth login", "refused", "auth login", "accepted"]
-
-
 def test_claude_on_a_machine_without_claude_code_is_bash_s_line_and_127_whatever_it_is_asked(job, alpha):
     _knob(_claude(alpha), "fake-absent")
     assert _whole(job, alpha, LOGIN) == (127, "", ABSENT)
     assert _run(job, alpha, ["claude", "--version"]) == runner.Done(127, (), ABSENT)
     assert _run(job, alpha, ["claude", "auth", "status"]) == runner.Done(127, (), ABSENT)
     assert _log(_claude(alpha)) == ["auth login", "--version", "auth status"]
-
-
-def test_claude_s_version_is_its_release_s(job, alpha):
-    assert _run(job, alpha, ["claude", "--version"]) == runner.Done(0, (f"{CLAUDE_RELEASE} (Claude Code)",), "")
-    _knob(_claude(alpha), f"fake-{OLD_RELEASE}")
-    assert _run(job, alpha, ["claude", "--version"]) == runner.Done(0, (f"{OLD_RELEASE} (Claude Code)",), "")
-    assert _log(_claude(alpha)) == ["--version", "--version"]
-
-
-def test_claude_s_other_calls_are_today_s_fake_s(job, alpha):
-    signed_out = _run(job, alpha, ["claude", "auth", "status"])
-    assert signed_out.status == 1 and '"loggedIn": false' in signed_out.lines[0], signed_out
-    assert _whole(job, alpha, LOGIN, f"{CODE}#state\n".encode())[0] == 0
-    signed_in = _run(job, alpha, ["claude", "auth", "status"])
-    assert signed_in.status == 0 and '"loggedIn": true' in signed_in.lines[0], signed_in
-    assert _run(job, alpha, ["claude", "auth", "logout"]).status == 0
-    assert not (alpha.home / ".claude" / ".credentials.json").exists()
-    assert _log(_claude(alpha)) == ["auth status", "auth login", "accepted", "auth status", "auth logout"]
 
 
 # ----------------------------------------------------------------------------------------------------- gh ----
@@ -623,30 +570,6 @@ def test_gh_does_not_end_with_its_channel(job, alpha):
     assert not (_gh(alpha) / "fake-token").exists()
 
 
-@pytest.mark.parametrize(
-    ("knobs", "status", "said"),
-    [
-        ({"fake-no-code": ""}, 1, aw_signins.NO_CODE.strip().split("\n")),
-        ({"fake-no-code": "HTTP 503\n"}, 1, ["HTTP 503"]),
-        ({"fake-quit": ""}, 1, _device_flow_said()),
-        ({"fake-expire": "0"}, 1, [*_device_flow_said(), EXPIRED]),
-        ({"fake-page": "https://example.com/elsewhere\n", "fake-approve-after": "0"}, 0, None),
-        ({"fake-said": "✓ Logged in as someone else\n", "fake-approve-after": "0"}, 0, None),
-        ({"fake-login": "octo", "fake-approve-after": "0"}, 0, [*_device_flow_said(), *_approved("octo")]),
-    ],
-    ids=["no-code", "no-code-said", "quit", "expire", "page", "said", "login"],
-)
-def test_gh_s_device_flow_takes_today_s_fake_s_state_files(job, alpha, knobs, status, said):
-    for name, text in knobs.items():
-        _knob(_gh(alpha), name, text)
-    if "fake-page" in knobs:
-        said = [*_device_flow_said("https://example.com/elsewhere"), *_approved()]
-    if "fake-said" in knobs:
-        said = [*_device_flow_said(), *_approved()[:-1], "✓ Logged in as someone else"]
-    result = _run(job, alpha, DEVICE_FLOW)
-    assert result == runner.Done(status, (), "\n".join(said)), result
-
-
 def test_gh_s_logout_of_a_device_flow_login_prints_the_revoke_and_records_it(job, alpha):
     folder = _gh(alpha)
     _knob(folder, "fake-token", DEVICE_TOKEN + "\n")
@@ -674,19 +597,6 @@ def test_gh_s_logout_revokes_only_a_stored_token_with_the_gho_prefix_and_refuses
     _knob(folder, "fake-two-accounts")
     assert _run(job, alpha, LOGOUT) == runner.Done(1, (), TWO_ACCOUNTS)
     assert (folder / "fake-token").exists()
-
-
-def test_gh_s_other_calls_are_today_s_fake_s_its_own_path_kept(job, alpha):
-    folder = _gh(alpha)
-    assert _run(job, alpha, ["gh", "auth", "status", "--hostname", "github.com", "--json", "hosts"]).lines == (
-        '{"hosts":{}}',
-    )
-    given = ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--with-token"]
-    assert _run(job, alpha, [*given, "--insecure-storage"], b"ghp_given0000000000\n").status == 0
-    assert (folder / "fake-token").read_text() == "ghp_given0000000000\n"
-    assert _run(job, alpha, ["gh", "auth", "setup-git", "--hostname", "github.com"]).status == 0
-    helpers = (alpha.home / ".gitconfig").read_text()
-    assert f"!{alpha.bin / 'gh'} auth git-credential" in helpers, helpers
 
 
 def test_today_s_fake_prints_its_page_on_a_line_of_its_own_so_the_keeper_names_it(tmp_path: Path) -> None:

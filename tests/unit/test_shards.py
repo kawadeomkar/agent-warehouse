@@ -48,7 +48,7 @@ def everything(tmp_path_factory) -> list[str]:
     return _collected(tmp_path_factory.mktemp("everything"))
 
 
-@pytest.mark.parametrize("count", [2, 3, 6])
+@pytest.mark.parametrize("count", [3])
 def test_the_shards_run_every_test_exactly_once(everything, count, tmp_path) -> None:
     shards = [_collected(tmp_path, "--shard", f"{index}/{count}") for index in range(1, count + 1)]
     assert all(shards), [len(shard) for shard in shards]

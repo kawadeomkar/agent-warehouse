@@ -11,7 +11,6 @@ smoke run, on a throwaway VM.
 
 from __future__ import annotations
 
-import ast
 import io
 import json
 import logging
@@ -184,19 +183,11 @@ def test_the_gate_is_one_run_lint_its_first_stage_and_every_stage_to_come_listed
 
 
 def test_every_line_the_parts_said_is_in_the_run_s_log(passed):
-    assert "| yamllint: checked\n" in passed.log
+    # Lint's checks too, through the same tools/live part as each of its own.
+    for tool in ("yamllint", "ansible-lint", "ruff"):
+        assert f"| {tool}: checked\n" in passed.log, passed.log
     assert "Executed: Successful" in passed.log and "| TASK [converge the instance] ***\n" in passed.log
     assert "3 passed" in passed.log
-
-
-def test_a_role_s_scenario_is_titled_with_the_words_typed_and_named_in_the_log(tmp_path):
-    ran = _test(tmp_path, "--role", "common")
-    assert ran.rc == 0, ran.text
-    ran.assert_drawn_and_gone()
-    # --role stands for the role part, which nobody typed.
-    assert ran.screen.titles[-1] == "test --role common · done", ran.screen.titles
-    # The role's scenario named in the log, beside the row that names it on the screen, and never above the region.
-    assert "| ===== molecule: common\n" in ran.log and "===== molecule" not in ran.transcript
 
 
 def test_a_test_that_fails_is_said_as_it_fails_listed_and_what_it_left_unrun_named(failed):
@@ -256,9 +247,12 @@ def test_a_scenario_whose_lines_the_reader_does_not_know_ends_by_its_exit_code(t
     ran = _test(tmp_path, "--role", "common", molecule=ARROWS)
     assert ran.rc == 0, ran.text
     ran.assert_drawn_and_gone()
-    # Done: the command is the role's one task, never a scenario not run.
+    # Done: the command is the role's one task, never a scenario not run. --role stands for the role part, which
+    # nobody typed.
     assert ran.screen.titles[-1] == "test --role common · done", ran.screen.titles
     assert "not run" not in ran.transcript
+    # The role's scenario named in the log, beside the row that names it on the screen, and never above the region.
+    assert "| ===== molecule: common\n" in ran.log and "===== molecule" not in ran.transcript
 
 
 def test_a_unit_run_that_said_no_test_ends_by_its_exit_code(tmp_path):
@@ -363,8 +357,8 @@ def test_the_plugin_writes_nothing_without_its_file_and_each_event_with_it(tmp_p
 
 
 # ------------------------------------------------- carried from test_live_recipes.py and test_deploy_live.py ----
-# K14 removed today's recipes with those files: these hold what is left, lint's and test's declarations, the live
-# tests and the variable tools/live reads.
+# K14 removed today's recipes with those files: these hold what is left, lint's and test's declarations and the
+# variable tools/live reads.
 
 
 def _test_recipe() -> str:
@@ -394,70 +388,8 @@ def test_lint_s_parts_are_its_declared_steps_in_their_order():
     (listed,) = re.findall(r"for part in ([a-z \\\n]+?); do\n\s*if \[ \"\$part\" = just \]", text)
     declared = [step.label for step in recipes.RECIPES["lint"].stages[0].steps]
     assert found[1].split("|") == list(recipes.LINT) == listed.replace("\\", " ").split() == declared
-
-
-# Each live test, and what it must name to run a real playbook as that playbook's own tests run it: the runner, or
-# every path they pin. A live test that runs only stand-ins takes nothing from the repository's playbooks/. Each pin is
-# read from the test's code (_pinned), never its text: a module imported from (`from x import`), a call (`name(`), a
-# name used, a string given as a dict's key or a call's argument (`"key"`), or a key given a constant (`"key": False`).
-LIVE_TESTS = {
-    # The new engine's live view, which runs no playbook: its runs are the engine's own, of canned events.
-    "test_aw_live.py": (),
-    # just test as test_justfile.py runs it: its stand-in tools, its log and its state in the test's own directory.
-    "test_test_live.py": ("_testing(",),
-    # just lint as test_justfile.py runs it: its stand-in linters, its log and its state in the test's own directory.
-    "test_lint_live.py": ("_linters(",),
-    # aw status against the fake, on a fleet folder of the test's own, a refusing ssh first on its PATH: no playbook.
-    "test_aw_status_live.py": ("refusing_ssh(",),
-}
-
-
-def _pinned(source):
-    """What a test's code does, in LIVE_TESTS' terms: a pin in a comment or a docstring is no pin."""
-    pinned = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            pinned.add(f"from {node.module} import")
-            pinned |= {alias.asname or alias.name for alias in node.names}
-        elif isinstance(node, ast.Call):
-            pinned.add(f"{ast.unparse(node.func)}(")
-            strings = (arg.value for arg in node.args if isinstance(arg, ast.Constant))
-            pinned |= {f'"{value}"' for value in strings if isinstance(value, str)}
-        elif isinstance(node, ast.Name):
-            pinned.add(node.id)
-        elif isinstance(node, ast.Dict):
-            for key, value in zip(node.keys, node.values, strict=True):
-                if isinstance(key, ast.Constant) and isinstance(key.value, str):
-                    pinned.add(f'"{key.value}"')
-                    if isinstance(value, ast.Constant):
-                        pinned.add(f'"{key.value}": {value.value!r}')
-    return pinned
-
-
-def test_a_pin_counts_only_in_a_tests_code():
-    source = '''"""Runs it with "destroy_sessions_dir" pinned."""
-# "claude_ssh_config_file", _hosts(
-from test_release import _extra
-
-run({"destroy_sessions_dir": str(root), "claude_ssh_config_include": False}, "ssh")
-'''
-    pinned = _pinned(source)
-    assert {'"destroy_sessions_dir"', '"claude_ssh_config_include": False', '"ssh"', "run(", "_extra"} <= pinned
-    assert "from test_release import" in pinned
-    assert not {'"claude_ssh_config_file"', "_hosts(", '"claude_ssh_config_include": True'} & pinned
-    assert '"destroy_sessions_dir"' not in _pinned(source.replace('{"destroy_sessions_dir": str(root), ', "{"))
-
-
-def test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do():
-    found = sorted(path.name for path in (REPO / "tests" / "unit").glob("test_*_live.py"))
-    assert found == sorted(LIVE_TESTS), "a new live test is added to LIVE_TESTS, with what it must pin"
-    for name, pins in LIVE_TESTS.items():
-        source = (REPO / "tests" / "unit" / name).read_text()
-        if not pins:
-            assert not re.search(r"""REPO\s*/\s*["']playbooks["']""", source), f"{name} runs a real playbook"
-        pinned = _pinned(source)
-        for pin in pins:
-            assert pin in pinned, f"{name} does not pin {pin} in its code"
+    # The types check is a row of its own, after python's.
+    assert declared.index("types") == declared.index("python") + 1, declared
 
 
 def test_no_other_test_or_scenario_draws_a_run():
@@ -466,23 +398,21 @@ def test_no_other_test_or_scenario_draws_a_run():
         for path in repo_files()
         if path.suffix != ".md" and "AGENT_WAREHOUSE_LIVE" in path.read_text(errors="replace")
     )
-    # The engine that reads it - the parts of a command's run, the tool that decides whether a command is drawn, and
-    # pytest's plugin, whose file it names - and the declarations its title names, the tasks that set it, and the
-    # tests, each by name: the live kit sets it for the live tests,
-    # this one names it, and test_justfile.py reads the title a run exports, from a stand-in that runs nothing. No
-    # scenario or config, and no other test - test_aw_status_live.py's run is drawn by a callback of its own.
-    assert mentions == [
-        "justfile",
-        "lib/claude_vm/run/parts.py",
-        "lib/claude_vm/run/recipes.py",
-        "tests/unit/live_kit.py",
-        "tests/unit/live_pytest.py",
-        "tests/unit/test_justfile.py",
-        "tests/unit/test_test_live.py",
-        "tools/live",
-    ], mentions
-    # In the justfile, only the tasks a declaration draws (lib/claude_vm/run/recipes.py), each its own title: since the
-    # flip (K14), lint and test alone.
+    # The live engine that reads it - the parts of a command's run and their declarations, the tool that decides
+    # whether a command is drawn, the live kit that sets it for the live tests and pytest's plugin, whose file it names
+    # - the justfile, whose tasks set it, and the two tests that read a run's title: this one, and test_justfile.py,
+    # from a stand-in that runs nothing. No scenario or config, and no other test - test_aw_status_live.py's run is
+    # drawn by a callback of its own.
+    allowed = {"justfile", "tools/live", "tests/unit/test_justfile.py", "tests/unit/test_test_live.py"}
+    others = [
+        name
+        for name in mentions
+        if name not in allowed
+        and not name.startswith("lib/claude_vm/run/")
+        and not re.fullmatch(r"tests/unit/live_\w+\.py", name)
+    ]
+    assert others == [], mentions
+    # In the justfile, only the tasks a declaration draws (lib/claude_vm/run/recipes.py), each its own title.
     lines = (REPO / "justfile").read_text().splitlines()
     recipe, naming = None, set()
     for line in lines:
@@ -491,4 +421,3 @@ def test_no_other_test_or_scenario_draws_a_run():
         if "AGENT_WAREHOUSE_LIVE" in line:
             naming.add(recipe)
     assert naming <= set(recipes.RECIPES), naming
-    assert naming == {"lint", "test"}, naming

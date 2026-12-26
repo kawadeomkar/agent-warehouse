@@ -95,8 +95,7 @@ for a cause found and not yet fixed is marked the same way, its reason naming th
 reader of a pseudo-terminal (`harness._at_a_pseudo_terminal`) keeps its side of the terminal open, as a person's shell
 keeps theirs, until the run has ended and what the terminal holds is read: on macOS a terminal's last close throws away
 what its reader has not taken yet, where Linux keeps it for the reader, so a reader behind at the run's end once got
-none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds both: the reader behind at the end, and the last
-close on each system.
+none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds the reader behind at the end.
 
 `just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `.claude/rules/`,
 `docs/` and `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
@@ -118,7 +117,7 @@ result a new file or a changed page can change - the pages and their links, the 
 tracked-file guard, the file map, the commands named, the package's imports, the ratchets, the key files, the shards,
 CI's workflows, the list of what the project writes on this machine (every place that writes, `CLAUDE.md`'s words for
 each, the security model's table), and the tests that read every tracked file or every file of `tests/unit/`: the live
-output's variable, the facts read and a run's own `ansible.cfg`, a golden template turned on, a live test's name,
+output's variable, the facts read and a run's own `ansible.cfg`, a golden template turned on,
 the MCP server's package reading the environment, and the launcher `aw`'s
 Python. `TREE` was found by planting the faults such a change can make and running
 the whole suite over them once, and the launcher's test by reading: `test_aw_guards.py`'s `FOUND` keeps the tests each
@@ -298,11 +297,9 @@ pytest over `tests/unit/`, file by file:
   Proxmox host, a stand-in hop's login, forward and refusals (`test_aw_status_route.py`). A Ctrl-C at the main
   thread as each ssh of the hop's starts, and a run's end as a probe's connection starts, each ssh ended before the
   run ends at once. Every status run in a test goes through the kit, its home the test's own, with an ssh stand-in
-  first on its PATH (`aw_machine.py`'s, or `fleet_fixture.refusing_ssh`), so none reaches a VM or this machine's ssh,
-  held by `test_status.py`'s scan of every test file, which reads the kit's names called bare or by their module and
-  a literal `*words`; an engine file's (`test_aw_*.py`) own subprocess of status's handler, as the failing-part-way run
-  is, is held by `engine_guard`, which guards its process as a run is, and the scan refuses any other file a program
-  of its own that names the launcher, `tools/aw`, `cli.status` or `status.main`. WORK
+  first on its PATH (`aw_machine.py`'s, or `fleet_fixture.refusing_ssh`), so none reaches a VM or this machine's ssh;
+  an engine file's (`test_aw_*.py`) own subprocess of status's handler, as the failing-part-way run is, is held by
+  `engine_guard`, which guards its process as a run is. WORK
   (`test_status_work.py`): the checkouts' `work` over real throwaway repositories - a worktree under
   `.claude/worktrees/` and one outside the projects directory, a branch with no upstream, a detached HEAD with commits
   of its own, a stash, untracked files - every file of them, `.git` included, as it was after. Each editor's windows
@@ -343,10 +340,9 @@ pytest over `tests/unit/`, file by file:
   the log every line the stream logs, in order; a line per step through a pipe; `-v`, no variable and no log
   streamed; and no other tracked file naming the variable.
   `test_lint_live.py` runs the real `just lint` at a pseudo-terminal with `test_justfile.py`'s stand-in linters:
-  each check to come until it runs, its last line, no counts, the `CHECKS` table, every line in the run's one log; a
-  check that fails, its end whole, its exit code the run's and the checks it left unrun named; a just that is not
-  the pinned one, its check left out and the run done; and `ANSIBLE_ARGS=-vvv` through the justfile passing every
-  check through. `test_test_live.py` runs the real `just test` with `test_justfile.py`'s stand-ins, but for the
+  each check to come until it runs, its last line, no counts, the `CHECKS` table; a check that fails, its end whole, its
+  exit code the run's and the checks it left unrun named; and a just that is not the pinned one, its check left out
+  and the run done. `test_test_live.py` runs the real `just test` with `test_justfile.py`'s stand-ins, but for the
   real pytest with `tests/unit/live_pytest.py` over a few tests of its own and a stand-in Molecule that says its
   matrix and actions: lint as the run's first stage, every stage to come listed, pytest's count, each scenario a
   step, every line in the run's log, each role's scenario named there and its run titled with the words typed; a
@@ -424,7 +420,7 @@ pytest over `tests/unit/`, file by file:
   macOS and 25 on Ubuntu, about twice what a half should take there, never one number for both; and above the jobs,
   the workflow's own `env:` holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every
   pull request.
-- **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - two, three and six
+- **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - three
   shards that between them run every test exactly once, the engine's two halves every one of its tests, and the tests
   that share a fixture's run in one; every name an `EACH_WORKER` lists a module-scoped fixture of its own module.
 - **The sign-ins, destroy and code** (`test_aw_signin_claude.py`, `test_aw_login.py`, `test_aw_destroy.py`,
@@ -471,15 +467,16 @@ pytest over `tests/unit/`, file by file:
   accepted ones in their normal form and what each refuses, and a value written into YAML text in place of the example's
   line, read back whole.
 - **The fake Proxmox's harness**: running a fake on a loopback port, the fake Proxmox and its certificate
-  (`_fake_pve`), `_pve`, a VM made in it (`_pve_vm`), a run's `group_vars` pointed at it (`_pve_vars`), its request log
+  (`_fake_pve`), `_pve`, a VM made in it (`_pve_vm`), its request log
   (`_pve_requests`) and the fleet `aw status`'s tests read (`fake_fleet`) live in `tests/unit/harness.py`, shared by
   every module that runs against the fake; each file keeps its own `fake_pve` fixture.
 - **The Proxmox API's certificate** (`test_proxmox_trust.py`):
   `lib/claude_vm/trust.py` against made-up PKIs served on loopback, checked strictly, as every Python the project
   runs on checks: the certificate that makes the API verify picked from this machine's store, the host's CA and its
   node's own certificate, a CA without key usage refused, a key or a block that is no certificate never kept, and
-  what the address presents told from the host's own. The HTTP client the modules use verifying against the file kept, every API request that
-  carries the token following no redirect, and `aw status` saying a certificate that changed.
+  what the address presents told from the host's own. The HTTP client the modules use verifying against the file kept, and `aw status` saying a
+  certificate that changed; every API request that carries the token following no redirect is
+  `test_aw_pve_reads.py`'s and `test_aw_transport.py`'s.
 - **Patterns and units**: `test_anchors.py` (every pattern that holds a value to a shape - in a `match`, `search` or
   `regex` test, in Python, or in a `*_pattern` variable - ends at `\Z`, never a `$` a trailing newline gets past, a `$`
   last in a closing group included; the values a VM or a setting supplies refuse one; and no Jinja string literal of
@@ -554,17 +551,14 @@ pytest over `tests/unit/`, file by file:
   README, CLAUDE.md, CI and the justfile's own messages tell a person to type, read with a placeholder
   where Jinja, an f-string or a shell variable splices a value in, is one the justfile takes, over `just
   --json` - the settings before it the justfile's, its options the recipe's own and their values ones they
-  take, no `NAME=value` after the recipe, no misspelt part, no second recipe chained to it - and no `make`
-  command, nor a name after one of its commands, no target only the Makefile had and no misspelt recipe
+  take, no `NAME=value` after the recipe, no misspelt part, no second recipe chained to it - and no misspelt recipe
   is left outside the pages that tell the history, nor make's spelling of an option (`TAGS=`) on a line
   that does not say whose it is.
 - **The wiki** (`test_docs.py`): the generated pages current, and the wiki whole and the same on GitHub as on
   the site; [This wiki](../development/docs.md#what-the-tests-hold) lists each check.
-- **What a release must keep, and what may only shrink** (`test_persisted_names.py`, `test_editor_conformance.py`): the
-  names runs have left on the VMs, on the Proxmox host and on this machine - tags, markers, drop-ins, the managed SSH
-  config's blocks, the files `aw code` keeps on a VM - each held whole, as a variable's value or its exact line, so
-  a new name that contains the old one fails too; and how many lines of the code name one editor outside its own
-  files, file by file, against a table that a count above or below it fails.
+- **What a release must keep** (`test_persisted_names.py`): the names runs have left on the VMs, on the Proxmox host
+  and on this machine - tags, markers, drop-ins, the managed SSH config's blocks, the files `aw code` keeps on a VM -
+  each held whole, as a variable's value or its exact line, so a new name that contains the old one fails too.
 
 ### A golden template's tests
 

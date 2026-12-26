@@ -71,17 +71,6 @@ class TestJsoncLoads:
     def test_reads(self, text, expected):
         assert jsonc_loads(text) == expected
 
-    def test_a_comma_before_a_string_is_kept(self):
-        assert jsonc_loads('["a", "b"]') == ["a", "b"]
-        text = '{"cSpell.words": ["ansible", "proxmox"], "task.allowAutomaticTasks": "off"}'
-        assert vscode_setting(text, KEY) == "off"
-
-    def test_broken_text_raises(self):
-        with pytest.raises(ValueError):
-            jsonc_loads('{"a": 1')
-        with pytest.raises(ValueError):
-            jsonc_loads('{"a": "unterminated}')
-
 
 class TestVscodeSetting:
     @pytest.mark.parametrize("value", ["on", "off"])

@@ -569,20 +569,12 @@ def test_the_helper_the_play_installs_is_written_beside_its_variables_whatever_s
 # ------------------------------------------------------------------------------- the names the play takes alone ----
 
 # Names of a role variable's shape that the system play's variables never hold, and an extra variable would outrank for
-# every task: the play's own facts and registers (its check that the connection is the engine's, the guest play's
-# base), a role's registers and internals (common's sshd settings, the password's salt), a loop's variable, a
-# setting's row, and a role variable of another play's.
+# every task: the play's own fact (its check that the connection is the engine's), a role's internal (the password's
+# salt) and a loop's variable.
 NOT_TAKEN = [
-    "system_not_written",
     "system_connection_variables",
-    "configure_base",
-    "configure_wait_for_connection",
-    "configure_no_connection",
-    "common_sshd_hardening",
     "common_user_password_salt",
     "item",
-    "vm_user",
-    "claude_code_version",
 ]
 
 

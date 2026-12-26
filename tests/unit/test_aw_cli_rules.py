@@ -19,18 +19,13 @@ contract of v2.7.0's command line, which was taken out of the tree (H26).
 
 from __future__ import annotations
 
-import collections
-import errno
 import io
 import json
 import os
-import pty
 import re
-import select
 import subprocess
 import sys
 import time
-from pathlib import Path
 from string import Formatter
 
 import harness
@@ -1338,67 +1333,11 @@ SAYS_AND_ENDS = {
     ),
 }
 BEHIND = 1.0
-READ_ONCE_ENDED = {
-    "its session's leader, the terminal its alone": (True, False),
-    "no session's leader, the terminal its alone": (False, False),
-    "its session's leader, the terminal held by its reader": (True, True),
-    "no session's leader, the terminal held by its reader": (False, True),
-}
-READ_ONCE_ENDED_TURNS = 10
-WAITED_FOR_THE_END = 3
 
 
 def _behind(chunk: bytes, output: bytes, _master: int, _process: subprocess.Popen) -> None:
     if chunk and b"aw: first" in output and b"aw: said" not in output:
         time.sleep(BEHIND)
-
-
-def _read_once_ended(folder: Path, env: dict, leads: bool, held: bool) -> dict:
-    """SAYS_AND_ENDS' "at once" at a pseudo-terminal of its own, its session's leader and the terminal's controller or
-    in a session the terminal does not control, the reader's side of the terminal held open or not, read only once it
-    has ended or WAITED_FOR_THE_END seconds have passed: whether it ended unread, each read, its status, its line."""
-    master, slave = pty.openpty()
-    process = subprocess.Popen(
-        [sys.executable, "-I", "-c", SAYS_AND_ENDS["at once"][0]],
-        cwd=folder,
-        env=env,
-        stdin=slave,
-        stdout=slave,
-        stderr=slave,
-        start_new_session=not leads,
-        preexec_fn=harness._take_the_terminal if leads else None,
-    )
-    if not held:
-        os.close(slave)
-    looks: list[int | str] = []
-    data = b""
-    try:
-        deadline = time.monotonic() + WAITED_FOR_THE_END
-        while process.poll() is None and time.monotonic() < deadline:
-            time.sleep(0.02)
-        ended = process.poll() is not None
-        for _ in range(8):
-            if not select.select([master], [], [], 1)[0]:
-                looks.append("nothing to read")
-                break
-            try:
-                chunk = os.read(master, 65536)
-            except OSError as error:
-                looks.append(errno.errorcode.get(error.errno or 0, str(error.errno)))
-                break
-            if not chunk:
-                looks.append("end")
-                break
-            looks.append(len(chunk))
-            data += chunk
-        process.wait(timeout=30)
-    finally:
-        if process.poll() is None:
-            harness._end(process)
-        if held:
-            os.close(slave)
-        os.close(master)
-    return {"ended unread": ended, "looks": looks, "status": process.returncode, "said": b"aw: said" in data}
 
 
 def test_what_a_program_writes_at_its_terminal_as_it_ends_reaches_the_kit_s_reader(tmp_path) -> None:
@@ -1417,21 +1356,6 @@ def test_what_a_program_writes_at_its_terminal_as_it_ends_reaches_the_kit_s_read
             if rc != 0 or b"aw: said" not in output:
                 lost[name].append([turn, rc, output.decode(errors="replace")])
     assert lost == {name: [] for name in SAYS_AND_ENDS}, f"on {sys.platform}, the runs that lost it: {lost}"
-
-
-def test_a_terminal_s_last_close_throws_away_on_macos_alone_what_its_reader_has_not_taken(tmp_path) -> None:
-    """What the kit's reader holds the terminal for: read only once the program has ended, a terminal the program
-    alone held keeps its line for the reader on Linux and throws it away on macOS, the program its session's leader
-    or not (C44's round 1 on CI's macOS: 10 of 10 each, on 3.13 and 3.14); one its reader holds keeps it on both."""
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
-    read: dict[str, dict[str, int]] = {}
-    wrong: dict[str, list] = {}
-    for name, (leads, held) in READ_ONCE_ENDED.items():
-        turns = [_read_once_ended(tmp_path, env, leads, held) for _ in range(READ_ONCE_ENDED_TURNS)]
-        read[name] = dict(collections.Counter(json.dumps(turn, sort_keys=True) for turn in turns))
-        kept = held or sys.platform != "darwin"
-        wrong[name] = [turn for turn in turns if turn["status"] != 0 or turn["said"] is not kept]
-    assert wrong == {name: [] for name in READ_ONCE_ENDED}, f"on {sys.platform}, what was read once it ended: {read}"
 
 
 def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> None:

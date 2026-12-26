@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import json
+import os
 import socket
 import tempfile
 import time
@@ -26,6 +27,7 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
+from claude_vm.control.keys import service as key_holder
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.schema import patterns
@@ -329,12 +331,15 @@ async def test_the_server_never_removes_the_socket_s_path(listening: tuple[socke
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("server", ["api.serve", "Holder.serve"])
 async def test_a_handler_waiting_after_its_caller_s_end_is_held_until_it_answers(
-    listening: tuple[socket.socket, Path],
+    listening: tuple[socket.socket, Path], tmp_path: Path, server: str
 ) -> None:
     """L77, as L76 found at the relay: once a caller has sent its end (the bridge's, at its input's end), a handler
     waiting on another connection is reached from nothing but itself, so serve holds it in handling, and a collection
-    while it waits ends no request (without the hold: no reply, "Task was destroyed but it is pending")."""
+    while it waits ends no request (without the hold: no reply, "Task was destroyed but it is pending"). The API's
+    server and the key holder's each hold their own; today's key holder's handlers wait on a thread or the holder's
+    lock, and the stand-in reads a connection of its own."""
     sock, path = listening
     asked, collected = asyncio.Event(), asyncio.Event()
 
@@ -346,23 +351,29 @@ async def test_a_handler_waiting_after_its_caller_s_end_is_held_until_it_answers
         await writer.drain()
         writer.close()
 
-    async def waiting(arguments: Mapping[str, object], caller: api.Caller) -> object:
+    async def waiting(arguments: Mapping[str, object], caller: object) -> dict[str, object]:
         reader, writer = await asyncio.open_unix_connection(str(path.with_name("other")))
         try:
             writer.write(b"?\n")
-            return (await reader.readline()).decode().strip()
+            return {"said": (await reader.readline()).decode().strip()}
         finally:
             writer.close()
 
     async def admitted(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> api.Caller:
         return api.Caller(frozenset({"waiting"}))
 
-    served = api.Api(RELEASE, (api.Operation("waiting", None, waiting),))
+    if server == "api.serve":
+        served = api.Api(RELEASE, (api.Operation("waiting", None, waiting),))
+        method, handling, serving = "waiting", served.handling, api.serve(sock, served, admitted)
+    else:
+        holder = key_holder.Holder({os.getuid(): Role.SERVICE}, tmp_path / "keys")
+        holder._handlers[key_holder.STATUS] = waiting
+        method, handling, serving = key_holder.STATUS, holder.handling, holder.serve(sock)
     other = await asyncio.start_unix_server(answering, path=str(path.with_name("other")))
     try:
-        async with await api.serve(sock, served, admitted):
+        async with await serving:
             reader, writer = await asyncio.open_unix_connection(str(path))
-            writer.write(_line("waiting"))
+            writer.write(_line(method, {}))
             writer.write_eof()
             await asyncio.wait_for(asked.wait(), 10)
             gc.collect()
@@ -372,8 +383,8 @@ async def test_a_handler_waiting_after_its_caller_s_end_is_held_until_it_answers
     finally:
         other.close()
         await other.wait_closed()
-    replies = [_reply(line + b"\n").get("result") for line in said.split(b"\n")[:-1]]
-    assert (replies, served.handling) == (["answered"], set())
+    replies = [json.loads(line).get("result") for line in said.splitlines()]
+    assert (replies, handling) == ([{"said": "answered"}], set())
 
 
 # The classes of N-13's table, by their codes: JSON-RPC's own, and the service's in its range for a server's errors.

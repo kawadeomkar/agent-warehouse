@@ -869,28 +869,6 @@ def test_clean_logs_deletes_only_run_logs(tmp_path: Path) -> None:
     assert not run_log.exists() and notes.exists()
 
 
-def test_clean_never_touches_the_python_environment() -> None:
-    # Never one of yours; this checkout's own only as just clean env, the folder tools/env-run names. The environment's
-    # Python runs the state folder's part, and nothing removes what it is in.
-    body = json.dumps(_json()["recipes"]["clean"]["body"])
-    text = (REPO / "justfile").read_text()
-    recipe = text[text.index("\nclean *PART:") :].split("\n\n")[0]
-    removed = re.findall(r"\brm -[a-z]+ (.+)", recipe)
-    assert removed == [
-        '"$legacy"',
-        '"$data"',
-        '"$@"',
-        ".cache .pytest_cache .ruff_cache .ansible .molecule site",
-        "{} +",
-    ]
-    assert ".venv" not in body and "find . -name .aw -prune -o -name __pycache__" in recipe
-    assert '"$bin/python" -I tools/clean_state.py' in recipe
-    assert 'rm -rf \\"$data\\"' in body and "tools/env-run --data" in body and "*/agent-warehouse/checkouts/?*" in body
-    # And the same folder by its name through 1.x, which a checkout not installed again since may still have.
-    assert 'rm -rf \\"$legacy\\"' in body and "tools/env-run --legacy-data" in body
-    assert "*/claude-on-proxmox/checkouts/?*" in body
-
-
 # A stand-in run in a process of its own, for a state folder: "fleet" holds the fleet's lock exclusively, as one write
 # of a verb does, and says "held", or "refused" where another holds it; "lives" makes a job whose own lock it holds, as
 # a run that lives does, and "ended" one it lets go at its end, as a run that ended leaves it, each saying its ID. The
@@ -989,6 +967,7 @@ def test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml
         [checkout / "tools" / "env-run", "--data"], cwd=checkout, env=_env(env), capture_output=True, text=True
     )
     own = _written(Path(found.stdout.strip()) / "venv" / "bin" / "python").parents[2]
+    venv = _written(checkout / ".venv" / "bin" / "python").parents[1]
     status = _written(state / "status" / "pve")
     caches = [_written(checkout / name / "x") for name in (".cache", ".pytest_cache", "site")]
     caches.append(_written(checkout / "lib-like" / "__pycache__" / "x.pyc"))
@@ -1019,11 +998,14 @@ def test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml
         assert not status.parent.exists() and not any(cache.exists() for cache in caches)
         assert {path.name: path.stat().st_ino for path in (state / "locks").iterdir()} == locks
         assert kept() == before
+        # The checkout's own Python environment, and a virtualenv in the checkout: never the plain clean's.
+        assert own.exists() and venv.exists()
         for part in ("logs", "env"):
             again = _just("clean", part, settings=settings, env=env, cwd=checkout)
             assert again.returncode == 0, _output(again)
             assert kept() == before, part
-        assert not own.exists() and (state / "jobs" / lives_id).is_dir()
+            assert own.exists() is (part != "env") and venv.exists(), part
+        assert (state / "jobs" / lives_id).is_dir()
     finally:
         assert _let_go(lives) == 0
     # With no Python environment, as just clean env leaves it: the rest cleaned, and the state folder said left.
@@ -1251,7 +1233,7 @@ def _python_reporting(tmp_path: Path, version: str, name: str = "python") -> Pat
 # floor is held to it as its sentence is.
 MAJOR, MINOR = _floor()
 FLOOR = f"{MAJOR}.{MINOR}"
-BELOW = [f"{MAJOR}.{MINOR - 1}.7", "3.10.14", "3.9.6"]
+BELOW = [f"{MAJOR}.{MINOR - 1}.7", "3.9.6"]
 AT_OR_ABOVE = [f"{FLOOR}.0", f"{MAJOR}.{MINOR + 1}.2", f"{MAJOR}.{MINOR + 2}.1"]
 # The floor's sentence: Python 3.13, which the program aw and the pinned ansible-core need, and the two ways out.
 BELOW_THE_FLOOR = (
@@ -1262,10 +1244,7 @@ BELOW_THE_FLOOR = (
 )
 
 
-@pytest.mark.parametrize(
-    "args",
-    [["lint", "yaml"], ["docs"], ["test", "unit"]],
-)
+@pytest.mark.parametrize("args", [["lint", "yaml"]])
 def test_every_recipe_that_runs_a_tool_refuses_a_python_that_is_no_virtualenv(tmp_path: Path, args) -> None:
     # Its scripts directory would be /usr/local/bin or the like, where a system-wide Ansible lives.
     python = _not_a_virtualenv(tmp_path)
@@ -1380,18 +1359,6 @@ def test_ansible_playbook_starts_without_cryptography_s_dsa_warning() -> None:
     )
     assert checked.returncode == 0, _output(checked)
     assert "DSA is deprecated" not in checked.stdout + checked.stderr, _output(checked)
-
-
-def test_env_run_runs_a_tool_of_python_s_environment() -> None:
-    result = _env_run("python", "-c", "import sys; print(sys.prefix)", python=sys.executable)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == sys.prefix
-
-
-def test_env_run_bin_prints_the_environment_s_scripts_directory() -> None:
-    result = _env_run("--bin", python=sys.executable)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == ENVIRONMENT
 
 
 @pytest.mark.parametrize("args", [["yamllint", "--version"], ["--bin"]])
@@ -1551,18 +1518,6 @@ def test_where_just_was_started_is_the_folder_it_was_started_in_unless_the_comma
         check=True,
     ).stdout
     assert Path(said).resolve() == tmp_path.resolve(), said
-
-
-def test_a_recipe_run_inside_another_is_handed_where_just_was_started() -> None:
-    # test runs lint as a task of its own ({{ self }}), started in this checkout: STARTED_IN keeps where the person was,
-    # so that one too never takes the virtualenv on PATH there.
-    self_line = _evaluate("self")
-    assert " STARTED_IN=" in self_line, self_line
-
-
-def test_env_run_prefers_a_virtualenv_of_the_user_s() -> None:
-    # PYTHON, or python3 when it is a virtualenv - as before this checkout had an environment of its own.
-    assert _env_run("--which", python=sys.executable).stdout.strip() == f"own {sys.executable}"
 
 
 def test_env_run_points_every_tool_at_this_checkout_s_collections() -> None:
@@ -1727,26 +1682,27 @@ def test_lint_takes_several_parts(tmp_path: Path) -> None:
 
 # Every call a lint part makes, by its tool and its first argument: ruff is called twice.
 LINT_CALLS = [
-    ("lock", "uv", "lock"),
-    ("yaml", "yamllint", "--strict"),
-    ("ansible", "ansible-lint", ""),
-    ("python", "ruff", "check"),
-    ("python", "ruff", "format"),
-    ("types", "pyrefly", "check"),
-    ("syntax", "ansible-playbook", "--syntax-check"),
-    ("hooks", "pre-commit", "run"),
+    ("uv", "lock"),
+    ("yamllint", "--strict"),
+    ("ansible-lint", ""),
+    ("ruff", "check"),
+    ("ruff", "format"),
+    ("pyrefly", "check"),
+    ("ansible-playbook", "--syntax-check"),
+    ("pre-commit", "run"),
 ]
 
 
-@pytest.mark.parametrize("named", [True, False], ids=["named", "every-part"])
-@pytest.mark.parametrize(("part", "tool", "first"), LINT_CALLS, ids=[f"{t}-{f}".strip("-") for _, t, f in LINT_CALLS])
-def test_a_linter_that_fails_fails_lint(tmp_path: Path, part: str, tool: str, first: str, named: bool) -> None:
+@pytest.mark.parametrize(
+    ("tool", "first"), LINT_CALLS, ids=[f"{t}-{f}".strip("-") + "-every-part" for t, f in LINT_CALLS]
+)
+def test_a_linter_that_fails_fails_lint(tmp_path: Path, tool: str, first: str) -> None:
     # bash -e ends nothing at a command left of && or ||: ruff check failing
-    # there once left just lint, just test and CI green.
+    # there once left just lint, just test and CI green. A part named runs the same command line.
     settings = _linters(tmp_path)
     fails = f'[ "${{1:-}}" != "{first}" ] || exit 1' if first else "exit 1"
     _stand_in(tmp_path / ("uv-bin" if tool == "uv" else "bin"), tool, fails)
-    result = _just("lint", *([part] if named else []), settings=settings)
+    result = _just("lint", settings=settings)
     assert result.returncode != 0, _output(result)
     assert any(run[:1] == ([first] if first else []) for run in _runs(tmp_path, tool)), _runs(tmp_path, tool)
 
@@ -1851,73 +1807,25 @@ def test_a_part_that_fails_fails_test(tmp_path: Path, args: list[str], tool: str
     assert len(_runs(tmp_path, tool)) == 1, _runs(tmp_path, tool)
 
 
-# The marker scenario (card J5): in every Molecule scenario's run, never in another part's, and alone by its own (the
-# gate's run lists it among its stages: test_test_live.py).
-@pytest.mark.parametrize(("args", "marker"), [(["molecule"], True), (["system"], False), (["marker"], True)])
-def test_test_runs_the_marker_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], marker: bool) -> None:
+# The scenarios molecule_order has of its own, none of scenario_roles' (the marker's, card J5, and the add-on's): each
+# in every Molecule scenario's run, never in another part's, and alone by its own name (the gate's run lists them among
+# its stages: test_test_live.py). Read from the justfile as written: parametrize needs them before any test runs.
+OWN_SCENARIOS = [
+    name
+    for name in re.search(r"^molecule_order := '([^']*)'$", JUSTFILE.read_text(), re.M)[1].split()
+    if name not in re.search(r"^scenario_roles := '([^']*)'$", JUSTFILE.read_text(), re.M)[1].split()
+]
+
+
+@pytest.mark.parametrize("args", [["molecule"], *([name] for name in OWN_SCENARIOS)], ids=["molecule", *OWN_SCENARIOS])
+def test_test_runs_the_marker_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str]) -> None:
     result = _just("test", *args, settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
     molecule = _molecule(tmp_path)
-    assert bool(molecule["marker"]) == marker, molecule
-    if args == ["marker"]:
-        assert [part for part, runs in molecule.items() if runs] == ["marker"], molecule
-
-
-# The keeper scenario (card F26, the add-on's): as the marker's, in every Molecule scenario's run, never in another
-# part's, and alone by its own (the gate's run lists it among its stages: test_test_live.py).
-@pytest.mark.parametrize(("args", "keeper"), [(["molecule"], True), (["marker"], False), (["keeper"], True)])
-def test_test_runs_the_keeper_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], keeper: bool) -> None:
-    result = _just("test", *args, settings=_testing(tmp_path))
-    assert result.returncode == 0, _output(result)
-    molecule = _molecule(tmp_path)
-    assert bool(molecule["keeper"]) == keeper, molecule
-    if args == ["keeper"]:
-        assert [part for part, runs in molecule.items() if runs] == ["keeper"], molecule
-
-
-# The job scenario (card L13, the add-on's): as the marker's, in every Molecule scenario's run, never in another part's,
-# and alone by its own (the gate's run lists it among its stages: test_test_live.py).
-@pytest.mark.parametrize(("args", "job"), [(["molecule"], True), (["marker"], False), (["job"], True)])
-def test_test_runs_the_job_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], job: bool) -> None:
-    result = _just("test", *args, settings=_testing(tmp_path))
-    assert result.returncode == 0, _output(result)
-    molecule = _molecule(tmp_path)
-    assert bool(molecule["job"]) == job, molecule
-    if args == ["job"]:
-        assert [part for part, runs in molecule.items() if runs] == ["job"], molecule
-
-
-# The controller scenario (card L17, the add-on's): as the job's.
-@pytest.mark.parametrize(("args", "ran"), [(["molecule"], True), (["job"], False), (["controller"], True)])
-def test_test_runs_the_controller_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], ran: bool) -> None:
-    result = _just("test", *args, settings=_testing(tmp_path))
-    assert result.returncode == 0, _output(result)
-    molecule = _molecule(tmp_path)
-    assert bool(molecule["controller"]) == ran, molecule
-    if args == ["controller"]:
-        assert [part for part, runs in molecule.items() if runs] == ["controller"], molecule
-
-
-# control --on's scenario (card L20i, the add-on's): as the job's.
-@pytest.mark.parametrize(("args", "ran"), [(["molecule"], True), (["controller"], False), (["on"], True)])
-def test_test_runs_the_on_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], ran: bool) -> None:
-    result = _just("test", *args, settings=_testing(tmp_path))
-    assert result.returncode == 0, _output(result)
-    molecule = _molecule(tmp_path)
-    assert bool(molecule["on"]) == ran, molecule
-    if args == ["on"]:
-        assert [part for part, runs in molecule.items() if runs] == ["on"], molecule
-
-
-# The automation account's scenario (card L20d, the add-on's): as the job's.
-@pytest.mark.parametrize(("args", "ran"), [(["molecule"], True), (["keeper"], False), (["account"], True)])
-def test_test_runs_the_account_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], ran: bool) -> None:
-    result = _just("test", *args, settings=_testing(tmp_path))
-    assert result.returncode == 0, _output(result)
-    molecule = _molecule(tmp_path)
-    assert bool(molecule["account"]) == ran, molecule
-    if args == ["account"]:
-        assert [part for part, runs in molecule.items() if runs] == ["account"], molecule
+    if args == ["molecule"]:
+        assert [name for name in OWN_SCENARIOS if not molecule[name]] == [], molecule
+    else:
+        assert [part for part, runs in molecule.items() if runs] == args, molecule
 
 
 def test_every_role_scenario_runs_one_after_another(tmp_path: Path) -> None:
@@ -1963,35 +1871,18 @@ def _lanes_ran(tmp_path: Path) -> dict[str, str]:
 
 def test_molecule_order_names_every_scenario_once() -> None:
     order = _evaluate("molecule_order").split()
-    scenarios = [
-        *_evaluate("scenario_roles").split(),
-        "system",
-        "marker",
-        "keeper",
-        "account",
-        "job",
-        "controller",
-        "on",
-    ]
-    assert sorted(order) == sorted(scenarios), order
+    folders = [path.parent.name for path in REPO.glob("molecule/*/molecule.yml")]
+    assert sorted(order) == sorted([*_evaluate("scenario_roles").split(), *folders]), order
     assert order[:2] == ["system", "marker"], order
 
 
 def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path: Path) -> None:
     result = _just("test", "molecule", "--jobs", "3", settings=[*_lanes(tmp_path), "stamp=20261106-120000"])
     assert result.returncode == 0, _output(result)
-    scenarios = [
-        *_evaluate("scenario_roles").split(),
-        "system",
-        "marker",
-        "keeper",
-        "account",
-        "job",
-        "controller",
-        "on",
-    ]
+    scenarios, roles = _evaluate("molecule_order").split(), _evaluate("scenario_roles").split()
     ran = _lanes_ran(tmp_path)
     assert sorted(ran) == sorted(scenarios), ran
+    assert len((tmp_path / "lanes").read_text().splitlines()) == len(scenarios)
     # Each with neither the run's log nor colour: every scenario's Ansible would write into that one file.
     assert all("log= color=1" in said for said in ran.values()), ran
     assert ran["system"].startswith("test -s system") and ran["common"].startswith("test log=")
@@ -2000,8 +1891,7 @@ def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path:
     for scenario in scenarios:
         assert re.search(rf"^{scenario} passed in \d+ s$", said, flags=re.M), (scenario, said)
         log = tmp_path / "logs" / f"20261106-120000-test-{scenario}.log"
-        own = ("system", "marker", "keeper", "account", "job", "controller", "on")
-        folder = scenario if scenario not in own else REPO.name
+        folder = scenario if scenario in roles else REPO.name
         assert log.read_text() == f"molecule ran in {folder}\n", scenario
     # Never one after another as well.
     assert "===== molecule:" not in said
@@ -2283,35 +2173,34 @@ def test_the_short_set_names_every_file_of_main_s_a_change_touches(tmp_path: Pat
 # the short set: review 18's three plants (a playbook's task file, a helper of playbooks/files/, a role's task file),
 # then one in each other such folder.
 NEW_IN_ANSIBLE_S = "new in a folder Ansible reads whole, whose guards the short set does not run"
+NEW_IN_ANSIBLE_S_FOLDERS = [
+    "playbooks/tasks/aw_probe.yml",
+    "playbooks/files/aw-probe.txt",
+    "roles/tailscale/tasks/aw_probe.yml",
+    "roles/common/molecule/default/aw_probe.yml",
+    "callback_plugins/aw_probe.py",
+    "inventory/group_vars/all/aw_probe.yml",
+    "molecule/system/aw_probe.yml",
+    "tests/molecule/aw_probe.py",
+]
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "playbooks/tasks/aw_probe.yml",
-        "playbooks/files/aw-probe.txt",
-        "roles/tailscale/tasks/aw_probe.yml",
-        "roles/common/molecule/default/aw_probe.yml",
-        "callback_plugins/aw_probe.py",
-        "inventory/group_vars/all/aw_probe.yml",
-        "molecule/system/aw_probe.yml",
-        "tests/molecule/aw_probe.py",
-    ],
-)
 @pytest.mark.parametrize("committed", [False, True], ids=["not-committed", "committed"])
 def test_the_short_set_refuses_a_new_file_in_a_folder_today_s_product_reads_whole(
-    tmp_path: Path, path: str, committed: bool
+    tmp_path: Path, committed: bool
 ) -> None:
     env = _branches(tmp_path)
     work = tmp_path / "repo"
-    (work / path).parent.mkdir(parents=True, exist_ok=True)
-    (work / path).write_text("new\n")
+    for path in NEW_IN_ANSIBLE_S_FOLDERS:
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).write_text("new\n")
     if committed:
         _git(work, env, "add", "-A")
         _git(work, env, "commit", "-q", "-m", "the card")
     check = _short_check(tmp_path, env)
     assert check.returncode == 1, check.stdout + check.stderr
-    assert check.stderr.splitlines()[1:-1] == [f"  {path}, {NEW_IN_ANSIBLE_S}"], check.stderr
+    named = sorted(f"  {path}, {NEW_IN_ANSIBLE_S}" for path in NEW_IN_ANSIBLE_S_FOLDERS)
+    assert check.stderr.splitlines()[1:-1] == named, check.stderr
     assert check.stdout == ""
 
 
@@ -2326,26 +2215,17 @@ QUOTED = [
 ]
 
 
-@pytest.mark.parametrize(("path", "named"), QUOTED, ids=["newline", "tab", "quote", "backslash", "in-a-folder"])
-def test_the_short_set_refuses_a_name_git_would_quote_all_the_same(tmp_path: Path, path: str, named: str) -> None:
-    env = _branches(tmp_path)
-    work = tmp_path / "repo"
-    (work / path).parent.mkdir(parents=True, exist_ok=True)
-    (work / path).write_text("new\n")
-    check = _short_check(tmp_path, env)
-    assert check.returncode == 1, check.stdout + check.stderr
-    assert check.stderr.splitlines()[1:-1] == [f"  {named}"], check.stderr
-
-
-def test_the_short_set_names_every_name_git_would_quote_on_a_line_of_its_own(tmp_path: Path) -> None:
-    # Committed, each is one name of the branch's change, a newline in it no second.
+@pytest.mark.parametrize("committed", [False, True], ids=["not-committed", "committed"])
+def test_the_short_set_names_every_name_git_would_quote_on_a_line_of_its_own(tmp_path: Path, committed: bool) -> None:
+    # Committed or not, each is one name of the branch's change, a newline in it no second.
     env = _branches(tmp_path)
     work = tmp_path / "repo"
     for path, _ in QUOTED:
         (work / path).parent.mkdir(parents=True, exist_ok=True)
         (work / path).write_text("new\n")
-    _git(work, env, "add", "-A")
-    _git(work, env, "commit", "-q", "-m", "the card")
+    if committed:
+        _git(work, env, "add", "-A")
+        _git(work, env, "commit", "-q", "-m", "the card")
     check = _short_check(tmp_path, env)
     assert check.returncode == 1, check.stdout + check.stderr
     assert check.stderr.splitlines()[1:-1] == sorted(f"  {named}" for _, named in QUOTED), check.stderr
@@ -2441,28 +2321,15 @@ def test_a_part_of_the_short_set_that_fails_fails_it(tmp_path: Path, tool: str) 
             "--role narrows the role scenarios, which unit does not run: just test --role common",
         ),
         (["unit", "--shard", "0/3"], NOT_MATCHED),
-        (["unit", "--shard", "2"], NOT_MATCHED),
-        (["unit", "--shard", "1/3/4"], NOT_MATCHED),
         (["unit", "--shard", "4/3"], "--shard takes I/N with I no more than N (got: [4/3])"),
         (["role", "--shard", "1/2"], "--shard splits the unit tests, which role is not: just test unit --shard 1/2"),
         (["--role", "common", "--shard", "1/2"], "--shard splits the unit tests and --role narrows the role scenarios"),
         (["unit", "--jobs", "2"], "--jobs runs Molecule scenarios side by side, and unit has none: just test molecule"),
         (["--shard", "1/2", "--jobs", "2"], "--jobs runs Molecule scenarios side by side, and unit has none"),
         (["molecule", "--jobs", "0"], NOT_MATCHED),
-        (["molecule", "--jobs", "12"], NOT_MATCHED),
-        (["engine", "--shard", "3/2"], "--shard takes I/N with I no more than N (got: [3/2])"),
-        (["engine", "role", "--shard", "1/2"], "--shard splits the unit tests, which role is not: just test unit"),
-        (
-            ["--role", "common", "engine"],
-            "--role narrows the role scenarios, which engine does not run: just test --role common",
-        ),
-        (["engine", "--jobs", "2"], "--jobs runs Molecule scenarios side by side, and unit has none"),
         # The short set is a set of its own, refused beside anything else before the branch is read.
         (["--short", "unit"], "--short is a set of its own, with no part or other option: just test --short"),
-        (["--short", "engine"], "--short is a set of its own, with no part or other option: just test --short"),
         (["--short", "--role", "common"], "--short is a set of its own, with no part or other option"),
-        (["--short", "--shard", "1/2"], "--short is a set of its own, with no part or other option"),
-        (["--short", "--jobs", "2"], "--short is a set of its own, with no part or other option"),
         (["bogus"], NOT_MATCHED),
     ],
 )

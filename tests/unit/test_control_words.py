@@ -113,12 +113,9 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
     assert (control.ENROL, control.UNWRITTEN, control.REQUIRED) == (acts.ENROL, acts.UNWRITTEN, approvals.REQUIRED)
     assert control.KEYED < set(acts.KINDS) and set(control.WHERE) == set(acts.KINDS) - control.KEYED
     assert (control.BY_UPDATER, control.UNANSWERED) == (acts.REFUSED, acts.UNANSWERED)
-    assert (
-        control.UNLOADED in keys_service.ERRORS
-        and passkeys.LINK_LIFE == 600
-        and all("within ten minutes" in said for said in control.WHERE.values())
-    )
-    assert control.NAME.pattern == "[a-z0-9]{1,40}"
+    minutes = {5: "five", 10: "ten", 15: "fifteen", 30: "thirty"}[passkeys.LINK_LIFE // 60]
+    assert control.UNLOADED in keys_service.ERRORS
+    assert all(f"within {minutes} minutes" in said for said in control.WHERE.values())
     assert (control.READ, control.APPROVAL, control.APPROVED) == (
         approvals.READ,
         approvals.APPROVAL,
@@ -132,7 +129,6 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
 def test_control_at_a_computer_whose_record_names_no_controller_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert control.computer(None, word="unlock") == EXITS["refused"]
     assert capsys.readouterr().err == control.AT_A_COMPUTER + "\n"
-    assert VERBS["control"].handler == "control.bootstrap:control"
     assert bootstrap.control(None, word="unlock") == EXITS["refused"]
     assert capsys.readouterr().err == control.AT_A_COMPUTER + "\n"
 

@@ -16,15 +16,11 @@ alone.
 from __future__ import annotations
 
 import re
-import sys
 
 import pytest
-from aw_kit import imports_of
 
 from claude_vm.schema import patterns
 from claude_vm.schema.patterns import PATTERNS, form, full
-
-MODULE = "claude_vm.schema.patterns"
 
 SESSION_ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 # The example patterns.py gives a fleet's ID.
@@ -454,15 +450,6 @@ def test_full_compiles_a_pattern_once_on_its_first_use(monkeypatch: pytest.Monke
     assert full("cores", "8") and list(patterns._COMPILED) == ["cores"]
     first = patterns._COMPILED["cores"]
     assert not full("cores", "0") and patterns._COMPILED["cores"] is first and list(patterns._COMPILED) == ["cores"]
-
-
-def test_the_patterns_import_nothing_outside_the_standard_library(home) -> None:
-    # What importing the package alone loads - the interpreter's start, and anything a .pth file of the environment
-    # imports there - is taken away: what is left is what the module itself brings.
-    added = imports_of(module=MODULE, home=home) - imports_of(module="claude_vm", home=home)
-    assert MODULE in added, sorted(added)
-    tops = {name.split(".")[0] for name in added}
-    assert sorted(tops - set(sys.stdlib_module_names) - {"claude_vm"}) == []
 
 
 # ---------------------------------------------------------------- what a value may be, in words ----

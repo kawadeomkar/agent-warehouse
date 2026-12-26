@@ -650,34 +650,6 @@ def test_the_one_writer_of_the_current_host_holds_it_to_a_host_s_name_and_keeps_
 # ---------------------------------------------------------------- the layout as the core reads it ----
 
 
-def _layout_uses(source: str) -> set[str]:
-    """Each attribute hosts/choose.py reads off a layout."""
-    return {
-        node.attr
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "layout"
-    }
-
-
-def test_the_layout_has_every_method_and_attribute_today_s_core_uses_of_one(home) -> None:
-    used = _layout_uses((REPO / "lib" / "claude_vm" / "hosts" / "choose.py").read_text())
-    assert used >= {
-        "named",
-        "current_name",
-        "first",
-        "many",
-        "origins",
-        "every",
-        "defaults",
-        "hosts_rel",
-        "writing_runs",
-    }
-    layout = _layout()
-    for name in used | {"others", "others_of"}:
-        assert hasattr(layout, name), name
-    assert layout.hosts_rel == "fleet/hosts" and layout.hosts_dir == paths.fleet_dir(_where()) / "hosts"
-
-
 def _reads_todays_files(source: str) -> list[str]:
     """Each of a Host's today's files source reads: as an attribute, or by getattr with its name."""
     found = []

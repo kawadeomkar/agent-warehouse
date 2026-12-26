@@ -6,8 +6,9 @@ test_mcp_jobs.py's cases and the run cases of test_mcp_server.py, carried agains
 own main, each changing verb's handler a scripted run through runs.run, host's a canned list, settings' --json read
 of agents_vm_cap the program's own with the value canned, none, unless the control folder's settings.json is taken away
 (every other settings the program's own), logs and cancel the program's own, a verb's own handler
-ending no sooner than the moment its control file slow-<verb> holds; a scripted run made no sooner than slow-start's
-moment, after it tells the runs held to go where go-at-start is there and says a line on standard error where
+ending, where its control file slow-<verb> is there, once it has said so (slow-<verb>-reached) and the control file
+slow-<verb> names is there too; a scripted run made, where slow-start is there, once the file it names is there too,
+after it tells the runs held to go where go-at-start is there and says a line on standard error where
 say-at-start is, on the host run-host names, else pve, a deploy
 keeping its names in its inputs as the engine's does), driven over stdio by the SDK's own client as Claude Code
 drives it.
@@ -111,6 +112,17 @@ def note(kind, **said):
         json.dump({"kind": kind, **said}, out)
 
 
+# Where the control file slow is there: it says so (its name and -reached), then waits, two minutes at most, for the
+# control file it names.
+def held(slow):
+    if slow.exists():
+        (CONTROL / f"{slow.name}-reached").touch()
+        until = CONTROL / slow.read_text().strip()
+        end = time.monotonic() + 120
+        while not until.exists() and time.monotonic() < end:
+            time.sleep(0.05)
+
+
 note("program", argv=sys.argv[1:], server=os.environ.get(SERVER), cwd=os.getcwd(), folder=os.environ.get(FOLDER))
 # A run at a controller's client: it says its job there, as control/client/remote.py's DETACHED does, and ends.
 if (CONTROL / "controlled").exists() and "--detach" in sys.argv[1:]:
@@ -161,8 +173,7 @@ def handler(verb):
             (CONTROL / "go").touch()
         if (CONTROL / "say-at-start").exists():
             print("standin: said at its start\x1b[31m", file=sys.stderr, flush=True)
-        if (CONTROL / "slow-start").exists():
-            time.sleep(max(0.0, float((CONTROL / "slow-start").read_text()) - time.time()))
+        held(CONTROL / "slow-start")
         draft = runs.Draft(
             paths.jobs_dir(home), verb, f"standin {verb} {name}", on, [IDENTITY], {"kind": "terminal"}, True,
             inputs={"names": list(names)} if verb == "deploy" else None, values=values,
@@ -217,7 +228,7 @@ def load(named):
     def slowed(*args, **values):
         done = found(*args, **values)
         sys.stdout.flush()
-        time.sleep(max(0.0, float(slow.read_text()) - time.time()))
+        held(slow)
         return done
 
     return slowed
@@ -462,6 +473,24 @@ def _until(done, within: float = 60, what: str = "it") -> None:
         time.sleep(0.1)
 
 
+def _listing(raw: Raw, job: jobs.Job) -> str:
+    """The server's answer to jobs over raw, which lists job: it has read every line sent before."""
+    listed = raw.answer(raw.call("jobs", {}))["result"]["content"][0]["text"]
+    assert job.id in listed, listed
+    return listed
+
+
+def _cancels(world: World, raw: Raw) -> list[str]:
+    """Each aw cancel the server over raw started, read once it has answered a later call (_listing), by which time a
+    cancel it started is made: one still under the server, read first, and one the stand-in noted, which it does
+    before it ends."""
+    under = ",".join(str(pid) for pid in harness._processes().descendants(raw.process.pid))
+    ps = ["ps", "-o", "args=", "-p", under]
+    shown = subprocess.run(ps, capture_output=True, text=True, check=False).stdout if under else ""
+    running = [line for line in shown.splitlines() if "cancel" in line.split()]
+    return running + [" ".join(each["argv"]) for each in world.notes("program") if "cancel" in each["argv"]]
+
+
 def _ended(job: jobs.Job, within: float = 60) -> dict:
     _until(lambda: not jobs.lock_held(job), within, f"the end of job {job.id}")
     return job.read()
@@ -581,9 +610,7 @@ def test_a_job_outlives_its_call_and_its_server_and_a_second_server_follows_it_f
     assert not first.is_error and "still running" in _text(first), _text(first)
     job_id, since = _next(first)
     job = jobs.find(world.jobs_dir, job_id)
-    assert job is not None
-    time.sleep(1)
-    assert jobs.state(job) == "running"
+    assert job is not None and jobs.state(job) == "running"
 
     async def second(client):
         listed = await _call(client, "jobs", {})
@@ -680,7 +707,7 @@ def test_an_esc_over_stdio_ends_the_run_this_server_started(world) -> None:
         _until(lambda: world.jobs_dir.exists() and bool(jobs.listed(world.jobs_dir)), 30, "the run's job")
         (job,) = jobs.listed(world.jobs_dir)
         _until(lambda: bool(world.notes("run")) and bool(job.read().get("log")), 30, "the run under way")
-        time.sleep(1.5)
+        _listing(raw, job)
         raw.cancel(request, "AbortError: user-cancel")
         assert _ended(job, 90)["outcome"] == "cancelled"
     finally:
@@ -693,40 +720,48 @@ def test_an_esc_on_a_job_call_that_follows_a_terminal_s_run_leaves_it(world) -> 
         raw = Raw(world)
         try:
             request = raw.call("job", {"id": job.id})
-            time.sleep(2)
+            _listing(raw, job)
             raw.cancel(request, "AbortError: user-cancel")
-            time.sleep(4)
-            listed = raw.answer(raw.call("jobs", {}))["result"]["content"][0]["text"]
-            assert jobs.state(job) == "running" and job.id in listed, listed
-            assert not any("cancel" in each["argv"] for each in world.notes("program"))
+            _listing(raw, job)
+            assert jobs.state(job) == "running" and _cancels(world, raw) == []
         finally:
             raw.close()
 
 
-def test_a_person_s_stop_of_a_call_ends_the_run_and_any_other_end_of_it_leaves_it(world) -> None:
+def test_a_person_s_stop_of_a_call_ends_the_run_and_any_other_end_of_it_leaves_it(world, monkeypatch) -> None:
     world.told("hold")
     registered, config, refusal = mcp_serve.configured(world.args())
     server = Server(config, refusal, world.env(), backend=mcp_serve.Program(registered))
     argv = server.backend.command(server, "deploy", {"names": ["alpha"]})
+    stopped: list[str] = []
+    stop = mcp_runs.stop
 
-    async def script() -> tuple[jobs.Job, list[str]]:
+    def stopping(server: Server, job: jobs.Job) -> None:
+        stopped.append(job.id)
+        stop(server, job)
+
+    monkeypatch.setattr(mcp_runs, "stop", stopping)
+
+    async def script() -> tuple[jobs.Job, list[str], list[list[str]]]:
         ctx = Ctx("41")
         job, _ = await mcp_runs.started(server, "deploy", argv, ctx)
-        states = []
+        states, stops = [], []
         for reason in ("SdkError: Request timed out", "AbortError: user-cancel"):
+            heard = len(ctx.progress)
             followed = asyncio.create_task(mcp_runs.follow(server, ctx, job, 0, None))
-            await asyncio.sleep(1)
+            while len(ctx.progress) == heard:
+                await asyncio.sleep(0.05)
             params = {"requestId": ctx.request_id, "reason": reason}
             cancels.note(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": params}).encode())
             followed.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await followed
-            await asyncio.sleep(2)
             states.append(jobs.state(job) or "")
-        return job, states
+            stops.append(list(stopped))
+        return job, states, stops
 
-    job, states = asyncio.run(asyncio.wait_for(script(), 120))
-    assert states[0] == "running", states
+    job, states, stops = asyncio.run(asyncio.wait_for(script(), 120))
+    assert states[0] == "running" and stops == [[], [job.id]], (states, stops)
     assert _ended(job)["outcome"] == "cancelled"
 
 

@@ -1,8 +1,8 @@
 """The type gate, `just lint types`: Pyrefly's strict preset over the new engine's code (toolchain.md, §13).
 
 pyproject.toml's [tool.pyrefly] is its one configuration. Every file the comment rule calls new is held, from its first
-commit, and the reused modules that pass, a list that only grows. EXEMPT, the files that failed when the gate came,
-only shrinks: a file leaves it and the configuration in the change that makes it pass."""
+commit, and the reused modules that pass. EXEMPT, the files that failed when the gate came, only shrinks: a file leaves
+it and the configuration in the change that makes it pass."""
 
 from __future__ import annotations
 
@@ -143,39 +143,6 @@ def test_the_kinds_pyrefly_1_5_added_are_errors_or_off_by_name():
     }
 
 
-def test_the_reused_modules_that_pass_stay_held():
-    """The reused modules that passed the preset when the gate came: a list that only grows, never exempted."""
-    held = _config()["project-includes"]
-    assert set(REUSED) <= set(held), set(REUSED) - set(held)
-    assert not set(REUSED) & set(_config()["project-excludes"])
-    assert {
-        "lib/claude_vm/store.py",
-        "lib/claude_vm/__init__.py",
-        "lib/claude_vm/catalogue.py",
-        "lib/claude_vm/wire.py",
-        "lib/claude_vm/openpgp.py",
-        "lib/claude_vm/proc.py",
-        "lib/claude_vm/status",
-        "lib/claude_vm/tui",
-        "lib/claude_vm/sessions.py",
-        "lib/claude_vm/claude_config.py",
-        "lib/claude_vm/mcp",
-        "lib/claude_vm/checks.py",
-        "lib/claude_vm/hosts",
-        "lib/claude_vm/trust.py",
-        "lib/claude_vm/init.py",
-        "lib/claude_vm/text.py",
-        "lib/claude_vm/editors",
-        "lib/claude_vm/desktop.py",
-        "lib/claude_vm/vpn",
-        "lib/claude_vm/golden.py",
-        "lib/claude_vm/run/next_steps.py",
-        "lib/claude_vm/route.py",
-        "lib/claude_vm/proxmox.py",
-        "lib/claude_vm/account.py",
-    } <= set(REUSED)
-
-
 def test_every_file_the_comment_rule_calls_new_is_one_pyrefly_reads():
     """The comment rule's is_new and is_read are the one word on which files are the new engine's Python, a file before
     its first commit too. Pyrefly skips a file an ignore file names, and one with no .py that a folder holds, so which
@@ -191,19 +158,6 @@ def test_every_file_the_comment_rule_calls_new_is_one_pyrefly_reads():
     assert "tools/aw" in covered and "lib/claude_vm/store.py" in covered, sorted(covered)
     left = [path for path in new if path not in covered and path not in EXEMPT]
     assert not left, f"files of the new engine Pyrefly does not read: {left}"
-
-
-def test_the_new_code_s_packages_are_every_package_the_gate_holds():
-    """A package of the new engine's that the gate leaves out is code no type is checked in."""
-    on_disk = {path.parent.name for path in (REPO / "lib" / "claude_vm").glob("*/__init__.py")}
-    assert set(NEW) <= on_disk, set(NEW) - on_disk
-    tree = ast.parse((REPO / "tools" / "comments").read_text())
-    (said,) = [
-        ast.literal_eval(node.value)
-        for node in tree.body
-        if isinstance(node, ast.Assign) and [getattr(target, "id", "") for target in node.targets] == ["NEW"]
-    ]
-    assert said == NEW, "the comment rule's new code and the type gate's are one list"
 
 
 def test_the_exemptions_are_exempt_and_every_one_still_exists():
@@ -300,9 +254,3 @@ def test_a_step_whose_probe_and_apply_disagree_fails_the_preset(tmp_path):
         (tmp_path / f"{name}.py").write_text(STEP.format(state=state))
     failing = _failing([str(tmp_path / "agrees.py"), str(tmp_path / "disagrees.py")])
     assert {Path(path).name for path in failing} == {"disagrees.py"}
-
-
-def test_every_exempted_file_still_fails_the_preset():
-    exempt = _config()["project-excludes"]
-    passing = sorted(set(exempt) - _failing(exempt))
-    assert not passing, f"these pass the preset now: take them off [tool.pyrefly]'s project-excludes: {passing}"

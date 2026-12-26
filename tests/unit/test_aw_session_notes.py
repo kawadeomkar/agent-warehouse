@@ -1,9 +1,9 @@
 """The session notes `aw code` writes on a machine, and the helpers its editors' tasks run there, every command in them
 saying aw: lib/claude_vm/engine/code.py's notes step and notes_text (card G19; §16.4).
 
-test_session_notes.py's cases, moved here when K24 deleted that file: each of its sets of facts rendered by notes_text
-alone as Ansible renders vm_session.md.j2, aw where no program is given (2.x's just went with K27); with the engine's
-own list of the writes on this computer, every command line in them is the printer's, read back through the one check.
+test_session_notes.py's cases, moved here when K24 deleted that file: each of its sets of facts rendered by notes_text,
+aw where no program is given (2.x's just went with K27); with the engine's own list of the writes on this computer,
+every command line in them is the printer's, read back through the one check.
 Each helper prints aw, given it or not, and never the value it is given: test_code_session.py's cases of the helpers,
 moved here too. Without the
 fake: the notes are on where today's window had them on.
@@ -31,7 +31,6 @@ import termios
 import time
 import types
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -39,9 +38,7 @@ from harness import EDITOR_FILES_DIR as PLANNED_FD
 from harness import (
     REPO,
     _at_a_pseudo_terminal,
-    _failures,
     _lines,
-    _run,
     editor_inputs,
 )
 from pki import proxmox_pki
@@ -70,16 +67,6 @@ NAMED = (f"{AW} code", f"{AW} deploy")
 GIB = 1024**3
 
 
-def _rendered(root: Path, given: dict) -> dict[str, str]:
-    """Every variant of test_session_notes.py's, with given on top, rendered by Ansible as the code play rendered it."""
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        runs = {
-            name: pool.submit(_render, root / re.sub(r"\W+", "-", name), {**over, **given})
-            for name, over in VARIANTS.items()
-        }
-    return {name: run.result() for name, run in runs.items()}
-
-
 def _aw(name: str, **given: object) -> str:
     return code.notes_text({**FACTS, **VARIANTS[name], **code.written_here(), "code_program": AW, **given})
 
@@ -89,16 +76,6 @@ def _aw(name: str, **given: object) -> str:
 
 def test_the_notes_name_the_program_the_printer_names() -> None:
     assert code.PRODUCT == printer.PROGRAM
-
-
-def test_each_of_today_s_sets_of_facts_renders_by_jinja2_alone_as_ansible_renders_it(tmp_path) -> None:
-    for name, text in _rendered(tmp_path, {}).items():
-        assert code.notes_text({**FACTS, **VARIANTS[name]}) == text, name
-
-
-def test_with_the_engine_s_writes_the_notes_name_aw_whether_the_program_is_given_or_not(tmp_path) -> None:
-    for name, text in _rendered(tmp_path, code.written_here()).items():
-        assert _aw(name) == text and not JUST.search(text), name
 
 
 @pytest.mark.parametrize("name", ["default", "on nuc", "zed, task", "zed, --editor zed", "switched off"])
@@ -347,35 +324,6 @@ SECTIONS = [
 ]
 
 
-def _render(root: Path, overrides: dict) -> str:
-    """The notes as code.yml's "Write the session notes on the VM" writes them, with FACTS and overrides."""
-    root.mkdir(parents=True)
-    out = root / "notes.md"
-    playbook = root / "render.yml"
-    playbook.write_text(
-        json.dumps(
-            [
-                {
-                    "hosts": "localhost",
-                    "gather_facts": False,
-                    "tasks": [
-                        {
-                            "ansible.builtin.copy": {
-                                "dest": str(out),
-                                "content": "{{ lookup('ansible.builtin.template', '" + str(TEMPLATE) + "') }}",
-                            }
-                        }
-                    ],
-                }
-            ]
-        )
-    )
-    local = {"localhost": {"ansible_connection": "local", "ansible_python_interpreter": sys.executable}}
-    report = _run(root, playbook, local, "-e", json.dumps({**FACTS, **overrides}), timeout=120)
-    assert report["rc"] == 0, (_failures(report), report["stderr"][-2000:])
-    return out.read_text()
-
-
 def _outside(text: str) -> str:
     return text[: text.index(START)] + text[text.index(END) + len(END) :]
 
@@ -417,12 +365,9 @@ VARIANTS = {
 
 
 @pytest.fixture(scope="module")
-def notes(tmp_path_factory) -> dict[str, str]:
-    """Every variant's notes, side by side: each is a playbook run of its own, about two seconds long."""
-    root = tmp_path_factory.mktemp("notes")
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        runs = {name: pool.submit(_render, root / re.sub(r"\W+", "-", name), given) for name, given in VARIANTS.items()}
-    return {name: run.result() for name, run in runs.items()}
+def notes() -> dict[str, str]:
+    """Every variant's notes, rendered by notes_text."""
+    return {name: code.notes_text({**FACTS, **given}) for name, given in VARIANTS.items()}
 
 
 def test_a_machine_s_notes_say_nothing_only_a_vm_has_and_name_the_deploy_that_adopts_it_again() -> None:

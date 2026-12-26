@@ -488,7 +488,8 @@ def test_a_pin_refused_names_one_line_whose_removal_keeps_the_folder(host, pki, 
 def test_the_control_vm_is_made_outside_the_pool_and_a_run_again_changes_nothing(host, pki, tmp_path: Path) -> None:
     """Cloned from the base template into no pool with notes of its own and the record's mark, its configuration
     written, its disk grown, both with the digest read, started, each task followed with the run's stop, its host key
-    read through its agent once its first boot is done, and pinned; each step said; a second run does nothing."""
+    read through its agent once its first boot is done, and pinned; each step said; a second run, the VM renamed by hand
+    meanwhile, finds it by its mark and does nothing."""
     base, directory = host
     plan, folder, said, stop = _plan("control-whole"), tmp_path / "controller", [], threading.Event()
     with _admin(host, pki) as admin:
@@ -503,9 +504,11 @@ def test_the_control_vm_is_made_outside_the_pool_and_a_run_again_changes_nothing
         first = _made(
             admin, plan, folder, vmid, fresh=True, say=said.append, waits=dataclasses.replace(WAITS, stop=stop)
         )
+        _pve(base, "PUT", f"nodes/{NODE}/qemu/{vmid}/config", name="renamed-by-hand")
         again = _made(admin, plan, folder, vmid)
         [entry] = [entry for entry in admin.resources("vm") if entry.vmid == vmid]
     assert first.did == ("cloned", "configured", "resized", "started") and again.did == ()
+    assert control.recorded(folder)["vmid"] == vmid
     assert followed == [stop, stop, stop]
     assert [line.split()[0] for line in said] == ["Cloning", "Writing", "Growing", "Starting", "Waiting", "Its"]
     assert first.fingerprint == again.fingerprint and entry.pool == "" and entry.status == "running"
@@ -589,12 +592,13 @@ def test_a_vmid_taken_after_the_yes_is_given_up_and_the_record_with_it(host, pki
         control._record(folder, plan, 9010)
         listed, lagging = admin.resources, [()]
         monkeypatch.setattr(admin, "resources", lambda kind: lagging.pop() if lagging else listed(kind))
-        with pytest.raises(control.Refused, match="VMID 9010 was taken by another VM after the plan was said"):
+        with pytest.raises(control.Refused) as lagged:
             _made(admin, plan, folder, 9010, fresh=True)
         assert not (folder / control.RECORD).exists() and _config(base, 9010) == before
         control._record(folder, plan, 9010)
-        with pytest.raises(control.Refused, match="VMID 9010 was taken by another VM after the plan was said"):
+        with pytest.raises(control.Refused) as listed_taken:
             _made(admin, plan, folder, 9010, fresh=True)
+    assert str(lagged.value) == str(listed_taken.value) == control.TAKEN.format(vmid=9010)
     assert not (folder / control.RECORD).exists() and _config(base, 9010) == before
 
 
@@ -689,17 +693,6 @@ def test_a_guest_at_the_vmid_that_is_another_s_gives_the_record_up_and_one_named
             _made(admin, dataclasses.replace(_plan("control-other"), template=9011), folder, 9010)
 
 
-def test_the_control_vm_is_found_by_its_mark_whatever_its_name(host, pki, tmp_path: Path) -> None:
-    base, _ = host
-    plan, folder = _plan("control-renamed"), tmp_path / "controller"
-    with _admin(host, pki) as admin:
-        vmid = _filed(folder, plan, admin)
-        _made(admin, plan, folder, vmid, fresh=True)
-        _pve(base, "PUT", f"nodes/{NODE}/qemu/{vmid}/config", name="renamed-by-hand")
-        assert _made(admin, plan, folder, vmid).did == ()
-    assert control.recorded(folder)["vmid"] == vmid
-
-
 def test_a_clone_s_lock_is_waited_for_at_most_clone_most_and_the_run_s_stop_ends_the_wait(host, pki, tmp_path) -> None:
     """A clone under way is waited for CLONE_MOST at most, and no longer once the run stops (its stop set after the
     first wait's sleeps); a wait that passes both is ended by its sleeps, so no fault leaves the test waiting."""
@@ -721,12 +714,13 @@ def test_a_clone_s_lock_is_waited_for_at_most_clone_most_and_the_run_s_stop_ends
                 stop.set()
 
         bounds = (
-            (dataclasses.replace(WAITS, clock=iter(range(0, 1500, 60)).__next__, sleep=sleep), "still under way"),
-            (dataclasses.replace(WAITS, stop=stop, sleep=sleep), "the run stopped: what was made stays"),
+            (dataclasses.replace(WAITS, clock=iter(range(0, 1500, 60)).__next__, sleep=sleep), control.UNDER_WAY),
+            (dataclasses.replace(WAITS, stop=stop, sleep=sleep), control.GONE),
         )
         for waits, said in bounds:
-            with pytest.raises(control.Refused, match=said):
+            with pytest.raises(control.Refused) as raised:
                 _made(admin, plan, folder, vmid, waits=waits)
+            assert str(raised.value) == said.format(vmid=vmid)
             assert _config(base, vmid).get("lock") == "clone" and control.recorded(folder)["vmid"] == vmid
         while _pve(base, "GET", f"nodes/{NODE}/tasks/{task.upid}/status")["data"]["status"] == "running":
             pass
@@ -1191,7 +1185,8 @@ def test_a_computer_that_never_learnt_of_the_controller_and_machines_yml_unread_
 ) -> None:
     """Review 628: a computer whose record names no controller where the pool's mark names one is refused (UNLEARNT)
     before the login or the yes is asked, as is machines.yml that cannot be read (L5); a machine named as a VM of the
-    pool is refused before the yes, nothing made."""
+    pool is refused before the yes, nothing made; and where fleet.json is not there control is refused UNRECORDED,
+    since it hands over the fleet init made, nothing asked, filed or sent (card L18j)."""
     base, _ = host
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
     given = {"address": "192.0.2.72/24", "gateway": "192.0.2.1", "name": "control-unlearnt"}
@@ -1227,6 +1222,11 @@ def test_a_computer_that_never_learnt_of_the_controller_and_machines_yml_unread_
     err = capsys.readouterr().err.strip()
     assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
     assert err.startswith("error: ") and "pi is the name of a VM of the fleet's" in err and _guests(base) == guests
+    bare = tmp_path / "bare"
+    status, asked = _control(host, pki, bare, monkeypatch, {}, engine_guard, fleet=False, **given)
+    said = control.UNRECORDED.format(file=record.path(_home(bare)), init="aw init")
+    assert (status, asked, capsys.readouterr().err.strip()) == (control.EXITS["refused"], [], said)
+    assert not (bare / "state" / "controller").exists() and not (bare / "ssh" / "calls.jsonl").exists()
 
 
 def test_a_refused_login_another_plan_a_privilege_lacking_and_an_unusable_route_are_said_and_nothing_is_asked_after(
@@ -1248,9 +1248,9 @@ def test_a_refused_login_another_plan_a_privilege_lacking_and_an_unusable_route_
     assert len(asked) == 3 and asked[-1].endswith("as this run gives it? (yes/no)") and "--replan" in err
     monkeypatch.setattr(control, "lacking", lambda _admin: ["VM.PowerMgmt"])
     status, asked = _control(host, pki, tmp_path / "unheld", monkeypatch, right, engine_guard, **given)
-    err = capsys.readouterr().err
-    lacks = f"error: the administrator {ADMIN} lacks VM.PowerMgmt on the host pve's /"
-    assert status == 1 and err.startswith(lacks) and len(asked) == 2
+    err = capsys.readouterr().err.strip()
+    lacks = control.LACKING.format(who=ADMIN, privileges="VM.PowerMgmt", host="pve", calls=control.CALLS_HERE)
+    assert (status, err, len(asked)) == (1, lacks, 2)
     # A route that cannot be used, a host that refuses to forward, is the route's sentence before the yes (review 563's
     # M2 and L3), never step 4's lost answer.
     monkeypatch.setattr(control, "lacking", lambda _admin: [])
@@ -2457,14 +2457,15 @@ def test_a_refused_mark_write_after_the_step_is_finished_by_a_run_again_and_each
     assert len(logins) == 1 and _all_closed(logins, closed)
 
 
-@pytest.mark.parametrize("case", ["refused", "left", "lacking"])
+@pytest.mark.parametrize("case", ["refused", "left", "lacking", "unrenewed"])
 def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_says_a_run_again_finishes(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
 ) -> None:
     """Review 606's M2 and L1: the last step's own login, asked again as the run's ticket ran out (card L46v), refused
-    by Proxmox (LOGIN_LOST, the control VM named) or left (UNMARKED), or the run's login lacking a privilege of
-    CONTROL_CALLS there (LACKING_MARK): nothing sent, the record and the mark naming none, both halves kept, and every
-    login closed."""
+    by Proxmox (LOGIN_LOST, the control VM named) or left (UNMARKED), the run's login lacking a privilege of
+    CONTROL_CALLS there (LACKING_MARK), or its renewal refused other than by the ticket's end (MARK_LOST, review 664's
+    L2): nothing sent, the record and the mark naming none, both halves kept, and every login closed, the one the
+    renewal took among them."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.86/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
     tried, checked = [], []
@@ -2483,8 +2484,14 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
     monkeypatch.setattr(init_api, "_logged_in", logged_in)
     monkeypatch.setattr(control, "lacking", lacks)
     logins, closed = _logins(monkeypatch)
-    if case != "lacking":
+    if case in ("refused", "left"):
         _ran_out(monkeypatch, host[0])
+    if case == "unrenewed":
+
+        def failing(_login) -> str:
+            raise ProxmoxError("the renewal failed (test)")
+
+        monkeypatch.setattr(control, "renewed", failing)
     if case == "left":
         signing, count = init_api.signed_in, []
 
@@ -2504,12 +2511,13 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
         "lacking": control.LACKING_MARK.format(
             who=ADMIN, privileges="Pool.Allocate", host="pve", calls=control.CALLS_HERE
         ),
+        "unrenewed": control.MARK_LOST.format(why="the renewal failed (test)"),
     }[case]
     assert (status, err) == (control.EXITS["failed"], said)
     assert _fleet(tmp_path / case) == (record.NONE, None) and _halves(kept) == HALVES
     assert mark.parse(_comment(host[0])) == mark.Mark(fleet_id.fleet, mark.NONE)
     assert _calls(tmp_path / case / "ssh", "hand") == [] and _all_closed(logins, closed)
-    assert len(checked) == (1 if case in ("refused", "left") else 2)
+    assert len(checked) == (1 if case in ("refused", "left", "unrenewed") else 2)
     if case == "refused":
         monkeypatch.setattr(init_api, "_logged_in", logged)
         _copied(tmp_path / case, tmp_path / "again")
@@ -2858,24 +2866,6 @@ def test_the_last_step_asks_the_administrator_again_only_where_the_ticket_ran_ou
     assert signed == [*SIGNED_IN] * (2 if out else 1)
     assert any(control.EXPIRED.format(host="pve", why=control.RUN_OUT) in text for text in files) is out
     assert len(tickets) == 2 and not [ticket for ticket in tickets for text in [printed, *files] if ticket in text]
-
-
-def test_a_renewal_that_fails_other_than_by_the_ticket_s_end_closes_the_login_it_took(
-    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
-) -> None:
-    """Review 664's L2: the last step's renewal refused by Proxmox other than by the ticket's end (a 5xx) ends the run
-    (MARK_LOST), what was made kept, and every login of the run closed, the one it took to renew among them."""
-    given = {"address": "192.0.2.97/24", "gateway": "192.0.2.1", "name": "control-unrenewed"}
-
-    def failing(_login) -> str:
-        raise ProxmoxError("the renewal failed (test)")
-
-    monkeypatch.setattr(control, "renewed", failing)
-    logins, closed = _logins(monkeypatch)
-    status, _ = _control(host, pki, tmp_path, monkeypatch, YES, engine_guard, **given)
-    err = capsys.readouterr().err.strip()
-    assert (status, err) == (control.EXITS["failed"], control.MARK_LOST.format(why="the renewal failed (test)"))
-    assert len(logins) == 1 and _all_closed(logins, closed)
 
 
 def _marks(host, two) -> tuple[str, str]:
@@ -3659,18 +3649,6 @@ def test_what_the_hand_over_cannot_show_or_keep_is_refused_before_a_key_is_made_
         seen.append((status, what in err and err == refused, len(minted), *sent))
     failed = control.EXITS["failed"]
     assert seen == [(failed, True, 0, 1, 1), (failed, True, 0, 0, 0), (failed, True, 1, 1, 1)]
-
-
-def test_a_fleet_with_no_record_is_refused_before_anything_is_asked_or_made(
-    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
-) -> None:
-    """Card L18j: the hand-over hands over the fleet init made, so where fleet.json is not there control is refused
-    UNRECORDED, nothing asked, filed or sent."""
-    given = {"address": "192.0.2.80/24", "gateway": "192.0.2.1", "name": "control-bare"}
-    status, asked = _control(host, pki, tmp_path, monkeypatch, {}, engine_guard, fleet=False, **given)
-    said = control.UNRECORDED.format(file=record.path(_home(tmp_path)), init="aw init")
-    assert (status, asked, capsys.readouterr().err.strip()) == (control.EXITS["refused"], [], said)
-    assert not (tmp_path / "state" / "controller").exists() and not (tmp_path / "ssh" / "calls.jsonl").exists()
 
 
 TAILNET_STATUS = {"BackendState": "Running", "Self": {"ID": "n1", "UserID": 7}, "User": {"7": {"LoginName": "me@x"}}}
@@ -4887,25 +4865,9 @@ def client_state_device(folder: Path) -> str:
 def test_a_rebuild_beside_its_old_control_vm_running_is_refused_after_the_login_with_nothing_made(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
+    """A rebuild beside a controller that answers is refused before anything is asked or made; beside its old control
+    VM running, after the login, nothing made."""
     base, _ = host
-    folder, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
-    old = control.recorded(folder)
-    _pve(base, "POST", f"nodes/{NODE}/qemu/{old['vmid']}/status/start")
-    capsys.readouterr()
-    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
-    guests = _guests(base)
-    again = {"rebuild": str(made), **REBUILT_AT}
-    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **again)
-    err = capsys.readouterr().err.strip()
-    assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
-    assert err == rebuilt.OLD_RUNS.format(vmid=old["vmid"], node=NODE, host="pve")
-    assert _guests(base) == guests and control.recorded(folder) == old
-    assert _config(base, old["vmid"])["onboot"] == 1
-
-
-def test_a_rebuild_beside_a_controller_that_answers_is_refused_before_anything_is_asked_or_made(
-    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
-) -> None:
     folder, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
     capsys.readouterr()
     old, controller = control.recorded(folder), _fleet(tmp_path / "again")[0]
@@ -4917,6 +4879,15 @@ def test_a_rebuild_beside_a_controller_that_answers_is_refused_before_anything_i
     assert status == control.EXITS["refused"] and asked == []
     assert err == rebuilt.ANSWERS.format(controller=controller, address=address)
     assert _calls(tmp_path / "again" / "ssh", "stub") == [] and control.recorded(folder) == old
+    _pve(base, "POST", f"nodes/{NODE}/qemu/{old['vmid']}/status/start")
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    guests = _guests(base)
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **again)
+    err = capsys.readouterr().err.strip()
+    assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
+    assert err == rebuilt.OLD_RUNS.format(vmid=old["vmid"], node=NODE, host="pve")
+    assert _guests(base) == guests and control.recorded(folder) == old
+    assert _config(base, old["vmid"])["onboot"] == 1
 
 
 @pytest.mark.parametrize("stop", ["restore", "name", "hand"])

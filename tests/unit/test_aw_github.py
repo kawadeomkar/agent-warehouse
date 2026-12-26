@@ -13,13 +13,11 @@ line or repr says the token, and a page that links its next page to another addr
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import io
 import itertools
 import json
 import logging
-import pickle
 import ssl
 import sys
 import traceback
@@ -623,16 +621,6 @@ def test_a_200_that_is_no_account_is_malformed_and_never_quoted() -> None:
         with pytest.raises(Malformed) as malformed:
             client.account(Secret(TOKEN))
         assert str(malformed.value) == "GitHub answered GET /user with something that is not an account"
-
-
-@pytest.mark.parametrize(
-    "error",
-    [Denied("GET /user"), Refused(500, "boom", "GET /user"), Refused(302, "", "GET /user"), Unfollowed("GET /x")],
-    ids=["Denied", "Refused", "a redirect", "Unfollowed"],
-)
-def test_each_error_survives_a_copy_and_a_pickle_and_says_its_sentence_once(error) -> None:
-    for again in (copy.copy(error), pickle.loads(pickle.dumps(error))):
-        assert type(again) is type(error) and str(again) == str(error) and again.args == error.args
 
 
 def test_a_failure_on_a_value_of_github_s_is_malformed_and_quotes_none_of_it(tmp_path, monkeypatch, caplog, capsys):

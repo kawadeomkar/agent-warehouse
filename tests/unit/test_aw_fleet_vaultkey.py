@@ -48,7 +48,7 @@ from pathlib import Path
 import harness
 import pyrage
 import pytest
-from aw_kit import aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
+from aw_kit import aw_at_a_terminal, environment, run_aw, searched_for, stand_ins
 from harness import REPO
 from pyrage import x25519
 
@@ -2094,13 +2094,6 @@ def test_a_vault_made_under_a_key_made_here_opens_in_a_child_with_no_terminal(ho
 
 
 # ---------------------------------------------------------------- what the module holds to ----
-
-
-def test_vaultkey_imports_pyrage_only_when_it_needs_it_and_the_standard_library_else(home: Path) -> None:
-    added = imports_of(module="claude_vm.fleet.vaultkey", home=home) - imports_of(module="claude_vm.fleet", home=home)
-    assert "claude_vm.fleet.vaultkey" in added, sorted(added)
-    assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
-    assert not added & {"asyncio", "subprocess"}
 
 
 def _texts() -> dict[str, str]:

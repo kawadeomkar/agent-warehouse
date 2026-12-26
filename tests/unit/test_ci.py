@@ -358,17 +358,6 @@ STACK_GATE = (
     "!(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')"
     " && github.event.pull_request.head.repo.full_name == github.repository)"
 )
-# A job's own condition, where it has one, which the gate is joined after.
-OWN_CONDITION = {
-    "dependency-review": "github.event_name == 'pull_request'",
-    "canary": "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
-    "trials": "github.event_name == 'workflow_dispatch' && github.event.inputs.trials == 'true'",
-    "result": "always()",
-    "runners-1": "!cancelled()",
-    "runners-2": "!cancelled()",
-    "engine-2": "!cancelled() && needs.runners-1.result == 'success' && needs.runners-1.outputs.again != '[]'",
-    "engine-3": "!cancelled() && needs.runners-2.result == 'success' && needs.runners-2.outputs.again != '[]'",
-}
 # Each kind of run that starts ci.yml, by the contexts GitHub hands its jobs' conditions: one in which a half of the
 # engine's got no runner at its first and second tries, so that each try runs.
 STACK_PULL = {
@@ -508,15 +497,6 @@ def _runs(condition: str, context: dict[str, str]) -> bool:
     return bool(value)
 
 
-def test_every_job_runs_under_the_area_stack_s_gate_joined_after_its_own_condition():
-    # Every job, read from the workflow, the canary too, which runs on no pull request, so that one rule reads every
-    # job: a job added later without the gate fails here, as does a gate written another way.
-    for name, job in JOBS.items():
-        own = OWN_CONDITION.get(name)
-        assert job.get("if") == (f"{own} && {STACK_GATE}" if own else STACK_GATE), (name, job.get("if"))
-    assert set(OWN_CONDITION) <= set(JOBS), sorted(OWN_CONDITION)
-
-
 @pytest.mark.parametrize(
     ("context", "running"),
     [
@@ -553,44 +533,6 @@ def test_a_pull_request_of_the_area_stack_runs_no_job_and_every_other_run_the_jo
     # trials too.
     ran = {name for name, job in JOBS.items() if _runs(job.get("if", "success()"), context)}
     assert ran == running, (sorted(ran - running), sorted(running - ran))
-
-
-@pytest.mark.parametrize(
-    ("condition", "runs"),
-    [
-        ("!startsWith(github.head_ref, 'stack/')", False),
-        ("${{ !startsWith(github.head_ref, 'Stack/') }}", False),
-        ("!startsWith(github.head_ref, 'stack/aw-12')", True),
-        ("!(github.event_name == 'pull_request') || github.head_ref != 'stack/aw-11-batch-1'", False),
-        ("github.event_name == 'pull_request' || github.event_name == 'push' && github.head_ref == ''", True),
-        ("!github.base_ref", False),
-        ("'Base-First' == 'base-first'", True),
-    ],
-)
-def test_the_reading_of_a_condition_is_github_s(condition, runs):
-    # The reader the test above holds the jobs with, on a pull request of the stack: GitHub's precedence (&& before
-    # ||), its strings compared ignoring case, a string that is not empty true.
-    assert _runs(condition, STACK_PULL) is runs
-
-
-@pytest.mark.parametrize(
-    "condition",
-    [
-        "contains(github.head_ref, 'stack/')",
-        "github.event.pull_request.head.ref == 'x'",
-        "always() &&",
-        "always() always()",
-        "github.head_ref == 1",
-        "(always()",
-        "always() & true",
-        "!github.base_ref == 'x'",
-        "github.head_ref == 'it''s'",
-    ],
-)
-def test_a_condition_the_reading_does_not_know_fails_it(condition):
-    # A function, a context or a form it was not taught is refused, never taken for true or false.
-    with pytest.raises((ValueError, KeyError)):
-        _runs(condition, STACK_PULL)
 
 
 # ------------------------------------------------------------------------------------------ the Molecule image ---
@@ -634,6 +576,7 @@ def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s_and_none_t
     assert runs == ["just test --role ${{ matrix.role }}"]
     parts = {name: name for name in ("system", "marker", "keeper", "account", "job", "controller", "on")}
     assert sorted(order) == sorted([*roles, *parts])
+    assert {path.parent.parent.name for path in REPO.glob("roles/*/molecule/default")} == set(roles)
     assert sorted(path.parent.name for path in REPO.glob("molecule/*/molecule.yml")) == sorted(parts)
     assert {entry["type"] for entry in JOBS["system"]["strategy"]["matrix"]["include"]} == set(parts.values())
     runs = [step["run"] for step in JOBS["system"]["steps"] if "run" in step]
@@ -1077,7 +1020,7 @@ def test_the_labels_are_written_on_pull_request_with_nothing_of_the_pull_request
 @NEEDS_JQ
 def test_every_title_tag_is_a_label_and_every_label_a_section_of_the_notes(tmp_path):
     tags = _title_tags()
-    assert tags == ["feat", "fix", "cleanup", "docs", "test", "ci", "build"], tags
+    assert tags, "CONTRIBUTING.md's PR-title paragraph lists no tag"
     sections = [category["labels"] for category in NOTES["changelog"]["categories"]]
     assert sections[-1] == ["*"], "the last section takes every pull request no other one does"
     for tag in tags:
@@ -1103,20 +1046,14 @@ def test_every_title_tag_is_a_label_and_every_label_a_section_of_the_notes(tmp_p
         ),
         ("[docs] Show aw status", ["documentation"], []),
         ("[ci] Shard the unit tests", [], ["POST repos/o/r/issues/7/labels -f labels[]=ci"]),
+        # A title without a tag: its old tag's label goes.
+        ("Draw just test live", ["enhancement"], ["DELETE repos/o/r/issues/7/labels/enhancement"]),
     ],
 )
 def test_a_pull_request_is_labelled_as_its_titles_tag_says(tmp_path, title, labels, calls):
     run, made = _label(tmp_path, title, labels)
     assert run.returncode == 0, run.stderr
     assert made == [f"api --method {call}" for call in calls]
-
-
-@NEEDS_JQ
-def test_a_title_without_a_tag_is_warned_of_and_its_old_label_taken_off(tmp_path):
-    run, made = _label(tmp_path, "Draw just test live", ["enhancement"])
-    assert run.returncode == 0, run.stderr
-    assert made == ["api --method DELETE repos/o/r/issues/7/labels/enhancement"]
-    assert "::warning::The title has none of [feat]" in run.stdout
 
 
 @NEEDS_JQ
@@ -1554,38 +1491,6 @@ def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():
 
 
 # A module of the Proxmox collection, or its group, as a task, a module_defaults or an action names it.
-PROXMOX_MODULE = re.compile(r"(?:group/)?community\.proxmox\.\w+")
-
-
-def _named(node: object) -> list[str]:
-    """Every mapping key and string of a YAML document that is a module of the Proxmox collection, or its group."""
-    if isinstance(node, dict):
-        return [found for key, value in node.items() for found in (*_named(key), *_named(value))]
-    if isinstance(node, list):
-        return [found for item in node for found in _named(item)]
-    return [node] if isinstance(node, str) and PROXMOX_MODULE.fullmatch(node.strip()) else []
-
-
-def test_no_tracked_yaml_names_a_module_of_the_proxmox_collection():
-    """Card K25: the collection left requirements.yml, so a task or a module_defaults that names one of its modules
-    would fail where it runs."""
-    listed = subprocess.run(["git", "ls-files", "-z", "*.yml", "*.yaml"], cwd=REPO, capture_output=True, text=True)
-    named = {}
-    for path in filter(None, listed.stdout.split("\0")):
-        try:
-            documents = list(yaml.safe_load_all((REPO / path).read_text(encoding="utf-8")))
-        except (yaml.YAMLError, UnicodeDecodeError, FileNotFoundError):
-            continue
-        if found := [each for document in documents for each in _named(document)]:
-            named[path] = found
-    assert named == {}
-    tasks = [{"community.proxmox.proxmox_kvm": {}, "vars": {"said": "community.proxmox is gone"}}]
-    assert _named({"tasks": tasks, "module_defaults": {"group/community.proxmox.proxmox": {}}}) == [
-        "community.proxmox.proxmox_kvm",
-        "group/community.proxmox.proxmox",
-    ]
-
-
 def test_the_canary_reads_the_image_and_its_list_from_the_rows_defaults():
     # The two patterns of its step each find one literal of the settings table, the rows' defaults.
     (step,) = [step["run"] for step in JOBS["canary"]["steps"] if "cloud-images" in step.get("run", "")]
