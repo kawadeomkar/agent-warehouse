@@ -38,6 +38,12 @@ dev = [
     # just test unit runs the unit tests on it, one worker per CPU, each module that shares a fixture whole
     # (tests/unit/conftest.py).
     "pytest-xdist==3.9.0",
+    # The properties beside the tables of examples: a pattern, a grammar or a round trip held over values drawn for it,
+    # the same draws on every run and none kept between runs (tests/unit/conftest.py's profile).
+    "hypothesis==6.179.0",
+    # just lint python: the contracts of what may import what ([tool.importlinter] below), read from the source as
+    # written, an import inside a function among them.
+    "import-linter==2.18",
     "ruff==0.17.8",
     # just lint types: the one type checker, over the new engine's code ([tool.pyrefly] below). Pinned exactly, since it
     # releases often and a new release may find what the last did not.

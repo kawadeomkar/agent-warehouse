@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import functools
 import inspect
@@ -21,8 +22,20 @@ import interrupts
 import pytest
 from ansible.module_utils import basic
 from ansible.module_utils.testing import patch_module_args
+from hypothesis import settings
+from hypothesis.configuration import set_hypothesis_home_dir
 
 from claude_vm.fleet import paths
+
+# Every property draws the same examples on every run, a developer's and CI's, keeps none between runs, and has no
+# deadline, which a loaded worker would miss (.claude/rules/tests.md). What Hypothesis writes whatever the database
+# (its cache of a module's constants, with their paths, and its charmap) goes in a folder of this process's, removed
+# when it ends: never .hypothesis/ in the checkout.
+settings.register_profile("aw", derandomize=True, database=None, deadline=None)
+settings.load_profile("aw")
+HYPOTHESIS_HOME = tempfile.mkdtemp(prefix="aw-hypothesis-")
+set_hypothesis_home_dir(HYPOTHESIS_HOME)
+atexit.register(shutil.rmtree, HYPOTHESIS_HOME, ignore_errors=True)
 
 ROOT = Path(__file__).resolve().parents[2]
 # The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py), and the oracle that

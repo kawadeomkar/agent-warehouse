@@ -43,6 +43,12 @@ time, for one test or one file. `just test unit --shard <i>/<n>` runs one of n s
 balanced by `tests/unit/durations.json` (`tools/unit_durations.py`, from each shard's report as CI runs them); CI
 runs six, `CI result` fails unless all six passed, and `test_shards.py` holds that the shards together collect
 every test exactly once.
+A property in place of a table of examples is Hypothesis's (`@given`), under the one profile `tests/unit/conftest.py`
+loads for every run: derandomised, so a developer's run and CI's draw the same examples and a property that fails
+fails again on the same draw; no example database, so no run replays another's, and what Hypothesis writes whatever
+the database (its cache of a module's constants and its charmap) goes in a folder of the process's own under the
+temporary directory, removed when it ends, never `.hypothesis/` in the checkout; no deadline, which a loaded worker
+would miss. The rows a review named stay beside it as `@example`s.
 Every child a test signals or types Ctrl-C at starts with SIGINT,
 SIGQUIT and SIGHUP at their defaults (`harness._default_signals`), since a suite started with `&` or under
 nohup has them ignored; and a pseudo-terminal's reader reads to its end after the run exits
