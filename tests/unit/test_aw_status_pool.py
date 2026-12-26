@@ -1084,6 +1084,21 @@ def test_a_vm_s_row_names_the_automation_account_its_record_names_which_a_contro
     assert rows == {"delta": "bot", "echo": "", "foxtrot": None}, rows
 
 
+def test_a_vm_s_row_says_its_record_s_own_repositories_and_push_which_a_controller_s_mint_narrows_its_token_by(
+    tmp_path,
+) -> None:
+    """status's VM row carries its record's own repositories (own_repos) and push (deploy --repos and --push on), which
+    a controller's mint reads through the machine's place (control/service/opened.py's found) as a computer's configure
+    reads the record; a record with neither gives none and no push, and a VM with no record says nothing of push."""
+    pool = status_pool.Pool(_given(tmp_path))
+    given = {"stage": "finished", "repositories": ("alpha", "Zeta"), "push": "yes"}
+    pool.read[9010] = status_pool._Read({"vmid": 9010, "name": "delta"}, given)
+    pool.read[9011] = status_pool._Read({"vmid": 9011, "name": "echo"}, {"stage": "finished"})
+    vms = [{"vmid": number, "name": name} for number, name in ((9010, "delta"), (9011, "echo"), (9012, "foxtrot"))]
+    rows = {row["name"]: (row.get("own_repos"), row.get("push")) for row in pool.fleet(None, {"vms": vms}, [])["vms"]}
+    assert rows == {"delta": (["alpha", "Zeta"], True), "echo": (None, False), "foxtrot": (None, None)}, rows
+
+
 # ------------------------------------------------------------------------------------------ the certificate ----
 
 

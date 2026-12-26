@@ -235,7 +235,7 @@ async def test_the_production_reach_takes_its_machine_s_settings_from_the_layer_
 
 # Each step module whose run-own settings no controller job's reach hands, a controller running it only within a
 # configure, whose settings configure.settings_of makes.
-CONFIGURE_ONLY = ("claude_vm.guest.layer2.claude_settings", "claude_vm.guest.layer2.clones")
+CONFIGURE_ONLY = ("claude_vm.guest.layer2.claude_settings",)
 
 
 def _required() -> dict[str, set[str]]:

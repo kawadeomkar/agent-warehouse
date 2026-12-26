@@ -367,7 +367,8 @@ no failure. A Ctrl-C cancels the renewal and stops the run. Before any renewal, 
 starts, the run refused naming the setting (`GIVE_OFF`); where the renewal finds it off on every VM named the run fails
 in the same words, and where on some alone those take the token and the rest are said off. A delivery that fails says
 why on its line and in the job's log, and the machine's settings layer 2's step runs with carry the run's own, as a
-configure's do (`reach.step_settings`: `vm_name`, `host_flag`; card L21l). An `--only` with no name (`aw status --only
+configure's do (`reach.step_settings`: `vm_name`, `host_flag`, and `vm_repos` and `vm_push` from the record as the
+place carries them; card L21l). An `--only` with no name (`aw status --only
 sign-ins` reads
 every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
 computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
@@ -2549,10 +2550,11 @@ unless it names exactly those. The permissions are narrowed too, and named in th
 `metadata: read`, the repositories read alone, unless the machine's record in Proxmox says `push`, when `contents` is
 `write`; the answer is refused unless its permissions are exactly those asked. `push` is the owner's choice for each
 machine, written by `deploy --push on` and taken back by `--push off` ([§16.4](4-engine.md)), refused to an agent, and
-never a value the machine holds: `configure.settings_of` makes the record's `vm_push`, which reaches the mint once
-L46a's reach builds the machine's settings with it (until then every token reads), so a machine with no choice made
-pushes nothing (X15 found a `contents: read` token's push refused 403, its clone taken). A change of it reaches the
-machine's token at its next mint, as a list's does. Both calls go to the App's own API, `github_app_api_url`
+never a value the machine holds: a computer's configure makes the record's `vm_push` and `vm_repos`
+(`configure.settings_of`), and the controller's reach the same two from the machine's place, which carries the
+record's push and own repositories as status's row says them (`push`, `own_repos`; `reach.step_settings`), so a machine
+with no choice made pushes nothing (X15 found a `contents: read` token's push refused 403, its clone taken). A change
+of it reaches the machine's token at its next mint, as a list's does. Both calls go to the App's own API, `github_app_api_url`
 (github.com's by default), a setting no agent may change, never to `github_projects_api_url`, which only lists. With no
 App kept, the App not installed on that account, a repository the installation lacks, or, where push was asked, the
 `contents: write` it does not grant (the two 422s told apart by a read mint of the same list, whose token is dropped),
@@ -3038,7 +3040,8 @@ is kept only once they are held, and a key files' fault after a change is said a
 (`tests/unit/test_control_opened.py`). The job's `Reach` is a machine by its identity, refused where the name asked is
 not its, as a layer-2 step context; the fleet's `github_app` for a mint and a deploy; and the hosts opened.
 The machine, a sign-in's and a mint's, is `lib/claude_vm/control/job/reach.py`'s `Machines` (card L46c): its place
-(host, name, address, VMID, its record's automation account and hop) is the job's `place` argument, refused where there
+(host, name, address, VMID, its record's automation account, own repositories and push, and hop) is the job's
+`place` argument, refused where there
 is none or the name asked is another; its key is the one `host.key` gives for its identity, written as the job's own
 known-hosts line under the identity (`HostKeyAlias`), checked strictly and never taken at first use, so a machine made
 again at that address under its name is refused at ssh, nothing signed for it (review 512's M2), and one with no key

@@ -58,12 +58,12 @@ from pki import proxmox_pki
 from test_control_github import JOB, _context, _delivered, _events, _given, _opted, _scopes, _signed_in, stood_in
 from test_control_github import Keys as Renewing
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.client import app as client_app
 from claude_vm.control.client import control as client_control
 from claude_vm.control.client import follow, transport
 from claude_vm.control.client import state as client_state
-from claude_vm.control.job import github, github_app, github_manifest, main, units
+from claude_vm.control.job import github, github_app, github_manifest, main, reach, units
 from claude_vm.control.keys import client as keys_client
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs, schedule
@@ -395,6 +395,48 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
         assert await _mint(later)(ctx) == "succeeded"
     assert _held(alpha) != first and fake.reached(_held(alpha)) == ["fresh"]
     assert (fake.pushes(_held(alpha), "fresh"), fake.pushes(_held(alpha), "alpha")) == (200, 404)
+
+
+@pytest.mark.anyio
+async def test_a_mint_reached_as_a_controller_s_job_narrows_the_token_to_the_record_s_own_repositories_and_push(
+    tmp_path: Path, fake: Fake, alpha: Machine, run_job: runs.Job
+) -> None:
+    """A controller's mint builds its machine's settings by the controller's reach (reach.layered, then
+    reach.step_settings, from the fleet's layer), which carried neither the record's push nor its own repositories: a
+    machine deployed with --push was minted a token that only reads, and one deployed with --repos a token for the
+    fleet's github_projects. The place the service finds a machine at carries both, as configure.settings_of reads them
+    from the record: a machine whose record says push is minted contents: write on its own list, one whose record does
+    not contents: read on its own, each on the account the fleet's file names."""
+    keys = Keys({store.GITHUB_APP_ID: APP, store.GITHUB_APP_KEY: fake.key})
+    fleet_file = {
+        "vm_user": alpha.account, "github_username": OWNER, "github_projects": ["secret"],
+        "github_app_api_url": fake.base, "github_auth": True, "github_auth_method": "token",
+    }  # fmt: skip
+    given = {layer.FLEET: fleet_file, layer.MACHINES: {}, layer.HOSTS: {"lab": {}}}
+    jobbed = SimpleNamespace(values=lambda host=None, machine=None: layer.resolved(given, host, machine))
+    place = {
+        "host": "lab", "name": alpha.name, "address": "127.0.0.1", "vmid": 100, "hop_address": "127.0.0.1",
+        "hop_account": "aw-hop", "hop_port": 22, "vm_ssh_route": "direct", "vm_ssh_options": {},
+        "network_proxy": "none", "tls_ca_file": str(fake.ca), "hop_keys": [], "automation": "",
+    }  # fmt: skip
+    minted: list[tuple[object, object]] = []
+    tokens: list[str] = []
+    owners: list[str] = []
+    for recorded in ({"repositories": ["alpha", "Zeta"], "push": True}, {"repositories": ["fresh"], "push": False}):
+        where = reach.placed({**place, **recorded})
+        settings = reach.step_settings(await reach.layered(cast("main.Context", jobbed), where), where)
+        reached = step.Context(run_job, target(alpha), alpha.identity, settings, dict(os.environ), threading.Event())
+        async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
+            assert await _mint(reached)(ctx) == "succeeded"
+        [*_, said] = [event["data"] for event in _events(tmp_path) if event["kind"] == "github.minted"]
+        minted.append((said["repositories"], said["push"]))
+        tokens.append(_held(alpha))
+        owners.append(github_app.listed(alpha.identity, settings)[0])
+    assert minted == [(["alpha", "Zeta"], True), (["fresh"], False)], minted
+    assert [fake.reached(token) for token in tokens] == [["alpha", "Zeta"], ["fresh"]]
+    # test: the installation's answer holds exactly the permissions asked (vendors/github.py's PUSH, else READ)
+    assert (fake.pushes(tokens[0], "alpha"), fake.pushes(tokens[1], "fresh")) == (200, 403)
+    assert (vendor.PUSH["contents"], vendor.READ["contents"]) == ("write", "read") and owners == [OWNER, OWNER]
 
 
 @pytest.mark.anyio
