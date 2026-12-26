@@ -53,7 +53,8 @@ def test_a_host_s_machines_are_its_landed_report_s_each_by_the_engine_s_identity
     """Each VM the report lists with a name, a VMID and an SMBIOS UUID is a machine of its host, its identity the
     engine's (fleet.Target.identity, agent-warehouse-<UUID>, the name its host key is filed under), never a bare UUID;
     a nameless VM, one with no UUID or a VMID that is no number, and a listed machine are none; a report whose Proxmox
-    was unread lists none at all."""
+    was unread lists none at all. Each carries its record's own repositories (own_repos) and push as its row says them,
+    none and no push where it says neither."""
     alpha = _vm("alpha", ALPHA, 101, "10.0.0.5")
     report = _report(
         alpha,
@@ -61,15 +62,16 @@ def test_a_host_s_machines_are_its_landed_report_s_each_by_the_engine_s_identity
         {**_vm("beta", BETA, 103), "config": {}},
         _vm("gamma", GAMMA, True),
         {**_vm("delta", GAMMA, 104), "kind": "machine"},
-        {**_vm("epsilon", GAMMA, 105), "state": "stopped"},
+        {**_vm("epsilon", GAMMA, 105), "state": "stopped", "own_repos": ["alpha", "Zeta"], "push": True},
     )
     made = opened.found("lab", report)
     unread = opened.found("lab", status_read.unread("not read: it hung"))
     config = alpha["config"]
     assert made == (
         opened.Found("lab", "alpha", f"agent-warehouse-{ALPHA}", 101, "running", "10.0.0.5"),
-        opened.Found("lab", "epsilon", f"agent-warehouse-{GAMMA}", 105, "stopped", ""),
+        opened.Found("lab", "epsilon", f"agent-warehouse-{GAMMA}", 105, "stopped", "", "", ("alpha", "Zeta"), True),
     )
+    assert (made[0].repositories, made[0].push) == (None, False)
     assert made[0].identity == f"{fleet.IDENTITY}{proxmox.smbios_uuid(config)}" == proxmox.ssh_host_key_alias(config)
     assert made[0].identity != ALPHA
     assert unread is None and opened.found("lab", {"proxmox": {}}) is None
@@ -176,10 +178,11 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     none without an address or a host.yml) and its road by its name (L21g) from the newest read that landed its host,
     else an older one. Review 646: a machine's place carries its record's automation account (H1) and its hop's key
     lines from the fleet's folder (fleet/hopkeys.py), never a path nor a home's file, under the service's real
-    environment too (H2, P2)."""
+    environment too (H2, P2), and its record's own repositories and push, which its GitHub App token is minted by."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)
-    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5", automation="aw-auto"), _vm("delta", DELTA, 104))
+    recorded = {"automation": "aw-auto", "own_repos": ["alpha", "Zeta"], "push": True}
+    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5", **recorded), _vm("delta", DELTA, 104))
     far = _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
     hopkeys.keep(where, "lab", [hostkeys.parse(HOP_KEY)])
     hopkeys.keep(where, "far", [hostkeys.parse(OTHER_HOP_KEY)])
@@ -236,6 +239,7 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
             **{"network_proxy": "none", "tls_ca_file": ""},
             opened.HOP_KEYS: [HOP_KEY],
             opened.AUTOMATION: "aw-auto",
+            **{opened.REPOSITORIES: ["alpha", "Zeta"], opened.PUSH: True},
         },
         None,
         None,

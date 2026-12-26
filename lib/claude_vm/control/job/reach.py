@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import layer
-from claude_vm.control.service.opened import AUTOMATION, HOP_KEYS
+from claude_vm.control.service.opened import AUTOMATION, HOP_KEYS, PUSH, REPOSITORIES
 from claude_vm.control.service.signins import PLACE
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ class Place:
     """Where the service found a machine (opened.Opened.place): its host, its name, its address and its VMID; its
     host's hop from the host's host.yml (its address, account and port) and the hop's key lines the controller keeps
     (hop_keys); the controller's own values of this computer's rows for it (opened.OWN_ROWS); and its record's
-    automation account ("" for none)."""
+    automation account ("" for none), own repositories (None for none) and push."""
 
     host: str
     name: str
@@ -67,6 +67,8 @@ class Place:
     ca_file: str
     hop_keys: tuple[str, ...]
     automation: str = ""
+    repositories: tuple[str, ...] | None = None
+    push: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -109,6 +111,7 @@ def placed(given: object) -> Place:
     numbers = [held.get(each) for each in ("vmid", "hop_port")]
     own = [held.get(each) for each in ("vm_ssh_route", "network_proxy", "tls_ca_file")]
     options, keys, automation = held.get("vm_ssh_options"), held.get(HOP_KEYS), held.get(AUTOMATION, "")
+    repositories, push = held.get(REPOSITORIES), held.get(PUSH, False)
     if (
         not all(isinstance(each, str) and each for each in words)
         or not all(type(each) is int for each in numbers)
@@ -120,15 +123,19 @@ def placed(given: object) -> Place:
         or not all(isinstance(each, str) for each in keys)
         or not isinstance(automation, str)
         or (automation and not patterns.full("account", automation))
+        or (repositories is not None and not isinstance(repositories, list))
+        or not all(isinstance(each, str) for each in repositories or ())
+        or not isinstance(push, bool)
     ):
         raise Refused("The job was given no place for its machine: the service found none.")
     host, name, address, hop_address, hop_account = map(str, words)
     vmid, hop_port = (int(str(each)) for each in numbers)
     way, proxy, ca_file = map(str, own)
     held_options = {str(key): str(value) for key, value in options.items()}
+    listed = None if repositories is None else tuple(map(str, repositories))
     return Place(
         host, name, address, vmid, hop_address, hop_account, hop_port, way, held_options, proxy, ca_file, tuple(keys),
-        automation,
+        automation, listed, push,
     )  # fmt: skip
 
 
@@ -192,11 +199,12 @@ class Machines:
 
 def step_settings(hosted: Hosted, where: Place) -> dict[str, object]:
     """The settings a step on where's machine reads: its host's for it (hosted's), its proxy and CA file as the service
-    found them, and what a run sets for itself as a configure does (card L21l): vm_name its name, host_flag none, the
-    controller's lines naming no host."""
+    found them, and what a run sets for itself as a configure does (card L21l; configure.settings_of): vm_name its
+    name, host_flag none, the controller's lines naming no host, and vm_repos and vm_push its record's, which its GitHub
+    App token is minted by."""
     return {
         **hosted.settings, "network_proxy": where.proxy, "tls_ca_file": where.ca_file, "vm_name": where.name,
-        "host_flag": "",
+        "host_flag": "", "vm_repos": where.repositories, "vm_push": where.push,
     }  # fmt: skip
 
 

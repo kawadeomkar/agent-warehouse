@@ -46,6 +46,9 @@ HOP_ACCOUNT: Final = "hop_account"
 HOP_PORT: Final = "hop_port"
 HOP_KEYS: Final = "hop_keys"
 AUTOMATION: Final = "automation"
+REPOSITORIES: Final = "repositories"
+PUSH: Final = "push"
+OWN_REPOS: Final = "own_repos"
 # §16.11
 OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_file")
 
@@ -54,7 +57,8 @@ OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_fi
 class Found:
     """A machine as the newest read that landed its host found it: its host, name, identity (agent-warehouse-<its
     SMBIOS UUID>, the engine's fleet.Target.identity), VMID, state, address, and its record's automation account, each
-    "" where it gave none."""
+    "" where it gave none; its record's own repositories (None for none) and push, which its GitHub App token is minted
+    by as configure.settings_of's vm_repos and vm_push."""
 
     host: str
     name: str
@@ -63,11 +67,14 @@ class Found:
     state: str
     address: str
     automation: str = ""
+    repositories: tuple[str, ...] | None = None
+    push: bool = False
 
 
 def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
     """The VMs host's report lists, each with a name, an SMBIOS UUID and a VMID, its automation account where its row
-    names one of an account's form; None where it lists none it read (its Proxmox unread, or no list)."""
+    names one of an account's form, its own repositories where its row lists names (own_repos) and push where its row
+    says true; None where it lists none it read (its Proxmox unread, or no list)."""
     from claude_vm import proxmox
     from claude_vm.pve import ownership
     from claude_vm.schema import patterns
@@ -87,7 +94,9 @@ def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
         address, automation = vm.get("address"), vm.get(AUTOMATION)
         account = automation if isinstance(automation, str) and patterns.full("account", automation) else ""
         identity, at = f"{ownership.IDENTITY}{uuid}", address if isinstance(address, str) else ""
-        made.append(Found(host, name, identity, vmid, state, at, account))
+        own = vm.get(OWN_REPOS)
+        listed = tuple(own) if isinstance(own, list) and all(isinstance(each, str) for each in own) else None
+        made.append(Found(host, name, identity, vmid, state, at, account, listed, vm.get(PUSH) is True))
     return tuple(made)
 
 
@@ -440,10 +449,11 @@ class Opened:
         return found[0] if len(found) == 1 and found[0] else None
 
     def place(self, identity: str) -> dict[str, object] | None:
-        """identity's machine where it was found, its record's automation account ("" for none), its host's hop from
-        the host's host.yml (its address, its account, vm_ssh_jump else the host's own, and port) and the hop's key
-        lines the fleet's folder keeps (fleet/hopkeys.py), never a path, and the controller's own OWN_ROWS for it;
-        None where the machine has no address, or the host's host.yml or the controller's values cannot be read."""
+        """identity's machine where it was found, its record's automation account ("" for none), own repositories (None
+        for none) and push, its host's hop from the host's host.yml (its address, its account, vm_ssh_jump else the
+        host's own, and port) and the hop's key lines the fleet's folder keeps (fleet/hopkeys.py), never a path, and the
+        controller's own OWN_ROWS for it; None where the machine has no address, or the host's host.yml or the
+        controller's values cannot be read."""
         from claude_vm.fleet import hopkeys, hosts, overrides, paths
 
         found = [one for host in sorted(self.held) for one in self.held[host] if one.identity == identity]
@@ -459,7 +469,8 @@ class Opened:
         hop |= {HOP_PORT: fields.ssh_port, HOP_KEYS: list(hopkeys.read(self.home, one.host))}
         own = {row: _own(values[row].value) for row in OWN_ROWS}
         found = {HOST: one.host, NAME: one.name, ADDRESS: one.address, VMID_KEY: one.vmid, AUTOMATION: one.automation}
-        return {**found, **hop, **own}
+        recorded = {REPOSITORIES: None if one.repositories is None else list(one.repositories), PUSH: one.push}
+        return {**found, **recorded, **hop, **own}
 
     def listed(self, identity: str) -> dict[str, object] | None:
         """identity's machine as the fleet's machines.yml lists it (card L20f): its name, address, the account a proof
