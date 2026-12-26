@@ -63,22 +63,17 @@ def test_no_job_of_the_gate_can_fail_and_still_succeed():
             assert "continue-on-error" not in step, (name, step.get("name"))
 
 
-# The engine's tries: a half GitHub found no runner for runs again in the next, each try's job read from the jobs before
-# it by one step, which CI result takes too; and the pattern by which the gate knows a try's job by its key.
-TRIES = ["engine", "engine-2", "engine-3"]
-READERS = ["runners-1", "runners-2"]
-TRY_KEY = "^engine(-[0-9]+)?$"
-HALVES = JOBS["runners-1"]["steps"][0]
+# The engine's halves, read by CI result's first step from the run's jobs as the API lists them, the latest attempt's.
+HALVES = RESULT["steps"][0]
+TRIES = yaml.safe_load((REPO / ".github" / "workflows" / "tries.yml").read_text())
 
 
-def _half(os_: str, python: str, half: int, tries: int = 1, ran: bool = True, ended: str = "success") -> dict:
-    """A half as the reading writes it: run when a try had a step, no runner when every try was cancelled with none.
-    ended is its tries' ends, as the reading joins them; the one that ran is the last, as the tries make them."""
-    failed = ran and ended.rpartition(", ")[2] != "success"
+def _half(os_: str, python: str, half: int, ran: bool = True, ended: str = "success") -> dict:
+    """A half as the reading writes it: run when its job had a step, no runner when it was cancelled with none."""
+    failed = ran and ended != "success"
     norunner = not ran and ended == "cancelled"
-    return {"os": os_, "python": python, "half": half, "tries": tries, "ran": ran, "failed": failed} | {
-        "norunner": norunner,
-        "ended": ended,
+    return {"os": os_, "python": python, "half": half, "ran": ran, "ended": ended, "failed": failed} | {
+        "norunner": norunner
     }
 
 
@@ -101,7 +96,7 @@ def _but(changed: dict) -> list[dict]:
 
 MAC = ("macos-26", "3.14", 2)
 LINUX = ("ubuntu-latest", "3.13", 1)
-SAID_NO_RUNNER = "got no runner (tries: 3): GitHub found no hosted runner for it, and none of its tests ran"
+SAID_NO_RUNNER = "got no runner at attempt 3 of the run: GitHub found no hosted runner for it, and none of its tests ran"
 
 
 @NEEDS_JQ
@@ -111,33 +106,26 @@ SAID_NO_RUNNER = "got no runner (tries: 3): GitHub found no hosted runner for it
         ({}, EVERY_HALF_PASSED, False, True, []),
         ({"dependency-review": "skipped"}, EVERY_HALF_PASSED, False, True, []),
         ({"molecule": "failure"}, EVERY_HALF_PASSED, False, False, []),
-        # A half with no runner at its first try, run at its second: the engine job's cancel is the try's, not a fault.
+        # The owner's word of 2026-12-24, "Name it, don't fail": a macOS half GitHub found no runner for passes, named;
+        # the engine job's cancel is GitHub's want of a runner, not a fault.
         (
-            {"engine": "cancelled", "engine-3": "skipped"},
-            _but(_half(*MAC, tries=2, ended="cancelled, success")),
-            False,
-            True,
-            ["Engine tests (macos-26, Python 3.14, 2/2) ran at try 2, after GitHub found no runner for it"],
-        ),
-        # The owner's word of 2026-12-24, "Name it, don't fail": a macOS half no try got a runner for passes, named.
-        (
-            {"engine": "cancelled", "engine-2": "cancelled", "engine-3": "cancelled"},
-            _but(_half(*MAC, tries=3, ran=False, ended="cancelled")),
+            {"engine": "cancelled"},
+            _but(_half(*MAC, ran=False, ended="cancelled")),
             False,
             True,
             [f"::warning::Engine tests (macos-26, Python 3.14, 2/2) {SAID_NO_RUNNER}"],
         ),
         # An Ubuntu half with no runner still fails, named as an error.
         (
-            {"engine": "cancelled", "engine-2": "cancelled", "engine-3": "cancelled"},
-            _but(_half(*LINUX, tries=3, ran=False, ended="cancelled")),
+            {"engine": "cancelled"},
+            _but(_half(*LINUX, ran=False, ended="cancelled")),
             False,
             False,
             [f"::error::Engine tests (ubuntu-latest, Python 3.13, 1/2) {SAID_NO_RUNNER}"],
         ),
         # In a cancelled run a half no runner took was the run's cancelling, never GitHub's want of a runner.
         (
-            {"engine": "cancelled", "engine-2": "skipped", "engine-3": "skipped"},
+            {"engine": "cancelled"},
             _but(_half(*MAC, ran=False, ended="cancelled")),
             True,
             False,
@@ -149,12 +137,12 @@ SAID_NO_RUNNER = "got no runner (tries: 3): GitHub found no hosted runner for it
             _but(_half(*MAC, ran=False, ended="failure")),
             False,
             False,
-            ["::error::Engine tests (macos-26, Python 3.14, 2/2) did not start (failure, tries: 1)"],
+            ["::error::Engine tests (macos-26, Python 3.14, 2/2) did not start (failure)"],
         ),
-        # A half that ran and failed, or was cancelled at its limit, which its try's result alone would not say.
+        # A half that ran and failed, or was cancelled at its limit, which the engine job's result alone would not say.
         ({"engine": "failure"}, _but(_half(*MAC, ended="failure")), False, False, []),
         ({"engine": "cancelled"}, _but(_half(*LINUX, ended="cancelled")), False, False, []),
-        # A reading that lacks a half the matrix makes (a try renamed past the pattern, a short listing) passes nothing.
+        # A reading that lacks a half the matrix makes (a half renamed past the pattern, a short listing) passes nothing.
         ({}, EVERY_HALF_PASSED[1:], False, False, []),
     ],
 )
@@ -162,7 +150,7 @@ def test_ci_result_passes_only_when_each_job_succeeded_or_was_skipped_and_each_h
     tmp_path, results, halves, cancelled, passes, said
 ):
     halves_read, told, verdict = RESULT["steps"]
-    assert halves_read is HALVES
+    assert halves_read["env"] == {"GH_TOKEN": "${{ github.token }}"} and RESULT["permissions"] == {"actions": "read"}
     # The run's cancel, which a status function reads in an if: alone, handed on to the verdict by the environment.
     assert told == {
         "name": "Whether the run was cancelled",
@@ -176,7 +164,8 @@ def test_ci_result_passes_only_when_each_job_succeeded_or_was_skipped_and_each_h
     (tmp_path / "halves.json").write_text(json.dumps(halves))
     summary = tmp_path / "summary.md"
     env = {"NEEDS": json.dumps(needs), "RUNNER_TEMP": str(tmp_path), "GITHUB_STEP_SUMMARY": str(summary)}
-    env |= {"HALVES": str(verdict["env"]["HALVES"])} | ({"CANCELLED": "true"} if cancelled else {})
+    env |= {"HALVES": str(verdict["env"]["HALVES"]), "GITHUB_RUN_ATTEMPT": "3"}
+    env |= {"CANCELLED": "true"} if cancelled else {}
     run, _ = _run(verdict["run"], tmp_path, tmp_path, **env)
     assert (run.returncode == 0) is passes, (results, halves, run.stdout, run.stderr)
     for name in RESULT["needs"]:
@@ -188,9 +177,9 @@ def test_ci_result_passes_only_when_each_job_succeeded_or_was_skipped_and_each_h
     ]
 
 
-def _try_name(template: str, os_: str, python: str, half: int) -> str:
+def _half_name(os_: str, python: str, half: int) -> str:
     values = {"os": os_, "python": python, "half": str(half)}
-    return re.sub(r"\$\{\{ matrix\.(\w+) \}\}", lambda found: values[found[1]], template)
+    return re.sub(r"\$\{\{ matrix\.(\w+) \}\}", lambda found: values[found[1]], JOBS["engine"]["name"])
 
 
 def _job(name: str, conclusion: str, ran: bool = True) -> dict:
@@ -199,96 +188,137 @@ def _job(name: str, conclusion: str, ran: bool = True) -> dict:
 
 
 @NEEDS_JQ
-def test_the_reading_of_the_run_s_jobs_lists_the_halves_no_try_ran_and_each_half_s_end(tmp_path):
-    # GitHub's jobs as its API lists them, read by the step the tries and CI result share. A half no try got a runner
-    # for (no step run, cancelled) is to be run again; one that ran is not, whatever it did, a cancel at its limit
-    # included; nor one that ended otherwise with no step, which did not start. Other jobs, a skipped one and a try's
-    # job that has not ended (waiting with its matrix unread, or asking for a runner) are no try.
-    first, second, third = (JOBS[name]["name"] for name in TRIES)
+def test_the_reading_of_the_run_s_jobs_says_how_each_half_ended(tmp_path):
+    # GitHub's jobs as its API lists them, the run's latest attempt's. A half cancelled with no step run got no runner;
+    # one that ran ran, whatever it did, a cancel at its limit included; one that ended otherwise with no step did not
+    # start. Other jobs, a skipped one and one that has not ended (CI result's own) are no half.
     jobs = [
-        _job(_try_name(first, "ubuntu-latest", "3.13", 1), "success"),
-        _job(_try_name(first, "macos-26", "3.13", 1), "success"),
-        _job(_try_name(first, "macos-26", "3.13", 2), "cancelled", ran=False),
-        _job(_try_name(first, "macos-26", "3.14", 1), "failure"),
-        _job(_try_name(first, "macos-26", "3.14", 2), "cancelled", ran=False),
-        _job(_try_name(first, "ubuntu-latest", "3.13", 2), "cancelled"),
+        _job(_half_name("ubuntu-latest", "3.13", 1), "success"),
+        _job(_half_name("macos-26", "3.13", 2), "cancelled", ran=False),
+        _job(_half_name("macos-26", "3.13", 1), "success"),
+        _job(_half_name("macos-26", "3.14", 1), "failure"),
+        _job(_half_name("ubuntu-latest", "3.13", 2), "cancelled"),
         # No row of the matrix, so a half of its own: the reading knows halves by their names alone.
-        _job(_try_name(first, "ubuntu-latest", "3.14", 1), "failure", ran=False),
+        _job(_half_name("ubuntu-latest", "3.14", 1), "failure", ran=False),
         _job("Unit tests (1/6)", "success"),
         _job("Trials of the runs layer (${{ matrix.os }})", "skipped", ran=False),
+        {"name": "CI result", "status": "in_progress", "conclusion": None, "steps": []},
     ]
-    waiting = {"name": second, "status": "waiting", "conclusion": None, "steps": []}
-    asking = waiting | {"name": _try_name(second, "macos-26", "3.13", 2), "status": "queued"}
-    after_first = _read_halves(tmp_path, [*jobs, waiting, asking])
-    assert after_first["again"] == [
-        {"os": "macos-26", "python": "3.13", "half": 2},
-        {"os": "macos-26", "python": "3.14", "half": 2},
-    ]
-    assert after_first["said"] == [
-        "Engine tests (macos-26, Python 3.13, 1/2): passed (tries: 1)",
-        "Engine tests (macos-26, Python 3.13, 2/2): no runner (tries: 1)",
-        "Engine tests (macos-26, Python 3.14, 1/2): failed (tries: 1)",
-        "Engine tests (macos-26, Python 3.14, 2/2): no runner (tries: 1)",
-        "Engine tests (ubuntu-latest, Python 3.13, 1/2): passed (tries: 1)",
-        "Engine tests (ubuntu-latest, Python 3.13, 2/2): failed (tries: 1)",
-        "Engine tests (ubuntu-latest, Python 3.14, 1/2): did not start, failure (tries: 1)",
-    ]
-    jobs += [
-        _job(_try_name(second, "macos-26", "3.13", 2), "success"),
-        _job(_try_name(second, "macos-26", "3.14", 2), "cancelled", ran=False),
-        _job(_try_name(third, "macos-26", "3.14", 2), "cancelled", ran=False),
-    ]
-    after_third = _read_halves(tmp_path, jobs)
-    assert after_third["again"] == [{"os": "macos-26", "python": "3.14", "half": 2}]
-    assert after_third["halves"][1] == _half("macos-26", "3.13", 2, tries=2, ended="cancelled, success")
-    assert after_third["halves"][3] == _half("macos-26", "3.14", 2, tries=3, ran=False, ended="cancelled")
-    assert after_third["halves"][5] == _half("ubuntu-latest", "3.13", 2, ended="cancelled")
-    assert after_third["halves"][6] == _half("ubuntu-latest", "3.14", 1, ran=False, ended="failure")
-
-
-def _read_halves(tmp_path: Path, jobs: list[dict]) -> dict:
-    """The reading step run on jobs, as GitHub's API lists them, through a stand-in gh: what it put out, printed and
-    wrote."""
     (tmp_path / "jobs-api").write_text("".join(json.dumps(job) + "\n" for job in jobs))
-    output = tmp_path / "output"
-    output.write_text("")
-    env = {"GH_JOBS": str(tmp_path / "jobs-api"), "GITHUB_OUTPUT": str(output), "RUNNER_TEMP": str(tmp_path)}
+    env = {"GH_JOBS": str(tmp_path / "jobs-api"), "RUNNER_TEMP": str(tmp_path)}
     run, calls = _run(HALVES["run"], tmp_path, tmp_path, GITHUB_REPOSITORY="o/r", GITHUB_RUN_ID="7", **env)
     assert run.returncode == 0, (run.stdout, run.stderr)
     assert calls == ["api --paginate repos/o/r/actions/runs/7/jobs?filter=latest&per_page=100 --jq .jobs[]"]
-    (again,) = output.read_text().splitlines()
-    assert again.startswith("again="), again
-    halves = json.loads((tmp_path / "halves.json").read_text())
-    return {"again": json.loads(again.removeprefix("again=")), "said": run.stdout.splitlines(), "halves": halves}
+    assert run.stdout.splitlines() == [
+        "Engine tests (macos-26, Python 3.13, 1/2): passed",
+        "Engine tests (macos-26, Python 3.13, 2/2): no runner",
+        "Engine tests (macos-26, Python 3.14, 1/2): failed",
+        "Engine tests (ubuntu-latest, Python 3.13, 1/2): passed",
+        "Engine tests (ubuntu-latest, Python 3.13, 2/2): failed",
+        "Engine tests (ubuntu-latest, Python 3.14, 1/2): did not start, failure",
+    ]
+    assert json.loads((tmp_path / "halves.json").read_text()) == [
+        _half("macos-26", "3.13", 1),
+        _half("macos-26", "3.13", 2, ran=False, ended="cancelled"),
+        _half("macos-26", "3.14", 1, ended="failure"),
+        _half("ubuntu-latest", "3.13", 1),
+        _half("ubuntu-latest", "3.13", 2, ended="cancelled"),
+        _half("ubuntu-latest", "3.14", 1, ran=False, ended="failure"),
+    ]
 
 
-def test_a_half_with_no_runner_is_tried_twice_more_as_the_engine_job_runs_it():
-    # Each further try is the engine job for the halves its reader lists: the same runner, limit and steps (the one
-    # list, by YAML's anchor), and its name the engine's own, which the reading parses: a commit's checks show the
-    # latest check run of a name alone, so a try that runs takes the place of the cancelled one, which a try named
-    # apart left on the pull request as a check not passed. Each reader reads the run's jobs once the try before it
-    # has ended, with the run's token given actions: read alone (which reads every run of the repository's, and
-    # writes nothing).
-    engine = JOBS["engine"]
-    for before, reader, after in zip(TRIES[:-1], READERS, TRIES[1:], strict=True):
-        read, tried = JOBS[reader], JOBS[after]
-        assert set(read) == {"name", "needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
-        assert read["needs"] == before and read["runs-on"] == "ubuntu-latest", read
-        assert read["permissions"] == {"actions": "read"}
-        assert read["outputs"] == {"again": "${{ steps.halves.outputs.again }}"}
-        (step,) = read["steps"]
-        assert step is HALVES and step["id"] == "halves" and step["env"] == {"GH_TOKEN": "${{ github.token }}"}
-        assert set(tried) == {"name", "needs", "if", "runs-on", "timeout-minutes", "strategy", "steps"}, sorted(tried)
-        assert tried["name"] == engine["name"]
-        assert tried["needs"] == reader
-        assert (tried["runs-on"], tried["timeout-minutes"]) == (engine["runs-on"], engine["timeout-minutes"])
-        include = f"${{{{ fromJSON(needs.{reader}.outputs.again) }}}}"
-        assert tried["strategy"] == {"fail-fast": False, "matrix": {"include": include}}, tried["strategy"]
-        assert tried["steps"] is engine["steps"]
-    # CI result reads the halves by the same step, and knows the tries' jobs by one pattern, which names them alone.
-    assert RESULT["permissions"] == {"actions": "read"}
-    assert {name for name in JOBS if re.fullmatch(TRY_KEY, name)} == set(TRIES)
-    assert f'test("{TRY_KEY}")' in RESULT["steps"][-1]["run"]
+def test_a_half_with_no_runner_is_run_again_by_a_re_run_of_the_run_s_failed_jobs():
+    # A re-run's job takes the place of the cancelled one among the commit's checks; a job of another key named as the
+    # engine's kept its own, and the pull request unstable. So the engine is one job, and its tries are re-runs, which
+    # need the run ended: tries.yml, on CI's end, at most twice. Under workflow_run the file is the default branch's
+    # and its token may write, so it checks nothing out and reads the run's branch, which a fork names, from its
+    # environment alone, never an expression in its script.
+    assert not [name for name in JOBS if name.startswith(("engine-", "runners-"))]
+    assert TRIES["on"] == {"workflow_run": {"workflows": [WORKFLOW["name"]], "types": ["completed"]}}
+    assert TRIES["permissions"] == {}
+    (again,) = TRIES["jobs"].values()
+    assert set(again) == {"name", "if", "runs-on", "timeout-minutes", "permissions", "steps"}
+    assert again["if"] == (
+        "github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3"
+    )
+    assert again["permissions"] == {"actions": "write"} and again["runs-on"] == "ubuntu-latest"
+    (step,) = again["steps"]
+    assert set(step) == {"name", "env", "run"} and "${{" not in step["run"]
+    assert step["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "RUN": "${{ github.event.workflow_run.id }}",
+        "WORKFLOW": "${{ github.event.workflow_run.workflow_id }}",
+        "BRANCH": "${{ github.event.workflow_run.head_branch }}",
+        "EVENT": "${{ github.event.workflow_run.event }}",
+    }
+
+
+def _try_again(
+    tmp_path: Path, jobs: list[dict], newest: str = "7", event: str = "pull_request", **env: str
+) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """tries.yml's script for run 7 of CI, its jobs as the API lists them and the newest run of its concurrency group,
+    through a stand-in gh: a pull request's runs of its branch, any other run's every run of its branch."""
+    (tmp_path / "jobs-api").write_text("".join(json.dumps(job) + "\n" for job in jobs))
+    (step,) = next(iter(TRIES["jobs"].values()))["steps"]
+    env |= {"GH_JOBS": str(tmp_path / "jobs-api"), "GH_NEWEST": newest, "RUNNER_TEMP": str(tmp_path)}
+    env |= {"RUN": "7", "WORKFLOW": "11", "BRANCH": "a&b", "EVENT": event, "GITHUB_REPOSITORY": "o/r"}
+    run, calls = _run(step["run"], tmp_path, tmp_path, **env)
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    by_event = " -f event=pull_request" if event == "pull_request" else ""
+    newest_call = f"api -X GET repos/o/r/actions/workflows/11/runs -f branch=a&b{by_event} -f per_page=1"
+    assert calls[0] == f"{newest_call} --jq .workflow_runs[0].id"
+    return run, calls[1:]
+
+
+JOBS_LIST = "api --paginate repos/o/r/actions/runs/7/jobs?filter=latest&per_page=100 --jq .jobs[]"
+RE_RUN = "api -X POST repos/o/r/actions/runs/7/rerun-failed-jobs"
+NO_RUNNER = _job(_half_name(*MAC), "cancelled", ran=False)
+
+
+@NEEDS_JQ
+@pytest.mark.parametrize(
+    ("jobs", "again"),
+    [
+        ([_job("Lint", "success"), NO_RUNNER, _job("CI result", "success")], True),
+        # An Ubuntu half with no runner, which fails CI result.
+        ([_job(_half_name(*LINUX), "cancelled", ran=False), _job("CI result", "failure")], True),
+        # A half that ran and was cancelled at its limit, or a job that failed, is never run again by this.
+        ([_job(_half_name(*MAC), "cancelled"), _job("CI result", "failure")], False),
+        ([NO_RUNNER, _job("Lint", "failure"), _job("CI result", "failure")], False),
+        ([_job(_half_name(*MAC), "failure", ran=False), _job("CI result", "failure")], False),
+        ([_job("Lint", "success"), _job("CI result", "failure")], False),
+    ],
+    ids=["a macOS half", "an Ubuntu half", "a cancel at its limit", "another failure", "did not start", "no half"],
+)
+def test_a_run_is_run_again_only_where_each_job_that_failed_is_a_half_with_no_runner_or_ci_result(
+    tmp_path, jobs, again
+):
+    run, calls = _try_again(tmp_path, jobs)
+    assert calls == [JOBS_LIST, *([RE_RUN] if again else [])], run.stdout
+
+
+@NEEDS_JQ
+@pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
+def test_a_run_a_later_run_of_its_concurrency_group_superseded_is_not_run_again(tmp_path, event):
+    # Its re-run would join ci.yml's concurrency group and cancel the later run: a pull request's group is its own, a
+    # branch's pushes, schedule and manual runs share one.
+    run, calls = _try_again(tmp_path, [NO_RUNNER], newest="8", event=event)
+    assert calls == [] and "not the newest" in run.stdout
+    run, calls = _try_again(tmp_path, [NO_RUNNER], event=event)
+    assert calls == [JOBS_LIST, RE_RUN], run.stdout
+
+
+@NEEDS_JQ
+def test_a_refused_re_run_is_a_warning_and_a_job_s_name_starts_no_line(tmp_path):
+    # A re-run the owner already started by hand is refused (409): said, never red on the default branch's commit. A
+    # job's name, which a fork's pull request writes, is printed after a dash, so it never makes a workflow command.
+    named = _job("::error::forged", "failure")
+    run, calls = _try_again(tmp_path, [NO_RUNNER, named], GH_POST_FAILS="1")
+    assert calls == [JOBS_LIST] and not [line for line in run.stdout.splitlines() if line.startswith("::")]
+    assert "- ::error::forged: failure" in run.stdout.splitlines()
+    run, calls = _try_again(tmp_path, [NO_RUNNER], GH_POST_FAILS="1")
+    assert calls == [JOBS_LIST, RE_RUN]
+    assert "::warning::Run 7's failed jobs were not run again: GitHub refused the re-run" in run.stdout.splitlines()
 
 
 # GitHub's status functions, which it reads in an if: alone: anywhere else (an env:, a with:, a name) it refuses the
@@ -321,30 +351,6 @@ def test_a_status_function_is_called_in_an_if_alone():
     assert STATUS_FUNCTION.search("${{ cancelled() }}") and not STATUS_FUNCTION.search("cancelled with the run")
 
 
-TRIED = {"needs.runners-1.result": "success", "needs.runners-2.result": "success"}
-TRIED |= {f"needs.{reader}.outputs.again": '[{"os": "macos-26", "python": "3.14", "half": 2}]' for reader in READERS}
-
-
-@pytest.mark.parametrize(
-    ("needs", "cancelled", "running"),
-    [
-        ({}, False, {"runners-1", "engine-2"}),
-        ({"needs.runners-1.outputs.again": "[]"}, False, {"runners-1"}),
-        ({"needs.runners-1.result": "failure", "needs.runners-1.outputs.again": ""}, False, {"runners-1"}),
-        ({}, True, set()),
-    ],
-    ids=["a half with no runner", "none", "a reading that failed", "a cancelled run"],
-)
-def test_a_try_runs_only_for_the_halves_its_reading_lists_and_never_in_a_cancelled_run(
-    monkeypatch, needs, cancelled, running
-):
-    # !cancelled() runs a reader and a try after a half whose job GitHub cancelled for want of a runner; a run that
-    # was cancelled, a superseded pull request's, starts none of them.
-    monkeypatch.setitem(EXPRESSION_FUNCTIONS, "cancelled", lambda: cancelled)
-    context = BASE_FIRST_PULL | TRIED | needs
-    assert {name for name in ("runners-1", "engine-2") if _runs(JOBS[name]["if"], context)} == running
-
-
 # ---------------------------------------------------------------------------------- the area stack's pull requests ---
 
 # The gate every job runs under: a pull request from a branch whose name starts with stack/ onto another (the area
@@ -364,13 +370,8 @@ OWN_CONDITION = {
     "canary": "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
     "trials": "github.event_name == 'workflow_dispatch' && github.event.inputs.trials == 'true'",
     "result": "always()",
-    "runners-1": "!cancelled()",
-    "runners-2": "!cancelled()",
-    "engine-2": "!cancelled() && needs.runners-1.result == 'success' && needs.runners-1.outputs.again != '[]'",
-    "engine-3": "!cancelled() && needs.runners-2.result == 'success' && needs.runners-2.outputs.again != '[]'",
 }
-# Each kind of run that starts ci.yml, by the contexts GitHub hands its jobs' conditions: one in which a half of the
-# engine's got no runner at its first and second tries, so that each try runs.
+# Each kind of run that starts ci.yml, by the contexts GitHub hands its jobs' conditions.
 STACK_PULL = {
     "github.event_name": "pull_request",
     "github.head_ref": "stack/aw-11-batch-1",
@@ -379,7 +380,6 @@ STACK_PULL = {
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
     "github.event.inputs.trials": None,
-    **TRIED,
 }
 BASE_FIRST_PULL = {
     "github.event_name": "pull_request",
@@ -389,7 +389,6 @@ BASE_FIRST_PULL = {
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": "owner/agent-warehouse",
     "github.event.inputs.trials": None,
-    **TRIED,
 }
 # A pull request from a branch of another name onto base-first.
 OTHER_PULL = BASE_FIRST_PULL | {"github.head_ref": "ci/a35-stack-gate", "github.base_ref": "base-first"}
@@ -407,7 +406,6 @@ PUSH = {
     "github.repository": "owner/agent-warehouse",
     "github.event.pull_request.head.repo.full_name": None,
     "github.event.inputs.trials": None,
-    **TRIED,
 }
 SCHEDULE = PUSH | {"github.event_name": "schedule"}
 # A manual run's inputs are strings in github.event.inputs: a boolean left at its default reads 'false'.
@@ -673,9 +671,8 @@ def test_one_unit_shard_runs_on_the_oldest_python_the_project_takes_and_every_ot
     assert [step.get("with") for step in setups] == [{"python-version": floor[1]}]
     shards = len(JOBS["unit"]["strategy"]["matrix"]["shard"])
     assert [step["run"] for step in oldest["steps"] if "run" in step] == [f"just test unit --shard 1/{shards}"]
-    # The engine job's matrix names the floor and the default both, which the test below holds it to, and its tries
-    # take the Python of the half they run again.
-    named = {("ci.yml", "unit-oldest"), *(("ci.yml", name) for name in TRIES)}
+    # The engine job's matrix names the floor and the default both, which the test below holds it to.
+    named = {("ci.yml", "unit-oldest"), ("ci.yml", "engine")}
     others = []
     for workflow in sorted((REPO / ".github" / "workflows").glob("*.yml")):
         for name, job in yaml.safe_load(workflow.read_text())["jobs"].items():
@@ -1021,14 +1018,17 @@ def _step(workflow: dict, job: str) -> str:
 def _stand_in_gh(tmp_path: Path) -> Path:
     """A gh that records each call, a line of its arguments. release list answers with the file $GH_RELEASES, a tag a
     line as its --jq leaves them, and fails where $GH_FAILS is set; release create adds its tag to that file; api
-    --paginate answers with the file $GH_JOBS, a job a line as its --jq leaves them."""
+    --paginate answers with the file $GH_JOBS, a job a line as its --jq leaves them, and api -X GET with $GH_NEWEST;
+    api -X POST fails where $GH_POST_FAILS is set."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(
         '#!/bin/sh\nprintf "%s\\n" "$*" >> "$GH_CALLS"\ncase "$1 $2" in\n'
         '  "release list") [ -z "$GH_FAILS" ] && cat "$GH_RELEASES" ;;\n'
         '  "release create") printf "%s\\n" "$3" >> "$GH_RELEASES" ;;\n'
-        '  "api --paginate") if [ -n "$GH_JOBS" ]; then cat "$GH_JOBS"; fi ;;\nesac\n'
+        '  "api --paginate") if [ -n "$GH_JOBS" ]; then cat "$GH_JOBS"; fi ;;\n'
+        '  "api -X") if [ "$3" = GET ]; then printf "%s\\n" "$GH_NEWEST"; elif [ -n "$GH_POST_FAILS" ]; then exit 1; fi ;;\n'
+        'esac\n'
     )
     (bin_dir / "gh").chmod(0o755)
     return bin_dir

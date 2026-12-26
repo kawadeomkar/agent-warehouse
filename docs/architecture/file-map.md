@@ -447,8 +447,8 @@ molecule/
                                   refusing the controller's login, the run again) and the controller's machine as the
                                   controller scenario checks its own
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
-.github/                          CI, releases and the sections of their notes (release.yml), the labels
-                                  pull requests get from their titles, the docs site, the composite setup
-                                  action, Dependabot (dependabot.yml) and the CODEOWNERS that asks for its pull
-                                  requests' review
+.github/                          CI and the engine's tries, releases and the sections of their notes
+                                  (release.yml), the labels pull requests get from their titles, the docs site, the
+                                  composite setup action, Dependabot (dependabot.yml) and the CODEOWNERS that asks
+                                  for its pull requests' review
 ```
