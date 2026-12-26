@@ -264,11 +264,13 @@ def _read_halves(tmp_path: Path, jobs: list[dict]) -> dict:
 
 def test_a_half_with_no_runner_is_tried_twice_more_as_the_engine_job_runs_it():
     # Each further try is the engine job for the halves its reader lists: the same runner, limit and steps (the one
-    # list, by YAML's anchor), its name the engine's with its try's number, which the reading parses. Each reader reads
-    # the run's jobs once the try before it has ended, with the run's token given actions: read alone (which reads
-    # every run of the repository's, and writes nothing).
+    # list, by YAML's anchor), and its name the engine's own, which the reading parses: a commit's checks show the
+    # latest check run of a name alone, so a try that runs takes the place of the cancelled one, which a try named
+    # apart left on the pull request as a check not passed. Each reader reads the run's jobs once the try before it
+    # has ended, with the run's token given actions: read alone (which reads every run of the repository's, and
+    # writes nothing).
     engine = JOBS["engine"]
-    for number, (before, reader, after) in enumerate(zip(TRIES[:-1], READERS, TRIES[1:], strict=True), start=2):
+    for before, reader, after in zip(TRIES[:-1], READERS, TRIES[1:], strict=True):
         read, tried = JOBS[reader], JOBS[after]
         assert set(read) == {"name", "needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"}
         assert read["needs"] == before and read["runs-on"] == "ubuntu-latest", read
@@ -277,7 +279,7 @@ def test_a_half_with_no_runner_is_tried_twice_more_as_the_engine_job_runs_it():
         (step,) = read["steps"]
         assert step is HALVES and step["id"] == "halves" and step["env"] == {"GH_TOKEN": "${{ github.token }}"}
         assert set(tried) == {"name", "needs", "if", "runs-on", "timeout-minutes", "strategy", "steps"}, sorted(tried)
-        assert tried["name"] == engine["name"].removesuffix(")") + f", try {number})"
+        assert tried["name"] == engine["name"]
         assert tried["needs"] == reader
         assert (tried["runs-on"], tried["timeout-minutes"]) == (engine["runs-on"], engine["timeout-minutes"])
         include = f"${{{{ fromJSON(needs.{reader}.outputs.again) }}}}"

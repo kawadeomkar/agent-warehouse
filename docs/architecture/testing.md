@@ -399,7 +399,8 @@ pytest over `tests/unit/`, file by file:
   tries**: a half GitHub found no runner for (cancelled with no step run, after 15 minutes or more of asking) runs
   again in `engine-2`, and once more in
   `engine-3`, each the `engine` job for the halves its reader lists - the same runner, limit and steps, one list by
-  YAML's anchor, its name the engine's with its try's number - and each reader (`runners-1`, `runners-2`) reads the
+  YAML's anchor, and its name the engine's own, so that a try that runs takes the cancelled one's place among a
+  commit's checks, which show the latest of a name alone - and each reader (`runners-1`, `runners-2`) reads the
   run's jobs through GitHub's API once the try before it has ended, by the one step `CI result` takes too, with the
   run's token given `actions: read` alone, which reads every run of the repository's and writes nothing; the step,
   run on jobs as the API lists them through a stand-in `gh`, lists each half whose every try was cancelled with no
