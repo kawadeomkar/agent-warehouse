@@ -201,9 +201,11 @@ Two independent mechanisms:
   Claude Code's under a `.claude/` folder, `settings.local.json` (the rules one person approved) and the worktrees among
   them. Only the project's `.claude/settings.json`, `.claude/rules/*.md` and `.claude/skills/*/SKILL.md`, `.example`
   templates and the YAML fixtures in `molecule/*/host_vars/` are exempt, by name: anchoring the rules away from those
-  fixtures is what once let `playbooks/group_vars/all/vault.yml` through. `tests/unit/test_tracked_files.py` asserts both
-  directions — every blocked path is also gitignored, no fixture trips the guard or is gitignored, and no tracked file
-  is gitignored.
+  fixtures is what once let `playbooks/group_vars/all/vault.yml` through. No exemption reaches into `.aw/`, `.logs/`,
+  the top's `hosts/`, `.sessions/` or the read caches of `.cache/`, which `.gitignore` ignores whole, nor takes a
+  template in `host_vars/`, so a template's name lets no `.aw/x.example` through.
+  `tests/unit/test_tracked_files.py` asserts both directions — every blocked path is also gitignored, no fixture trips
+  the guard or is gitignored, and no tracked file is gitignored.
 
 ## Supply chain
 

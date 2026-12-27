@@ -204,12 +204,30 @@ MUST_BLOCK = [
     "roles/common/.logs/notes.txt",
     ".env.example.local",
     "docs/stylesheets/vault.yml",
+    # A template's name takes nothing out of the fleet's home, a run's logs, another host's folder, a saved session or
+    # a cache of reads, which .gitignore ignores whole, at every depth it does; nor out of host_vars/.
+    ".aw/x.example",
+    ".aw/fleet/settings.yml.example",
+    "lib/.aw/x.example",
+    ".logs/a.example",
+    "roles/common/.logs/a.example",
+    "hosts/x.example",
+    "hosts/nuc/vault.yml.example",
+    ".sessions/alpha/x.example",
+    ".cache/status/x.example",
+    ".cache/live/x.example",
+    ".cache/mcp/x.example",
+    ".cache/init/x.example",
+    ".cache/golden/x.example",
+    "host_vars/pve.yml.example",
+    "inventory/host_vars/x.example",
 ]
 
 
 MUST_ALLOW = [
-    # Committed templates carry no real values.
+    # Committed templates carry no real values, in a folder a rule names too, but those no exemption reaches.
     ".env.example",
+    "inventory/hosts.yml.example",
     # Tracked test fixtures that merely live in a host_vars directory.
     "molecule/system/host_vars/localhost.yml",
     "molecule/system/host_vars/claude-dev.yml",
@@ -285,7 +303,7 @@ def _a_path(text: str) -> bool:
     )
 
 
-ALLOWED = _guard_list("allowed")
+ALLOWED, WHOLE = _guard_list("allowed"), _guard_list("whole")
 # The folders .gitignore takes back whole (a !folder/ line), where a file the guard refuses may not be ignored:
 # docs/guides/notes.txt, molecule/x/host_vars/a.txt. Each glob as a regular expression of a path's start.
 TAKEN_BACK = [
@@ -296,10 +314,10 @@ TAKEN_BACK = [
 
 
 def _exempted(path: str) -> bool:
-    """Whether an exemption of the guard's, or a folder .gitignore takes back, lets path in."""
-    return any(re.search(rule, path) for rule in ALLOWED) or any(
-        re.match(folder, path) for folder in TAKEN_BACK
-    )
+    """Whether an exemption of the guard's, in none of the folders no exemption reaches, or a folder .gitignore takes
+    back, lets path in."""
+    exempt = any(re.search(rule, path) for rule in ALLOWED) and not any(re.search(rule, path) for rule in WHOLE)
+    return exempt or any(re.match(folder, path) for folder in TAKEN_BACK)
 
 
 # The paths a rule of the guard names that no exemption and no folder .gitignore takes back lets in: there the guard
