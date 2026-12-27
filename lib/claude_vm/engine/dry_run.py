@@ -17,6 +17,8 @@ from ..vendors.transport import TransportError
 from . import adoption, claims, configure, create, fleet, report, routes, template
 
 if TYPE_CHECKING:
+    import asyncio
+
     from ..guest.layer2 import step as steps
     from ..runs.attached import Context
 
@@ -141,6 +143,10 @@ class Checking(configure.Configuring):
             raise configure.Failed(sentence) from None
         if met:
             report.say(self.ctx, self.key, "vm", met, "")
+
+    @override
+    async def _claim_later(self, ended: asyncio.Event) -> None:
+        """No line written later either, however long the check: claimed stays False, so _give_back sends nothing."""
 
     @override
     async def _change(self, found: object) -> None:

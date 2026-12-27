@@ -2,9 +2,9 @@
 
 In this process: a name no VM carries said as the VM a deploy would create, no link of a deploy's run; a refusal of the
 whole run ending it with exit status 1; each refusal of one VM's said in the real run's words, its line on the VM never
-written; and layer 2's differences on F30's stand-in machine with no Claude login. Through tools/aw, once, against the
-fake: a drifted file said with its diff, the secret it holds struck, and nothing changed on the machine, in Proxmox, in
-the fleet's files or under ~/.ssh.
+written, however long the check; and layer 2's differences on F30's stand-in machine with no Claude login. Through
+tools/aw, once, against the fake: a drifted file said with its diff, the secret it holds struck, and nothing changed on
+the machine, in Proxmox, in the fleet's files or under ~/.ssh.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from test_aw_create import FIRST, NODE, Made, _making, _ok
 from test_aw_deploy import Links, Run, _host
 from test_aw_destroy import CSI
 
-from claude_vm.engine import configure, create, deploy, dry_run, fleet, template
+from claude_vm.engine import claims, configure, create, deploy, dry_run, fleet, template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import paths
 from claude_vm.guest import layer1, states
@@ -122,26 +122,41 @@ def test_a_new_vm_nothing_could_reach_refuses_the_run_as_the_real_one_does(monke
 
 
 class _Job(Run):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopping = threading.Event()
+
     def redact(self, *secrets) -> None:
         pass
 
 
-def _checked(monkeypatch, *, chain=True, running=True, rule="inform", **fields) -> tuple[str, str, Run, list[str]]:
-    """What a check of delta, its record fields, ended as, the refusal, what it said, and whether it read the VM."""
+def _checked(
+    monkeypatch, *, chain=True, running=True, rule="inform", lasts=0.0, **fields
+) -> tuple[str, str, Run, list[str]]:
+    """What a check of delta, its record fields, ended as, the refusal, what it said, and whether it read the VM; its
+    change takes lasts seconds. delta is owned, as a changing read gives it."""
     held = {"stage": "finished", "provisioned": True, "keyed": True, **fields}
     found = Record(kind="vm", uuid=UUID, name="delta", **held)
     identity = f"agent-warehouse-{UUID}"
     aim = SimpleNamespace(
-        name="delta", identity=identity, record=found, running=running, vmid=9001, runs_unread="", owned=None, kind="vm"
+        name="delta",
+        identity=identity,
+        record=found,
+        running=running,
+        vmid=9001,
+        runs_unread="",
+        owned=object(),
+        kind="vm",
     )
     host = _host(machine_claims=rule)
-    host.tokens, host.password = {}, None
+    host.tokens, host.password, host.client = {}, None, None
     run, read = _Job(), []
     plan = configure.Plan(asked={"names": ["delta"], **({} if chain else {"only": "configure"})})
     checking = dry_run.Checking(run, host, None, plan, aim, configure.Failures(), mine=MINE, chain=chain)
 
     async def change(self, found) -> None:
         read.append(self.name)
+        await asyncio.sleep(lasts)
 
     monkeypatch.setattr(dry_run.Checking, "_change", change)
     monkeypatch.setattr(layer1, "key_filed", lambda *given, **more: None)
@@ -169,6 +184,16 @@ def test_each_refusal_of_one_vm_is_said_in_the_real_run_s_words_and_no_line_is_w
     assert THEIRS.said() in refused and "aw deploy delta --take-over takes it over" in refused and read == []
     _, refused, run, read = _checked(monkeypatch, job=THEIRS.line())
     assert (refused, read) == ("", ["delta"]) and THEIRS.said() in _reports(run)[0]
+
+
+def test_a_check_that_outlasts_the_configure_s_look_for_its_claim_writes_no_line_on_the_vm(monkeypatch) -> None:
+    """A check longer than claims.AGAIN writes no line on the VM: not as a configure takes one once another computer's
+    line is gone, and none given back."""
+    writes = []
+    monkeypatch.setattr(claims, "AGAIN", 0.01)
+    monkeypatch.setattr(claims.record, "write", lambda client, vm, change, stop=None: writes.append(change))
+    _, refused, _, read = _checked(monkeypatch, lasts=0.05)
+    assert (refused, read, writes) == ("", ["delta"], [])
 
 
 def test_tailscale_s_package_is_checked_with_the_system_layer_where_it_is_the_vpn(monkeypatch) -> None:
