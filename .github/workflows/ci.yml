@@ -483,6 +483,80 @@ jobs:
           tools/env-run playwright install --with-deps --only-shell chromium
           tools/env-run pytest tests/browser
 
+  # The controller's update against the jobs it runs, model-checked: TLC over
+  # tests/formal/ControlUpdate.tla (just formal, both settings of systemd's
+  # late start), then each planted break must fail its property (just formal
+  # --breaks). TLC reads the model and its runner alone, so a pull request runs
+  # it only where it changes those, the quote test, the justfile or this file:
+  # a change to the code the model describes is the quote test's to see, which
+  # every unit run takes. A push, the weekly run and a manual run always run it.
+  # The job decides at its first step rather than by a job-level if:, so that
+  # it runs and passes under CI result either way. tools/formal.py fetches TLC
+  # and its Java at their pins, each held to its SHA256 again wherever it is
+  # used, and the files fetched are cached by those pins.
+  formal:
+    name: Formal (the controller's update)
+    if: >-
+      !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # All of it, so that the pull request's base and their merge base are here.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Whether the change touches the model or what runs it
+        id: touched
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          paths="tests/formal tools/formal.py tests/unit/test_control_update_model.py justfile .github/workflows/ci.yml"
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo "A $EVENT_NAME runs the check whatever it changes"
+            run=true
+          elif ! git cat-file -e "$PR_BASE^{commit}" 2>/dev/null || ! git cat-file -e "$PR_HEAD^{commit}" 2>/dev/null \
+            || ! git merge-base "$PR_BASE" "$PR_HEAD" > /dev/null; then
+            echo "::notice::The pull request's base or head is not in the clone; running the check"
+            run=true
+          else
+            # Each word of $paths is a pathspec of its own.
+            changed=$(git diff --name-only "$PR_BASE...$PR_HEAD" -- $paths)
+            if [ -n "$changed" ]; then
+              echo "The pull request changes:"
+              echo "$changed"
+              run=true
+            else
+              echo "The pull request changes neither the model nor what runs it: the check is not run"
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      # Where tools/formal.py keeps what it fetches, and a digest of its pins:
+      # each 64-digit hexadecimal string of it, which are its SHA256s alone.
+      - name: Where the TLA+ tools are kept, and their pins
+        id: pins
+        if: steps.touched.outputs.run == 'true'
+        run: |
+          echo "path=$(tools/env-run --data)/tla/downloads" >> "$GITHUB_OUTPUT"
+          echo "pins=$(grep -oE '[0-9a-f]{64}' tools/formal.py | sort | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.touched.outputs.run == 'true'
+        with:
+          path: ${{ steps.pins.outputs.path }}
+          key: formal-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.pins }}
+      - uses: ./.github/actions/setup
+        if: steps.touched.outputs.run == 'true'
+      - name: Every property, with systemd's late start and without
+        if: steps.touched.outputs.run == 'true'
+        run: just formal
+      - name: Each planted break fails its property
+        if: steps.touched.outputs.run == 'true'
+        run: just formal --breaks
+
   # The one check branch protection is to require: every job of the gate passed
   # or was skipped (dependency review is, on a push). Required alone, in place of
   # each job by name, it holds every job to the gate - a matrix entry added later
@@ -504,7 +578,7 @@ jobs:
   # request of the repository's own from stack/ onto stack/, where no job runs.
   result:
     name: CI result
-    needs: [lint, unit, unit-oldest, engine, dependency-review, molecule, debian, system, browser]
+    needs: [lint, unit, unit-oldest, engine, dependency-review, molecule, debian, system, browser, formal]
     if: >-
       always() && !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)

@@ -1304,6 +1304,23 @@ def test_a_running_job_refuses_a_request_unless_told_to_wait(host: Host, monkeyp
     assert host.ask(request="restart", wait=True)["said"] == STILL
 
 
+def test_a_job_unit_whose_queued_start_has_not_begun_counts_as_running(host: Host) -> None:
+    """systemd queues an accepted connection's unit's start, and until it begins the unit lists inactive with the job
+    in list-units' JOB column, a column shown only where a listed unit has a job: such a unit is counted, one settled
+    with no job is not (F1 of the update's model, §16.11), and a description never reads as a job."""
+    queued, ended, failed = (JOB.replace("a1b2", each) for each in ("c3d4", "e5f6", "a7b8"))
+    said = (
+        f"{names.SERVICE_UNIT} loaded active running  agent-warehouse: the service\n"
+        f"{queued} loaded inactive dead start agent-warehouse job c3d4\n"
+        f"{ended} loaded inactive dead  agent-warehouse job e5f6\n"
+        f"\u25cf {failed} loaded failed failed  agent-warehouse job a7b8\n"
+    )
+    place = dataclasses.replace(host.place, systemctl=lambda *words: (0, said if words == LISTING else ""))
+    assert updater._jobs(place) == [queued]
+    described = re.search(r"^Description=(\S+)", units.units("/usr/bin/python3")[names.JOB_UNIT], re.M)
+    assert described is not None and described.group(1) not in updater.JOB_TYPES
+
+
 def test_a_second_request_while_one_is_under_way_is_refused_and_no_reader_of_the_folder_holds_one_off(
     host: Host,
 ) -> None:

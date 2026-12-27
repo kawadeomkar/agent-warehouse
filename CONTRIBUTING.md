@@ -212,11 +212,11 @@ project's interface, and only that:
   where the read itself failed, `--json` or not. A command line that `aw` refuses before it reads anything prints an
   error on standard error and nothing on standard output, `--json` or not, and exits 1.
 
-The repository's own tasks, the recipes of `just` - `install`, `lint`, `test`, `docs`, `vagrant` and `clean` - the
-role variables no setting names, the wording of what any command prints, a run's record and text log, and the agents'
-tools are not part of it, and may change in any release. A release that removes or renames part of the interface, or
-changes what an existing setup does, takes a new major version; one that only adds, a minor version; one that only
-fixes, a patch. A hyphen makes a prerelease, which GitHub never marks the latest release: `v3.0.0-rc.1`.
+The repository's own tasks, the recipes of `just` - `install`, `lint`, `test`, `formal`, `docs`, `vagrant` and
+`clean` - the role variables no setting names, the wording of what any command prints, a run's record and text log, and
+the agents' tools are not part of it, and may change in any release. A release that removes or renames part of the
+interface, or changes what an existing setup does, takes a new major version; one that only adds, a minor version; one
+that only fixes, a patch. A hyphen makes a prerelease, which GitHub never marks the latest release: `v3.0.0-rc.1`.
 
 Once CI has passed on the `main` commit you are releasing, tag it, signed, check the signature as the release
 workflow and `aw install` check it - against the tag's own `release_signers`, as a first install does, and against the

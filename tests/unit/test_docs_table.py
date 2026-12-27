@@ -86,7 +86,7 @@ def test_the_commands_are_the_table_s_then_the_repository_s_own_tasks(docs) -> N
     product = reference.commands()
     assert made.startswith(product + "\n### Develop\n") and made.count("### Develop") == 1
     recipes = re.findall(r"^\| `just ([a-z-]+)\b", made[len(product) :], re.M)
-    assert sorted(recipes) == ["clean", "docs", "install", "lint", "test", "vagrant"]
+    assert sorted(recipes) == ["clean", "docs", "formal", "install", "lint", "test", "vagrant"]
     clean = made[made.index("| `just clean") :].split("\n| `", 1)[0]
     assert "just install" in clean, clean
     assert source == "lib/claude_vm/schema/words.py, and the justfile's own tasks"

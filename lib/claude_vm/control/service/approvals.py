@@ -711,11 +711,13 @@ class Approvals:
 
     @functools.cached_property
     def server(self) -> Fido2Server:
-        """fido2's server for the relying party, made at its first use, so that the list's gate needs no fido2."""
-        from fido2.server import Fido2Server
+        """fido2's server for the relying party, made at its first use, so that the list's gate needs no fido2: one
+        exact origin, and no response made in a frame of another site."""
+        from fido2.server import Fido2Server, reject_cross_origin
         from fido2.webauthn import PublicKeyCredentialRpEntity
 
-        return Fido2Server(PublicKeyCredentialRpEntity(id=self.rp_id, name=RP_NAME), verify_origin=self._exact)
+        rp = PublicKeyCredentialRpEntity(id=self.rp_id, name=RP_NAME)
+        return Fido2Server(rp, verify_origin=self._exact, verify_top_origin=reject_cross_origin)
 
     def _exact(self, origin: str) -> bool:
         return origin == self.origin

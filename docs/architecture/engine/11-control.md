@@ -2360,6 +2360,31 @@ The program removes no run file, since the runtime directory and the private `/t
 group's end takes what the job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their
 units under a systemd of a container's).
 
+**The update against running jobs, model-checked** (`tests/formal/ControlUpdate.tla`, run by `just formal`; the skill
+that says when and how, `.claude/skills/verify-control-update/SKILL.md`). A TLA+ model holds the updater's drain and
+switch, the service's admission, start, cancel and settling of a job, the job socket and its units, and each job's first
+steps, each action one step of the code (one `await`, one store transaction, one `systemctl` call), quoting the lines it
+stands for, which `tests/unit/test_control_update_model.py` holds to the code. TLC, pinned with its Java by SHA256 in
+`tools/formal.py`, checks every interleaving of two jobs and an update, a crash of the updater and the update that
+finishes its mark included, with systemd's late start of an accepted unit and without: no unit starts between the last
+empty listing and the reload; a start refused busy binds nothing; a refused connect settles lost and frees its locks; a
+cancel asked during a start reaches the job, and one asked before it ends the job unstarted, its lock rows freed; every
+return leaves the socket listening; an update's outcome stands though its asker is restarted; every drain ends. With
+L43's finding 11's and O2's fixes each reverted, the quote test named the actions the code no longer matched, and TLC
+failed the model brought in step by hand. It found two in the code it was written against, both since fixed. With the
+late start, a unit systemd queued at the accept, before the socket's stop, lists `inactive` and began after the last
+empty listing: systemd queues an accepted connection's unit's start as a job, the unit stays `inactive` until the job
+runs, and `systemctl list-units` names that job in its `JOB` column ("Pending job for the unit"), shown where any listed
+unit has one, so `updater._jobs` counts an instance whose job is pending (`JOB_TYPES`), read in the same listing as its
+state. And a cancel asked between the admission and `Units.start`, which finds no start under way, no connection and no
+`unit.json`, was answered `"sent": false` while the job worked to its end: `Jobs.launch` now keeps a cancel asked from
+its first line on (`_launching`, answered sent) and reads the job's row last before `Units.start`, for one set before it
+began (a sign-in's code put first); either closes the job `cancelled`, its lock rows with it, its start never begun
+(`_unstarted`). No await comes between giving up the kept cancel and `Units.start`'s `asked`, so a cancel after it is
+sent once the job redeems. CI's `formal` job runs `just formal` and `just formal --breaks` on every push to `main` and
+on each pull request that changes the model or its runner; a change to the code it describes is the quote test's to see
+([CI](../ci.md)).
+
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token
 and the expiry gh recorded beside it; the kind's grant gets the login, the token, a refused login's digest and the record
@@ -2843,11 +2868,12 @@ stored operation. `approval.approve` takes the assertion as it arrived, a string
 transaction of the store the check, given only that string and the approval's row, sweeps the approvals that expired
 unsigned (an approval that expires leaves nothing), refuses an approval consumed or unknown, recomputes the digest from
 the stored operation and refuses a row whose digest differs (else a row rewritten with its digest kept would admit the
-other operation), makes the challenge from that recomputed digest, and verifies the assertion with fido2 2.2.1's
-`Fido2Server` against the passkeys of the store's own computers not revoked, with user verification required and one
+other operation), makes the challenge from that recomputed digest, and verifies the assertion with fido2 2.3.0's
+`Fido2Server` against the passkeys of the store's own computers not revoked, with user verification required, one
 exact origin, `https://` and the relying party's ID, compared whole (fido2's default `verify_origin` takes another port,
-a subdomain, `:443`, a trailing `/` and upper case); it refuses client data whose `crossOrigin` is not false, which
-fido2 never reads, and an assertion without both user presence and verification. A verified assertion is spent whatever
+a subdomain, `:443`, a trailing `/` and upper case), and `reject_cross_origin` as its `verify_top_origin`, which
+refuses any `topOrigin` (the default takes one); it refuses client data whose `crossOrigin` is not false before fido2
+checks it, and an assertion without both user presence and verification. A verified assertion is spent whatever
 follows: from there on the approval's nonce is replaced in the same transaction, so that where the approval stays
 pending the same bytes are refused for the challenge (the page asks `approval.get` again and the person touches again),
 never as `counter.not_rising`. fido2 does not compare the signature counter, so the check does, after the signature: it
@@ -2944,6 +2970,8 @@ ends among them; then one transaction admits the completing job and moves the at
 the code at the key holder as that job's input (`input.put`, on a connection of its own) and starts the job, which takes
 it once and hands it to the keeper's writer on standard input alone. A put that fails starts no job: the job is closed
 unstarted, the attempt waits again under its start's job, and the refusal, `signin.unsent`, says the code was not sent.
+Where the job was cancelled before its start began (`Jobs._unstarted`), the service takes the code off the key
+holder's shelf unread (`input.drop`, the service's alone), and the complete answers the attempt `failed`, as its row is.
 The code is in no row, audit row, job argument, event or log of the service's, and the API's errors never say it back. A
 code claude refuses ends claude at once, and the attempt `failed` in claude's words with `signin.start` offered again; a
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
@@ -3760,7 +3788,7 @@ package that manages a repository, each repository's component and architecture,
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
-secret, put an input, say a device's put approved (`secret.approved`), ask the state, lock, give the devices, revoke
+secret, put an input, drop a job's inputs (`input.drop`), say a device's put approved (`secret.approved`), ask the state, lock, give the devices, revoke
 one, and open a grant for one job (its ID, its kind, its target and its unit) or end one, and say a computer's
 re-key approved (`rekey.approved`, card L74); the bridge may unlock, put a secret, put an input and, a computer's once
 approved, re-key; root may add and remove a

@@ -81,6 +81,8 @@ GROUP = "control"
 PENDING = ".switching"
 LISTING = ("list-units", "--all", "--type=service", "--plain", "--no-legend")
 SETTLED = ("inactive", "failed")
+# §16.11
+JOB_TYPES = ("start", "verify-active", "stop", "reload", "reload-or-start", "restart", "try-restart", "try-reload")
 REBOOT_REQUIRED = "/run/reboot-required"
 PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 ENV = {
@@ -1003,7 +1005,9 @@ def _holds(folder: int, name: str, body: bytes, kept: tuple[int, int, int]) -> b
 
 
 def _jobs(place: Place) -> list[str]:
-    """The instances of names.JOB_UNIT in any state but SETTLED: starting, running, reloading or stopping."""
+    """The instances of names.JOB_UNIT in any state but SETTLED, starting, running, reloading or stopping, and each
+    SETTLED one with a job pending (JOB_TYPES): a start systemd queued at the job socket's accept that has not begun.
+    One listing, so a unit's state and its job are read together."""
     status, said = place.systemctl(*LISTING)
     if status != 0:
         raise Refused(f"systemctl list-units ended with exit {status}, so whether a job runs is not known.")
@@ -1012,8 +1016,9 @@ def _jobs(place: Place) -> list[str]:
         words = line.split()
         if words and words[0] == "\u25cf":
             words = words[1:]
-        if len(words) >= 3 and _template(words[0]) == names.JOB_UNIT and words[2] not in SETTLED:
-            found.append(words[0])
+        if len(words) >= 3 and _template(words[0]) == names.JOB_UNIT:
+            if words[2] not in SETTLED or (len(words) >= 5 and words[4] in JOB_TYPES):
+                found.append(words[0])
     return found
 
 
