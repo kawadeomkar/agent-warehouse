@@ -5,8 +5,8 @@ RFC 8188's, and signed by RFC 8292's VAPID, which the test checks as that RFC's 
 service makes one when a run a device started ends while no page of that device's shows it and /setup's notifications
 are on, the store sealed or not, of its own words and the run's ID alone; a stand-in push service records each request
 and the test decrypts it. push.sent, open point 17's sender, is held against a stand-in push service over HTTPS on
-loopback, its name looked up to it in the test's process: nothing reaches a push service. The signing key's maker runs a
-stand-in systemd-creds.
+loopback, its name looked up to it in the test's process: nothing reaches a push service. Its allow-list is a property
+over push.sent whose lookup is recorded and refused. The signing key's maker runs a stand-in systemd-creds.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -33,6 +33,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from hypothesis import example, given
+from hypothesis import strategies as st
 from pki import proxmox_pki
 from servers import ThreadingServer
 
@@ -397,14 +399,7 @@ async def test_a_device_s_subscription_is_one_of_a_push_service_s_kept_in_place_
     async with _made(tmp_path, monkeypatch) as made:
         good = made.service.subscription()
         unfit = [
-            {**good, "endpoint": ENDPOINT.replace("https", "http")},
             {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "push.example.net")},
-            {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:8443")},
-            {**good, "endpoint": ENDPOINT.replace("https://", "https://me@")},
-            {**good, "endpoint": ENDPOINT.replace("apple.com", "apple.com.example.net")},
-            {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "webpush.apple.com")},
-            {**good, "endpoint": "https://evil.fcm.googleapis.com/QGuB9cVxH2N0iW5bqOq3"},
-            {**good, "endpoint": "https://web.push.apple.com"},
             {**good, "p256dh": push.b64u(b"\x04" + bytes(64))},
             {**good, "p256dh": good["p256dh"] + "="},
             {**good, "auth": push.b64u(bytes(15))},
@@ -447,47 +442,174 @@ def test_the_signing_key_is_the_unit_s_credential_read_where_systemd_hands_it(
     assert unsent.sending == set()
 
 
-HELD = {
+SAID = {
     ENDPOINT.replace("https", "http"): push.NOT_HTTPS,
     ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:8443"): push.PORTED,
-    ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:443"): push.PORTED,
     ENDPOINT.replace("https://", "https://me@"): push.USERED,
     ENDPOINT.replace("web.push.apple.com", "push.example.net"): push.UNKNOWN,
-    ENDPOINT.replace("apple.com", "apple.com.example.net"): push.UNKNOWN,
-    ENDPOINT.replace("web.push.apple.com", "webpush.apple.com"): push.UNKNOWN,
-    ENDPOINT.replace("web.push.apple.com", "push.apple.com"): push.UNKNOWN,
-    "https://evil.fcm.googleapis.com/fcm/send/x": push.UNKNOWN,
-    "https://wns2.notify.windows.com.evil.example/w/x": push.UNKNOWN,
-    "https://web.push.apple.com": push.UNFORMED,
-    ENDPOINT + "#x": push.UNFORMED,
-    "https://[web.push.apple.com/x": push.UNFORMED,
 }
-SENT_TO = (
-    ENDPOINT,
-    "https://fcm.googleapis.com/fcm/send/dGVzdA:APA91b",
-    "https://updates.push.services.mozilla.com/wpush/v2/gAAAAABk",
-    "https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB",
-)
 
 
-def test_an_endpoint_is_held_to_a_push_service_s_https_on_443_and_each_refusal_says_why() -> None:
-    """Open point 17's allow-list, one function for push.subscribe and the send: Apple's, Mozilla's and Microsoft's
-    hosts matched on a whole label under their domains, Google's whole; a refusal at the send is said by its words, and
-    nothing is connected (the name never looked up)."""
-    assert {endpoint: _refusal(endpoint) for endpoint in HELD} == HELD
-    assert [push.held(endpoint) for endpoint in SENT_TO][0] == ("https://web.push.apple.com", "/QGuB9cVxH2N0iW5bqOq3")
-    assert push.held(SENT_TO[3]) == ("https://wns2-par02p.notify.windows.com", "/w/?token=BQYAAAB")
-    asked = push.Request("http://web.push.apple.com/x", {}, b"")
-    with pytest.raises(push.Unsent, match=push.NOT_HTTPS):
-        asyncio.run(push.sent(asked, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)))
+def test_an_endpoint_refused_at_the_send_is_said_in_the_words_of_its_refusal() -> None:
+    """push.sent's refusal of each kind §16.11 names, in its words: not https, a port of its own, a user, no push
+    service's."""
+    assert {endpoint: _refusal(endpoint) for endpoint in SAID} == SAID
 
 
 def _refusal(endpoint: str) -> str:
     try:
-        push.held(endpoint)
+        asyncio.run(push.sent(push.Request(endpoint, {}, b""), CONTEXT))
     except push.Unsent as error:
         return str(error)
-    return "held"
+    return "sent"
+
+
+# The allowed push services, written from §16.11 and never read from push.py: Google's one host, and any host under
+# Apple's, Mozilla's and Microsoft's domains. A service added there is a row here.
+WHOLE = ("fcm.googleapis.com",)
+UNDER = ("push.apple.com", "push.services.mozilla.com", "notify.windows.com")
+LDH = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
+# Each look-alike of a service's host h, made with a label l and an allowed domain d: suffix and prefix tricks, a user,
+# a port, a backslash, percent-encoding, case, IDN and punycode, dots, IP literals and private names in every form.
+LOOKALIKES = (
+    *("{h}.evil.example", "{h}evil", "{l}{d}", "{d}", "{l}-{d}", "{d}.evil.example", "{l}.{d}.example", "evil{h}"),
+    *("{h}.", "{h}..", ".{h}", "{l}..{d}", "{h}%2e", "-{h}", "{l}-.{d}"),
+    *("{h}@evil.example", "evil.example@{h}", "{h}:x@evil.example", "@{h}", "{h}@", "{h}%40evil.example"),
+    *("{h}:443", "{h}:", "{h}:8443", "{h}:0443", "{h}:443:443", "{h}:65536", "{h}:-1", "evil.example:443@{h}"),
+    *("{h}\\@evil.example", "evil.example\\.{d}", "{h}\\", "evil.example\\{h}", "{h}\\.evil.example"),
+    *("%77{h}", "evil.example%2f.{d}", "{l}%2e{d}", "{l}%00.{d}"),
+    *("{H}", "{l}.{D}", "{l}\u3002{d}", "{l}\uff0e{d}", "{l}.push.xn--pple-43d.com", "{l}.push.\u0430pple.com"),
+    *("\u0435{h}", "{l}\u0435.{d}", "xn--{l}-.{d}", "{l}\u200b.{d}", "{l}\u202e.{d}", "{l}\u00ad.{d}"),
+    *("127.0.0.1", "127.1", "0x7f.0.0.1", "0x7f000001", "2130706433", "017700000001", "0177.0.0.1", "0.0.0.0"),
+    *("10.0.0.1", "172.16.0.1", "192.168.0.1", "169.254.169.254", "100.64.0.1", "localhost", "localhost."),
+    *("[::1]", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[0:0:0:0:0:0:0:1]", "[::]", "[fe80::1%25eth0]", "[fd00::1]"),
+    *("[{h}]", "[::1]@{h}", "{h}@[::1]", "[", "[::1", "]", "{h}]", "[{h}", "127.0.0.1.{d}", "{l}.127.0.0.1"),
+)
+# Each scheme's look-alike, before a service's host.
+SCHEMES = (
+    *("http://", "HTTPS://", "Https://", "wss://", "ftp://", "file://", "javascript://", "web+https://", "https ://"),
+    *("https:/", "https:", "https:///", "//", "https:\\\\", "https:/\\", " https://", "\x00https://", "\thttps://"),
+)
+# What a mutation puts into an endpoint at any place: what ends, splits or hides a host, and what a parser drops.
+INSERTED = (*"@:/\\#?%[]. \t\n\r\x00\x0b\x7f", "\u200b", "\u202e", "\u3002", "\uff0e", "%2e", "%40", "%2f", ":443")
+# An endpoint is visible ASCII after its host: a browser's serialization, which a push service's endpoint is.
+VISIBLE = frozenset(chr(code) for code in range(0x21, 0x7F))
+KEY = push.b64u(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(*push.X962))
+SIGNING = ec.generate_private_key(ec.SECP256R1())
+
+
+def _under(labels: list[str], under: str) -> str:
+    return ".".join([*labels, under])
+
+
+_LABEL = st.from_regex(r"[a-z0-9](?:[a-z0-9-]{0,14}[a-z0-9])?", fullmatch=True)
+_HOST = st.one_of(
+    st.sampled_from(WHOLE),
+    st.builds(_under, st.lists(_LABEL, min_size=1, max_size=3), st.sampled_from(UNDER)),
+)
+_PATH = st.from_regex(r"/[A-Za-z0-9_:=?./~!$&'()*+,;@%-]{1,80}", fullmatch=True)
+_FREE = st.text(st.characters(codec="utf-8"), max_size=12)
+
+
+def _given(endpoint: str) -> str | None:
+    """The host endpoint names where a browser's push manager could have been handed it by an allowed service: https,
+    a host of lower-case ASCII labels, then a path of visible ASCII with no fragment; None where it could not."""
+    if not endpoint.startswith("https://"):
+        return None
+    host, slash, path = endpoint.removeprefix("https://").partition("/")
+    labels = host.split(".")
+    if not slash or not all(label and set(label) <= LDH and "-" not in (label[0], label[-1]) for label in labels):
+        return None
+    if not set(path) <= VISIBLE or "#" in path:
+        return None
+    return host if host in WHOLE or any(host.endswith(f".{under}") for under in UNDER) else None
+
+
+@st.composite
+def _endpoints(draw: st.DrawFn) -> tuple[str, tuple[str, ...]]:
+    """A service's endpoint, which must be sent to, and every look-alike, scheme, mutation and overlong form of it."""
+    host, path, label, free = draw(_HOST), draw(_PATH), draw(_LABEL), draw(_FREE)
+    under = draw(st.sampled_from((*UNDER, *WHOLE)))
+    real = f"https://{host}{path}"
+    at = draw(st.integers(0, len(real)))
+    inserted = draw(st.sampled_from(INSERTED))
+    names = {"h": host, "H": host.upper(), "l": label, "d": under, "D": under.upper()}
+    hosts = [shape.format(**names) for shape in LOOKALIKES]
+    hosts += [free, f"{free}.{under}", f"{host}{free}", f"{label}{free}.{under}"]
+    hosts += ["a" * 64 + f".{under}", f"{label}." * 9 + under, f"{label}." * 120 + under]
+    others = [f"https://{each}{path}" for each in hosts]
+    others += [f"{scheme}{host}{path}" for scheme in SCHEMES]
+    others += [real[:at] + inserted + real[at:], real[:at] + real[at + 1 :], f"https://{host}", f"https://{host}?x"]
+    others += [f"{real}#x", f"https://{host}#{path}", f"https://{host}/" + "a" * 2001, real + "a" * 100_000]
+    return real, tuple(others)
+
+
+async def _sent(endpoint: str) -> bool:
+    """Whether push.sent took endpoint, as far as its connection's lookup, which the test refuses."""
+    try:
+        await push.sent(push.Request(endpoint, {}, b""), CONTEXT)
+    except push.Unsent:
+        return False
+    except transport.Unreachable:
+        return True
+    raise AssertionError("a send whose lookup was refused was answered")
+
+
+def _subscribed(endpoint: str) -> bool:
+    try:
+        notices.subscription(endpoint, KEY, push.b64u(bytes(push.AUTH)))
+    except push.Unfit:
+        return False
+    return True
+
+
+def _audience(endpoint: str) -> object:
+    asked = push.request(push.Subscription(endpoint, push.unb64u(KEY), bytes(push.AUTH)), {}, SIGNING, NAME, 0, "t")
+    token = asked.headers["authorization"].removeprefix("vapid t=").split(",")[0]
+    return json.loads(push.unb64u(token.split(".")[1]))["aud"]
+
+
+CONTEXT = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
+@example((ENDPOINT, ()))
+@example(("https://fcm.googleapis.com/fcm/send/dGVzdA:APA91b", ()))
+@example(("https://updates.push.services.mozilla.com/wpush/v2/gAAAAABk", ()))
+@example(("https://wns2-par02p.notify.windows.com/w/?token=BQYAAAB", ()))
+@given(_endpoints())
+def test_a_push_reaches_only_the_host_of_an_allowed_service_that_its_check_approved(
+    drawn: tuple[str, tuple[str, ...]],
+) -> None:
+    """Open point 17's allow-list over push.sent: an endpoint is sent to only where a browser could have been handed
+    it by an allowed service (_given), and then only its host is looked up, on 443, its VAPID token for that origin;
+    push.subscribe keeps exactly what the send takes. A service's own endpoint is sent to; nothing else is looked up.
+    A new reader of an endpoint, a push of another kind among them, is one more row of the loop below."""
+    real, others = drawn
+
+    dialed: list[tuple[object, object]] = []
+
+    def looked_up(host: object, port: object, *args: object, **kwargs: object) -> NoReturn:
+        dialed.append((host, port))
+        raise OSError("looked up, never connected")
+
+    async def checked() -> None:
+        for endpoint in (real, *others):
+            dialed.clear()
+            took = await _sent(endpoint)
+            host = _given(endpoint)
+            said = f"{endpoint[:200]!r}: sent {took}, looked up {dialed}, a browser's host {host}"
+            assert took or endpoint != real, said
+            assert _subscribed(endpoint) == took, said
+            if not took:
+                assert dialed == [], said
+                continue
+            assert host is not None and dialed == [(host, 443)], said
+            assert push.held(endpoint) == (f"https://{host}", endpoint.removeprefix(f"https://{host}")), said
+            assert _audience(endpoint) == f"https://{host}", said
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socket, "getaddrinfo", looked_up)
+        asyncio.run(checked())
 
 
 class _Answering(http.server.BaseHTTPRequestHandler):
