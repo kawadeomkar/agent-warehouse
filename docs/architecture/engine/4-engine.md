@@ -1359,8 +1359,9 @@ nothing built), and each name no VM carries said as the VM a deploy would create
 With `--tags`, or with no name, it stands for a configure, of every VM where none is named. A refusal of the whole run
 ends it as it ends the real one, with the same exit status; a VM refused is said in the real run's words and the others
 go on. The exit status is 0 with a report, whatever the report says. Each VM is a `Checking`, `configure.Configuring`
-with three parts replaced, so every refusal of a configure is the configure's own code: its claim met by
-`claims.stand_back`, no line written; its change a read. The system layer is layer 1's deep diff (`layer1.check`,
+with four parts replaced, so every refusal of a configure is the configure's own code: its claim met by
+`claims.stand_back`, no line written, nor later however long the check (`_claim_later`, the configure's look every
+`AGAIN` seconds), so none is given back; its change a read. The system layer is layer 1's deep diff (`layer1.check`,
 `--check --diff`, each diff struck of the run's secrets), the parts after it each step's own difference
 (`step.check_steps`, "would apply" only where a step has no read of its own), and a VM Claude Code is not signed in on
 is said with its `aw login` line. A task that check mode cannot get past is said and the VM's check goes on with the
@@ -1371,9 +1372,9 @@ computer has none (`fleet_keys.taken`): the host's own, over the hop's login and
 first use
 into the person's `known_hosts`, as a real run takes it (`ssh/runner.py`). A VM whose key was never filed is said as one whose provision is not finished,
 or refused as a configure refuses it. `tests/unit/test_aw_dry_run.py` holds it: a new name said and no link run, a
-refusal of the whole run, each refusal of one VM, layer 2's differences on a stand-in with no Claude login, and, against
-the fake, a drifted file said with its diff and with no declared secret, the machine, the fake, the fleet folder and
-`~/.ssh` unchanged.
+refusal of the whole run, each refusal of one VM, a check past `AGAIN` writing no line, layer 2's differences on a
+stand-in with no Claude login, and, against the fake, a drifted file said with its diff and with no declared secret,
+the machine, the fake, the fleet folder and `~/.ssh` unchanged.
 
 **A listed machine's dry run is an adoption's: `deploy.py`'s `checking`** (card J8a). `deploy --check` of a name
 `machines.yml` lists reaches it as `adopting` does, by a first use where no key is filed here (any run's but an
