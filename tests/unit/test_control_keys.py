@@ -1840,3 +1840,13 @@ async def test_the_hold_s_digest_is_the_hand_back_s_and_changes_with_a_host_key_
     known.symlink_to(tmp_path / "kept_hosts")
     linked = await _ok(holder, SERVICE, "status")
     assert linked["exported"] is None and linked["made"] is True
+
+
+def test_a_store_file_whose_format_is_true_or_a_float_is_refused(tmp_path: Path) -> None:
+    # JSON's true and 1.0 compare equal to 1 in Python: the format is the integer 1 alone.
+    store.Store.create(tmp_path / "keys", {})
+    document = json.loads((tmp_path / "keys" / store.FILE).read_bytes())
+    for value in (True, 1.0):
+        (tmp_path / "keys" / store.FILE).write_bytes(json.dumps({**document, "format": value}).encode())
+        with pytest.raises(store.Unreadable):
+            store.Store.load(tmp_path / "keys")

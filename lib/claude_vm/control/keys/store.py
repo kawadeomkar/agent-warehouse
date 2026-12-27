@@ -404,7 +404,8 @@ def _parsed(data: bytes, exported: bool = False) -> tuple[str | None, dict[str, 
     except ValueError:
         raise Unreadable("the key holder's store is not JSON") from None
     forms = (EXPORTED,) if exported else (MEMBERS, EXPORTED)
-    if not isinstance(document, dict) or document.keys() not in forms or document.get("format") != FORMAT:
+    form = document.get("format") if isinstance(document, dict) else None
+    if not isinstance(document, dict) or document.keys() not in forms or type(form) is not int or form != FORMAT:
         raise Unreadable(f"the key holder's store is not of format {FORMAT}")
     recipient, slots, kept = document.get("recipient"), document["slots"], document["secrets"]
     pyrage = sealed.age()
