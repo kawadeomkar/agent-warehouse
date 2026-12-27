@@ -64,7 +64,8 @@ def test_every_unit_of_names_is_written_in_its_order() -> None:
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("systemd-analyze"), reason="systemd reads the units")
 def test_systemd_reads_every_unit_of_the_install(tmp_path: Path) -> None:
     """Every unit install.units writes, as written for the systemd that reads them, its release's interpreter this
-    one's, which the lane has."""
+    one's, which the lane has: no line said but of the system's own units their dependencies reach, whose warnings
+    are the image's (CI's newer systemd warns of CPUAccounting= in three of Ubuntu's)."""
     said = subprocess.run(["systemd-analyze", "--version"], capture_output=True, text=True, timeout=60, check=True)
     every = install.units(RELEASE, NAME, int(said.stdout.split()[1]))
     for name, text in every.items():
@@ -73,7 +74,9 @@ def test_systemd_reads_every_unit_of_the_install(tmp_path: Path) -> None:
         ["systemd-analyze", "verify", "--man=no", *(str(tmp_path / name) for name in every)],
         capture_output=True, text=True, timeout=60, check=False,
     )  # fmt: skip
-    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+    theirs = ("/usr/lib/systemd/", "/lib/systemd/", "/etc/systemd/", "/run/systemd/")
+    ours = [line for line in done.stderr.splitlines() if not line.startswith(theirs)]
+    assert (done.returncode, ours) == (0, []), done.stderr
 
 
 def test_each_socket_listens_at_its_path_and_hands_its_program_the_name_it_takes() -> None:
