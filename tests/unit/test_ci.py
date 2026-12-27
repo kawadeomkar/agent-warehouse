@@ -842,9 +842,9 @@ TOUCHED = "steps.touched.outputs.run == 'true'"
 
 def _formal_paths() -> list[str]:
     """The pathspecs the formal job reads a pull request's change by."""
-    found = re.search(r'^\s*paths="([^"]*)"', FORMAL_TOUCHED["run"], re.M)
+    found = re.findall(r'^\s*paths="([^"]*)"', FORMAL_TOUCHED["run"], re.M)
     assert found, FORMAL_TOUCHED["run"]
-    return found[1].split()
+    return " ".join(found).replace("$paths", "").split()
 
 
 def test_the_formal_check_runs_the_model_and_its_breaks_on_linux_where_the_change_touches_it():
@@ -866,12 +866,13 @@ def test_the_formal_check_runs_the_model_and_its_breaks_on_linux_where_the_chang
 
 
 def test_the_formal_check_reads_the_files_tlc_and_its_runner_read_and_no_other():
-    # TLC reads the model and tools/formal.py alone, so a change to the code the model describes runs it to no end:
-    # that change is the quote test's to see, in every unit run, and a green check here would read as a model checked
-    # against it. The quote test and the justfile that runs the check are read too, and this workflow. Each path is one
-    # that exists, so a move is seen here.
+    # TLC reads the models and tools/formal.py alone, so a change to the code a model describes runs it to no end:
+    # that change is its quote test's to see, in every unit run, and a green check here would read as a model checked
+    # against it. The quote tests, their kit and the justfile that runs the check are read too, and this workflow. Each
+    # path is one that exists, so a move is seen here.
     paths = _formal_paths()
-    own = ["tests/formal", "tools/formal.py", "tests/unit/test_control_update_model.py", "justfile"]
+    quotes = ("formal_kit", "test_control_update_model", "test_fleet_ownership_model")
+    own = ["tests/formal", "tools/formal.py", *(f"tests/unit/{each}.py" for each in quotes), "justfile"]
     assert sorted(paths) == sorted([*own, ".github/workflows/ci.yml"]), paths
     assert all((REPO / each).exists() for each in paths), [each for each in paths if not (REPO / each).exists()]
 

@@ -106,18 +106,21 @@ just formal --breaks                 # each planted break must fail its property
 tools/env-run pytest tests/unit/test_control_update_model.py -q -p no:xdist   # the quotes, in a second
 ```
 
-`just formal` takes about two minutes on four CPUs:
+`just formal` checks this model in about two minutes on four CPUs, and both models in about twelve:
 
 - the invariants are checked together over two jobs: about 4.2 million distinct states in 41 s without A1, and 4.8
   million in 44 s with it;
 - the three properties over time are checked alone, over one job, in seconds each.
 
-`just formal --breaks` takes about ten seconds. `just test unit` and `just test engine` run the quote test too.
+This model's planted breaks take about ten seconds; `just formal --breaks` runs the ownership model's too, about
+twelve minutes in all. `just test unit` and `just test engine` run the quote test too.
 
-CI runs both commands in its `formal` job, `Formal (the controller's update)`, on Linux: on every push to `main`, the
-weekly run and a manual run, and on a pull request that changes the model, `tools/formal.py`, the quote test, the
-justfile or `ci.yml`. TLC reads the model alone, never the covered code below, so a pull request that changes only that
-code does not run the job, and a green `Formal` check never means the change was model-checked. What sees a change to
+CI runs both commands in its `formal` job, `Formal (the controller's protocols)`, on Linux: on every push to `main`,
+the weekly run and a manual run, and on a pull request that changes a model, `tools/formal.py`, a quote test or their
+kit (`tests/unit/formal_kit.py`), the justfile or `ci.yml`. `just formal` checks `FleetOwnership.tla` too
+(`.claude/skills/verify-fleet-ownership/SKILL.md`); `just formal NAMES` finds each name in whichever model has it.
+TLC reads the model alone, never the covered code below, so a pull request that changes only that code does not run
+the job, and a green `Formal` check never means the change was model-checked. What sees a change to
 the covered code is the quote test, in every unit run: a quoted line or block gone fails it. A change to a step that
 leaves every quote standing passes it, which is why this skill says to read the diff and bring the model in step by
 hand.

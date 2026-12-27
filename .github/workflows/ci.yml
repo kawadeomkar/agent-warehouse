@@ -584,24 +584,28 @@ jobs:
           tools/env-run playwright install --with-deps --only-shell chromium
           tools/env-run pytest tests/browser
 
-  # The controller's update against the jobs it runs, model-checked: TLC over
-  # tests/formal/ControlUpdate.tla (just formal, both settings of systemd's
-  # late start), then each planted break must fail its property (just formal
-  # --breaks). TLC reads the model and its runner alone, so a pull request runs
-  # it only where it changes those, the quote test, the justfile or this file:
-  # a change to the code the model describes is the quote test's to see, which
-  # every unit run takes. A push, the weekly run and a manual run always run it.
+  # The controller's protocols, model-checked: TLC over
+  # tests/formal/ControlUpdate.tla (the update against the jobs it runs, both
+  # settings of systemd's late start) and tests/formal/FleetOwnership.tla (who
+  # may change the fleet's machines) with just formal, then each planted break
+  # must fail its property (just formal --breaks). TLC reads the models and
+  # their runner alone, so a pull request runs it only where it changes those,
+  # the quote tests and their kit, the justfile or this file: a change to the
+  # code a model describes is its quote test's to see, which every unit run
+  # takes. A push, the weekly run and a manual run always run it.
   # The job decides at its first step rather than by a job-level if:, so that
   # it runs and passes under CI result either way. tools/formal.py fetches TLC
   # and its Java at their pins, each held to its SHA256 again wherever it is
-  # used, and the files fetched are cached by those pins.
+  # used, and the files fetched are cached by those pins. On four CPUs just
+  # formal and --breaks take about twelve minutes each, the ownership model's
+  # take-over over time five of them alone, hence the limit.
   formal:
-    name: Formal (the controller's update)
+    name: Formal (the controller's protocols)
     if: >-
       !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -615,7 +619,8 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          paths="tests/formal tools/formal.py tests/unit/test_control_update_model.py justfile .github/workflows/ci.yml"
+          paths="tests/formal tools/formal.py tests/unit/formal_kit.py tests/unit/test_control_update_model.py"
+          paths="$paths tests/unit/test_fleet_ownership_model.py justfile .github/workflows/ci.yml"
           if [ "$EVENT_NAME" != pull_request ]; then
             echo "A $EVENT_NAME runs the check whatever it changes"
             run=true
@@ -651,7 +656,7 @@ jobs:
           key: formal-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.pins }}
       - uses: ./.github/actions/setup
         if: steps.touched.outputs.run == 'true'
-      - name: Every property, with systemd's late start and without
+      - name: Every property of each model, under its settings
         if: steps.touched.outputs.run == 'true'
         run: just formal
       - name: Each planted break fails its property
