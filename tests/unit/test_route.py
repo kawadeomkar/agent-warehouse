@@ -1464,10 +1464,7 @@ def test_a_forward_whose_login_never_finished_is_said_as_the_login_s(hop_at):
     assert "No answer from" not in stalled
 
 
-def test_the_words_of_a_hop_that_cannot_be_used_name_every_reply_and_the_way_out():
-    login = route.login_said({**ROUTE, "setting": "auto"}, "root@pve: Permission denied (publickey).\r\n")
-    assert "ssh could not log in there: root@pve: Permission denied (publickey). Its key" in login
-    assert "`ssh root@pve.example.ts.net` here shows which" in login and "vm_ssh_route: direct" in login
+def test_the_words_of_a_forward_the_hop_refuses_name_every_setting_that_forbids_it():
     forbidden = route.forward_said(ROUTE, "alpha", "192.0.2.77", {"why": "prohibited", "said": "administratively"})
     for setting in ("AllowTcpForwarding", "PermitOpen", "DisableForwarding", "restrict", "Tailscale's own SSH"):
         assert setting in forbidden, setting
@@ -1476,10 +1473,9 @@ def test_the_words_of_a_hop_that_cannot_be_used_name_every_reply_and_the_way_out
     assert route.forward_said(ROUTE, "alpha", "192.0.2.77", {"why": "answered"}) == ""
 
 
-def test_the_login_s_words_name_the_hop_s_own_port_and_key():
+def test_the_line_that_tries_the_hop_s_login_names_its_own_port_and_key():
     hop = route.hop_settings(user="forwarder", host="100.64.0.7", port=2222, key="/k/id_ed25519", control_dir="/tmp/cp")
-    login = route.login_said({"route": "host", "hop": hop, "policy": "accept-new"}, "Permission denied (publickey).")
-    assert "`ssh -p 2222 -i /k/id_ed25519 forwarder@100.64.0.7` here shows which" in login
+    assert route.hop_login_line(hop) == "ssh -p 2222 -i /k/id_ed25519 forwarder@100.64.0.7"
 
 
 def test_a_changed_host_key_is_said_by_ssh_s_last_lines_without_its_banner():
@@ -1502,10 +1498,12 @@ def test_a_changed_host_key_is_said_by_ssh_s_last_lines_without_its_banner():
             "Host key verification failed.",
         ]
     )
-    login = route.login_said(ROUTE, said)
-    assert "@" * 3 not in login and "WARNING" not in login
-    assert "Host key for 100.64.0.7 has changed and you have requested strict checking. Host key verification" in login
-    assert "ssh-keygen -f '/home/dev/.ssh/known_hosts' -R '100.64.0.7'" in login
+    kept = route.ssh_said(said)
+    assert "@" not in kept and "WARNING" not in kept
+    # Room for every line still keeps the banner out.
+    assert "@" not in route.ssh_said(said, 4000)
+    assert "Host key for 100.64.0.7 has changed and you have requested strict checking. Host key verification" in kept
+    assert "ssh-keygen -f '/home/dev/.ssh/known_hosts' -R '100.64.0.7'" in kept
 
 
 def _real_ssh() -> str:

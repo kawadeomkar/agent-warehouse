@@ -1,5 +1,5 @@
 """plain_text: what a VM printed, safe to quote in a message on this machine. visible_text: that, with no
-Unicode format character to reorder a line. one_line, uncut: how a message quotes it. full_stop, retry_line and
+Unicode format character to reorder a line. one_line, uncut: how a message quotes it. full_stop and
 and_list: the words messages are built with. banner: the block that sets a moment the run waits for the person
 apart."""
 
@@ -16,7 +16,6 @@ plain_text = _module.plain_text
 visible_text = _module.visible_text
 one_line = _module.one_line
 full_stop = _module.full_stop
-retry_line = _module.retry_line
 and_list = _module.and_list
 banner = _module.banner
 systemd_arg = _module.systemd_arg
@@ -89,16 +88,6 @@ def test_one_line_without_a_limit_cleans_as_it_does_with_one_and_never_cuts():
 )
 def test_full_stop_ends_the_sentence_once(reason, sentence):
     assert full_stop(reason) == sentence
-
-
-def test_a_retry_line_ends_the_reason_s_sentence_and_the_line_with_the_command():
-    # No stop after the command, which would be pasted along with it.
-    assert retry_line("One or more items failed", "aw deploy alpha --only configure") == (
-        "One or more items failed. Retry it with: aw deploy alpha --only configure"
-    )
-    assert retry_line("Connection refused.", "aw login alpha --only claude") == (
-        "Connection refused. Retry it with: aw login alpha --only claude"
-    )
 
 
 @pytest.mark.parametrize(

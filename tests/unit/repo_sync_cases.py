@@ -3,8 +3,8 @@ lib/claude_vm/guest/helper/, and what they share, git_sync.py beside them.
 
 Which files may go, what a send carries and within which bound, and what is said. Every repository here is built for
 the test in its own directory with git's config of the developer's switched off; nothing reads the developer's
-checkouts. aw code's window runs them through the helper (test_aw_repo_sync.py); the 2.x window step that ran them
-went with K24.
+checkouts. No test_ module, so pytest never collects it here: test_aw_repo_sync.py loads it by its path and runs each
+case once, on the modules the helper packs.
 """
 
 from __future__ import annotations

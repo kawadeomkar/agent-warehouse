@@ -462,25 +462,6 @@ def proxmox_notes_repos(notes: object, given: Iterable[str] | None = ()) -> Repo
     return {"own": True, "names": list(dict.fromkeys([*(recorded or []), *(given or [])]))}
 
 
-def qm_config(text: object) -> dict[str, str]:
-    """`qm config`'s output as the dict /nodes/<node>/qemu/<vmid>/config gives: each "key: value" line, and a line
-    that is none added to the key before it. qm prints the description encoded, on one line, as the VM's config file
-    keeps it - a colon, a newline and any byte outside printable ASCII as %XX (PVE::Tools::encode_text; "Built by
-    agent-warehouse%3A build=1" on Proxmox VE 9.2) - which the API gives decoded, and so does this."""
-    config: dict[str, str] = {}
-    key: str | None = None
-    for line in str(text or "").splitlines():
-        match = re.match(r"^([a-z][a-z0-9_-]*): ?(.*)\Z", line)
-        if match:
-            key = match.group(1)
-            config[key] = match.group(2)
-        elif key is not None:
-            config[key] = f"{config[key]}\n{line}"
-    if "description" in config:
-        config["description"] = unquote(config["description"])
-    return config
-
-
 def _option(value: object, key: str) -> str:
     """One option of a Proxmox property string (``virtio=BC:..,bridge=vmbr0``): ``key``'s value, or the first item
     when it names none, which is the default key's (``cpu: host`` is ``cputype=host``, ``agent: 1`` ``enabled=1``)."""
@@ -510,10 +491,10 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     → <wanted>" in TEMPLATE_FIELDS' order, the record's fields unset where its notes keep none; [] when it is what
     the role would build.
 
-    ``config`` is the template's config, as /nodes/<node>/qemu/<vmid>/config gives it or as ``qm config`` prints it
-    (through qm_config); ``wanted`` has TEMPLATE_FIELDS, as the role's own variables make them (vars/main.yml). The
-    qm settings are read from the config, so a change made in Proxmox's UI is seen; what went into the disk is read
-    from the record the build left in the notes, since Proxmox cannot show it.
+    ``config`` is the template's config, as /nodes/<node>/qemu/<vmid>/config gives it; ``wanted`` has TEMPLATE_FIELDS,
+    as the role's own variables make them (vars/main.yml). The qm settings are read from the config, so a change made in
+    Proxmox's UI is seen; what went into the disk is read from the record the build left in the notes, since Proxmox
+    cannot show it.
     """
     if not isinstance(config, dict) or not isinstance(wanted, dict):
         raise ValueError("proxmox_template_drift expects the template's config and what is wanted, as dicts")
@@ -659,7 +640,7 @@ def golden_pick(goldens: Json, key: object, node: object, now: object, max_age: 
 
 
 def golden_collectable(goldens: Json, now: object, age: float, configs: Json = None) -> list[str]:
-    """The VMIDs of goldens (each {vmid, config}, or {vmid} with configs, the reads of them) built more than age
+    """The VMIDs of goldens (each {vmid, config}, or {vmid} with configs, {vmid: config} as read) built more than age
     seconds before now: no run selects one older than the maximum age, half of this, so none of these can be in use by
     another run.
     """
@@ -680,20 +661,19 @@ def build_leftovers(
     prefix: str,
     golden_prefix: str,
     tag: str,
-    configs: Json = None,
 ) -> Leftovers:
-    """Of the VMs that may be build VMs (each {vmid, config}, or {vmid} with configs, the reads of them): busy, whether
-    one of this key started less than fresh seconds before now - another run building it - and stale, the VMIDs of those
-    a run cut short left. Everything is read from the VM's own config, which the listing lags behind. One named for a
-    build counts where it carries tag or a build's notes; one renamed as a golden but never converted where it carries a
-    golden's notes; a template never. One of them that started recently is another run's, and is not stale, nor is one
-    whose config could not be read. Carrying tag with no record of its start, nothing says another run is at work on it.
+    """Of the VMs that may be build VMs (each {vmid, config}): busy, whether one of this key started less than fresh
+    seconds before now - another run building it - and stale, the VMIDs of those a run cut short left. Everything is
+    read from the VM's own config, which the listing lags behind. One named for a build counts where it carries tag or a
+    build's notes; one renamed as a golden but never converted where it carries a golden's notes; a template never. One
+    of them that started recently is another run's, and is not stale, nor is one whose config could not be read.
+    Carrying tag with no record of its start, nothing says another run is at work on it.
     """
-    now_s, read = _seconds(now), read_configs(configs or {})
+    now_s = _seconds(now)
     busy = False
     stale: list[str] = []
     for build in builds or []:
-        config = build.get("config") or read.get(str(build["vmid"]))
+        config = build.get("config")
         if config is None or int(config.get("template") or 0):
             continue
         name = str(config.get("name", ""))
@@ -737,15 +717,8 @@ def golden_reads(listing: Json, base: object, node: object, prefix: str) -> list
 
 
 def read_configs(reads: Json) -> dict[str, Json]:
-    """The configs a loop of reads registered - each {item: {vmid}, json: {data: config}} - by VMID, as {vmid: config};
-    one that failed is left out. A dict is taken as it is."""
-    if isinstance(reads, dict):
-        return {str(vmid): config for vmid, config in reads.items()}
-    return {
-        str(read["item"]["vmid"]): read["json"]["data"]
-        for read in reads or []
-        if isinstance(read, dict) and isinstance((read.get("json") or {}).get("data"), dict) and "item" in read
-    }
+    """The configs read, {vmid: config}, each VMID as text."""
+    return {str(vmid): config for vmid, config in (reads or {}).items()}
 
 
 def golden_size(boot_disk: object, least: object) -> str:
@@ -835,11 +808,6 @@ def golden_targets(choices: Json) -> dict[str, Json]:
         "disk": first["disk"],
         "vms": [vm for vm, choice in wanting if choice["key"] == first["key"]],
     }
-
-
-def not_templates(guests: Json) -> list[Json]:
-    """The entries of a listing that are no template: one carrying the ownership tag is never a VM of the fleet."""
-    return [guest for guest in guests or [] if not int(guest.get("template") or 0)]
 
 
 def os_release_debian(text: object) -> bool:

@@ -62,9 +62,9 @@ def test_a_fresh_build_of_the_key_is_another_run_s_and_every_other_is_left_over(
     assert _leftovers(builds) == {"busy": True, "stale": ["202", "204"]}
 
 
-def _leftovers(builds, *configs):
+def _leftovers(builds):
     return proxmox.build_leftovers(
-        builds, KEY, NOW, 1800, "agent-warehouse-build-", "agent-warehouse-golden-", "agent-warehouse-build", *configs
+        builds, KEY, NOW, 1800, "agent-warehouse-build-", "agent-warehouse-golden-", "agent-warehouse-build"
     )
 
 
@@ -111,11 +111,6 @@ OLD = "2026-11-09T10:00:00Z"
 )
 def test_a_left_over_vm_is_told_from_its_own_config(config, stale):
     assert _leftovers([{"vmid": "201", "config": config}]) == {"busy": False, "stale": ["201"] if stale else []}
-
-
-def test_a_build_vm_whose_notes_could_not_be_read_is_neither_busy_nor_left_over():
-    reads = [{"item": {"vmid": "201"}, "failed": True}]
-    assert _leftovers([{"vmid": "201"}], reads) == {"busy": False, "stale": []}
 
 
 def _choice(listing, configs, **kwargs):
@@ -204,12 +199,6 @@ def test_a_new_vm_clones_a_fresh_golden_of_its_key():
     assert choice["golden"] == "150" and choice["golden_name"] == made["name"] and not choice["wanted"]
 
 
-def test_the_reads_a_loop_registered_are_taken_as_configs():
-    reads = [{"item": {"vmid": "9000"}, "json": {"data": BASE_CONFIG}}, {"item": {"vmid": "1"}, "failed": True}]
-    assert proxmox.read_configs(reads) == {"9000": BASE_CONFIG}
-    assert _choice(_listing(BASE), reads)["wanted"] is True
-
-
 def test_a_vm_with_an_image_option_of_its_own_clones_the_base():
     choice = _choice(_listing(BASE), {"9000": BASE_CONFIG}, shared=False)
     assert not choice["wanted"] and "an image option of its own" in choice["said"]
@@ -253,13 +242,6 @@ def test_the_first_vm_that_wants_a_golden_names_what_is_built():
     }
     assert proxmox.golden_targets(choices) == {"key": "k2", "base": "9000", "disk": "12G", "vms": ["b", "c"]}
     assert proxmox.golden_targets({"a": choices["a"]}) == {}
-
-
-def test_a_template_carrying_the_ownership_tag_is_no_vm_of_the_fleet():
-    listing = _listing(
-        {"vmid": 1, "name": "a"}, {"vmid": 2, "name": "t", "template": 1}, {"vmid": 3, "name": "b", "template": "0"}
-    )
-    assert [guest["vmid"] for guest in proxmox.not_templates(listing)] == [1, 3]
 
 
 def _custom(config, entry=None, **kwargs):

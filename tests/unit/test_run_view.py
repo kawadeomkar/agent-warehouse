@@ -1,403 +1,103 @@
-"""A live run, as drawn: lib/claude_vm/run/model.py and tui/run.py, fed events with the time given.
+"""A live run of the repository's tasks, as drawn: lib/claude_vm/run/model.py and tui/run.py, fed as run/parts.py
+feeds them, with the time given.
 
 A Run is what a drawn run keeps - its stages, each step's tasks - and every frame, line and summary is worked out from
-it alone, so each is checked here without Ansible: what a running, a waiting, a failed and a finished run look like,
-that no line is wider than the terminal at any width, and that a frame folds to the height
-(docs/architecture/custom-code.md §7.5). The runs are fed through declarations of the test's own, `PLAYBOOK_RUNS`, the
-declarations 2.x's playbook runs had: the model and the drawing stay for the repository's tasks (run/parts.py), whose
-own declarations, lint's and test's, are held by tests/unit/test_test_live.py. The region that draws it is
-test_live_region.py's, the lines' helpers test_screen.py's.
+it alone, so each is checked here without a child: what a running, a failed and a finished `just test` and `just lint`
+look like, that no line is wider than the terminal at any width, and that a frame folds to the height
+(docs/architecture/custom-code.md §7.5). The declarations are run/recipes.py's own, which tests/unit/test_test_live.py
+holds to the justfile's tasks. The region that draws it is test_live_region.py's, the lines' helpers test_screen.py's.
 """
 
 from __future__ import annotations
 
 import re
 import time
-from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-
-
-from claude_vm.run import model as view
-from claude_vm.run.recipes import Causes, Info, Outcome, Recipe, Stage, Step
+from claude_vm.run import recipes
 from claude_vm.tui import run as drawn
 
-# The declarations 2.x's playbook runs had, each a run of plays the model and the drawing are held over.
-# Each sign-in, as both aw deploy and aw login run it: its playbook, and each VM's outcome in it from the facts
-# its role and play set - signed in now, skipped (Enter at Claude's prompt, a browser that never came back), failed,
-# or the work after it failed.
-SIGN_INS = (
-    Step(
-        "Claude",
-        plays=["claude_login.yml"],
-        outcomes=[
-            Outcome("claude_vm_claude_login_failure", "failed"),
-            Outcome("claude_code_login_skipped", "skipped"),
-            Outcome("claude_code_login_done", "done"),
-        ],
-    ),
-    Step(
-        "GitHub",
-        plays=["github_login.yml"],
-        outcomes=[
-            Outcome("claude_vm_github_login_failure", "failed"),
-            Outcome("github_projects_login_done", "done"),
-        ],
-    ),
-    Step(
-        "Tailscale",
-        plays=["tailscale_login.yml"],
-        outcomes=[Outcome("claude_vm_tailscale_login_failure", "failed")],
-    ),
-)
-# What a sign-in's play rescues, for its last play, or aw login's, to raise: the sign-in itself, the work after it,
-# and a VM its ping could not reach.
-SIGN_IN_FAILURES = Causes(
-    blocks=[
-        "Sign this VM in",
-        "Start Remote Control as aw deploy --only configure would",
-        "Configure the repositories now that gh is signed in",
-    ],
-    unreachable=True,
-)
-
-# What configuration and the sign-ins rescue and record in claude_vm_configure_failures, for a last play to raise:
-# Tailscale's role in configure, and the work after a sign-in.
-CONFIGURE_FAILURES = Causes(
-    blocks=[
-        "Install Tailscale and keep it joined",
-        "Start Remote Control as aw deploy --only configure would",
-        "Configure the repositories now that gh is signed in",
-    ]
-)
-
-
-# The window, as aw code and aw deploy open it: code.yml's own tasks between its imports, each run starting at a
-# task, and the task files it imports. Each editor's two files are steps by their first task, as drawn, without its
-# file's prefix: it begins the step for the rest of the file and for the rescue after it, where a file's step would
-# leave the rescue to the step before. Every editor's window file begins with the helpers' directory, so one name
-# begins the window for each of them.
-# The folder is looked for here and then on the VM, around the alias, and so is a checkout around aw code's own
-# directory: one step.
-WINDOW = (
-    Step("find the VM", starts=["Refuse an editor aw code cannot open", "Refuse anything but one VM"]),
-    Step("reach it", starts=["Reach the VM the way aw deploy --only configure does"]),
-    Step("read the sessions", files=["tasks/session_read.yml"]),
-    Step("the folder", starts=["Settle the folder to open", "Look for the folder on the VM"]),
-    Step("alias", files=["tasks/ssh_config.yml"]),
-    Step("read the repo", files=["tasks/repo_read.yml"]),
-    Step("the editor here", starts=["Look for VS Code on this machine", "Look for Zed's commands on this machine"]),
-    Step("the directory", starts=["Look for aw code's own directory on the VM"]),
-    Step("copy the sessions", files=["tasks/session_write.yml"]),
-    Step("carry the repo", files=["tasks/repo_write.yml"]),
-    Step("the notes", starts=["Read the session notes already on the VM"]),
-    Step("window", starts=["Look for aw code's directories on the VM"]),
-)
-# aw init's questions, each a step from the include that asks it, and the vault the answers go into.
-INIT_QUESTIONS = (
-    Step("GitHub", starts=["Ask for the GitHub username"]),
-    Step("Tailscale", starts=["Ask whether the VMs use Tailscale"]),
-    Step("Proxmox host", starts=["Ask for the Proxmox host's address"]),
-    Step("API token", starts=["Ask for the API token's ID"]),
-    Step("access offer", starts=["Offer to set up the API access on the Proxmox host"]),
-    Step("secret", starts=["Ask for the API token's secret"]),
-    Step("vault", starts=["Put the answers into the vault's text"]),
-)
-# What code.yml's rescue raises again outside aw deploy: whatever stopped the window, which the block's rescue took.
-WINDOW_FAILURES = Causes(blocks=["Open the VM in the editor"])
-
-
-PLAYBOOK_RUNS = {
-    # aw deploy, every form of it: the whole of its playbook, and each --only stage's playbook alone.
-    "deploy": Recipe(
-        stages=[
-            Stage("template", plays=["template.yml", "golden.yml"], vms=False),
-            Stage("provision", plays=["provision.yml"], info="vm"),
-            Stage("configure", plays=["configure.yml"]),
-            Stage("SSH aliases", plays=["ssh_config.yml"]),
-            Stage("sign in", steps=SIGN_INS),
-            Stage("editor", plays=["code.yml"], steps=WINDOW),
-            # The play that raises what failed after the sign-ins once the editor has opened.
-            Stage("finish", plays=["plan.yml:Fail each VM whose work after a sign-in failed"], quiet=True),
-            # Its build VM is no VM of the run's: it is made, imaged and made a template here, the VMs already ready.
-            Stage("golden template", plays=["golden_build.yml"], vms=False),
-        ],
-        plan=["plan.yml"],
-        raises={
-            "Fail where the work after a sign-in failed": CONFIGURE_FAILURES,
-            "Fail where Tailscale failed": CONFIGURE_FAILURES,
-        },
-    ),
-    # aw login: the three sign-ins one VM after another, or each VM's state of them; one stage, so its sign-ins are
-    # the rows. Discovery and each sign-in's own discovery, which login.yml turns off, are counted, never shown.
-    "login": Recipe(
-        stages=[
-            Stage("discover", plays=["discover.yml"], quiet=True),
-            Stage("sign in", steps=SIGN_INS),
-            Stage("finish", plays=["login.yml:Fail each VM whose sign-in, or the work after one, failed"], quiet=True),
-        ],
-        window=3,
-        raises={
-            "Fail where a sign-in, or the work after one, failed": SIGN_IN_FAILURES,
-            # aw login --only <sign-in>: that playbook's own last play.
-            "Fail where the sign-in failed": SIGN_IN_FAILURES,
-            "Fail where the work after the sign-in failed": SIGN_IN_FAILURES,
-        },
-        noun="sign-in",
-        columns=("time",),
-        addresses_from=["discover.yml"],
-    ),
-    # aw destroy: the check (and starting a stopped VM to release it), each VM's release, its deletion, and the
-    # aliases and the report. Its release's steps are its blocks, since one role's entry points fall in two of them.
-    "destroy": Recipe(
-        stages=[
-            Stage(
-                "check",
-                plays=["destroy.yml:Confirm and check what to destroy"],
-                info=Info("claude_vm_release_started", "started"),
-            ),
-            Stage(
-                "release",
-                plays=["destroy.yml:Release each VM from what it signed in to"],
-                steps=[
-                    Step("sessions", blocks=["Save what of the VM's Claude Code sessions is only there"]),
-                    Step("Claude", blocks=["Sign Claude Code out, and stop Remote Control"]),
-                    Step("GitHub", blocks=["Sign gh out"]),
-                    Step("Tailscale", blocks=["Take the VM off the tailnet"]),
-                ],
-            ),
-            Stage(
-                "delete",
-                plays=["destroy.yml:Delete the VMs on Proxmox"],
-                outcomes=[
-                    Outcome("claude_vm_delete_error", "failed"),
-                    Outcome("claude_vm_save_error", "skipped"),
-                    Outcome("claude_vm_deleted", "done"),
-                ],
-            ),
-            Stage("aliases", plays=["destroy.yml:Forget the SSH alias of each deleted VM"]),
-        ],
-        window=3,
-        raises={
-            "Fail for each VM that was not deleted": Causes(
-                blocks=[
-                    "Delete the VM, or remember why not",
-                    "Save what of the VM's Claude Code sessions is only there",
-                ],
-                hosts="any",
-            ),
-        },
-        declines={"Abort unless confirmed": "Nothing was deleted: the deletion was not confirmed."},
-    ),
-    # aw code: one stage, so its steps are the rows, and the VM it opens is said in the header - its ID and address
-    # as vm_addresses.yml read them from Proxmox and the guest agent.
-    "code": Recipe(
-        stages=[Stage("editor", plays=["code.yml"], steps=WINDOW, info="vm")],
-        window=1,
-        raises={"Fail as aw code does, outside aw deploy": WINDOW_FAILURES},
-        columns=("time", "tasks"),
-        addresses_from=["vm_addresses.yml"],
-    ),
-    # aw init, after just install: its questions, then its checks of what aw deploy will need, two playbooks
-    # drawn as one run in parts. The checks are drawn as init_check.yml records them, and its last task's failure is
-    # theirs.
-    "init": Recipe(
-        stages=[
-            Stage("settings", plays=["init_settings.yml"], steps=INIT_QUESTIONS),
-            Stage("checks", plays=["init_check.yml"], checklist="init_results"),
-        ],
-        window=1,
-        raises={"Fail when a check found a problem": Causes(checklist=True)},
-        marks={"ok": "g", "!!": "r", "--": "d", "NOTICE": "y"},
-    ),
-}
-
-
 STARTED = time.mktime((2026, 10, 25, 9, 30, 0, 0, 0, -1))
-LOG = ".logs/20261025-093000-deploy.log"
+LOG = ".logs/20261025-093000-test.log"
 SGR = re.compile(r"\x1b\[[0-9;]*m")
-# The plays of a deploy of one VM, as the callback hands them over: (ID, file:line, [(task ID, role)...]).
-PLAYS = [
-    ("plan", "/r/plan.yml:39", [("plan-say", None)]),
-    ("template", "/r/playbooks/template.yml:4", [("t1", "proxmox_template"), ("t2", "proxmox_template")]),
-    ("register", "/r/playbooks/provision.yml:21", [("p0", None)]),
-    ("create", "/r/playbooks/provision.yml:137", [("p1", "proxmox_vm"), ("p2", "proxmox_vm"), ("p3", "proxmox_vm")]),
-    ("publish", "/r/playbooks/provision.yml:144", [("p4", None)]),
-    ("discover", "/r/playbooks/discover.yml:3", [("d1", None)]),
-    (
-        "configure",
-        "/r/playbooks/configure.yml:20",
-        [("c0", None), *[(f"c{n}", "common") for n in range(1, 8)], *[(f"v{n}", "dev_tools") for n in range(1, 4)]],
-    ),
-    ("discover-login", "/r/playbooks/discover.yml:3", [("d2", None)]),
-    ("login", "/r/playbooks/claude_login.yml:51", [("l1", "claude_code"), ("l2", "claude_code"), ("l3", None)]),
-    ("code", "/r/playbooks/code.yml:61", [("o1", None), ("o2", None)]),
-    ("raise", "/r/plan.yml:225", [("r1", None)]),
-]
 
 
 def _plain(lines):
     return [SGR.sub("", line) for line in lines]
 
 
-def _stages_of(files):
-    """Each play's (stage, step), from the file of its playbook alone."""
-    return view.stages_for([(f, None) for f in files], PLAYBOOK_RUNS["deploy"])
+class Parts:
+    """A run fed as its parts feed it (run/parts.py): each of lint's checks a command, each test a task beside the
+    others, the clock moved by each."""
 
-
-def _drawn(title, now, **given):
-    """A drawn run of title, by the declaration of PLAYBOOK_RUNS its first word names unless one is given."""
-    return drawn.Run(title, now, **{"recipe": PLAYBOOK_RUNS[title.split()[0]], **given})
-
-
-class Script:
-    """A run fed events as Ansible sends them, one task at a time, the clock moved by each."""
-
-    def __init__(self, check=False, plays=PLAYS, title="deploy alpha"):
-        self.run = _drawn(title, 0.0, check=check, log=LOG, started_at=STARTED)
-        self.run.plays(plays)
+    def __init__(self, title="test", stages=("lint", "unit")):
+        self.run = drawn.Run(title, 0.0, log=LOG, started_at=STARTED)
+        self.run.parts = True
+        self.run.planned_stages(stages)
+        self.run.planned("lint", recipes.LINT)
         self.now = 0.0
 
-    def task(self, play, key, name, role=None, took=1.0, outcome="ok", hosts=("alpha",), blocks=()):
-        """A task that started, ran on hosts and ended: outcome None leaves it running."""
-        self.run.play_start(play)
-        self.run.task(key, name, role, self.now, blocks=blocks)
-        for host in hosts:
-            self.run.host_start(key, host, self.now)
+    def check(self, step, took=1.0, outcome="ok"):
+        """One of lint's checks, run and ended: outcome None leaves it running."""
+        task = self.run.command("lint", step, f"{step} check", self.now)
         self.now += took
         if outcome is not None:
-            for host in hosts:
-                self.run.result(key, host, outcome, self.now)
+            self.run.result(task.key, "localhost", outcome, self.now)
+        return task
+
+    def unit(self, count):
+        """The unit tests' part, once pytest has collected count tests."""
+        self.run.part("unit", None)
+        self.run.expect("unit", None, count)
+
+    def test(self, name, took=1.0, outcome="ok"):
+        task = self.run.parallel(f"test:{name}", name, self.now)
+        self.now += took
+        if outcome is not None:
+            self.run.result(task.key, "localhost", outcome, self.now)
+        return task
+
+    def to_unit(self):
+        """lint passed, and the unit tests under way: five of eight ended and the sixth running."""
+        for step in recipes.LINT:
+            self.check(step, took=2.0)
+        self.unit(8)
+        for number in range(5):
+            self.test(f"test_{number}")
+        self.test("test_running", took=0, outcome=None)
         return self
 
-    def to_configure(self):
-        """The template there already, alpha created, and configure under way in common."""
-        self.task("plan", "plan-say", "Report what this run will do", took=0.2)
-        self.run.note("localhost", "Template is already built. Then provisioning and configuring alpha.", plan=True)
-        self.task("template", "t1", "Check for the template", "proxmox_template", took=0.4)
-        self.task("template", "t2", "Build the template", "proxmox_template", took=0.1, outcome="skipped")
-        self.task("register", "p0", "Register the VMs to provision", hosts=("localhost",), took=0.3)
-        self.task("create", "p1", "present | Clone from template", "proxmox_vm", took=12.0, outcome="changed")
-        for name, value in (("proxmox_vm_exists", False), ("proxmox_vm_resolved_id", 104)):
-            self.run.fact("alpha", name, value)
-        self.run.fact("alpha", "proxmox_vm_address", "192.0.2.61")
-        self.task("create", "p2", "present | Start the VM", "proxmox_vm", took=3.0, outcome="changed")
-        self.task("create", "p3", "present | Wait for the guest agent", "proxmox_vm", took=45.0)
-        self.task("publish", "p4", "Show each VM and the address it was given", hosts=("localhost",), took=0.1)
-        self.run.note("localhost", "alpha is up at 192.0.2.61")
-        self.task("discover", "d1", "cluster_vms | List every VM in the cluster", took=0.1, outcome="skipped")
-        self.task("configure", "c0", "Wait for cloud-init to finish", took=20.0)
-        self.task("configure", "c1", "Refresh apt cache", "common", took=4.0, outcome="changed")
-        self.task("configure", "c2", "Install baseline packages", "common", took=30.0, outcome="changed")
-        self.task("configure", "c3", "Set the time zone", "common", took=0.5, outcome="skipped")
-        self.task("configure", "c4", "Harden sshd", "common", took=0.6)
-        self.task("configure", "c5", "Mask each unit", "common", took=0.7, outcome="changed")
-        self.task("configure", "c6", "Write the motd", "common", took=0, outcome=None)
+    def into_lint(self):
+        """lint under way: three checks passed and python's running."""
+        for step in recipes.LINT[:3]:
+            self.check(step)
+        self.check("python", took=0, outcome=None)
         return self
 
 
-def test_a_play_takes_its_stage_from_its_file_and_an_unnamed_one_from_a_neighbour():
-    files = [
-        "/r/plan.yml:39",
-        "/r/playbooks/template.yml:4",
-        "/r/playbooks/discover.yml:3",
-        "/r/playbooks/configure.yml:20",
-        "/r/playbooks/discover.yml:3",
-        "/r/playbooks/github_login.yml:66",
-        "/r/plan.yml:225",
-    ]
-    assert _stages_of(files) == [
-        ("template", None),
-        ("template", None),
-        ("configure", None),
-        ("configure", None),
-        ("sign in", "GitHub"),
-        ("sign in", "GitHub"),
-        ("sign in", "GitHub"),
-    ]
-    assert _stages_of(["/elsewhere/site.yml:1"]) == [("run", None)]
-    assert _stages_of([]) == []
-
-
-def test_count_tasks_counts_what_ansible_will_start(tmp_path):
-    (tmp_path / "main.yml").write_text(
-        """
-- name: One
-  ansible.builtin.debug: {}
-- block:
-    - {name: Two, ansible.builtin.debug: {}}
-    - {name: Three, ansible.builtin.debug: {}}
-  rescue:
-    - {name: Four, ansible.builtin.debug: {}}
-  always:
-    - {name: Five, ansible.builtin.debug: {}}
-- ansible.builtin.import_tasks: imported.yml
-- ansible.builtin.include_tasks: included.yml
-- ansible.builtin.import_tasks: "{{ which }}.yml"
-- not a task
-"""
-    )
-    (tmp_path / "imported.yml").write_text("- {name: Six}\n- block:\n    - {name: Seven}\n")
-    (tmp_path / "included.yml").write_text("- {name: Never counted from here}\n")
-    (tmp_path / "loop.yml").write_text("- ansible.builtin.import_tasks: loop.yml\n- {name: Once}\n")
-    (tmp_path / "broken.yml").write_text("- name: [unclosed\n")
-    assert view.count_tasks(str(tmp_path / "main.yml")) == 1 + 4 + 2 + 1 + 1
-    assert view.count_tasks(str(tmp_path / "missing.yml")) == 0
-    assert view.count_tasks(str(tmp_path / "broken.yml")) == 0
-    # An import of itself ends: at a depth no real file reaches.
-    assert view.count_tasks(str(tmp_path / "loop.yml")) == 9
-
-
-def test_an_included_roles_tasks_are_found_in_the_first_directory_that_has_them(tmp_path):
-    for directory in ("first", "second"):
-        (tmp_path / directory / "claude_code" / "tasks").mkdir(parents=True)
-    (tmp_path / "second" / "claude_code" / "tasks" / "browser_login.yml").write_text("[]\n")
-    (tmp_path / "second" / "claude_code" / "tasks" / "main.yml").write_text("[]\n")
-    search = [str(tmp_path / "first"), str(tmp_path / "second")]
-    found = view.role_tasks_file("claude_code", "browser_login", search)
-    assert found == str(tmp_path / "second" / "claude_code" / "tasks" / "browser_login.yml")
-    assert view.role_tasks_file("claude_code", None, search).endswith("second/claude_code/tasks/main.yml")
-    assert view.role_tasks_file("nobody", None, search) == ""
-
-
-def test_a_running_frame_shows_the_stages_the_running_steps_tasks_and_where_the_run_is():
-    script = Script().to_configure()
-    lines = script.run.frame(script.now + 2.5, 100, 40, "⠋", color=False)
+def test_a_running_frame_shows_the_stages_the_running_stage_s_tests_and_where_the_run_is():
+    parts = Parts().to_unit()
+    lines = parts.run.frame(parts.now + 2.5, 100, 40, "⠋", color=False)
     started = time.strftime("%H:%M", time.localtime(STARTED))
-    assert lines[0] == f"agent-warehouse  deploy alpha · started {started}"
-    # The plan is printed whole above the region, and not cut into it.
-    assert lines[1] == "" and "Template is already built" not in "\n".join(lines)
+    assert lines[0] == f"agent-warehouse  test · started {started}"
+    assert lines[1] == ""
     text = "\n".join(lines)
-    # Done stages whole, the template stage's skipped build no failure; provision says the VM.
-    assert re.search(r"^ ✓ template     █{20}    3/3 .* no changes +0\.7 s$", text, re.M), text
-    assert re.search(r"^ ✓ provision    █{20}    5/5    2 changed .* VM 104 · 192\.0\.2\.61 +1:00$", text, re.M)
-    # The running stage: its own tasks first, then each step; the running step's last five tasks, the newest
-    # with its timer, a skipped one dim and said, the others with their time.
-    assert re.search(r"^ ⠋ configure    █+░+    8/12   3 changed +0:58$", text, re.M), text
-    assert re.search(r"^     ⠋ common +█+░+ +6/7 +3 changed +0:38$", text, re.M), text
+    # lint ended whole; unit runs at six of the eight tests pytest collected, the one running its window.
+    assert re.search(r"^ ✓ lint +█{20} +9/9 .* no changes +18 s$", text, re.M), text
+    assert re.search(r"^ ⠋ unit +█{15}░{5} +6/8 +0:07$", text, re.M), text
     window = [line.strip() for line in lines if line.startswith(" " * 9)]
-    assert [line.split("  ")[0] for line in window] == [
-        "● Install baseline packages",
-        "– Set the time zone",
-        "✓ Harden sshd",
-        "● Mask each unit",
-        "⠋ Write the motd",
-    ]
-    assert window[1].endswith("skipped") and window[-1].endswith("0:02")
-    assert re.search(r"^     ○ dev_tools +3 tasks$", text, re.M), text
-    assert re.search(r"^ ○ sign in      4 tasks$", text, re.M) and re.search(r"^ ○ editor       3 tasks$", text, re.M)
+    assert len(window) == 1 and window[0].startswith("⠋ test_running") and window[0].endswith("0:02"), window
     assert lines[-2] == ""
-    assert lines[-1] == f"⠋ 1:59 · stage 3 of 5 · {LOG}"
-    # 16 tasks reached of 27: the ended stages' 3 and 5, configure's 12, the sign-in's 4 and the editor's 3.
-    assert script.run.title_text(script.now) == "deploy alpha · configure 59%"
+    assert lines[-1] == f"⠋ 0:25 · stage 2 of 2 · {LOG}"
+    # 15 tasks reached of 17: lint's 9 and unit's 8.
+    assert parts.run.title_text(parts.now) == "test · unit 88%"
 
 
 def test_colour_is_on_the_screen_only_when_asked_for():
-    script = Script().to_configure()
-    coloured = script.run.frame(script.now, 100, 40, "⠋", color=True)
-    plain = script.run.frame(script.now, 100, 40, "⠋", color=False)
+    parts = Parts().to_unit()
+    coloured = parts.run.frame(parts.now, 100, 40, "⠋", color=True)
+    plain = parts.run.frame(parts.now, 100, 40, "⠋", color=False)
     assert any("\x1b[" in line for line in coloured)
     assert not any("\x1b" in line for line in plain)
     assert _plain(coloured) == plain
@@ -406,800 +106,86 @@ def test_colour_is_on_the_screen_only_when_asked_for():
 @pytest.mark.parametrize("cols", [30, 40, 51, 52, 63, 64, 79, 80, 100, 200])
 @pytest.mark.parametrize("rows", [6, 10, 14, 24, 50])
 def test_no_line_of_a_frame_is_wider_than_the_terminal_and_a_frame_folds_to_its_height(cols, rows):
-    script = Script(
-        plays=[*PLAYS, ("extra", "/r/playbooks/configure.yml:20", [(f"x{n}", f"role{n}") for n in range(8)])]
-    )
-    script.to_configure()
-    lines = _plain(script.run.frame(script.now, cols, rows, "⠋", color=True))
+    parts = Parts(stages=("lint", "unit", "role", "system", "molecule")).into_lint()
+    lines = _plain(parts.run.frame(parts.now, cols, rows, "⠋", color=True))
     assert all(len(line) <= cols - 1 for line in lines), [line for line in lines if len(line) > cols - 1]
     if rows >= 14:
         assert len(lines) <= rows - 1, "\n".join(lines)
 
 
 def test_a_folded_frame_says_what_is_to_come_on_one_line():
-    script = Script().to_configure()
-    lines = script.run.frame(script.now, 100, 14, "⠋", color=False)
-    assert "     ○ then dev_tools" in lines
-    assert " ○ then sign in, editor" in lines
+    parts = Parts(stages=("lint", "unit", "role")).into_lint()
+    lines = parts.run.frame(parts.now, 100, 10, "⠋", color=False)
+    assert "     ○ then types, comments, just, syntax, hooks" in lines
+    assert " ○ then unit, role" in lines
 
 
-def test_a_wait_for_the_browser_is_said_on_its_stage_in_the_footer_and_the_title():
-    script = Script().to_configure()
-    script.run.result("c6", "alpha", "ok", script.now)
-    for key in ("v1", "v2", "v3"):
-        script.task("configure", key, f"Install {key}", "dev_tools")
-    script.task("discover-login", "d2", "cluster_vms | List every VM in the cluster", outcome="skipped")
-    script.task("login", "l1", "browser_login | Say the page", "claude_code", took=0.1)
-    script.task("login", "l2", "browser_login | Wait for your browser", "claude_code", outcome=None, took=0)
-    assert script.run.retry("l2", "alpha", script.now, 600) is True
-    assert script.run.retry("l2", "alpha", script.now + 5, 595) is False, "a second retry rings no bell"
-    lines = script.run.frame(script.now + 65, 120, 40, "⠋", color=False)
-    text = "\n".join(lines)
-    assert " ⏸ sign in      Claude: waiting for you in the browser · alpha · 1:05 of up to 10:00" in lines, text
-    assert re.search(r"^     ⏸ Claude ", text, re.M), text
-    assert lines[-1].startswith("⏸ ") and " · waiting for you · " in lines[-1]
-    assert script.run.title_text(script.now + 65) == "deploy alpha · waiting for you"
-    script.now += 70
-    script.run.result("l2", "alpha", "changed", script.now)
-    script.task("login", "l3", "Report", took=0.1)
-    summary = "\n".join(script.run.summary(script.now + 1, 100, color=False))
-    assert re.search(r"^ ✓ sign in +1:1\d +4 +1 +Claude 1:1\d \(1:10 yours\)$", summary, re.M), summary
-    assert "1:10 of it yours" in summary
-    assert "Wait for your browser" not in summary.split("SLOWEST", 1)[1], "a wait is no slow task"
-
-
-def test_a_failed_task_marks_its_step_and_stage_and_the_summary_says_where_the_run_stopped():
-    script = Script().to_configure()
-    script.run.result("c6", "alpha", "failed", script.now)
-    lines = script.run.frame(script.now, 100, 40, "⠋", color=False)
-    assert any(line.startswith(" ✗ configure") for line in lines)
-    assert any(line.startswith("     ✗ common") for line in lines)
-    assert any(line.strip().startswith("✗ Write the motd") for line in lines)
-    script.run.end(script.now)
-    summary = script.run.summary(script.now, 100, color=False, failed_hosts=["alpha"])
-    # It ended before its last play, on its one VM: failed, and where.
-    assert summary[0].startswith("agent-warehouse  deploy alpha · failed after 1 min 57 s at common · ")
-    assert any(line.startswith(" ✗ configure") for line in summary)
-    assert summary[-1].startswith("16 tasks · 5 changed · 1 failed · log ")
-
-
-def test_a_dry_run_says_so_and_counts_what_would_change():
-    script = Script(check=True, title="deploy --check alpha").to_configure()
-    lines = script.run.frame(script.now, 120, 40, "⠋", color=False)
-    assert lines[0].endswith(" · a dry run: nothing is changed")
-    assert any("3 would change" in line for line in lines)
-    script.run.end(script.now)
-    summary = script.run.summary(script.now, 100, color=False)
-    assert summary[2].startswith("STAGES          TIME    TASKS  WOULD CHANGE")
-    assert "5 would change" in summary[-1]
-
-
-def test_a_task_on_several_vms_says_each_and_as_counts_when_they_do_not_fit():
-    script = Script()
-    script.task("create", "p1", "present | Clone from template", "proxmox_vm", outcome=None, hosts=("alpha", "beta"))
-    script.run.result("p1", "beta", "changed", script.now + 3)
-    lines = script.run.frame(script.now + 4, 100, 40, "⠋", color=False)
-    clone = next(line for line in lines if "Clone from template" in line)
-    assert clone.endswith("alpha ⠋ 0:05 · beta ✓ 4.0 s"), clone
-    hosts = tuple(f"vm{n}" for n in range(9))
-    script.task("create", "p2", "present | Start the VM", "proxmox_vm", outcome=None, hosts=hosts)
-    script.run.result("p2", "vm3", "failed", script.now + 2)
-    start = next(line for line in script.run.frame(script.now + 4, 100, 40, "⠋", color=False) if "Start the VM" in line)
-    assert start.endswith("1/9 VMs 1 failed ⠋ 0:05"), start
+def test_a_failed_check_marks_its_step_and_stage_and_the_summary_says_where_the_run_stopped():
+    parts = Parts()
+    for step in recipes.LINT[:3]:
+        parts.check(step)
+    parts.check("python", outcome="failed")
+    lines = parts.run.frame(parts.now, 100, 40, "⠋", color=False)
+    assert any(line.startswith(" ✗ lint") for line in lines)
+    assert any(line.startswith("     ✗ python") for line in lines)
+    assert any(line.strip().startswith("✗ python check") for line in lines)
+    parts.run.end(parts.now, failed=True)
+    summary = parts.run.summary(parts.now, 100, color=False, failed_hosts=["localhost"])
+    assert summary[0].startswith("agent-warehouse  test · failed after 4 s at python · ")
+    assert any(line.startswith(" ✗ lint") for line in summary)
+    assert " not run  unit" in summary
+    assert summary[summary.index("FAILED") + 1] == " ✗ python  python check"
+    assert summary[-1] == f"4 tasks · 1 failed · log {LOG}"
 
 
 def test_output_that_is_not_a_terminal_gets_a_line_as_each_step_and_stage_ends_once():
-    script = Script()
-    script.task("plan", "plan-say", "Report what this run will do", took=0.2)
-    script.task("template", "t1", "Check for the template", "proxmox_template", took=0.4)
-    assert script.run.ended_lines(script.now) == []
-    script.task("register", "p0", "Register the VMs", hosts=("localhost",), took=0.3)
-    ended = script.run.ended_lines(script.now)
-    assert ended == [
-        f"✓ {'template / proxmox_template':<28} {'1 task':<36} 0.4 s",
-        f"✓ {'template':<28} {'2 tasks':<36} 0.6 s",
-    ]
-    assert script.run.ended_lines(script.now) == []
-    script.task("create", "p1", "present | Clone", "proxmox_vm", outcome="changed")
-    script.task("create", "p2", "present | Start", "proxmox_vm", outcome="failed")
-    script.task("publish", "p4", "Show each VM", hosts=("localhost",))
-    assert script.run.ended_lines(script.now) == [
-        f"✗ {'provision / proxmox_vm':<28} {'2 tasks · 1 changed · 1 failed':<36} 2.0 s"
-    ]
-
-
-def test_a_stage_that_is_one_step_is_said_once_by_the_steps_name():
-    script = Script()
-    script.task("discover-login", "d2", "cluster_vms | List every VM in the cluster", outcome="skipped")
-    script.task("login", "l1", "browser_login | Say the page", "claude_code")
-    script.task("code", "o1", "Say what was opened", hosts=("localhost",))
-    assert script.run.ended_lines(script.now) == [f"✓ {'sign in / Claude':<28} {'2 tasks':<36} 2.0 s"]
-
-
-def test_the_summary_has_the_stages_each_vms_words_the_slowest_tasks_and_the_totals():
-    script = Script().to_configure()
-    script.run.result("c6", "alpha", "ok", script.now)
-    script.run.note("alpha", "alpha: Claude Code 2.1.308")
-    script.run.note("localhost", "alpha: signed in as you@example.com")
-    script.run.note("localhost", "Opening VS Code")
-    script.run.end(script.now)
-    summary = script.run.summary(script.now, 100, color=False)
-    text = "\n".join(summary)
-    assert summary[0].startswith("agent-warehouse  deploy alpha · done in 1 min 57 s · ")
-    assert summary[2:5] == [
-        "STAGES          TIME    TASKS  CHANGED",
-        " ✓ template    0.7 s        3        —   proxmox_template 0.5 s",
-        " ✓ provision    1:00        5        2   VM 104 · 192.0.2.61 · proxmox_vm 1:00",
-    ]
-    assert re.search(r"^ ✓ configure    56 s +8 +3   common 36 s$", text, re.M), text
-    assert "\nALPHA  192.0.2.61 · VM 104 · new\n alpha is up at 192.0.2.61\n Claude Code 2.1.308\n" in text
-    assert " signed in as you@example.com\n" in text
-    assert "\nTHIS MACHINE\n Opening VS Code\n" in text
-    assert re.search(r"^SLOWEST  present \| Wait for the guest agent 45 s · Install baseline packages 30 s", text, re.M)
-    assert summary[-1] == f"16 tasks · 5 changed · 0 failed · log {LOG}"
-    assert all(len(line) <= 99 for line in summary)
-
-
-def test_a_steps_time_is_its_own_tasks_and_a_handler_at_the_end_of_the_play_adds_only_its_own():
-    script = Script()
-    script.task("configure", "c1", "Harden sshd", "common", took=2.0, outcome="changed")
-    script.task("configure", "v1", "Install the editor", "dev_tools", took=50.0)
-    script.task("configure", "c9", "Restart ssh", "common", took=1.0, outcome="changed")
-    script.run.end(script.now)
-    summary = "\n".join(script.run.summary(script.now, 100, color=False))
-    assert re.search(r"^ ✓ configure    53 s .* common 3\.0 s · dev_tools 50 s$", summary, re.M), summary
-
-
-def test_a_tagged_task_that_runs_on_is_a_wait_once_and_a_quick_one_never():
-    script = Script()
-    script.run.play_start("login")
-    script.run.task("l1", "device_flow | Wait for the approval", "github_projects", 0.0, waits=True)
-    assert script.run.settle(1.9) is False and script.run.current.wait is None
-    assert script.run.settle(2.0) is True, "the bell"
-    assert script.run.settle(9.0) is False, "once"
-    assert script.run.title_text(9.0) == "deploy alpha · waiting for you"
-    lines = script.run.frame(65.0, 120, 40, "⠋", color=False)
-    assert " ⏸ sign in      Claude: waiting for you in the browser ·  · 1:05" in lines, lines
-    script.run.result("l1", "alpha", "ok", 70.0)
-    assert script.run.current.waited(70.0) == 70.0
-    # A retry after it says how long the wait may still take, and rings no second bell.
-    script.run.task("l2", "browser_login | Wait for your browser", "claude_code", 70.0, waits=True)
-    assert script.run.settle(73.0) is True
-    assert script.run.retry("l2", "alpha", 75.0, 300) is False
-    assert script.run.current.wait == (75.0, 300)
-    # Skipped on every VM, as it is where nobody need sign in: over before it could be a wait.
-    script.run.task("l3", "web_login | Wait for the page", "tailscale", 80.0, waits=True)
-    script.run.result("l3", "alpha", "skipped", 80.1)
-    assert script.run.settle(85.0) is False and script.run.current.wait is None
-    # Without a terminal there is no frame to notice it: a long one is counted as yours when it ends.
-    script.run.task("l4", "device_flow | Wait for the approval", "github_projects", 90.0, waits=True)
-    script.run.result("l4", "alpha", "ok", 120.0)
-    assert script.run.current.waited(120.0) == 30.0
-
-
-def test_the_summary_drops_a_report_a_later_one_replaced_and_keeps_every_other():
-    script = Script().to_configure()
-    script.run.result("c6", "alpha", "ok", script.now)
-    say = {}
-    for key, name in (("g1", "auth | Say how to sign gh in"), ("r1", "clone | Say what was selected")):
-        script.task("configure", key, name, "github_projects", took=0.1)
-        say[key] = script.run.find(key)
-    script.task("configure", "k1", "remote_control | Report where to reach the session", "claude_code", took=0.1)
-    # A report and its NEXT STEPS record, as each report task and the set_stats after it make them.
-    script.run.note("alpha", "alpha: gh is not signed in. aw deploy signs it in next.", task=say["g1"])
-    script.run.record("alpha", "github", "alpha: gh is not signed in. aw deploy signs it in next.")
-    script.run.note("alpha", "24 of 24 repositories selected", task=say["r1"])
-    script.run.note("alpha", "Remote Control is live for alpha.", task=script.run.find("k1"))
-    script.run.record("alpha", "remote_control", "")
-    script.run.record("alpha", "tailscale", "alpha: Tailscale is off.")
-    script.run.note("localhost", "VS Code is opening /home/dev/projects on alpha (192.0.2.61).")
-    script.run.note("localhost", "Every alias is up to date.")
-    # The sign-in: the login's own report clears the record, and the repositories are reported again.
-    script.task("login", "l1", "login | Report the login state", "github_projects", took=0.1)
-    script.run.note("alpha", "alpha: signed in to GitHub as dev", task=script.run.find("l1"))
-    script.run.record("alpha", "github", "")
-    script.task("login", "r2", "clone | Say what was selected", "github_projects", took=0.1)
-    script.run.note("alpha", "25 of 25 repositories selected", task=script.run.find("r2"))
-    script.run.end(script.now)
-    text = "\n".join(script.run.summary(script.now, 100, color=False))
-    alpha = text.split("ALPHA", 1)[1].split("\n\n", 1)[0]
-    assert alpha.splitlines()[1:] == [
-        " alpha is up at 192.0.2.61",
-        " Remote Control is live for alpha.",
-        " VS Code is opening /home/dev/projects on alpha (192.0.2.61).",
-        " signed in to GitHub as dev",
-        " 25 of 25 repositories selected",
-    ], alpha
-    assert "\nTHIS MACHINE\n Every alias is up to date.\n" in text
-    assert text.startswith("agent-warehouse  deploy alpha · done") and "\nSTAGES " in text and "\nSLOWEST " in text
-
-
-def _report(script, play, key, role, vm, text, records):
-    """A report and the set_stats task after it, as every report task is followed by its NEXT STEPS record."""
-    script.task(play, key, f"{key} | Report", role, took=0.1)
-    script.run.note(vm, text, task=script.run.find(key))
-    script.task(play, f"{key}-keep", f"{key} | Keep what is left to do", role, took=0.1)
-    for matter, line in records.items():
-        script.run.record(vm, matter, line, task=script.run.find(f"{key}-keep"))
-
-
-@pytest.mark.parametrize("signed_in", [False, True], ids=["signed-in-by-this-run", "signed-in-before"])
-def test_a_report_on_a_matter_a_later_report_recorded_again_is_left_out(signed_in):
-    script = Script().to_configure()
-    script.run.result("c6", "alpha", "ok", script.now)
-    if signed_in:
-        _report(script, "configure", "rc", "claude_code", "alpha", "Remote Control is live.", {"remote_control": ""})
-        _report(script, "login", "li", "claude_code", "alpha", "alpha: signed in as you", {"claude": ""})
-    else:
-        # Under aw deploy configure records nothing left, since its sign-in follows: no line to be replaced.
-        said = "Remote Control is configured on alpha but not started: no login."
-        _report(script, "configure", "rc", "claude_code", "alpha", said, {"remote_control": "", "claude": ""})
-        _report(script, "configure", "gh", "github_projects", "alpha", "gh is not signed in.", {"github": ""})
-        _report(script, "login", "li", "claude_code", "alpha", "alpha: signed in as you", {"claude": ""})
-        _report(script, "login", "rl", "claude_code", "alpha", "Remote Control is live.", {"remote_control": ""})
-        _report(script, "login", "dl", "github_projects", "alpha", "signed in to GitHub", {"github": ""})
-    script.run.end(script.now)
-    text = "\n".join(script.run.summary(script.now, 100, color=False))
-    alpha = text.split("ALPHA", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
-    if signed_in:
-        assert alpha == [" alpha is up at 192.0.2.61", " Remote Control is live.", " signed in as you"], alpha
-    else:
-        assert alpha == [
-            " alpha is up at 192.0.2.61",
-            " signed in as you",
-            " Remote Control is live.",
-            " signed in to GitHub",
-        ], alpha
+    parts = Parts()
+    parts.check("lock", took=0.4)
+    assert parts.run.ended_lines(parts.now) == []
+    parts.check("yaml", took=0.6)
+    assert parts.run.ended_lines(parts.now) == [f"✓ {'lint / lock':<28} {'1 task':<36} 0.4 s"]
+    assert parts.run.ended_lines(parts.now) == []
+    for step in recipes.LINT[2:]:
+        parts.check(step)
+    parts.unit(1)
+    parts.test("test_a", outcome="failed")
+    ended = parts.run.ended_lines(parts.now)
+    assert [line.split()[1] for line in ended[:-1]] == ["lint"] * 8
+    assert ended[-1] == f"✓ {'lint':<28} {'9 tasks':<36} 8.0 s"
+    assert parts.run.ended_lines(parts.now, final=True) == [f"✗ {'unit':<28} {'1 task · 1 failed':<36} 1.0 s"]
 
 
 def test_a_failed_run_says_so_in_the_title():
-    script = Script().to_configure()
-    script.run.end(script.now, failed=True)
-    assert script.run.title_text(script.now) == "deploy alpha · failed"
-
-
-def test_a_vms_id_is_a_number_or_nothing():
-    run = _drawn("deploy alpha", 0.0)
-    run.fact("alpha", "proxmox_vm_resolved_id", "104; rm -rf")
-    run.fact("alpha", "proxmox_vm_address", "192.0.2.61\nProxyCommand x")
-    assert run.facts["alpha"] == {"address": "192.0.2.61 ProxyCommand x"}
-    run.fact("alpha", "proxmox_vm_resolved_id", 104)
-    assert run.facts["alpha"]["vmid"] == 104
-
-
-def test_a_running_stage_counts_its_ended_steps_whole():
-    # --tags, or a rescue never run: a step ends short of what was counted for it, and the stage goes on.
-    plays = [
-        ("template", "/r/playbooks/template.yml:4", [("t1", "proxmox_template")]),
-        (
-            "configure",
-            "/r/playbooks/configure.yml:20",
-            [*((f"c{n}", "common") for n in range(9)), ("v1", "dev_tools"), ("v2", "dev_tools")],
-        ),
-    ]
-    script = Script(plays=plays)
-    script.task("template", "t1", "Check for the template", "proxmox_template")
-    script.task("configure", "c0", "Harden sshd", "common")
-    script.task("configure", "v1", "Install the editor", "dev_tools", outcome=None)
-    row = next(line for line in script.run.frame(script.now, 100, 40, "⠋", color=False) if "configure" in line)
-    assert "  2/3  " in row, row
-    assert script.run.title_text(script.now) == "deploy alpha · configure 75%"
-
-
-@pytest.mark.parametrize(
-    ("text", "vm"),
-    [
-        ("alpha: the alias is ready", "alpha"),
-        ("alpha is up at 192.0.2.61", "alpha"),
-        ("VS Code is opening /home/dev/projects on beta (192.0.2.62).", "beta"),
-        ("the aliases of alpha and beta are written", None),
-        ("alphabet soup", None),
-        ("on Tailscale as alpha.tail0.ts.net", "alpha"),
-        ("nothing to say", None),
-    ],
-)
-def test_a_line_said_on_this_machine_is_the_vms_it_names(text, vm):
-    assert view.Run._named(text, ["alpha", "beta"]) == vm
+    parts = Parts().to_unit()
+    parts.run.end(parts.now, failed=True)
+    assert parts.run.title_text(parts.now) == "test · failed"
 
 
 def test_a_title_follows_the_run_to_done():
-    script = Script()
-    assert script.run.title_text(0) == "deploy alpha"
-    script.task("plan", "plan-say", "Report", took=0.1)
-    assert script.run.title_text(script.now).startswith("deploy alpha · template ")
-    script.run.end(script.now)
-    assert script.run.title_text(script.now) == "deploy alpha · done"
-
-
-# --- what every drawn run shares: stages by play, counts, prompts, fleets, the summary's rules --------------------
-def test_a_play_of_a_file_can_be_a_stage_of_its_own():
-    plays = [
-        ("/r/plan.yml:39", "Check whether the cloud-init template already exists"),
-        ("/r/playbooks/template.yml:4", "Build the cloud-init VM template"),
-        ("/r/playbooks/code.yml:62", "Open a VM in the editor"),
-        ("/r/plan.yml:225", "Fail each VM whose work after a sign-in failed"),
-    ]
-    assert view.stages_for(plays, PLAYBOOK_RUNS["deploy"]) == [
-        ("template", None),
-        ("template", None),
-        ("editor", None),
-        ("finish", None),
-    ]
-    # By its file alone, the playbook's last play takes its neighbour's, as before.
-    assert _stages_of([path for path, _ in plays])[-1] == ("editor", None)
-
-
-def _finish_plays():
-    return [
-        *PLAYS[:-1],
-        ("raise", "/r/plan.yml:225", [("r1", None)], "Fail each VM whose work after a sign-in failed"),
-    ]
-
-
-def test_a_quiet_stage_is_counted_and_drawn_only_once_it_fails():
-    script = Script(plays=_finish_plays()).to_configure()
-    text = "\n".join(script.run.frame(script.now, 100, 40, "⠋", color=False))
-    assert not re.search(r"^ . finish", text, re.M) and script.run.last_play == "raise"
-    script.task("raise", "r1", "Fail where the work after a sign-in failed", outcome="skipped")
-    script.run.end(script.now)
-    summary = "\n".join(script.run.summary(script.now, 100, color=False))
-    assert not re.search(r"^ . finish", summary, re.M), summary
-    failed = Script(plays=_finish_plays()).to_configure()
-    failed.task("raise", "r1", "Fail where the work after a sign-in failed", outcome="failed")
-    failed.run.end(failed.now)
-    assert re.search(r"^ ✗ finish ", "\n".join(failed.run.summary(failed.now, 100, color=False)), re.M)
-
-
-def test_an_include_counted_up_front_is_counted_once_and_a_serial_play_by_its_batches():
-    plays = [
-        ("t", "/r/playbooks/template.yml:4", [("t1", "proxmox_template")]),
-        ("c", "/r/playbooks/configure.yml:20", [("c1", "common"), ("inc", "common", {"include": 3}), ("c2", "common")]),
-    ]
-    script = Script(plays=plays)
-    step = script.run.stages["configure"].steps["common"]
-    assert step.expected == 3 + 3
-    script.task("c", "c1", "One", "common")
-    script.task("c", "inc", "Include the file", "common", outcome="included")
-    script.run.include("common", 3, key="inc")
-    assert step.expected == 6, "the include's tasks were counted when the playbook started"
-    for n in range(3):
-        script.task("c", f"i{n}", f"Included {n}", "common")
-    script.task("c", "c2", "Two", "common")
-    assert step.expected == step.reached == 6
-    # A serial play's tasks run once per batch: counted so once it starts.
-    serial = Script(plays=[("s", "/r/playbooks/claude_login.yml:51", [("l1", "claude_code"), ("l2", "claude_code")])])
-    serial.run.play_start("s", batches=3)
-    assert serial.run.stages["sign in"].steps["Claude"].expected == 6
-    serial.run.play_start("s", batches=3)
-    assert serial.run.stages["sign in"].steps["Claude"].expected == 6, "a second batch counts nothing again"
-
-
-@pytest.mark.parametrize(("hosts", "serial", "batches"), [(3, [1], 3), (3, ["100%"], 1), (5, [2], 3), (4, [], 1)])
-def test_a_serial_plays_batches_are_cut_as_ansible_cuts_them(hosts, serial, batches):
-    assert view.batches(hosts, serial) == batches
+    parts = Parts(title="lint", stages=("lint",))
+    assert parts.run.title_text(0) == "lint"
+    parts.check("lock")
+    # lint is drawn as its checks: where it is, the check, and 1 of its 9.
+    assert parts.run.title_text(parts.now) == "lint · lock 11%"
+    parts.run.end(parts.now)
+    assert parts.run.title_text(parts.now) == "lint · done"
 
 
 def test_the_titles_percentage_never_falls_when_a_count_grows():
-    script = Script().to_configure()
-    before = int(script.run.title_text(script.now).rsplit(" ", 1)[1].rstrip("%"))
-    script.run.include("common", 40)
-    after = int(script.run.title_text(script.now).rsplit(" ", 1)[1].rstrip("%"))
+    parts = Parts()
+    for step in recipes.LINT:
+        parts.check(step)
+    parts.unit(8)
+    for number in range(4):
+        parts.test(f"test_{number}")
+    before = int(parts.run.title_text(parts.now).rsplit(" ", 1)[1].rstrip("%"))
+    parts.run.expect("unit", None, 40)
+    after = int(parts.run.title_text(parts.now).rsplit(" ", 1)[1].rstrip("%"))
     assert after >= before
 
 
-def test_a_run_of_one_stage_is_drawn_as_its_steps():
-    plays = [("c", "/r/playbooks/configure.yml:20", [("c1", "common"), ("c2", "common"), ("v1", "dev_tools")])]
-    script = Script(plays=plays, title="deploy --only configure")
-    script.task("c", "c1", "Harden sshd", "common", outcome="changed")
-    script.task("c", "c2", "Write the motd", "common", outcome=None, took=0)
-    lines = script.run.frame(script.now, 100, 30, "⠋", color=False)
-    text = "\n".join(lines)
-    assert not re.search(r"^ \S configure", text, re.M), text
-    assert re.search(r"^ ⠋ common +█+ +2/2 +1 changed", text, re.M), text
-    assert re.search(r"^ ○ dev_tools +1 task$", text, re.M), text
-    assert lines[-1].startswith("⠋ 0:01 · step 1 of 2 · ")
-    assert script.run.title_text(script.now) == "deploy --only configure · common 67%"
-    script.run.result("c2", "alpha", "ok", script.now)
-    script.run.end(script.now)
-    summary = script.run.summary(script.now, 100, color=False)
-    assert summary[2].startswith("STEPS ") and summary[3].startswith(" ✓ common ")
-
-
-def test_a_prompt_is_the_persons_time_and_the_runs_when_no_task_is_running():
-    script = Script()
-    script.run.prompt(True, 0.0)
-    assert script.run.title_text(1.0) == "deploy alpha · waiting for you"
-    script.run.prompt(False, 4.0)
-    script.task("login", "l1", "browser_login | Ask for the code", "claude_code", outcome=None, took=0)
-    script.run.prompt(True, script.now + 1)
-    assert script.run.waiting_for_you()
-    script.run.prompt(False, script.now + 9)
-    script.run.result("l1", "alpha", "ok", script.now + 10)
-    script.run.end(script.now + 10)
-    summary = "\n".join(script.run.summary(script.now + 10, 100, color=False))
-    assert "12 s of it yours" in summary, summary
-    assert "Ask for the code" not in summary.split("SLOWEST", 1)[-1] or "SLOWEST" not in summary
-
-
-def test_a_retried_wait_for_a_machine_says_its_try_and_its_limit():
-    script = Script()
-    script.task("create", "p3", "present | Wait for the guest agent", "proxmox_vm", outcome=None, took=0)
-    script.run.tried("p3", script.now + 10, attempt=3, total=37, delay=5)
-    line = next(line for line in script.run.frame(script.now + 10, 100, 40, "⠋", color=False) if "guest agent" in line)
-    assert line.endswith("try 3 of 37 · up to 2:55"), line
-
-
-def test_a_fleet_says_each_vms_state_on_each_step_and_its_vm_on_each_task():
-    script = Script()
-    script.run.names = ["alpha", "beta"]
-    script.task("configure", "c1", "Refresh apt cache", "common", hosts=("alpha", "beta"), outcome="changed")
-    script.task("configure", "c2", "Install baseline packages", "common", hosts=("alpha",), outcome=None, took=0)
-    script.run.host_start("c2", "beta", script.now)
-    script.run.result("c2", "beta", "failed", script.now + 1)
-    lines = script.run.frame(script.now + 2, 100, 40, "⠋", color=False)
-    row = next(line for line in lines if line.startswith("     ") and "common" in line)
-    assert "alpha ⠋ · beta ✗" in row, row
-    refresh = next(line for line in lines if "Refresh apt cache" in line)
-    assert "alpha" not in refresh or "beta" in refresh, "a task on both says both, or neither as one VM"
-
-
-def test_a_steps_vm_marks_are_kept_between_frames_and_follow_every_change():
-    script = Script()
-    script.run.names = ["alpha", "beta"]
-
-    def row(now):
-        lines = script.run.frame(now, 100, 40, "⠋", color=False)
-        return next(line for line in lines if line.startswith("     ") and "common" in line)
-
-    script.task("configure", "c1", "Refresh apt cache", "common", hosts=("alpha", "beta"), outcome=None, took=0)
-    assert "alpha ⠋ · beta ⠋" in row(script.now)
-    assert "alpha ⠋ · beta ⠋" in row(script.now + 1), "an unchanged step draws the same"
-    script.run.result("c1", "beta", "failed", script.now + 2)
-    assert "alpha ⠋ · beta ✗" in row(script.now + 2)
-    script.run.result("c1", "alpha", "changed", script.now + 3)
-    script.task("configure", "c2", "Install baseline packages", "common", hosts=("alpha",), took=0)
-    # The step over, each VM's mark is what its tasks ended with.
-    script.task("configure", "v1", "Install the tools", "dev_tools", hosts=("alpha",), outcome=None, took=0)
-    assert "alpha ✓ · beta ✗" in row(script.now + 4)
-
-
-def test_the_head_says_done_failed_on_some_vms_or_failed_and_where():
-    script = Script(plays=_finish_plays()).to_configure()
-    script.run.result("c6", "alpha", "ok", script.now)
-    script.run.end(script.now)
-    assert re.match(
-        r"agent-warehouse  deploy alpha · done in 1 min 57 s · \d\d:\d\d$",
-        script.run.summary(script.now, 100, color=False)[0],
-    )
-    fleet = Script(plays=_finish_plays()).to_configure()
-    fleet.run.names = ["alpha", "beta"]
-    fleet.run.play_start("raise")
-    fleet.task("raise", "r1", "Fail where the work after a sign-in failed", hosts=("alpha", "beta"), outcome="ok")
-    fleet.run.end(fleet.now)
-    head = fleet.run.summary(fleet.now, 100, color=False, failed_hosts=["beta"])[0]
-    assert head.endswith("· done in 1 min 58 s · 1 VM failed: beta"), head
-    alone = Script().to_configure()
-    alone.run.result("c6", "alpha", "failed", alone.now)
-    alone.run.end(alone.now)
-    head = alone.run.summary(alone.now, 100, color=False, failed_hosts=["localhost"])[0]
-    assert "· failed after 1 min 57 s at common · " in head, head
-
-
-def _template_on_the_proxmox_host(script, outcome="skipped"):
-    """The template's play as a deploy ran it: on the Proxmox host, its tasks skipped while the template is
-    built and as it should be."""
-    script.task("plan", "plan-say", "Report what this run will do", hosts=("localhost",), took=0.2)
-    for key, name in (("t1", "Check for the template"), ("t2", "Build the template")):
-        script.task("template", key, name, "proxmox_template", hosts=("pve",), took=0.1, outcome=outcome)
-    return script
-
-
-def test_the_proxmox_host_the_template_is_built_on_is_never_one_of_the_runs_vms():
-    # One VM: no marks on its rows, and its failure is the run's, not "1 VM failed" of two.
-    alone = _template_on_the_proxmox_host(Script(plays=_finish_plays()))
-    alone.task("create", "p1", "present | Clone from template", "proxmox_vm", took=12.0, outcome="changed")
-    alone.run.fact("alpha", "proxmox_vm_resolved_id", 104)
-    alone.task("configure", "c1", "Refresh apt cache", "common", outcome=None, took=0)
-    text = "\n".join(alone.run.frame(alone.now + 1, 100, 40, "⠋", color=False))
-    assert "pve" not in text, text
-    alone.run.result("c1", "alpha", "failed", alone.now + 1)
-    alone.task("raise", "r1", "Fail where the work after a sign-in failed", hosts=("localhost",), outcome="ok")
-    alone.run.end(alone.now)
-    summary = alone.run.summary(alone.now, 100, color=False, failed_hosts=["alpha"])
-    assert "· failed after " in summary[0] and "VM failed" not in summary[0], summary[0]
-    assert "pve" not in "\n".join(summary)
-    # A fleet: each VM marked on its own steps, and none on the template's, which builds on the Proxmox host.
-    fleet = _template_on_the_proxmox_host(Script(), outcome=None)
-    fleet.run.names = ["alpha", "beta"]
-    template = next(line for line in fleet.run.frame(fleet.now, 100, 40, "⠋", color=False) if "template" in line)
-    assert "alpha" not in template and "beta" not in template and "pve" not in template, template
-    for key in ("t1", "t2"):
-        fleet.run.result(key, "pve", "changed", fleet.now)
-    fleet.task("configure", "c1", "Refresh apt cache", "common", hosts=("alpha", "beta"), outcome=None, took=0)
-    row = next(
-        line
-        for line in fleet.run.frame(fleet.now, 100, 40, "⠋", color=False)
-        if line.startswith("     ") and "common" in line
-    )
-    assert "alpha ⠋ · beta ⠋" in row and "pve" not in row, row
-
-
-def test_the_summary_says_a_long_report_by_its_first_sentence_and_leaves_next_steps_to_next_steps():
-    script = Script().to_configure()
-    script.run.result("c6", "alpha", "ok", script.now)
-    script.run.note("alpha", "VS Code is opening /home/dev/projects. The first connection takes a minute.", lines=2)
-    script.run.note("alpha", "alpha: aw login alpha --only github")
-    script.run.end(script.now)
-    text = "\n".join(
-        script.run.summary(script.now, 100, color=False, next_steps=["alpha: aw login alpha --only github"])
-    )
-    alpha = text.split("ALPHA", 1)[1].split("\n\n", 1)[0]
-    assert " VS Code is opening /home/dev/projects.\n" in alpha + "\n" and "first connection" not in alpha, alpha
-    assert "aw login alpha --only github" not in alpha, alpha
-    # Only tasks of a second or more are slow.
-    slowest = text.split("SLOWEST", 1)[1].split("\n\n", 1)[0]
-    assert "Harden sshd" not in slowest and "Install baseline packages" in slowest
-
-
-def test_a_task_counted_but_never_shown_and_one_started_once_per_host():
-    script = Script()
-    script.run.play_start("configure")
-    script.run.task("x1", "Validating arguments against arg spec 'main'", "common", 0.0, hidden=True)
-    script.run.result("x1", "alpha", "ok", 0.1)
-    first = script.run.task("m1", "Leave a VM as it is", None, 0.2)
-    again = script.run.task("m1", "Leave a VM as it is", None, 0.3)
-    assert first is again
-    window = [line for line in script.run.frame(1.0, 100, 40, "⠋", color=False) if line.startswith(" " * 9)]
-    assert not any("Validating" in line for line in window), window
-    assert sum("Leave a VM" in line for line in window) == 1
-
-
-def test_a_step_that_only_skipped_reads_skipped():
-    script = Script()
-    script.task("template", "t1", "Check for the template", "proxmox_template", outcome="skipped")
-    script.task("template", "t2", "Build the template", "proxmox_template", outcome="skipped")
-    script.task("register", "p0", "Register the VMs", hosts=("localhost",))
-    assert script.run.ended_lines(script.now)[0].startswith("– template / proxmox_template")
-
-
-def _login(names=("alpha", "beta", "gamma")):
-    plays = [
-        ("reach", "/r/playbooks/claude_login.yml:24", [("p1", None)], "Reach each VM before its sign-in"),
-        ("sign", "/r/playbooks/claude_login.yml:51", [("l1", "claude_code"), ("l2", "claude_code")]),
-        ("gh", "/r/playbooks/github_login.yml:66", [("g1", "github_projects")]),
-    ]
-    script = Script(plays=plays, title="login " + " ".join(names))
-    script.run.names = list(names)
-    return script
-
-
-def test_a_login_marks_each_vm_by_its_outcome_and_whose_turn_it_is():
-    script = _login()
-    script.task("reach", "p1", "Reach the VM", hosts=("alpha", "beta", "gamma"))
-    script.run.result("p1", "beta", "lost", script.now)
-    script.run.play_start("sign", batches=3)
-    script.task("sign", "l1", "Say the page", "claude_code", hosts=("alpha",))
-    script.task("sign", "l2", "Ask for the code", "claude_code", hosts=("alpha",), outcome=None, took=0)
-    row = next(line for line in script.run.frame(script.now, 120, 30, "⠋", color=False) if " Claude " in line)
-    # alpha's turn; beta was not reached; gamma, pinged already, has not had its turn.
-    assert "alpha ⠋ (1 of 3) · beta ✗ · gamma ○" in row, row
-    script.run.result("l2", "alpha", "ok", script.now + 1)
-    # A refused code is a failure the rescue took: the fact says so, the task's result cannot.
-    script.task("sign", "l1", "Say the page", "claude_code", hosts=("gamma",))
-    script.task("sign", "l2", "Ask for the code", "claude_code", hosts=("gamma",))
-    script.run.outcome("alpha", "claude_code_login_done", True)
-    script.run.outcome("gamma", "claude_vm_claude_login_failure", "the code was refused")
-    script.task("gh", "g1", "Report the login state", "github_projects", hosts=("alpha", "gamma"))
-    script.run.end(script.now)
-    summary = "\n".join(script.run.summary(script.now, 100, color=False))
-    claude = next(line for line in summary.splitlines() if line.startswith(" ") and " Claude " in line)
-    assert "alpha ✓ · beta ✗ · gamma ✗" in claude, summary
-    assert summary.splitlines()[2].startswith("SIGN-INS ") and "VMS" in summary.splitlines()[2]
-
-
-def test_a_serial_turn_is_counted_in_the_order_the_play_reaches_the_vms_not_the_order_they_were_named():
-    # aw login gamma alpha: discovery adds the VMs in the cluster listing's order, alpha first, and the serial play
-    # takes them so; alpha's is the first turn.
-    script = _login(("gamma", "alpha"))
-    script.run.play_start("sign", batches=2)
-    script.task("sign", "l1", "Say the page", "claude_code", hosts=("alpha",))
-    script.task("sign", "l2", "Ask for the code", "claude_code", hosts=("alpha",), outcome=None, took=0)
-    row = next(line for line in script.run.frame(script.now, 120, 30, "⠋", color=False) if " Claude " in line)
-    assert "alpha ⠋ (1 of 2)" in row and "gamma ○" in row, row
-    script.run.result("l2", "alpha", "ok", script.now + 1)
-    script.task("sign", "l1", "Say the page", "claude_code", hosts=("gamma",))
-    script.task("sign", "l2", "Ask for the code", "claude_code", hosts=("gamma",), outcome=None, took=0)
-    row = next(line for line in script.run.frame(script.now, 120, 30, "⠋", color=False) if " Claude " in line)
-    assert "gamma ⠋ (2 of 2)" in row and "alpha ✓" in row, row
-
-
-def test_a_failure_raised_again_marks_its_vm_in_the_step_of_its_cause():
-    script = _login(("alpha", "beta"))
-    script.task("sign", "l1", "Start Remote Control", "claude_code", hosts=("alpha", "beta"))
-    script.run.raised("sign in", "Claude", "beta")
-    script.run.end(script.now)
-    claude = next(line for line in script.run.summary(script.now, 100, color=False) if " Claude " in line)
-    assert claude.startswith(" ✗ Claude") and "alpha ✓ · beta ✗" in claude, claude
-
-
-SAVE = "Save what of the VM's Claude Code sessions is only there"
-SIGN_OUT = "Sign Claude Code out, and stop Remote Control"
-
-
-def _destroy(names=("alpha", "beta")):
-    check = "Confirm and check what to destroy"
-    release = "Release each VM from what it signed in to"
-    plays = [
-        ("check", "/r/playbooks/destroy.yml:18", [("k1", None), ("k2", None)], check),
-        (
-            "release",
-            "/r/playbooks/destroy.yml:288",
-            [
-                ("m1", None),
-                ("s1", None, {"blocks": [SAVE]}),
-                # An include_role in the save block's rescue, which a save that works never reaches.
-                ("s2", None, {"blocks": [SAVE], "include": 4, "include_role": "claude_code"}),
-                ("c1", None, {"blocks": [SIGN_OUT], "include": 2, "include_role": "claude_code"}),
-            ],
-            release,
-        ),
-        ("delete", "/r/playbooks/destroy.yml:435", [("x1", "proxmox_vm")], "Delete the VMs on Proxmox"),
-        ("aliases", "/r/playbooks/destroy.yml:490", [("a1", None)], "Forget the SSH alias of each deleted VM"),
-    ]
-    script = Script(plays=plays, title="destroy " + " ".join(names))
-    script.run.names = list(names)
-    return script
-
-
-def test_a_task_inside_a_declared_block_is_that_steps_whatever_role_its_include_is():
-    script = _destroy()
-    release = script.run.stages["release"]
-    assert list(release.steps) == [None, "sessions", "Claude"], "no step of the role an include runs"
-    assert release.steps["Claude"].expected == 1 + 2
-    script.run.play_start("release")
-    script.run.task("c1", "Run claude_code's release", None, 0.0, blocks=[SIGN_OUT])
-    script.run.include("claude_code", 2, key="c1", blocks=[SIGN_OUT])
-    for n in range(2):
-        script.run.task(f"r{n}", f"Release {n}", "claude_code", 0.1 * n, blocks=[SIGN_OUT])
-    assert "claude_code" not in release.steps
-    assert release.steps["Claude"].reached == release.steps["Claude"].expected == 3
-
-
-def test_a_meta_task_started_for_each_host_is_one_task_and_leaves_only_the_hosts_it_ends():
-    script = _destroy()
-    script.task("release", "p1", "Reach the VM", hosts=("alpha", "beta"))
-    # Ansible starts a meta task once per host, each just before its result; an end_host that ends a host sends none.
-    script.run.task("m1", "Leave a VM that did not answer as it is", None, script.now, ends=True)
-    script.run.result("m1", "alpha", "skipped", script.now)
-    task = script.run.task("m1", "Leave a VM that did not answer as it is", None, script.now, ends=True)
-    script.run.task("s1", "Read the sessions", None, script.now + 1, blocks=[SAVE])
-    assert task.hosts["alpha"][2] == "skipped" and task.hosts["beta"][2] == "left"
-    assert sum(t.key == "m1" for t in script.run.order) == 1
-    states = script.run.stages["release"].vm_states(script.now, ["alpha", "beta"])
-    assert states == {"alpha": "done", "beta": "left"}
-
-
-def test_while_a_step_of_a_play_that_is_not_serial_runs_every_vm_still_in_it_is_at_it():
-    script = _destroy(("alpha", "beta", "gamma", "delta"))
-    script.task("release", "p1", "Reach the VM", hosts=("alpha", "beta", "gamma", "delta"))
-    script.run.result("p1", "delta", "failed", script.now)
-    script.run.task("m1", "Leave a VM that did not answer as it is", None, script.now, ends=True)
-    for vm in ("alpha", "beta"):
-        script.run.result("m1", vm, "skipped", script.now)
-    script.task("release", "s1", "Read the sessions", hosts=("alpha", "beta"), blocks=[SAVE])
-    # alpha's result is in and beta's runner has not started: both are still at the step, which goes on.
-    script.run.task("s9", "Fetch the sessions", None, script.now, blocks=[SAVE])
-    script.run.host_start("s9", "alpha", script.now)
-    script.run.result("s9", "alpha", "ok", script.now + 1)
-    row = next(line for line in script.run.frame(script.now + 1, 120, 40, "⠋", color=False) if " sessions " in line)
-    # gamma, which the end_host left, and delta, which failed, are out of the play.
-    assert "alpha ⠋ · beta ⠋ · gamma – · delta ✗" in row, row
-    script.task("release", "s10", "Say the sessions", hosts=("alpha", "beta"), blocks=[SAVE])
-    script.task("release", "r9", "Record that the VM was released", hosts=("alpha",), outcome=None, took=0)
-    row = next(line for line in script.run.frame(script.now, 120, 40, "⠋", color=False) if " sessions " in line)
-    assert "alpha ✓ · beta ✓" in row and "gamma" not in row, "an ended step names only the VMs it reached"
-
-
-def test_a_stage_row_says_the_vms_a_fact_named_and_a_raise_on_this_machine_blames_their_vms():
-    script = _destroy()
-    script.task("check", "k1", "Start each stopped VM", hosts=("localhost",), outcome="changed")
-    script.run.info("check", ["beta"])
-    script.task("aliases", "a1", "Fail for each VM that was not deleted", hosts=("localhost",), outcome="raised")
-    script.run.raised("delete", None, "beta")
-    script.run.blame("beta")
-    script.run.end(script.now, failed=True)
-    summary = script.run.summary(script.now, 100, color=False, failed_hosts=["localhost"])
-    assert re.search(r"^ ✓ check .* started beta$", "\n".join(summary), re.M), summary
-    assert summary[0].endswith("· 1 VM failed: beta"), summary[0]
-    assert script.run.failed_vms(["localhost"]) == ["beta"]
-
-
-def test_an_answer_that_ends_the_run_is_said_as_itself_never_as_a_failure():
-    script = _destroy()
-    script.task("check", "k1", "Abort unless confirmed", hosts=("localhost",), outcome="declined")
-    script.run.decline("Nothing was deleted: the deletion was not confirmed.")
-    script.run.end(script.now, failed=True)
-    summary = script.run.summary(script.now, 100, color=False, failed_hosts=["localhost"])
-    assert len(summary) == 1 and re.match(r"agent-warehouse  destroy alpha beta · declined · 1 s · ", summary[0])
-    assert script.run.title_text(script.now) == "destroy alpha beta · declined"
-
-
-def _code(names=("alpha",)):
-    plays = [
-        (
-            "code",
-            "/r/playbooks/code.yml:61",
-            [
-                ("f1", None, {"name": "Say how to open each VM"}),
-                ("o1", None, {"name": "Refuse anything but one VM"}),
-                ("o2", None, {"name": "List every VM in the cluster", "file": "/r/playbooks/tasks/cluster_vms.yml"}),
-                ("o3", None, {"name": "Reach the VM the way aw deploy --only configure does"}),
-                ("s1", None, {"name": "Read the sessions", "file": "/r/playbooks/tasks/session_read.yml"}),
-                ("s2", None, {"name": "Read the checkouts", "file": "/r/playbooks/tasks/session_read.yml"}),
-                ("o4", None, {"name": "Settle the folder to open"}),
-                ("a1", None, {"name": "Write the alias", "file": "/r/playbooks/tasks/ssh_config.yml"}),
-                ("o5", None, {"name": "Look for the folder on the VM"}),
-                ("o6", None, {"name": "Fail when the folder is not there"}),
-                ("w1", None, {"name": "Look for aw code's directories on the VM"}),
-                ("r1", None, {"name": "Fail as aw code does, outside aw deploy"}),
-            ],
-        )
-    ]
-    script = Script(plays=plays, title="code " + " ".join(names))
-    script.run.names = list(names)
-    return script
-
-
-def _ran(script, key, name, file="", outcome="ok"):
-    # The play starts once: a step a task started stays begun until another's starts.
-    if script.run.play != "code":
-        script.run.play_start("code")
-    script.run.task(key, name, None, script.now, file=file)
-    script.run.host_start(key, "localhost", script.now)
-    script.now += 1
-    if outcome is not None:
-        script.run.result(key, "localhost", outcome, script.now)
-
-
-def test_a_step_runs_from_a_task_it_starts_at_until_another_begins_and_a_task_file_is_its_steps():
-    script = _code()
-    steps = script.run.stages["editor"].steps
-    # Counted when the playbook starts, as each step's tasks will run: the folder's both runs, around the alias.
-    assert list(steps) == [None, "find the VM", "reach it", "read the sessions", "the folder", "alias", "window"]
-    assert steps["find the VM"].expected == 2 and steps["the folder"].expected == 3
-    assert steps["window"].expected == 2, "the rescue's raise counted where it stands"
-    _ran(script, "f1", "Say how to open each VM", outcome="skipped")
-    _ran(script, "o1", "Refuse anything but one VM")
-    _ran(script, "o2", "List every VM in the cluster", "/r/playbooks/tasks/cluster_vms.yml")
-    _ran(script, "s1", "Read the sessions", "/r/playbooks/tasks/session_read.yml")
-    assert script.run.current.step == "read the sessions"
-    # A failure the rescue takes runs the rescue in the step that failed, never in the window's.
-    _ran(script, "o4", "Settle the folder to open", outcome="rescued")
-    _ran(script, "r1", "Fail as aw code does, outside aw deploy", outcome="raised")
-    assert script.run.current.step == "the folder"
-    assert not steps["window"].tasks
-
-
-def test_a_run_drawn_as_its_steps_says_its_vm_in_the_header_and_each_steps_whole_name():
-    script = _code()
-    script.run.fact("alpha", "proxmox_vm_resolved_id", "101")
-    script.run.fact("alpha", "proxmox_vm_address", "192.0.2.151")
-    _ran(script, "f1", "Say how to open each VM", outcome="skipped")
-    _ran(script, "o1", "Refuse anything but one VM")
-    _ran(script, "s1", "Read the sessions", "/r/playbooks/tasks/session_read.yml", outcome=None)
-    head = script.run.frame(script.now, 100, 30, "⠋", color=False)[0]
-    assert head.startswith("agent-warehouse  code alpha · started ") and head.endswith(" VM 101 · 192.0.2.151")
-    assert len(head) == 99
-    script.run.result("s1", "localhost", "ok", script.now)
-    script.run.end(script.now)
-    summary = script.run.summary(script.now, 100, color=False)
-    # The stage's own tasks, only skipped, have no row; each step its whole name.
-    assert summary[3].startswith(" ✓ find the VM ") and summary[4].startswith(" ✓ read the sessions ")
-    assert summary[2].index("TIME") + 4 == summary[3].index(" s ") + 2
-
-
 def test_a_run_in_parts_shows_no_percentage_while_a_listed_stage_has_no_size():
-    run = drawn.Run("test", 0.0, recipe=view.recipes.RECIPES["test"])
+    run = drawn.Run("test", 0.0, recipe=recipes.RECIPES["test"])
     run.parts = True
     run.planned_stages(["lint", "unit"])
     run.planned("lint", ["lock", "yaml"])
@@ -1212,69 +198,3 @@ def test_a_run_in_parts_shows_no_percentage_while_a_listed_stage_has_no_size():
     run.expect("unit", None, 2000)
     run.parallel("test:a", "test_a", 2.0)
     assert re.fullmatch(r"test · unit \d+%", run.title_text(2.5)), run.title_text(2.5)
-
-
-def test_what_is_said_above_the_region_is_kept_in_the_model_and_drawn_from_it():
-    # Everything a person reads of a run is the model's, as data, so any renderer can draw it; the terminal's is
-    # tui/run.py's, from the records alone.
-    run = _drawn("deploy alpha", 0.0)
-    report = run.report("alpha", ["alpha: VS Code opens next", "  then the notes"], ["", ""])
-    assert report == {
-        "host": "alpha",
-        "lines": ["VS Code opens next", "  then the notes"],
-        "styles": ["", ""],
-        "plan": False,
-        "named": True,
-    }
-    assert run.report("localhost", ["alpha is new"], [""])["named"] is False
-    assert [plain for _, plain in drawn.report_lines(report, 80, False)] == [
-        "  alpha  VS Code opens next",
-        "           then the notes",
-    ]
-    failure = run.failure("the VM", "alpha", "alpha", "Start the VM", 3.0, "failed", ["refused", ""], "log.txt")
-    rescued = {"where": "Claude", "host": "alpha", "who": "alpha", "name": "Sign in", "said": ["no code"]}
-    raised = run.raised_again([rescued], ["one failed"], "")
-    assert run.failures == [failure, raised]
-    assert [plain for _, plain in drawn.failure_lines(failure, 80, False)] == [
-        "",
-        "✗ the VM · alpha: Start the VM (3.0 s)",
-        "    refused",
-        "    the whole output: log.txt",
-        "",
-    ]
-    assert [plain for _, plain in drawn.failure_lines(raised, 80, False)] == [
-        "",
-        "✗ Claude · alpha: Sign in",
-        "    no code",
-        "    one failed",
-        "",
-    ]
-    run.rescue("alpha", rescued)
-    run.diff("--- before\n+++ after\n")
-    run.warning("a warning")
-    assert run.rescued == {"alpha": [rescued]} and run.diffs and run.warnings == ["a warning"]
-
-
-def test_a_vm_of_the_run_is_a_vm_ref_once_its_id_is_known():
-    from claude_vm.refs import VmRef
-
-    run = view.Run("deploy alpha", 0.0, recipe=PLAYBOOK_RUNS["deploy"])
-    assert run.vm_ref("alpha") is None
-    run.fact("alpha", "proxmox_vm_resolved_id", "4013")
-    run.fact("localhost", "proxmox_vm_resolved_id", "99")
-    assert run.vm_ref("alpha") == VmRef(name="alpha", vmid=4013)
-    assert run.vm_ref("localhost") is None  # no VM of the project's has an ID below 100
-
-
-def test_the_runs_host_is_said_beside_its_title_never_in_it():
-    # With more than one host, the host the recipe exports beside the title: the header and the last line say it, the
-    # title's first word still the declaration's name.
-    run = _drawn("deploy alpha", 0.0, started_at=STARTED, host="nuc")
-    started = time.strftime("%H:%M", time.localtime(STARTED))
-    first = SGR.sub("", run.frame(0.0, 100, 40, "⠋", color=False)[0])
-    assert first.startswith(f"agent-warehouse  deploy alpha · nuc · started {started}"), first
-    assert run.recipe is PLAYBOOK_RUNS["deploy"]
-    plain = _drawn("deploy alpha", 0.0, started_at=STARTED)
-    assert SGR.sub("", plain.frame(0.0, 100, 40, "⠋", color=False)[0]).startswith(
-        f"agent-warehouse  deploy alpha · started {started}"
-    )

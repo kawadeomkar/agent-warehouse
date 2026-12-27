@@ -12,15 +12,14 @@ ansible-core prints as written, and in 2.x's stdout callback, so both looked the
 same.
 
 one_line keeps a value a VM chose to one line of a report: `aw status`
-(claude_vm.status.model) draws its report from them, and every live run
-(claude_vm.run.model) its reports, and a newline in a directory's name
-would otherwise start a line of its own - a forged item with a command to run.
+(claude_vm.status.model) draws its report from them, and a newline in a
+directory's name would otherwise start a line of its own - a forged item with a
+command to run.
 Uncut, it is how a playbook or a role quotes what a VM or a tool printed in a
 message of its own.
 
-full_stop, retry_line and and_list are the words those messages are built with,
-so each is written once: a quoted reason ending its sentence, the command that
-retries a failure, a list said as "a, b and c".
+full_stop and and_list are the words those messages are built with, so each is
+written once: a quoted reason ending its sentence, a list said as "a, b and c".
 """
 
 from __future__ import annotations
@@ -115,15 +114,6 @@ def full_stop(text: object) -> str:
     """
     text = "" if text is None else str(text)
     return text if _SENTENCE_END.search(text) else text + "."
-
-
-def retry_line(text: object, command: object) -> str:
-    """Return ``text`` as a sentence, then the command that retries what failed: "<text>. Retry it with: <command>".
-
-    The command ends the line with no stop after it, which would be pasted
-    along with it.
-    """
-    return f"{full_stop(text)} Retry it with: {command}"
 
 
 def and_list(items: Iterable[object] | None) -> str:

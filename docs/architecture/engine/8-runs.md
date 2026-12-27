@@ -1040,8 +1040,8 @@ name a person chose rides beside it, as an event's `name` (layer 1's steps carry
 mapping of identity to name; the model keeps each identity's name (`names`, `name(machine)`), and a drawer says the name
 wherever it says a machine. Every emitter passes the identity: an event whose machine is the name the run keeps for
 another key, or whose `name` is another key of the run's, is refused, so one machine is never two rows drawn under one
-name. A VM the run is making has its row from its first event all the same, as `tui/run.py` draws each VM by its name
-from the start: its events name it by its stand-in key, the first of them with its `name` (or the run's machines given
+name. A VM the run is making has its row from its first event all the same, as 2.x's live engine drew each VM by its
+name from the start: its events name it by its stand-in key, the first of them with its `name` (or the run's machines given
 with it and its name), and the `join` event moves everything the model keeps under the stand-in to the identity, in its
 place (`JOINED`): the machine's row in `machines`, its name, its part in every stage and step with their times and
 outcomes so far, the order its end came in (`_Book.ends`, which says what of every machine's it reads), the stage it
@@ -1107,7 +1107,7 @@ a sign-in, one cancelled), each event's effect, every refusal leaving the model 
 **The run drawn: `view.py`.** `View(run, started_at=..., title, log, host, check)` draws the model as the repository's tasks' runs are
 drawn, with `tui/screen.py` alone: its lines, palette and cut, and the marks, a report's and a failure's lines, a
 report's first sentence and a summary's head and parts (`MARKS`, `report_lines`, `failure_lines`, `first_sentence`,
-`cut_head`, `flow`), which `tui/run.py` draws those runs with from there too. `tui/run.py` draws `run/`'s model of
+`cut_head`, `flow`), the marks and the summary's head and parts drawn so by `tui/run.py` too. `tui/run.py` draws `run/`'s model of
 Ansible's tasks, whose counts, bars and windows of tasks the new model has not, so no base class is shared, and an
 import of `view.py` loads neither it nor `run/`'s model (`run/model.py`, `run/recipes.py`):
 an import contract of `pyproject.toml` holds it (`just lint python`). It gives `frame(now, cols, rows, glyph, color)`: the header (the run's title,

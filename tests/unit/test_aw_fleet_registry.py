@@ -567,20 +567,11 @@ def test_the_tailnet_name_is_one_dns_label(machine: str, label: str) -> None:
     assert registry.tailnet_label(machine=machine) == label
 
 
-# The 2.x facts tools/live's model of a run reads back from a run: no setting.
-FACTS = ("lib/claude_vm/run/model.py",)
-
-
 def test_every_option_of_the_proxmox_roles_the_engine_reads_by_name_is_a_row() -> None:
     # Card K25: the roles went, so a name of theirs the engine reads is a row or a setting no one can give.
     named = re.compile(r"""["'](proxmox_(?:template|vm)_[a-z0-9_]+)["']""")
     package = REPO / "lib" / "claude_vm"
-    read = {
-        name
-        for path in package.rglob("*.py")
-        if path.relative_to(REPO).as_posix() not in FACTS
-        for name in named.findall(path.read_text(encoding="utf-8"))
-    }
+    read = {name for path in package.rglob("*.py") for name in named.findall(path.read_text(encoding="utf-8"))}
     assert set(BUILD_OPTIONS) <= read
     rows = {each.name for each in registry.rows()}
     assert sorted(name for name in read if name not in rows) == []

@@ -832,7 +832,7 @@ def test_a_hop_that_cannot_be_used_stops_the_run_and_nothing_dials_the_vm(
     target = _target(conns, made, _machine(tmp_path, short_dir), settled)
     with pytest.raises(connections.Unusable, match="ssh could not log in there") as unusable:
         _ensure_hop(conns, settled)
-    # route.login_said's sentence in the new engine's names: under auto it names vm_ssh_route: direct, under host the
+    # The hop's login sentence in the new engine's names: under auto it names vm_ssh_route: direct, under host the
     # setting given; the key is this computer's ssh_identity_file, never an inventory's variable.
     said = str(unusable.value)
     assert named in said and "Permission denied" in said

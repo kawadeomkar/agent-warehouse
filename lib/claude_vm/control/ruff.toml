@@ -1,0 +1,27 @@
+# The add-on's ruff, in place of pyproject.toml's banned names: control/ imports its own group's packages, and every
+# other name pyproject.toml bans stays banned here, an owner's line marked as there. Every other setting is the
+# repository's.
+extend = "../../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"importlib.import_module".msg = "a module is imported by its name, where the import rules see it: only the package's lazy names (claude_vm/__init__.py) and the dispatch's handlers load one by a string"
+"proxmoxer".msg = "left with K25: the engine's Proxmox client is pve/client.py"
+"requests".msg = "left with K25: the engine's one HTTPS transport is pve/transport.py's and vendors/'"
+"httpx2".msg = "comes only with the MCP SDK: the engine's one HTTPS transport is pve/transport.py's and vendors/'"
+"claude_vm.schema.printer.program".msg = "only the printer names the program: a command is the printer's line, or a Line said through said (review/code/H25.md 1)"
+"claude_vm.schema.printer._program".msg = "only the printer names the program: a command is the printer's line, or a Line said through said (review/code/H25.md 1)"
+"claude_vm.schema.printer.PROGRAM".msg = "only the printer names the program: a command is the printer's line, or a Line said through said (review/code/H25.md 1)"
+"claude_vm.schema.check.command".msg = "only the modules that refuse and help write the check's command: a line to run is the printer's line (review/code/H27.md 1)"
+"claude_vm.pve.ownership.Member.read".msg = "only the readers of the pool read a member, with the twins they read beside it (review 51b's M-A)"
+"claude_vm.guest.bundle.script".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.command".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.frame".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.entry".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.BOOTSTRAP".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.fleet.mode.copy_mark".msg = "a read never copies the pool's mark: only the commands that change the mode or bring a record in copy it, through init's mark_copied"
+"claude_vm.engine.init.mark_copied".msg = "a read never copies the pool's mark: only the commands that change the mode or bring a record in copy it, through init's mark_copied"
+"fcntl.F_GETLK".msg = "F_GETLK does not see a flock on Linux, but on NFSv3 (experiment 40): a LOCK_NB attempt asks"
+"fcntl.F_GETLK64".msg = "F_GETLK does not see a flock on Linux, but on NFSv3 (experiment 40): a LOCK_NB attempt asks"
+"fcntl.F_OFD_GETLK".msg = "F_GETLK does not see a flock on Linux, but on NFSv3 (experiment 40): a LOCK_NB attempt asks"
+"fcntl.lockf".msg = "a run's locks are flocks, taken by runs/locks.py and the job alone"
+"os.lockf".msg = "a run's locks are flocks, taken by runs/locks.py and the job alone"

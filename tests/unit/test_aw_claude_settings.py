@@ -52,7 +52,7 @@ import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import LOGINS, REPO, _executable, _json_lines
 from test_aw_guest_remote import _settings as _status_settings
-from test_remote_control_unit import VALUES, _render
+from test_remote_control_unit import VALUES
 
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import passthrough, paths, registry, secrets
@@ -945,14 +945,6 @@ def test_the_differences_name_what_would_change_and_change_nothing(job, signed_i
 
 def dataclass_text(difference: step.Difference) -> list[str]:
     return [difference.what, difference.now, difference.wanted]
-
-
-# ---------------------------------------------------------------------------------------------- the units ---
-@pytest.mark.parametrize("name", ["alpha", "web 2", "web%h", "a,b", "$HOME"])
-def test_the_units_render_as_ansible_s_template_module_renders_them(tmp_path, name):
-    values = {**VALUES, "claude_code_remote_control_name": name}
-    for unit, (now, _) in _render(tmp_path, values).items():
-        assert remote_control.render(f"{unit}.j2", values).encode() == now, unit
 
 
 # ---------------------------------------------------------------------------------------------- the settings ---

@@ -3,10 +3,10 @@
 Some recipes are more than one process - lint's checks one after another, init's two playbooks, test's lint, pytest
 and Molecule - and each is drawn as one run (docs/architecture/custom-code.md §7.8):
 
-- The state. Each part takes over the run's model from the parts before it - every task, step, report and record, as
-  claude_vm.run.model's Run.dump keeps it - draws them as done, works, and saves it for the next. It is a file in
-  LIVE_DIR named for the run's stamp and its top recipe, both from checked parts only, made by the run's first part,
-  0600 in a 0700 directory, and a part takes over only a state of its own run's title.
+- The state. Each part takes over the run's model from the parts before it - every task and step, and what NEXT STEPS
+  and the head will say, as claude_vm.run.model's Run.dump keeps it - draws them as done, works, and saves it for the
+  next. It is a file in LIVE_DIR named for the run's stamp and its top recipe, both from checked parts only, made by
+  the run's first part, 0600 in a 0700 directory, and a part takes over only a state of its own run's title.
 - A command (run): the child's stdin is /dev/null, its stdout and stderr one pipe, its environment this one without the
   live switch, the state's path or the run log's, with colour off and Python unbuffered. Every line it prints goes to
   the run's log through Ansible's Display, in the log's format and order; the region shows the part's step running,
@@ -170,8 +170,8 @@ def say_end(out, run, now, failed_hosts, next_steps):
     NEXT STEPS in the callback's colour, each line whole as the stream prints it - a command or a URL is copied from
     one line, and the terminal wraps it, never the run."""
     width = terminal_width()
-    summary = run.summary(now, width, out.color, failed_hosts=failed_hosts, next_steps=next_steps)
-    plain = run.summary(now, width, False, failed_hosts=failed_hosts, next_steps=next_steps)
+    summary = run.summary(now, width, out.color, failed_hosts=failed_hosts)
+    plain = run.summary(now, width, False, failed_hosts=failed_hosts)
     out.print([("", ""), *zip(summary, plain, strict=True)])
     if next_steps:
         with out.say():

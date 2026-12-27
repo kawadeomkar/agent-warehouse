@@ -27,7 +27,6 @@ import pytest
 from harness import REPO
 from vt import VT
 
-from claude_vm.run import model as todays_model
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model
 from claude_vm.runs.stages import DEPLOY, Declared, Stage, Step
@@ -1009,13 +1008,13 @@ def test_nothing_in_the_view_prints_reads_a_clock_a_file_or_the_terminal_and_tui
         assert not {name for name in found if name and "runs" in name.split(".")}, path
 
 
-def test_a_failure_draws_twice_the_lines_today_s_run_keeps_of_what_it_said() -> None:
-    # tui/screen.py imports no model, so the lines a failure draws are its own number, held here to today's.
-    assert screen.FAILURE_SAID == 2 * todays_model.FAILURE_LINES
+def test_a_failure_draws_the_first_lines_of_what_it_said_and_no_more() -> None:
     said = [f"line {number}" for number in range(screen.FAILURE_SAID + 5)]
-    failure = {"where": "common", "who": "alpha", "task": "Write the motd", "seconds": None, "how": "failed"}
-    drawn_lines = [line for _, line in screen.failure_lines({**failure, "said": said, "log": ""}, 100, False)]
-    assert [line.strip() for line in drawn_lines if line.strip().startswith("line ")] == said[: screen.FAILURE_SAID]
+    broke = _event("end", None, "\n".join(["Write the motd", *said]), outcome="failed", exit=1)
+    view = _fed([(1.0, _event("stage", None, "configure")), (4.0, broke)])
+    drawn = [line.strip() for _, line in view.above(100, color=False)]
+    assert "✗ configure · alpha: Write the motd (4.0 s)" in drawn
+    assert [line for line in drawn if line.startswith("line ")] == said[: screen.FAILURE_SAID]
 
 
 def test_a_view_draws_a_runs_model_and_nothing_else() -> None:

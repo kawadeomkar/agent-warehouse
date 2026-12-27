@@ -1,11 +1,10 @@
-"""lib/claude_vm/init.py: what aw init accepts as each kind of answer, and how it writes one into a file."""
+"""lib/claude_vm/init.py: what aw init accepts as each kind of answer."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
-import yaml
 
 from claude_vm import init as _module
 
@@ -13,11 +12,8 @@ REPO = Path(__file__).resolve().parents[2]
 RULES = _module.RULES
 init_answer = _module.init_answer
 init_answer_rule = _module.init_answer_rule
-with_setting = _module.with_setting
 init_candidates = _module.init_candidates
 init_choose_rows = _module.init_choose_rows
-init_pick_question = _module.init_pick_question
-init_pick = _module.init_pick
 
 ACCEPTED = {
     "host": [
@@ -105,56 +101,10 @@ def test_a_choice_is_the_item_its_number_names() -> None:
     assert [init_answer(value, "choice", choices) for value in ("0", "3", "x", "-1", "1.0")] == [""] * 5
 
 
-def test_one_candidate_is_asked_y_or_n_and_several_by_number() -> None:
-    one = {"kind": "yes_no", "label": "Use local-zfs? y or n, Enter to decide later"}
-    assert init_pick_question(["local-zfs"]) == one
-    assert init_pick_question(["local-zfs", "tank-vms"]) == {"kind": "choice", "label": "Number, Enter to decide later"}
-
-
-def test_an_answer_picks_the_one_candidate_the_item_its_number_named_or_nothing() -> None:
-    # As init_answer leaves each: y or n for one candidate, the item for several, "" for Enter.
-    assert init_pick("y", ["local-zfs"]) == "local-zfs"
-    assert init_pick("tank-vms", ["local-zfs", "tank-vms"]) == "tank-vms"
-    assert [init_pick(answer, ["local-zfs"]) for answer in ("n", "", None)] == [""] * 3
-
-
 def test_every_kind_has_its_rule_in_words() -> None:
     assert all(init_answer_rule(kind) for kind in RULES)
     with pytest.raises(ValueError):
         init_answer("x", "colour")
-
-
-EXAMPLE = '---\n# The secret.\nkey: "xxxx" # the example\nother: 1\n'
-
-
-def test_with_setting_replaces_the_examples_line_in_place() -> None:
-    assert with_setting(EXAMPLE, "key", "s3cret", "xxxx") == '---\n# The secret.\nkey: "s3cret"\nother: 1\n'
-
-
-@pytest.mark.parametrize("line", ['key: ""', "key: ''", "key:", "key: ~"])
-def test_with_setting_fills_an_empty_value(line: str) -> None:
-    assert with_setting(f"{line}\nother: 1\n", "key", "v") == 'key: "v"\nother: 1\n'
-
-
-def test_with_setting_appends_a_missing_key() -> None:
-    assert with_setting("other: 1", "key", "v") == 'other: 1\nkey: "v"\n'
-    assert with_setting("other: 1\n", "key", True) == "other: 1\nkey: true\n"
-
-
-def test_with_setting_never_writes_over_a_value() -> None:
-    with pytest.raises(ValueError, match="already set"):
-        with_setting('key: "real"\n', "key", "v", "xxxx")
-
-
-def test_with_setting_leaves_a_commented_or_indented_key_alone() -> None:
-    text = '# key: "xxxx"\nnested:\n  key: x\n'
-    assert yaml.safe_load(with_setting(text, "key", "v")) == {"nested": {"key": "x"}, "key": "v"}
-
-
-def test_a_value_written_is_read_back_whole() -> None:
-    # JSON is YAML: what init writes reads back as the same value.
-    for value in ("pve.lan", "fd00::1", "ansible@pve", "0123abcd-4567-89ef-0123-456789abcdef", True):
-        assert yaml.safe_load(with_setting("", "key", value)) == {"key": value}
 
 
 STORAGE = ["Datastore.AllocateSpace", "Datastore.Audit"]

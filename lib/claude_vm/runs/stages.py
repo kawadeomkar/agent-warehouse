@@ -8,9 +8,8 @@ its steps, whether its work is each machine's (its rows mark each machine's stat
 template's are the host's, and mark none), and whether it is quiet (counted and drawn only once something in it
 failed). Each `Step` has a key and a label. A stage declares every step its events may name, or none.
 
-This module writes `deploy`'s stages (DEPLOY) with the labels tests/unit/test_run_view.py's PLAYBOOK_RUNS holds, and the
-steps named for them (the sign-ins, the editor's
-window); nothing else of `deploy`, whose workstream adds the rest of its steps.
+This module writes `deploy`'s stages (DEPLOY) with the labels 2.x's deploy drew, and the steps named for them (the
+sign-ins, the editor's window); nothing else of `deploy`, whose workstream adds the rest of its steps.
 
 Pure data: the standard library alone, nothing read or written.
 """
@@ -100,9 +99,8 @@ class Declared:
         return next((stage for stage in self.stages if stage.key == key), None)
 
 
-# deploy's stages, with the labels tests/unit/test_run_view.py's PLAYBOOK_RUNS["deploy"] holds: the template and the
-# golden template are the host's work, `finish` is quiet, and the sign-ins' and the editor's window's steps are the
-# run's.
+# deploy's stages, with the labels 2.x's deploy drew: the template and the golden template are the host's work,
+# `finish` is quiet, and the sign-ins' and the editor's window's steps are the run's.
 DEPLOY = Declared(
     "deploy",
     (

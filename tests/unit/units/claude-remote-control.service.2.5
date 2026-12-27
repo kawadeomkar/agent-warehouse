@@ -1,6 +1,6 @@
-# {{ ansible_managed }}
+# Ansible managed
 [Unit]
-Description=Claude Code Remote Control ({{ claude_code_remote_control_name }})
+Description=Claude Code Remote Control (alpha)
 Documentation=https://code.claude.com/docs/en/remote-control
 After=network-online.target
 Wants=network-online.target
@@ -13,11 +13,11 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-User={{ claude_code_user }}
-Group={{ claude_code_user }}
-WorkingDirectory={{ claude_code_remote_control_target_dir }}
-Environment=HOME={{ claude_code_home }}
-Environment=PATH={{ claude_code_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin
+User=dev
+Group=dev
+WorkingDirectory=/home/dev/projects
+Environment=HOME=/home/dev
+Environment=PATH=/home/dev/.local/bin:/usr/local/bin:/usr/bin:/bin
 # Remote Control needs the subscription login, which ANTHROPIC_API_KEY would
 # override. The server would pick a key up from ~/.claude/settings.json (this
 # unit sets HOME so it reads it), not from this unit - so what protects the
@@ -29,7 +29,7 @@ Environment=PATH={{ claude_code_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin
 # a reason the journal hint does not name. The mode is deliberately not
 # validated here (see meta/argument_specs.yml), so Claude Code's own rejection
 # must be what the journal shows. A plain word is left as it is.
-ExecStart={{ claude_code_remote_control_bin }} remote-control --name {{ claude_code_remote_control_name | quote }} --permission-mode {{ claude_code_remote_control_permission_mode | quote }} --spawn {{ claude_code_remote_control_spawn | quote }}
+ExecStart=/home/dev/.local/bin/claude remote-control --name alpha --permission-mode default --spawn same-dir
 # always, not on-failure: server mode exits by itself after about ten minutes
 # without a network, and on-failure restarts only an unclean exit. A stop
 # through systemctl is never restarted, so `systemctl stop` still means stop.

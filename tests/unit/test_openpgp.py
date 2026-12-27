@@ -218,15 +218,6 @@ def test_an_armor_whose_checksum_does_not_match_is_refused(signer):
         openpgp.verify(DATA, signature, signer.public(), signer.fingerprint)
 
 
-def test_the_filter_hands_back_the_text_it_verified_and_refuses_what_is_not_text(signer):
-    text = DATA.decode()
-    assert openpgp.openpgp_verified(text, signer.sign(DATA), signer.public(), signer.fingerprint) == text
-    with pytest.raises(openpgp.Refused, match="each a text"):
-        openpgp.openpgp_verified(None, signer.sign(DATA), signer.public(), signer.fingerprint)
-    with pytest.raises(ValueError):
-        openpgp.openpgp_verified(text + " ", signer.sign(DATA), signer.public(), signer.fingerprint)
-
-
 def test_a_fingerprint_is_the_one_gpg_prints():
     # gpg prints Ubuntu's as D2EB 4462 6FDD C30B 513D  5BB7 1A5D 6C4C 7DB8 7C81, which is what ubuntu.com publishes.
     keys = openpgp.packets(openpgp.dearmor(UBUNTU[2], "PUBLIC KEY BLOCK"))

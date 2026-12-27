@@ -66,25 +66,6 @@ class TestNetMac:
 
 
 class TestGuestIpv4:
-    def test_skips_loopback_without_a_mac(self):
-        # A plain 127.0.0.1 loopback proves nothing here - the "127." filter
-        # already drops it. Give lo a routable secondary, as a host with a
-        # service VIP has, so the name check is what excludes it.
-        lo_with_vip = iface("lo", "00:00:00:00:00:00", [("127.0.0.1", "ipv4", 8), ("10.0.0.1", "ipv4", 32)])
-        assert guest_ipv4([lo_with_vip, ETH0]) == "192.0.2.51"
-
-    def test_without_a_mac_the_first_non_loopback_nic_wins(self):
-        # Pinning the documented limit of the no-MAC path: it takes whatever
-        # comes first, so on a VM that has grown a docker bridge it can return
-        # 172.17.0.1. Callers that care pass a MAC - which is why discover.yml
-        # skips a VM whose MAC it cannot read rather than calling this bare.
-        assert guest_ipv4([DOCKER0, ETH0]) == "172.17.0.1"
-        assert guest_ipv4([ETH0, DOCKER0]) == "192.0.2.51"
-
-    def test_rejects_non_list(self):
-        with pytest.raises(ValueError, match="expects a list"):
-            guest_ipv4({"eth0": []})
-
     @pytest.mark.parametrize("reported", ["192.0.2.256", "192.000.002.007"])
     def test_anything_but_one_ipv4_address_is_no_address(self, reported):
         crafted = {
@@ -93,7 +74,6 @@ class TestGuestIpv4:
             "ip-addresses": [{"ip-address": reported, "ip-address-type": "ipv4", "prefix": 24}],
         }
         assert guest_ipv4([crafted], LAN_MAC) is None
-        assert guest_ipv4([crafted]) is None
 
 
 class TestTailnetIpv4:
@@ -587,7 +567,6 @@ from claude_vm.fleet import registry
 from claude_vm.pve import template as judging
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-qm_config = proxmox_filters.qm_config
 proxmox_template_record = proxmox_filters.proxmox_template_record
 proxmox_template_drift = proxmox_filters.proxmox_template_drift
 IMAGE = "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img"
@@ -633,34 +612,9 @@ def test_a_template_whose_record_1x_wrote_keeps_no_record():
     assert old != RECORD and drift == proxmox_template_drift({**BUILT, "description": ""}, WANTED), drift
 
 
-def _qm(value) -> str:
-    """A description as qm config prints it: encoded, on one line, as the VM's config file keeps it."""
-    return str(value).replace(":", "%3A").replace("\n", "%0A")
-
-
-def test_qm_config_reads_as_the_api_gives_it():
-    text = "\n".join(f"{key}: {_qm(value) if key == 'description' else value}" for key, value in BUILT.items())
-    assert qm_config(text) == {key: str(value) for key, value in BUILT.items()}
-    assert proxmox_template_drift(qm_config(text), WANTED) == []
-
-
-def test_qm_config_decodes_the_description_proxmox_ve_9_2_printed():
-    # Encoded as qm config 9000 printed a template's notes on Proxmox VE 9.2.24; the API gave them decoded.
-    line = (
-        "description: Built by agent-warehouse%3A build=1; image=https%3A//cloud-images.ubuntu.com/minimal/releases/"
-        "noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img; packages=qemu-guest-agent; sha256=3839f148c5a3"
-    )
-    config = qm_config(f"name: ubuntu-24.04-cloudinit\n{line}\ncpu: host")
-    assert config["description"].startswith(f"Built by agent-warehouse: build=1; image={IMAGE}; packages=")
-    assert "no record" not in " ".join(proxmox_template_drift({**BUILT, "description": config["description"]}, WANTED))
-
-
 def test_the_record_is_found_among_notes_a_person_added():
     notes = f"Our homelab's template.\n{RECORD}\nDo not delete."
     assert proxmox_template_drift({**BUILT, "description": notes}, WANTED) == []
-    # qm config prints the notes on one line, each newline as %0A.
-    text = f"name: x\ndescription: {_qm(notes)}\ncpu: host"
-    assert qm_config(text) == {"name": "x", "description": notes, "cpu": "host"}
 
 
 @pytest.mark.parametrize(

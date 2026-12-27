@@ -182,7 +182,7 @@ def disks(config: Mapping[str, Any]) -> list[tuple[str, int]]:
 
 
 def _not_templates(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The entries that are no template, as status's not_templates has it."""
+    """The entries that are no template."""
     return [entry for entry in entries if not int(entry.get("template") or 0)]
 
 

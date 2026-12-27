@@ -313,7 +313,7 @@ def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:
 
 
 def test_the_filter_folder_holds_one_adapter_of_the_two_filters_the_roles_call_each_the_core_s() -> None:
-    # Review 50's high 3: the core has functions that reach out (proxmox_trust_holds opens a connection to the address
+    # Review 50's high 3: the core has functions that reach out (proxmox_trust_pick opens a connection to the address
     # it is given). The engine's folder holds one adapter, which loads nothing of the core until a filter is called,
     # and each filter it names is the core's function of its name.
     assert sorted(entry.name for entry in layer1.FILTERS.iterdir() if entry.name != "__pycache__") == ["aw_filters.py"]
@@ -387,7 +387,7 @@ def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_
 
 # Functions of the core the 2.x adapters gave as filters, which the child must not know: one that opens a connection
 # from here, and two others.
-TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "vm_hop")
+TODAYS_FILTERS = ("proxmox_trust_pick", "one_line", "vm_hop")
 
 
 def test_the_child_knows_the_two_filters_of_its_own_folder_and_none_of_today_s(made, root, tmp_path) -> None:

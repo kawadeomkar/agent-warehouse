@@ -644,7 +644,7 @@ def test_every_docs_page_the_repository_names_exists():
     fixtures = {
         REPO / "tests" / "unit" / "test_tracked_files.py",
         REPO / "tests" / "unit" / "durations.json",
-        REPO / "tests" / "unit" / "test_repo_sync.py",
+        REPO / "tests" / "unit" / "repo_sync_cases.py",
         REPO / "tests" / "unit" / "test_aw_repo_sync.py",
     }
     missing = []

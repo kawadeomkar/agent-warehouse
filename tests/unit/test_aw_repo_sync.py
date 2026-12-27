@@ -2,9 +2,9 @@
 and git_sync_apply, git send-pack, the rsync of the changes' and the ignored files, and the four settings (cards G53
 to G56; docs/architecture/engine/4-engine.md, §16.4).
 
-test_repo_sync.py's cases, those that run no git_sync_apply and its apply's of the branches, the tags, the ignored files
-and the changes not committed, re-collected from that file by its path and run against the modules as the helper's
-scripts define them (`PACKED`, `APPLIED`): they move into this file before K24 deletes it. The sync's own decisions,
+repo_sync_cases.py's cases, those that run no git_sync_apply and its apply's of the branches, the tags, the ignored
+files and the changes not committed, collected from that file by its path and run against the modules as the helper's
+scripts define them (`PACKED`, `APPLIED`), here alone: pytest collects no module of that name. The sync's own decisions,
 table by table, in this process: the match by origin, what each refusal and each "left and said" says, with the
 helpers run here on repositories of the test's own, send-pack to a path and rsync to a folder (`_Local`, `_Helpers`).
 Then through `code.window` in this process against the fake, the VM reached at F30's stand-in machine: this
@@ -87,7 +87,7 @@ PACKED = _packed(repository.VERB)
 INFO, BASIC = PACKED[repository.VERB], PACKED[bundle.BASIC]
 APPLIED = _packed(repository.APPLY, PACKED)
 APPLY = APPLIED[repository.APPLY]
-# test_repo_sync.py's section whose apply cases are the changes not committed', card G56's, counted apart.
+# repo_sync_cases.py's section whose apply cases are the changes not committed', card G56's, counted apart.
 CHANGES_SECTION = "the changes not committed"
 
 
@@ -136,7 +136,7 @@ def _of_the_changes(cases: types.ModuleType, uses: dict[str, tuple[int, set[str]
 
 
 def _carried() -> types.ModuleType:
-    cases = load_module("tests/unit/test_repo_sync.py", "carried_test_repo_sync", register=False)
+    cases = load_module("tests/unit/repo_sync_cases.py", "carried_repo_sync_cases", register=False)
     cases.info, cases.shared, cases.apply = INFO, PACKED[SHARED], APPLY
     cases.run_main, cases.fail_main = _run_main, _fail_main
     return cases
