@@ -391,6 +391,27 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
       part on --step on --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s on
     fi
 
+# The control VM's update against the jobs it runs, model-checked whole: TLC over
+# tests/formal/ControlUpdate.tla, the invariants together over two jobs and
+# each property over time alone over one, with systemd's late start and
+# without (tools/formal.py; the verify skill is
+# .claude/skills/verify-control-update/SKILL.md). Java and TLC are fetched at
+# their pins, each held to its SHA256, into this checkout's folder outside it
+# (tools/env-run --data); Linux alone, so it runs on a lane or in a container.
+[arg('NAMES', pattern='[A-Za-z0-9-]+', help='Only these properties (just formal NoStartAcrossSwitch), or with --breaks only these breaks (just formal --breaks o2-reverted)')]
+[arg('BREAKS', long='breaks', value='yes', help='Run the planted breaks instead, each a copy of the model changed as a change to the code would change it: each must fail its property')]
+[doc("Model-check the control VM's update against the jobs it runs with TLC, each counterexample told in the code's words")]
+[group('develop')]
+[no-exit-message]
+[positional-arguments]
+[script]
+formal BREAKS='' *NAMES:
+    {{ guard }}
+    breaks=$1
+    shift
+    {{ find_bin }}
+    exec "$bin/python" tools/formal.py ${breaks:+--breaks} "$@"
+
 # The wiki in docs/ (docs/development/docs.md). Its reference pages are
 # generated from the files they describe - aw's verbs from its one table, and
 # this justfile's tasks through `just --json` - and tests/unit/test_docs.py, part
@@ -435,7 +456,7 @@ vagrant *PART:
 # state folder first (tools/clean_state.py: its ended jobs and its status cache, under the fleet's lock, so that a run
 # that lives refuses the whole of it, and its locks kept), then the run logs and the caches. The run logs are only
 # files named the way tools/run-logged names its logs, and only in LOG_DIR.
-[arg('PART', pattern='logs|env', help="logs: delete only the run logs in LOG_DIR; env: delete only this checkout's own environment and collections, which just install makes again")]
+[arg('PART', pattern='logs|env', help="logs: delete only the run logs in LOG_DIR; env: delete only this checkout's own environment, collections and the TLA+ tools just formal fetched, which just install and just formal make again")]
 [doc("Remove what can be made again: the fleet's ended jobs and status cache, the run logs, the caches and the built site (never the vault's key, client.yml, the fleet's folder or your Python environment)")]
 [group('develop')]
 [no-exit-message]
@@ -458,7 +479,7 @@ clean *PART:
       fi
       if [ -d "$data" ]; then
         rm -rf "$data"
-        echo "Deleted this checkout's own environment and collections, $data. just install makes them again."
+        echo "Deleted this checkout's own environment, collections and TLA+ tools, $data. just install and just formal make them again."
       else
         echo "This checkout has no environment of its own, in $data."
       fi

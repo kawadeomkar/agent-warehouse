@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 import tomllib
 import yaml
-from harness import GIT_ENV
+from harness import GIT_ENV, load_module
 from molecule.constants import DEFAULT_CONFIG
 
 from claude_vm.cli import release
@@ -830,6 +830,132 @@ def test_a_macos_runner_named_by_anything_but_its_version_is_not_taken(runs_on):
 def test_the_canary_runs_the_pinned_image_unpinned():
     (image,) = {image for each in _molecule_images().values() for image in each}
     assert JOBS["canary"]["env"]["MOLECULE_IMAGE"] == IMAGE.fullmatch(image)["repository"] + ":latest"
+
+
+# ------------------------------------------------------------------------------------------- the formal check ---
+
+FORMAL = JOBS["formal"]
+FORMAL_RUNNER = REPO / "tools" / "formal.py"
+TOUCHED = "steps.touched.outputs.run == 'true'"
+(FORMAL_TOUCHED,) = [step for step in FORMAL["steps"] if step.get("id") == "touched"]
+
+
+def _formal_paths() -> list[str]:
+    """The pathspecs the formal job reads a pull request's change by."""
+    found = re.search(r'^\s*paths="([^"]*)"', FORMAL_TOUCHED["run"], re.M)
+    assert found, FORMAL_TOUCHED["run"]
+    return found[1].split()
+
+
+def test_the_formal_check_runs_the_model_and_its_breaks_on_linux_where_the_change_touches_it():
+    # Checked out whole (the pull request's merge base must be there) and with no token left behind, it decides at its
+    # first step, then caches the tools, sets up and runs both commands only where that step says so: a job-level if:
+    # on a filter would stand skipped, which CI result takes too, but this keeps every job under the one gate alone.
+    assert FORMAL["if"] == STACK_GATE and FORMAL["runs-on"] == "ubuntu-latest"
+    checkout, touched, pins, cache, setup, model, breaks = FORMAL["steps"]
+    assert PINNED.fullmatch(checkout["uses"]) and checkout["uses"].startswith("actions/checkout@"), checkout
+    assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}, checkout
+    assert touched is FORMAL_TOUCHED and "if" not in touched
+    assert (pins["id"], pins["if"]) == ("pins", TOUCHED), pins
+    assert PINNED.fullmatch(cache["uses"]) and cache["uses"].startswith("actions/cache@"), cache
+    assert cache["if"] == TOUCHED and cache["with"]["path"] == "${{ steps.pins.outputs.path }}", cache
+    assert cache["with"]["key"].endswith("-${{ steps.pins.outputs.pins }}"), cache
+    assert setup == {"uses": "./.github/actions/setup", "if": TOUCHED}, setup
+    assert (model["run"], model["if"]) == ("just formal", TOUCHED), model
+    assert (breaks["run"], breaks["if"]) == ("just formal --breaks", TOUCHED), breaks
+
+
+def test_the_formal_check_reads_the_files_tlc_and_its_runner_read_and_no_other():
+    # TLC reads the model and tools/formal.py alone, so a change to the code the model describes runs it to no end:
+    # that change is the quote test's to see, in every unit run, and a green check here would read as a model checked
+    # against it. The quote test and the justfile that runs the check are read too, and this workflow. Each path is one
+    # that exists, so a move is seen here.
+    paths = _formal_paths()
+    own = ["tests/formal", "tools/formal.py", "tests/unit/test_control_update_model.py", "justfile"]
+    assert sorted(paths) == sorted([*own, ".github/workflows/ci.yml"]), paths
+    assert all((REPO / each).exists() for each in paths), [each for each in paths if not (REPO / each).exists()]
+
+
+def test_the_formal_tools_are_cached_by_their_pins_where_the_runner_keeps_what_it_fetches():
+    # The cache's key is a digest of every 64-digit hexadecimal string of the runner, which must be its SHA256 pins and
+    # nothing else, so that a new pin is a new key; the folder is the runner's downloads/, each file of which it holds
+    # to its pin again where it is used, so a cache can hand it nothing it would run unchecked.
+    runner = load_module(FORMAL_RUNNER, "formal_runner_for_ci")
+    found = set(re.findall(r"[0-9a-f]{64}", FORMAL_RUNNER.read_text()))
+    assert found == {runner.TLA_SHA256, *(sha256 for _, sha256 in runner.JAVA.values())}, found
+    (pins,) = [step for step in FORMAL["steps"] if step.get("id") == "pins"]
+    assert "grep -oE '[0-9a-f]{64}' tools/formal.py | sort | sha256sum" in pins["run"], pins["run"]
+    assert 'echo "path=$(tools/env-run --data)/tla/downloads"' in pins["run"], pins["run"]
+    source = FORMAL_RUNNER.read_text()
+    assert 'return Path(out.stdout.strip()) / "tla"' in source and 'downloads = home / "downloads"' in source
+
+
+def _formal_touched(tmp_path: Path, event: str, changed: str | None, base_known: bool = True) -> tuple[str, str]:
+    """The formal job's first step, run as GitHub runs a step, for a pull request (or another event) whose head
+    changes the file changed on a scratch repository, its base meanwhile changing the model: what it wrote to
+    GITHUB_OUTPUT, and what it printed."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "README.md").write_text("first\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "first")
+    _git(repo, "switch", "-q", "-c", "change")
+    if changed:
+        (repo / changed).parent.mkdir(parents=True, exist_ok=True)
+        (repo / changed).write_text("changed\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "the change")
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    _git(repo, "switch", "-q", "main")
+    moved = repo / "tests" / "formal" / "ControlUpdate.tla"
+    moved.parent.mkdir(parents=True, exist_ok=True)
+    moved.write_text("main moved on\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "main moves on")
+    base = _git(repo, "rev-parse", "HEAD").strip() if base_known else "1" * 40
+    output = tmp_path / "output"
+    env = {**GIT_ENV, "PATH": os.environ["PATH"], "HOME": str(tmp_path), "GITHUB_OUTPUT": str(output)}
+    env |= {"EVENT_NAME": event, "PR_BASE": base if event == "pull_request" else "", "PR_HEAD": head}
+    run = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", FORMAL_TOUCHED["run"]],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    return output.read_text(), run.stdout
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "base_known", "runs"),
+    [
+        ("pull_request", "tests/formal/ControlUpdate.tla", True, True),
+        ("pull_request", "tools/formal.py", True, True),
+        ("pull_request", "tests/unit/test_control_update_model.py", True, True),
+        ("pull_request", "justfile", True, True),
+        ("pull_request", ".github/workflows/ci.yml", True, True),
+        # The code the model describes is the quote test's to see: TLC reads none of it.
+        ("pull_request", "lib/claude_vm/control/service/starter.py", True, False),
+        # The base's own change to the model is not the pull request's: it is read from their merge base.
+        ("pull_request", "docs/README.md", True, False),
+        ("pull_request", None, True, False),
+        # A base the clone lacks: the step cannot say what changed, so it runs the check.
+        ("pull_request", "docs/README.md", False, True),
+        ("push", "docs/README.md", True, True),
+        ("schedule", None, True, True),
+        ("workflow_dispatch", None, True, True),
+    ],
+)
+def test_the_formal_check_runs_on_a_pull_request_only_where_it_changes_what_the_model_describes(
+    tmp_path, event, changed, base_known, runs
+):
+    written, printed = _formal_touched(tmp_path, event, changed, base_known)
+    assert written == f"run={'true' if runs else 'false'}\n", (written, printed)
+    if event == "pull_request" and changed and runs and base_known:
+        assert changed in printed.splitlines(), printed
 
 
 # ------------------------------------------------------------------------------- the Molecule containers' boot ---

@@ -2360,6 +2360,23 @@ The program removes no run file, since the runtime directory and the private `/t
 group's end takes what the job left (`tests/unit/test_control_job.py`, and `molecule/job/`, where two jobs run in their
 units under a systemd of a container's).
 
+**The update against running jobs, model-checked** (`tests/formal/ControlUpdate.tla`, run by `just formal`; the skill
+that says when and how, `.claude/skills/verify-control-update/SKILL.md`). A TLA+ model holds the updater's drain and
+switch, the service's admission, start, cancel and settling of a job, the job socket and its units, and each job's first
+steps, each action one step of the code (one `await`, one store transaction, one `systemctl` call), quoting the lines it
+stands for, which `tests/unit/test_control_update_model.py` holds to the code. TLC, pinned with its Java by SHA256 in
+`tools/formal.py`, checks every interleaving of two jobs and an update, a crash of the updater and the update that
+finishes its mark included, with systemd's late start of an accepted unit and without: no unit starts between the last
+empty listing and the reload; a start refused busy binds nothing; a refused connect settles lost and frees its locks; a
+cancel asked during a start reaches the job; every return leaves the socket listening; an update's outcome stands though
+its asker is restarted; every drain ends. With L43's finding 11's and O2's fixes each reverted, the quote test named the
+actions the code no longer matched, and TLC failed the model brought in step by hand. It finds two in the code it was
+written against: with the late start, a unit systemd queued before the socket's stop lists `inactive` and
+begins after the last empty listing; and a cancel asked between the admission and `Units.start` is answered
+`"sent": false`, the row left cancelling while the job works to its end. CI's `formal` job runs `just formal` and
+`just formal --breaks` on every push to `main` and on each pull request that changes the model or its runner; a change
+to the code it describes is the quote test's to see ([CI](../ci.md)).
+
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token
 and the expiry gh recorded beside it; the kind's grant gets the login, the token, a refused login's digest and the record
