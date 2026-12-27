@@ -771,7 +771,7 @@ def _exported(target: Path, to: object, folder: dict[str, bytes], passphrase: st
 
 class Joining(Mixed):
     """Mixed whose import is the real one (client/handback.py) of export, a hand-back or, by passphrase, a take-over's
-    export."""
+    export; the stand-in controller's hold then answers the digest that import opened, as the real one's would."""
 
     def __init__(self, world: World, boxes: dict[str, Box], export: Path, passphrase: str = "") -> None:
         super().__init__(world, boxes)
@@ -781,7 +781,9 @@ class Joining(Mixed):
         from claude_vm.control.client import handback
 
         given = {"passphrase": Secret(self.passphrase)} if self.passphrase else {}
-        return handback.imported(self.world.home, CONTROLLER, self.export, os.environ, **given)
+        imported = handback.imported(self.world.home, CONTROLLER, self.export, os.environ, **given)
+        self.world.digest = imported.digest
+        return imported
 
 
 def _joined(tmp_path: Path, monkeypatch, **j: object) -> tuple[World, dict[str, Box], object]:
@@ -1150,12 +1152,15 @@ def test_a_joined_computer_whose_machines_yml_changed_sends_none_before_the_expo
     assert printer.said(retire_machines.REMOVED_HERE, {"name": "x"}) in ended.said and boxes["x"].acts == [], out
 
 
-@pytest.mark.parametrize(("listed", "imports"), [(None, 1), ("", 1), ("f" * 64, 2)])
+@pytest.mark.parametrize(
+    ("listed", "imports"), [(None, 1), ("", 1), ("f" * 64, 2), (hashlib.sha256(b"").hexdigest(), 1)]
+)
 def test_a_change_to_the_controller_s_machines_yml_alone_before_the_hold_takes_the_import_again(
     tmp_path, monkeypatch, listed: str | None, imports: int
 ) -> None:
     """Review 746's L5: the hold's digest of the controller's machines.yml, where it answers one, is compared with the
-    one imported (retire.JOINED, here none): another takes the import again, the hand-back's digest unchanged."""
+    one imported (retire.JOINED, here none): another takes the import again, the hand-back's digest unchanged. The
+    review of Formal #3's finding 1 (H1): an empty machines.yml's digest is the none the import kept."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     boxes = _boxes(_box("m"))
@@ -1164,7 +1169,7 @@ def test_a_change_to_the_controller_s_machines_yml_alone_before_the_hold_takes_t
     class Listing(Ctl):
         async def hold(self) -> retire.Hold:
             held = await super().hold()
-            return dataclasses.replace(held, listed=listed)
+            return dataclasses.replace(held, listed=listed if self.world.calls.count("hold") == 1 else None)
 
     here = Mixed(world, boxes)
     plan = retire.planned(world.home, lambda: tuple(world.vms))

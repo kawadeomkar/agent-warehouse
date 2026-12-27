@@ -125,6 +125,12 @@ APPEARED: Final = (
     " neither the record nor the pool's mark was changed; {retire} run again lists them, has the held controller put"
     " your keys on them as the retire's own job and proves your login to each before the record"
 )
+UNSETTLED: Final = (
+    "error: the controller {controller}'s store changed again under the retire each of the {times} times its hand-back"
+    " was taken back while it was held, so nothing is proved on a store that keeps moving: neither the record nor the"
+    " pool's mark was changed; {retire} run again goes on from the hold, once no other device's work changes the store"
+)
+AGAIN_MOST: Final = 3
 UNWRITTEN: Final = "error: {file} or the retire's own file was not written ({why}): {retire} run again goes on"
 GONE: Final = "{name} is no VM of the fleet's pools now, so the retire leaves it out."
 EARLIER: Final = (
@@ -516,10 +522,10 @@ async def _keyed(
 
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
     """Steps 4 to 6 before the hold (X76's order; nothing sent before the first export, review 748's H2, its machines
-    judged right after it: review 746's M1), none again once held; then the hold, the import again where the hand-back
-    changed (_changed), the saves, step 6 for a VM a drained job made, the VMs and machines proved again and the
-    export's judged again (Over.joined): the plan the record takes, every VM of it keyed. Refused where a login is not
-    proved or a VM appeared since the plan (APPEARED)."""
+    judged right after it: review 746's M1), none again once held; then the hold, and while the hand-back it names
+    changed (_changed) the import and the hold again, which drains a job a lift let in (AGAIN_MOST at most); the saves,
+    step 6 for a VM a drained job made, the VMs and machines proved again and the export's judged again (Over.joined):
+    the plan the record takes, every VM of it keyed. Refused where a login is not proved or a VM appeared."""
     import asyncio
 
     kept = await asyncio.to_thread(_kept, home, plan.controller)
@@ -535,8 +541,14 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     hold = await held.hold()
     say(hold.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{HELD: True})
-    if _changed(hold, await asyncio.to_thread(_kept, home, plan.controller)):
+    again = 0
+    while _changed(hold, await asyncio.to_thread(_kept, home, plan.controller)):
+        if again == AGAIN_MOST:
+            raise Refused(printer.said(UNSETTLED, {"controller": plan.controller, "times": again, "retire": RETIRE}))
+        again += 1
         await _imported(home, plan, held, over, say)
+        hold = await held.hold()
+        say(hold.said)
     say(await held.synced())
     await _keyed(home, plan, held, over, done, say)
     await _unappeared(plan, over)
@@ -552,12 +564,14 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
 
 def _changed(hold: Hold, kept: Mapping[str, object]) -> bool:
     """Whether the hand-back hold names is not the one imported: its store's digest, or its machines.yml's where the
-    hold gives one (review 746's L5)."""
+    hold gives one (review 746's L5); an empty machines.yml and none are one, as the import reads both as ""."""
     import hashlib
 
     text = kept.get(JOINED)
     listed = hashlib.sha256(text.encode()).hexdigest() if isinstance(text, str) and text else ""
-    return hold.digest != kept.get(EXPORTED) or (hold.listed is not None and hold.listed != listed)
+    empty = {"", hashlib.sha256(b"").hexdigest()}
+    same = hold.listed is None or hold.listed == listed or (not listed and hold.listed in empty)
+    return hold.digest != kept.get(EXPORTED) or not same
 
 
 async def _unappeared(plan: Plan, over: Over) -> None:

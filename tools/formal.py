@@ -513,23 +513,7 @@ OWNERSHIP_PROPERTIES = {
     ),
 }
 
-REHELD = (
-    "a lift between the retire's drain and its second hand-back (the store re-keyed since the first, _changed, its"
-    " give-up lost, so the release no longer names it and _lifted lets the lift in): jobs._admit holds the"
-    " controller again for the hand-back with no drain after it, so a job admitted after the lift runs on through"
-    " the proof, still() and the record"
-)
-REHELD_MARKS = ("drained", "lift", "job_admitted", "handed_back", "proved")
-REHELD_CLOSED = (
-    (
-        '/\\ Goes(IF rj.held THEN "r_proved" ELSE "r_keyed", <<"handback_imported">>)',
-        '/\\ Goes(IF rj.held THEN "r_hold" ELSE "r_keyed", <<"handback_imported">>)',
-    ),
-)
-
 OWNERSHIP_KNOWN: dict[tuple[str, bool], Known] = {
-    ("OneParty", True): Known(REHELD, REHELD_MARKS, REHELD_CLOSED),
-    ("NoLateJobWrite", True): Known(REHELD, (*REHELD_MARKS, "job_writes"), REHELD_CLOSED),
     ("CrashResumes", False): Known(
         "a hand-over stopped after its record, in its take, is finished by aw control take, which aw status names"
         " (UNTAKEN_TODO), not by aw control again, which goes to the controller once the record names it"
@@ -581,6 +565,19 @@ OWNERSHIP_KNOWN: dict[tuple[str, bool], Known] = {
 }
 
 OWNERSHIP_BREAKS = (
+    Break(
+        "finding-1-reverted",
+        "Formal #3's finding 1's fix reverted: retire._before goes on to the proofs after the second hand-back's"
+        " import, holding and draining no more, so a job a lift let in runs on through the proof and the record",
+        "NoLateJobWrite",
+        True,
+        (
+            (
+                '/\\ Goes(IF rj.held THEN "r_hold" ELSE "r_keyed", <<"handback_imported">>)',
+                '/\\ Goes(IF rj.held THEN "r_proved" ELSE "r_keyed", <<"handback_imported">>)',
+            ),
+        ),
+    ),
     Break(
         "finding-29-reverted",
         "finding 29's fix reverted (3bade5426): no backup.again, and aw control sync says nothing of an export made"
@@ -861,7 +858,8 @@ OWNERSHIP_SAID = {
     " now on.",
     "hold_refused": "retire.hold is refused (the control VM silent, or re-keying): the run fails.",
     "drained": "retire.drained answers no job open (hold.held): retire.json keeps HELD; where the store was re-keyed"
-    " since the hand-back the retire imported (_changed), the hand-back is asked and imported again.",
+    " since the hand-back the retire imported (_changed), the hand-back is asked and imported again, and the hold"
+    " asked and drained again.",
     "drain_skipped": "The retire goes on once the hold is in, without polling retire.drained for the jobs open (the"
     " break); retire.json keeps HELD.",
     "drain_left": "retire.drained still answers a job open at the drain's most: the run fails (LEFT).",

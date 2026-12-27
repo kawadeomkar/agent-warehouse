@@ -79,7 +79,7 @@ Four properties are read when a run ends: `UntakenFailsByName`, `TakeOverFailsWh
 ## Covered code
 
 Synced at `c25c7ae61` ("Merge pull request #421", on `main`). The model was confirmed to describe the code below at
-that commit.
+that commit, and brought in step with the fix of finding 1 below (`fix/retire-ownership`).
 
 - `lib/claude_vm/control/bootstrap.py`: `_half.last`, `_half.imported`, `_half.vms_handed`, `_half.took`, `_handed`,
   `_imported`, `adopted_over`.
@@ -145,15 +145,14 @@ just formal --breaks finding-32-reverted
 tools/env-run pytest tests/unit/test_fleet_ownership_model.py -q -p no:xdist   # the quotes, in a second
 ```
 
-`just formal` takes about twelve minutes on four CPUs for both models, this one's part about ten:
+`just formal` takes about ten minutes on four CPUs for both models, this one's part about eight:
 
-- the invariants run together over two VMs and the adopted machine: about 13.0 million distinct states in 129 s; each
-  property a known finding fails runs alone, in 31 to 54 s;
+- the invariants run together over two VMs and the adopted machine: about 12.9 million distinct states in 126 s;
 - the three properties over time run alone, over one VM and the adopted machine: `ExportFollowsRecord` about 0.73
-  million states in 48 s, `CrashResumes` failing in 4 s, and `TakeOverResumes` about 5.0 million states in 318 s, the
-  longest.
+  million states in 46 s, `CrashResumes` failing in 4 s (its known finding), and `TakeOverResumes` about 4.9 million
+  states in 300 s, the longest.
 
-`just formal --breaks` takes about twelve minutes for both models: the closings first, then each break, the
+`just formal --breaks` takes about eight minutes for both models: the closings first, then each break, the
 take-over's the longest.
 
 `just test unit` and `just test engine` run the quote test too. CI runs both commands in its `formal` job,
@@ -183,29 +182,18 @@ repository), its `/statechart` skill also shows each invariant violation as its 
 draws how the system moves between states when the check passes. A known finding reads:
 
 ```
-FAIL NoCredentialLeftOnMachine      may stop  2 VMs 1 mach      3556731 states   32.7 s
-  Known:    round 9's gap: retire_machines.finished takes the fleet key's line and aw-reader off the adopted machine, but not the gh login a controller's job delivered there
-  Property: A retire that ends done leaves on the adopted machine no credential the retired controller delivered: the fleet key's line, aw-reader or the gh login.
-  Harm:     the adopted machine keeps a gh login a controller that is gone delivered (round 9).
-  Counterexample, the fewest steps TLC found:
+FAIL CrashResumes                   stays up  1 VM 1 mach         47025 states    4.1 s
+  Known:    a hand-over stopped after its record, in its take, is finished by aw control take, which aw status names (UNTAKEN_TODO), not by aw control again, which goes to the controller once the record names it (remote.client); and a take stopped while this computer's retire holds the controller, or a take or a retire stopped while a give-up left a re-key owed, is not finished by running it again: jobs._admit refuses the take while held (_held_admits) and every job but the export while a re-key is owed, the retire's hand-back among them, until aw control rekey or a give-up lifts it; by design, each refusal and stop now names the command that finishes the run (control.UNFINISHED_TAKE, taken.HELD_LIFTS and REKEY_LIFTS, retire.REKEY_OWED)
+  Property: A run of this computer's stopped between any two steps is finished by running the same command again.
+  Harm:     a run that can neither finish nor begin again leaves the fleet half handed, taken or retired.
+  Counterexample, a behaviour that never gets there:
     1. Nothing is handed over yet: this computer holds the fleet, its vault and the person's key on each machine; the control VM runs, its store empty, its export's row due (backup.due: the saves keys were kept at the hand-over's recovery-key step).
-    2. The person runs aw control: the hand-over's last step (bootstrap._half.last), going on from what the record and bootstrap.json keep (rehanded where the record hands over).
+    2. The person runs aw control sync (saves.sync).
     ...
-   10. _half.last writes this computer's record naming the controller, no hand-over under way (_marked), and the take begins (took).
-   11. This computer's aw control stops here (a crash, a Ctrl-C): what it wrote stays, and it is owed.
-   12. The person runs aw control --retire (retire.retired), going on from what the record and retire.json keep.
-    ...
-   19. The deploy of m1 writes over the fleet key, the gh login among what it delivers (GitHubAuth._rest writes its marker).
-   20. The retire asks retire.hold (hold.held): the controller holds for this computer, and admits no job from now on.
-    ...
-   26. unmarked: the pool's mark names no controller (admin.unnamed), and retire.json keeps MARKED.
-   27. Step 8 on v1 (machines.unkeyed): the fleet key's line, aw-reader and the gh login the controller delivered taken out (_reader_dropped, _gh_dropped); it leaves the retire's list.
-   28. Step 8 on the adopted machine m1 (retire_machines.finished): its marker swapped, the fleet key's line and aw-reader taken out (_taken), and its gh login left as it is; it leaves the retire's list.
-   29. Step 8 on v2 (machines.unkeyed): the fleet key's line, aw-reader and the gh login the controller delivered taken out (_reader_dropped, _gh_dropped); it leaves the retire's list.
-   30. The tell does not land (the control VM silent, or the call lost: A3): UNTOLD said, and the retire goes on.
-   31. The controller's Proxmox tokens are removed (admin.tokens), and retire.json keeps TOKENS.
-   32. The control VM is removed (admin.removed), its store with it.
-   33. The retire ends: this computer stands alone (over.standalone), DONE, and retire.json is taken out.
+   15. _half.last writes this computer's record naming the controller, no hand-over under way (_marked), and the take begins (took).
+   16. taken.take's call for v1 is lost (A3): v1 is left, its line says so.
+   17. This computer's aw control stops here (a crash, a Ctrl-C): what it wrote stays, and it is owed.
+    ... and from here nothing more happens: each step left waits, forever.
 ```
 
 Each numbered step is one action of the model, said in the code's words. The words come from `OWNERSHIP_SAID` in
@@ -214,19 +202,16 @@ Each numbered step is one action of the model, said in the code's words. The wor
 
 ### The known findings
 
-The model found three in the code it was written against, at the sync commit below. Each is reported to the owner.
+The model found three in the code it was written against, at the sync commit below, each reported to the owner. The
+first is fixed (`fix/retire-ownership`), and its fix reverted is a planted break; the other two stay known.
 
-1. **The retire's hold taken again with no drain** (`OneParty`, `NoLateJobWrite`). A lift can land between the
-   retire's drain and the hand-back it asks again where the store changed since the one it imported (`retire._before`'s
-   `_changed`). Only a re-key lets the lift in there: `retiring._lifted` refuses while the release the first hand-back
-   recorded names the store's identity (`owing`), so the path is a re-key whose give-up did not land
-   (`REKEYED_UNGIVEN`), the retire run again, and a lift approved in the window, which takes in the wait for the second
-   hand-back's approval. That hand-back holds the controller again (`jobs._admit`: `if holder(connection) is None:`, it holds for the
-   caller), and nothing drains after it: `_before` goes on to `held.synced`, `_keyed` and `_proved`, and `held.still()`
-   reads only the holder (`retiring.DRAINED`). A deploy admitted after the lift passes its gate (the mark still names
-   the controller) and runs on through the proof, `still()`, the record and the mark. So this computer and the
-   controller can both change the VM, and the job writes after the proof. Its steps: `drained`, `lift`,
-   `job_admitted`, `handed_back`, `proved` (and `job_writes` for `NoLateJobWrite`).
+1. **Fixed: the retire's hold taken again with no drain** (`OneParty`, `NoLateJobWrite`). A lift could land between
+   the retire's drain and the hand-back it asks again where the store changed since the one it imported
+   (`retire._before`'s `_changed`), by a re-key whose give-up did not land (`REKEYED_UNGIVEN`), the retire run again,
+   and a lift approved in the window. That hand-back holds the controller again (`jobs._admit`), and nothing drained
+   after it, so a deploy admitted after the lift ran on through the proof, `still()` and the record. `_before` now
+   holds and drains again after each import, until the drained hold's digest is the one imported (`while _changed`;
+   `HandBackImported` goes to the hold). Its break: `finding-1-reverted`, failing `NoLateJobWrite`.
 2. **Round 9's gap** (`NoCredentialLeftOnMachine`). `retire_machines.finished` (`_one`) takes the fleet key's line and
    `aw-reader` off the adopted machine, but not the gh login a controller's job delivered there. `machines.unkeyed`
    does it for the VMs (finding 35's fix). Its steps: `job_writes`, `finished`, `standalone`.
@@ -250,12 +235,11 @@ says "Not KNOWN's finding" and exits 1. A finding is reported to the owner, neve
 model or the property to make one pass.
 
 Each entry's `closed` holds the model edits that close the finding as a fix would, and the quote test refuses an entry
-without them. For the first, the retire drains again after a second hand-back (`HandBackImported` goes to the hold).
-For round 9's, the adopted machine's step 8 takes its gh login off too (`UnkeyedAdopted`). For the third, `aw control`
-past the record goes on as `aw control take`, and a person whose stopped hand-over, take or retire the hold or an owed
-re-key refuses runs `aw control rekey` (`Unheld`; strong fairness, since running the stopped command again keeps
-interrupting it). `just formal --breaks` first checks each such
-property with only those edits made: `CLOSED`, or `OPEN` with its counterexample, which fails the run, since then the
+without them. For round 9's, the adopted machine's step 8 takes its gh login off too (`UnkeyedAdopted`). For
+the third, `aw control` past the record goes on as `aw control take`, and a person whose stopped
+hand-over, take or retire the hold or an owed re-key refuses runs `aw control rekey` (`Unheld`; strong fairness, since
+running the stopped command again keeps interrupting it). `just formal --breaks` first checks each such property with
+only those edits made: `CLOSED`, or `OPEN` with its counterexample, which fails the run, since then the
 finding has a path its closing misses or another finding hides behind it. It then makes those edits under each break of
 that property, so the break is caught by its own fault, never the known one. A known finding's `marks` are step names
 alone, its machine left out (`job_writes` is a write to any machine), which is why the closing is checked too.
@@ -345,6 +329,8 @@ It does not cover:
   SKILL.md`), its grants (`.claude/skills/verify-control-grants/SKILL.md`), approvals and revokes (`revoked_hold`);
 - the store's content: the model knows whether it holds the fleet's secrets, not which;
 - what a refusal prints, NEXT STEPS lines included, but the VMs a failed take names;
+- the retire's cap on hand-backs taken again under the hold (`retire.AGAIN_MOST`, `UNSETTLED`): the model has one
+  lift and one re-key, so it never takes a second one;
 - a drain that finds the hold gone: the model fails the run (`drain_unheld`), where `hold.held` asks `retire.hold`
   once more at its deadline and drains again, which only the properties over time could feel.
 
@@ -373,7 +359,8 @@ What the quote test named, and the property TLC failed with the model brought in
 | Finding 32 (`9a4a459dd`, folded into `5aa07c503`) | `TakeLeft`, `TakeOne` | `UntakenFailsByName` |
 | Finding 35 (`996aa3b2e`, folded into `e6b36deb0`) | `UnkeyedVM` | `NoCredentialLeftOnVMs` |
 
-With the scratch change dropped, the quote test passes and `just formal` gives only the known findings above.
+With the scratch change dropped, the quote test passes and `just formal` gives only the known finding above. The fixes
+of Formal #3's own finding 1 is held the same way by `finding-1-reverted`.
 
 To bring the model back in line after changes that did not recheck it, follow "Keep the model true" above; where the
 pstack plugin is installed (it is not part of this repository), its `/pstack:maintain-formal-verification-skill` walks
