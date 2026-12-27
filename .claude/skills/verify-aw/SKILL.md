@@ -20,11 +20,14 @@ the page's helper beside the browser job in `tests/browser/`, because git admits
 
 - **Every run is on a lane**: a VM lane or the Docker lane, by the runner's scripts, in the folder `AW_RUNNER` names
   (the owner's notes say where it is; its `README.md` is the manual).
-  `lanes.sh` says which lanes answer and whose lock is free. Molecule (`just test system`) needs a VM lane; the Docker
-  lane refuses it. The Docker lane's mode (`--isolate none`, `drive.py pack`, `fetch docker`) is unproved: it has
-  never been run, because Galaxy refused its install (2026-12-26). Prefer a VM lane, and on the Docker lane read its
-  evidence as from a first run. `just vagrant` needs VirtualBox and runs on no lane. Never make, start, stop or remove
-  a lane.
+  `lanes.sh` says which lanes answer and whose lock is free. Molecule (`just test system`) needs a VM lane: where no
+  `docker` answers, as on the Docker lane, `drive.py system` refuses (exit 2). The Docker lane runs the four
+  command-line journeys with no namespaces (`auto` falls back to `none`, the container refusing `unshare`), and
+  `drive.py pack` and `fetch docker` bring their evidence back: proved 2026-12-27, `journey all` 73 checks held of 73
+  in 372 s (init 1 s, deploy 363 s, status 5 s, destroy 2 s), fetched scanned clean. The page runs there too, once
+  the lane's image has Chromium's system libraries (its Dockerfile names them, from 2026-12-27): `journey page` 24
+  checks held, 4 pending, in 3 s; an older image lacks them, which the doctor lists, and the journey exits 2. `just
+  vagrant` needs VirtualBox and runs on no lane. Never make, start, stop or remove a lane.
 - **Never on this computer**: no `aw`, `pytest`, `just`, `uv sync` or Playwright here. `drive.py` and `verify_page.py`
   refuse macOS (exit 3).
 - **Never the owner's real Proxmox host, controller, VMs or tailnet**, and never the `agent-warehouse` MCP tools. A
@@ -69,7 +72,7 @@ lane's one-command-per-connection rule holds and nothing outlives the command.
    Ready means usable: the journey's `world-init` step exits 0 (or 1 with `!!` lines, as `whole_fleet` accepts) and
    its checks follow. A world that cannot be built is exit 2 with `world-error.txt`.
 3. The page: the lane's checkout needs the browser group and Chromium's headless shell (`tests/verify/features/page.md`,
-   Gotchas, for the two commands, never `--with-deps`: the VM lanes have Chromium's system libraries). The world
+   Gotchas, for the two commands, never `--with-deps`: every lane has Chromium's system libraries). The world
    is `tests/browser/served.py`'s `served()`, started and ended by `verify_page.py`.
 4. The system play: `drive.py system` runs `just test system` on a VM lane, Molecule's own container its world.
 
@@ -82,8 +85,8 @@ lane's one-command-per-connection rule holds and nothing outlives the command.
 Read-only. Each line is `ok`, `!!` or `--` (a capability that is absent, not a fault): a Linux lane, Python 3.13 or
 later, `claude_vm` imported from this checkout, the test kit's fixtures the helpers reuse all there, the stand-ins first
 on a run's `PATH`, `tools/aw help` answering in a scratch home, whether a network namespace can be made, no world of an
-earlier run left, the free space for the evidence, and whether the page journeys can run (Playwright, Chromium). Exit 0
-when the command-line journeys can run, 2 when not. Run it first, and whenever anything looks off.
+earlier run left, the free space for the evidence, and whether the page journeys can run (Playwright, Chromium and its
+libraries). Exit 0 when the command-line journeys can run, 2 when not. Run it first, and whenever anything looks off.
 
 ## Drive
 

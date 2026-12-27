@@ -65,8 +65,10 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
 - **Launch needs the browser group and Chromium in the lane's checkout**, which a lane's first install does not give:
   `UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')" tools/env-run uv sync --locked
   --inexact --group control --group browser`, then `tools/env-run playwright install --only-shell chromium`. Never
-  `--with-deps`: Chromium's system libraries are the lane's, installed by the owner on the VM lanes, and a lane without
-  them is no lane for the page (`doctor` says whether Chromium is there; a launch that fails names the library).
+  `--with-deps`: Chromium's system libraries are the lane's, installed by the owner on the VM lanes and named in the
+  Docker lane's Dockerfile (from 2026-12-27), and a lane without them is no lane for the page (`doctor` says whether
+  Chromium is there and lists the libraries the lane lacks; a launch that fails is a broken world, exit 2, its
+  `world-error.txt` naming the library).
 - Today's page has no Refuse: the only refusal is the browser's, an unverified passkey. The redesign's B2 adds
   `approval.refuse` and a Refuse button; the journey's Refuse check then drives it, and its pending line becomes a
   check that holds or fails.
