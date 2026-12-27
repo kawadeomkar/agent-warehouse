@@ -2390,8 +2390,8 @@ its first line on (`_launching`, answered sent) and reads the job's row last bef
 began (a sign-in's code put first); either closes the job `cancelled`, its lock rows with it, its start never begun
 (`_unstarted`). No await comes between giving up the kept cancel and `Units.start`'s `asked`, so a cancel after it is
 sent once the job redeems. CI's `formal` job runs `just formal` and `just formal --breaks` on every push to `main` and
-on each pull request that changes the model or its runner; a change to the code it describes is the quote test's to see
-([CI](../ci.md)).
+on each pull request that changes the model, its runner or a file it quotes, read from the model's own quotes
+(`tools/formal.py --covers`; [CI](../ci.md)).
 
 **Who may change the fleet's machines, model-checked** (`tests/formal/FleetOwnership.tla`, run by `just formal` beside
 the update's model; the skill, `.claude/skills/verify-fleet-ownership/SKILL.md`). A second TLA+ model holds the runs of

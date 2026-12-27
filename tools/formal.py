@@ -9,6 +9,8 @@ the invariants together with the control VM able to stop, each property over tim
     tools/formal.py --breaks [BREAK...]    each planted break, or these: a copy of a model changed as a change to the
                                            code would change it, which must fail its property
     tools/formal.py --raw ...              TLC's own output beside each result
+    tools/formal.py --covers               the path of each file the models' code: and block: comments quote, one a
+                                           line, TLC and Java unfetched: the files CI's formal job also runs for
 
 Java and TLC are fetched once into this checkout's folder outside it (tools/env-run --data), each held to its SHA256
 below; a fetch that fails is tried twice more. Linux alone, since the Java pinned is Linux's: a lane or a container.
@@ -32,7 +34,7 @@ import tarfile
 import tempfile
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NoReturn
 
@@ -969,6 +971,44 @@ MODELS = (
     ),
 )
 
+CODE = re.compile(r"^\\\* (code|block): (\S+) (\S+)$")
+QUOTE = re.compile(r'^\\\*   "(.*)"$')
+DEFINED = re.compile(r"^([A-Z]\w*)(?:\([^)]*\))? ==")
+
+
+@dataclass
+class Anchor:
+    """One code: or block: comment of a model: the file it names, from the checkout's top, the function, and its
+    quoted lines."""
+
+    path: str
+    name: str
+    block: bool = False
+    quotes: list[str] = field(default_factory=list)
+
+
+def anchors(model: Path) -> dict[str, list[Anchor]]:
+    """Each definition of model that follows code: comments, with what they name and quote: what the quote tests hold
+    to the code (tests/unit/formal_kit.py) and --covers prints the files of."""
+    found: dict[str, list[Anchor]] = {}
+    waiting: list[Anchor] = []
+    for line in model.read_text().splitlines():
+        if code := CODE.match(line):
+            waiting.append(Anchor(code.group(2), code.group(3), code.group(1) == "block"))
+        elif (quote := QUOTE.match(line)) and waiting:
+            waiting[-1].quotes.append(re.sub(r"\\(.)", r"\1", quote.group(1)))
+        elif defined := DEFINED.match(line):
+            if waiting:
+                found[defined.group(1)] = waiting
+            waiting = []
+    return found
+
+
+def covered() -> list[str]:
+    """The path of each file a model of MODELS quotes, each once, sorted."""
+    return sorted({each.path for model in MODELS for found in anchors(model.path).values() for each in found})
+
+
 STATE = re.compile(r"^(?:State (\d+)|Back to state (\d+)): ?(.*)\Z")
 LAST = re.compile(r"^/\\ last = <<(.*)>>\Z")
 PART = re.compile(r'"([^"]*)"|(\w+)')
@@ -1261,7 +1301,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("names", nargs="*", help="properties, or with --breaks planted breaks; none: each")
     parser.add_argument("--breaks", action="store_true", help="run the planted breaks, each of which must fail")
     parser.add_argument("--raw", action="store_true", help="print TLC's own output too")
+    parser.add_argument("--covers", action="store_true", help="print the path of each file the models quote")
     asked = parser.parse_args(argv)
+    if asked.covers:
+        if asked.names or asked.breaks or asked.raw:
+            parser.error("--covers takes no names, --breaks or --raw")
+        print("\n".join(covered()))
+        return 0
     if asked.breaks:
         every = [each.name for model in MODELS for each in model.breaks]
         unknown = sorted(set(asked.names) - set(every))

@@ -2,55 +2,36 @@
 
 Each action of a model follows "code:" comments that name a function of the code and quote lines of it: the lines the
 action stands for. A "block:" comment's lines follow one another in the function, in their order, blank lines aside,
-so that an await or a step put between them is seen too. This reads those comments, finds the functions they name,
-and says which quotes no longer match; the runner, tools/formal.py, gives each model's words, breaks and properties.
-TLC itself never runs here: this reads text alone.
+so that an await or a step put between them is seen too. The runner, tools/formal.py, reads those comments, as its
+--covers does for CI's formal job, and gives each model's words, breaks and properties; this finds the functions they
+name and says which quotes no longer match. TLC itself never runs here: this reads text alone.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
 import re
-from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 from harness import REPO, load_module
 
 RUNNER = REPO / "tools" / "formal.py"
 
-CODE = re.compile(r"^\\\* (code|block): (\S+) (\S+)$")
-QUOTE = re.compile(r'^\\\*   "(.*)"$')
-DEFINED = re.compile(r"^([A-Z]\w*)(?:\([^)]*\))? ==")
 STEP = re.compile(r'<<"(\w+)"')
 
 
-@dataclass
-class Anchor:
-    path: str
-    name: str
-    block: bool = False
-    quotes: list[str] = field(default_factory=list)
-
-
+@functools.cache
 def runner() -> ModuleType:
     return load_module(RUNNER, "formal_runner")
 
 
-def anchors(model: Path) -> dict[str, list[Anchor]]:
-    """Each definition of model that follows code: comments, with what they name and quote."""
-    found: dict[str, list[Anchor]] = {}
-    waiting: list[Anchor] = []
-    for line in model.read_text().splitlines():
-        if code := CODE.match(line):
-            waiting.append(Anchor(code.group(2), code.group(3), code.group(1) == "block"))
-        elif (quote := QUOTE.match(line)) and waiting:
-            waiting[-1].quotes.append(re.sub(r"\\(.)", r"\1", quote.group(1)))
-        elif defined := DEFINED.match(line):
-            if waiting:
-                found[defined.group(1)] = waiting
-            waiting = []
-    return found
+def anchors(model: Path) -> dict[str, list[Any]]:
+    """Each definition of model that follows code: comments, with what they name and quote: the runner's reading,
+    the one CI's formal job takes its files from."""
+    return runner().anchors(model)
 
 
 def source(path: str, name: str) -> str | None:
