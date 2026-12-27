@@ -147,8 +147,8 @@ What it holds:
 - the passkey ceremonies, with Chromium's virtual authenticator, which sets the user-verification flag: a first passkey
   made from its link, the code compared and the fragment dropped from the address, a sign-in by it, one the browser
   refuses where the user is not verified, the unlock, and an approval of a delete signed by it;
-- every form the browser posts by itself (the delete's, a new VM's, `/setup`'s) past the guard with the page's own
-  `Origin`, which the referrer policy, `same-origin`, keeps;
+- every form the browser posts by itself (the delete's, a new VM's, `/setup`'s), and the new VM name's check its script
+  posts, past the guard with the page's own `Origin`, which the referrer policy, `same-origin`, keeps;
 - Trusted Types: no policy but the worker's, made once, no default, no markup or worker by a string, and the worker's
   policy refusing any other script's URL;
 - every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: the fleet, each
