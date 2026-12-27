@@ -34,8 +34,8 @@ One run makes about 140 launches, 50 grants and 10,000 key holder answers in und
 
 ## Covered code
 
-Synced at `9a4a459dd344c9b8ae01871f67c37af30d59b32b` ("fix(control): L43 round 8: a VM left untaken fails the run and
-is named"). At that commit the check passed and described the code below.
+Synced at `dc9f2ab6a867f3567e3049154b219504cde13b33` ("Merge pull request #419", on `main`). At that commit the
+check passed and described the code below.
 
 - `lib/claude_vm/control/service/admission.py`: `table`, `ROLES`, `KINDS`, `PAGE`, `PERSONS`, `Methods`, `Kind`.
 - `lib/claude_vm/control/service/main.py`: `parts` (the registry of operations and `jobs.plans`), `granting`,
@@ -178,12 +178,15 @@ It does not cover:
 - the grant's life: redeemed once, ended with its connection, and the release log.
 
 It caught L43's finding 27 when the fix was reverted. That fix is the commit "fix(control): L68b a hosted job opens
-the host its plan's reached names" (`a921196e9`, and `b98a15f3f` on `base-next`, before `main`'s rewrite).
-Its change to `opening.py` is what was reverted. It also caught a scratch break of each other property:
+the host its plan's reached names" (`a921196e9`, and `b98a15f3f` on `base-next`, before `main`'s rewrite; on
+`main` it is part of `459271115`). Its change to `opening.py` is what was reverted. It also caught a scratch break of
+each other property:
 
 - a hosted grant releasing every host's own entry;
 - `status.facts` answering a host the grant does not name;
 - `hosted_plans` leaving out `retire.keyed`;
 - an editor admitted to `host`.
 
-Bring it back in line after changes that did not recheck it with `/pstack:maintain-formal-verification-skill`.
+To bring it back in line after changes that did not recheck it, follow "Keep the spec true" above; where the pstack
+plugin is installed (it is not part of this repository), its `/pstack:maintain-formal-verification-skill` walks the
+same steps.
