@@ -938,9 +938,23 @@ def drive(features: list[str], evidence: Path, keep: bool, body: Callable[[World
     return ev.end(evidence)
 
 
+def _docker_answers() -> bool:
+    """Whether a docker is on PATH and its daemon answers `docker info` within 30 s."""
+    if shutil.which("docker") is None:
+        return False
+    try:
+        ran = subprocess.run(["docker", "info"], capture_output=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return ran.returncode == 0
+
+
 def system(evidence: Path) -> int:
     """The third surface: layer 1's system play in Molecule's container, as `just test system` runs it (a VM lane
     alone), its output and exit kept as a step. Its own log stays in the lane's .logs/, never brought back."""
+    if not _docker_answers():  # the Docker lane: Molecule's container needs a Docker of the lane's own
+        print("drive.py: no docker answers here for Molecule's scenario: run system on a VM lane", file=sys.stderr)
+        return 2
     ev = Evidence(evidence, network())
     folder = ev.folder("system", "just-test-system")
     (folder / "command.txt").write_text("just test system\n")
