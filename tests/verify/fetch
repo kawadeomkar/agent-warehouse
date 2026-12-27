@@ -1,0 +1,98 @@
+#!/bin/bash
+# fetch <lane> <stamp> <folder> [--worktree <name>] [--drop-remote]: bring one run's evidence back from a lane to
+# <folder>/<stamp>/ on this computer, so that it outlives the lane's cleanup and its --drop; then read it for
+# addresses, account and tailnet names, and e-mail addresses before it is kept (the verify-aw skill,
+# .claude/skills/verify-aw/SKILL.md).
+#
+# - <lane> is a VM lane by its ssh alias, as the runner's lanes.sh lists it (scp of ~/verify-evidence/<stamp>), or
+#   docker, the Docker lane, whose evidence comes back as drive.py pack prints it through the runner's docker.sh, for
+#   which --worktree names the worktree's folder under .claude/worktrees/ (docker.sh's first word) and AW_RUNNER the
+#   runner's folder, the one holding docker.sh, lane.sh and lanes.sh.
+# - <stamp> is the run's, as drive.py prints it (20261226T164214Z).
+# - The copy lands in <folder>/.incoming-<stamp>/ first. Clean, it is moved to <folder>/<stamp>/ and the scan's
+#   report kept beside it as SCAN.txt; with a finding it is left as <folder>/<stamp>.held/, the finding printed, and
+#   the exit status is 4: read each line, take out what must not be kept, then move the folder by hand.
+# - --drop-remote removes the lane's own copy once a clean copy is here (a VM lane only: the Docker lane's goes with
+#   its volume at docker.sh --drop).
+# Runs on this computer with its own bash 3.2 and BSD tools, and starts no test, no aw and no Python.
+set -u -o pipefail
+usage="usage: tests/verify/fetch <lane|docker> <stamp> <folder> [--worktree <name>] [--drop-remote]"
+[ "$#" -ge 3 ] || { echo "$usage" >&2; exit 2; }
+lane=$1 stamp=$2 folder=$3
+shift 3
+worktree= drop=
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --worktree) [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }; worktree=$2; shift 2 ;;
+    --drop-remote) drop=1; shift ;;
+    *) echo "$usage" >&2; exit 2 ;;
+  esac
+done
+printf '%s' "$stamp" | grep -qE '^[0-9]{8}T[0-9]{6}Z$' || { echo "fetch: a run's stamp, as 20261226T164214Z" >&2; exit 2; }
+if [ "$lane" = docker ]; then
+  printf '%s' "$worktree" | grep -qE '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$' \
+    || { echo "fetch: the Docker lane needs --worktree <the worktree's folder name>" >&2; exit 2; }
+  [ -f "${AW_RUNNER:-}/docker.sh" ] || { echo "fetch: AW_RUNNER names no folder holding docker.sh" >&2; exit 2; }
+else
+  printf '%s' "$lane" | grep -qE '^[a-z0-9][a-z0-9-]{0,62}$' \
+    || { echo "fetch: a lane is its ssh alias, as lanes.sh lists it, or docker" >&2; exit 2; }
+fi
+[ -d "$folder" ] || { echo "fetch: no folder $folder" >&2; exit 2; }
+dest=$folder/$stamp incoming=$folder/.incoming-$stamp held=$folder/$stamp.held
+for there in "$dest" "$incoming" "$held"; do
+  [ ! -e "$there" ] || { echo "fetch: $there exists already: nothing is overwritten" >&2; exit 2; }
+done
+mkdir "$incoming" || exit 1
+
+if [ "$lane" = docker ]; then
+  packed=$incoming/packed.txt
+  /bin/bash "$AW_RUNNER/docker.sh" "$worktree" "tools/env-run python -I tests/verify/drive.py pack $stamp" > "$packed" \
+    || { echo "fetch: docker.sh's pack failed (its output: $packed)" >&2; exit 1; }
+  sed -n '/^-----BEGIN verify-aw evidence-----$/,/^-----END verify-aw evidence-----$/p' "$packed" \
+    | sed '1d;$d' | base64 -D | tar -xz -C "$incoming" || { echo "fetch: the packed evidence did not unpack" >&2; exit 1; }
+  rm -f "$packed"
+else
+  scp -r -q -o BatchMode=yes "$lane:verify-evidence/$stamp" "$incoming/" \
+    || { echo "fetch: scp from $lane failed" >&2; exit 1; }
+fi
+got=$incoming/$stamp
+[ -f "$got/SUMMARY.md" ] && [ -f "$got/checks.json" ] \
+  || { echo "fetch: $got holds no SUMMARY.md and checks.json: not a run's evidence" >&2; exit 1; }
+
+# The scan: every IPv4 address but loopback, the documentation ranges (RFC 5737) and the browser job's stand-in
+# tailnet nodes; a full IPv6 address or a link-local or private one; an e-mail address; a tailnet name but the stand-in
+# control VM's; this computer's account name and, for a VM lane, the lane's host name.
+report=$incoming/SCAN.txt
+: > "$report"
+grep -rIEno '([0-9]{1,3}\.){3}[0-9]{1,3}' "$got" \
+  | grep -vE ':(127\.[0-9.]+|0\.0\.0\.0|192\.0\.2\.[0-9]+|198\.51\.100\.[0-9]+|203\.0\.113\.[0-9]+|100\.64\.0\.(7|11|13)|255\.255\.255\.[0-9]+)$' \
+  | sed 's/^/address: /' >> "$report"
+# A SHA-256 fingerprint, 32 pairs by colons (the fake's certificate, made by the run), is no address: struck first.
+v6='([0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|\b(fe80|fd[0-9a-f]{2}):[0-9a-f:]+'
+grep -rIEni "$v6" "$got" | sed -E 's/([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}/<fingerprint>/g' | grep -iE "$v6" \
+  | cut -c1-200 | sed 's/^/ipv6: /' >> "$report"
+grep -rIEno '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$got" | grep -v ':noreply@anthropic\.com$' \
+  | sed 's/^/e-mail: /' >> "$report"
+grep -rIEno '[a-z0-9-]+\.[a-z0-9-]+\.ts\.net' "$got" | grep -v ':control\.stand-in\.ts\.net$' \
+  | sed 's/^/tailnet: /' >> "$report"
+me=$(id -un)
+[ -z "$me" ] || grep -rIFn -w "$me" "$got" | cut -c1-200 | sed 's/^/account: /' >> "$report"
+if [ "$lane" != docker ]; then
+  name=$(ssh -o BatchMode=yes "$lane" hostname 2> /dev/null) || name=
+  [ -z "$name" ] || grep -rIFn -w "$name" "$got" | cut -c1-200 | sed 's/^/host name: /' >> "$report"
+fi
+
+if [ -s "$report" ]; then
+  mv "$report" "$got/SCAN.txt" && mv "$got" "$held" && rmdir "$incoming"
+  echo "fetch: the evidence holds what must be read before it is kept ($(wc -l < "$held/SCAN.txt" | tr -d ' ') lines):"
+  sed 's/^/  /' "$held/SCAN.txt" | head -40
+  echo "fetch: left as $held; nothing of it was removed on $lane"
+  exit 4
+fi
+echo "nothing found: no address but loopback and the documentation ranges, no e-mail, account, host or tailnet name" > "$report"
+mv "$report" "$got/SCAN.txt" && mv "$got" "$dest" && rmdir "$incoming" || exit 1
+echo "fetch: $dest ($(find "$dest" -type f | wc -l | tr -d ' ') files), scanned clean"
+if [ -n "$drop" ] && [ "$lane" != docker ]; then
+  ssh -o BatchMode=yes "$lane" "rm -rf -- verify-evidence/$stamp && rmdir verify-evidence 2> /dev/null; true" \
+    && echo "fetch: removed $lane's own copy (~/verify-evidence/$stamp)"
+fi
