@@ -548,20 +548,6 @@ OWNERSHIP_KNOWN: dict[tuple[str, bool], Known] = {
         ),
         (("stop_take", "take_refused"), ("stop_retire", "handback_refused"), ("stop_retire", "hold_refused")),
     ),
-    ("NoCredentialLeftOnMachine", True): Known(
-        "round 9's gap: retire_machines.finished takes the fleet key's line and aw-reader off the adopted machine, but"
-        " not the gh login a controller's job delivered there",
-        ("job_writes", "finished", "standalone"),
-        (
-            (
-                "/\\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\\ reader' = [reader EXCEPT ![Adopted] = FALSE]\n",
-                "/\\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\\ reader' = [reader EXCEPT ![Adopted] = FALSE]\n"
-                "          /\\ gh' = [gh EXCEPT ![Adopted] = FALSE]\n",
-            ),
-            ("UNCHANGED <<marker, fkey, reader, rec>>", "UNCHANGED <<marker, fkey, reader, gh, rec>>"),
-            ("UNCHANGED <<mark, crec, bootv, pkey, gh, ctoken,", "UNCHANGED <<mark, crec, bootv, pkey, ctoken,"),
-        ),
-    ),
 }
 
 OWNERSHIP_BREAKS = (
@@ -577,6 +563,14 @@ OWNERSHIP_BREAKS = (
                 '/\\ Goes(IF rj.held THEN "r_proved" ELSE "r_keyed", <<"handback_imported">>)',
             ),
         ),
+    ),
+    Break(
+        "finding-2-reverted",
+        "Formal #3's finding 2's fix reverted: retire_machines._taken no longer calls gh_dropped, so the adopted"
+        " machine keeps the gh login a controller delivered (round 9)",
+        "NoCredentialLeftOnMachine",
+        True,
+        (("          /\\ gh' = [gh EXCEPT ![Adopted] = FALSE]\n", "          /\\ UNCHANGED gh\n"),),
     ),
     Break(
         "finding-29-reverted",
@@ -877,7 +871,8 @@ OWNERSHIP_SAID = {
     "unkeyed_gh_kept": "Step 8 on {arg} (machines.unkeyed): the fleet key's line and aw-reader taken out, the gh login"
     " left (finding 35's fix reverted: no _gh_dropped); it leaves the retire's list.",
     "finished": "Step 8 on the adopted machine {arg} (retire_machines.finished): its marker swapped, the fleet key's"
-    " line and aw-reader taken out (_taken), and its gh login left as it is; it leaves the retire's list.",
+    " line, aw-reader and the gh login the controller delivered taken out (_taken, gh_dropped); it leaves the"
+    " retire's list.",
     "unreached": "Step 8 does not reach {arg} (A3): it stays on the retire's list.",
     "told": "The retire tells the controller it is retired (held.told): RETIRED, and retire.json keeps TOLD.",
     "told_kept": "retire.json keeps TOLD, or WORD, already: the tell is not asked again.",

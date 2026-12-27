@@ -1669,7 +1669,9 @@ H1), `aw-auto`'s keys made the person's (`account.exact`, the files outside its 
 sessions of every key taken out ended (`account.end`); then, on every machine, the sessions of every key taken out
 (the retired key's, the record's other keys', the read job's) on the owner's account are ended through its sudo
 (`account.sessions`, the helper's `sessions-end`: card L96, review 741's L1 and L2), so no connection of a line taken
-out lasts unsaid. A refusal is said and keeps the machine on the list; one every run repeats says so and what clears it
+out lasts unsaid. Last, the gh login a controller delivered is taken out as a VM's is (`machines.gh_dropped`, the
+rule `_gh_dropped` keeps for a VM; round 9, Formal #3's finding 2), a machine where it is not staying on the list
+(`GH_KEPT`). A refusal is said and keeps the machine on the list; one every run repeats says so and what clears it
 (`UNCLOSED`: the logins `sessions-end` names, to be closed first; `UNOWNED`: no `pam_loginuid`, review 741's L4). Then the marker,
 the owner's lines and `aw-auto`'s keys read back (X76: a step in flight that lands after the rewrite keeps it on the
 list, `LANDED`, one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`, and an `aw-auto`
@@ -2412,8 +2414,8 @@ matched, and TLC failed the model brought in step by hand. It found three in the
   (`retire._changed`) let that hand-back hold the controller again (`jobs._admit`: no holder, so it holds for the
   caller) with no drain after it, so a job admitted after the lift ran on through the proof, `still()` and the
   record. The retire now holds and drains again after each such import (above); `finding-1-reverted` holds it.
-- Kept in the runner's `known` with the steps its counterexample takes: `retire_machines.finished` leaves on an
-  adopted machine the gh login a controller's job delivered (round 9's gap).
+- Fixed: `retire_machines.finished` left on an adopted machine the gh login a controller's job delivered (round 9's
+  gap); it now takes it out by the VMs' rule (above); `finding-2-reverted` holds it.
 - Kept in the runner's `known` with the steps its counterexample takes: a hand-over stopped in its take is finished
   by `aw control take`, which `aw status` names, not by `aw control` again, which goes to the controller once the
   record names it; and a take stopped while this computer's retire holds the controller, or a take or a retire

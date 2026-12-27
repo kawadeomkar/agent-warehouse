@@ -666,16 +666,20 @@ UnkeyedVM(v) ==
 \*   "return await _read_back(each, fleet, controller, key, readers, *taken)"
 \* code: lib/claude_vm/control/retire_machines.py _taken
 \*   "removed = await each.remove((key,), given, read if read.fingerprints else None, login)"
+\*   "gh_kept, gh_gone = await each.gh_dropped()"
+\* code: lib/claude_vm/control/retire_machines.py Reached.gh_dropped
+\*   "return await machines.gh_dropped(on, self.target.account)"
 UnkeyedAdopted ==
     /\ pc = "r_step8" /\ Adopted \in rec.retiring \ tk
     /\ tk' = tk \cup {Adopted}
     /\ \/ /\ marker' = "none"
           /\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\ reader' = [reader EXCEPT ![Adopted] = FALSE]
+          /\ gh' = [gh EXCEPT ![Adopted] = FALSE]
           /\ rec' = [rec EXCEPT !.retiring = @ \ {Adopted}]
           /\ last' = <<"finished", Adopted>> /\ UNCHANGED losses
-       \/ /\ Lose /\ last' = <<"unreached", Adopted>> /\ UNCHANGED <<marker, fkey, reader, rec>>
+       \/ /\ Lose /\ last' = <<"unreached", Adopted>> /\ UNCHANGED <<marker, fkey, reader, gh, rec>>
     /\ UNCHANGED <<pc, cmd, left, ends, owed>>
-    /\ UNCHANGED <<mark, crec, bootv, pkey, gh, ctoken, herev, storev, vmv, exportv, retirev, stops, lifts, downs, job>>
+    /\ UNCHANGED <<mark, crec, bootv, pkey, ctoken, herev, storev, vmv, exportv, retirev, stops, lifts, downs, job>>
 
 \* code: lib/claude_vm/control/retire.py retired
 \*   "told(await held.told())"

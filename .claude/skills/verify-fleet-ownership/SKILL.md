@@ -1,6 +1,6 @@
 ---
 name: verify-fleet-ownership
-description: Model-check who may change the fleet's machines - this computer or its control VM - through the hand-over's last step, aw control take, the scheduled export and aw control sync, aw control --retire and its give-up, aw control rekey and aw init --import --take-over, against the pool's mark, the fleet's records, the controller's store and hold, and one job, with TLC over tests/formal/FleetOwnership.tla. Use it before committing any change to control/bootstrap.py's _half (last, imported, vms_handed, took), _handed, _imported or adopted_over, handover.py's imported, machines.py's handed or unkeyed, adopted.py's handed, client/taken.py, the backup's again, put or inputs, client/saves.py's sync, restore.py's fleet_of, retire.py, retire_run.py, retire_machines.py, client/hold.py, client/bridged.py's _rekeyed or _lifted, service/retiring.py, jobs.py's _admit or _held_admits, take_over.py, rebuilt.py's standing or unbooted, or fleet/mark.py's may_change or at_control; and whenever tests/unit/test_fleet_ownership_model.py fails.
+description: Model-check who may change the fleet's machines - this computer or its control VM - through the hand-over's last step, aw control take, the scheduled export and aw control sync, aw control --retire and its give-up, aw control rekey and aw init --import --take-over, against the pool's mark, the fleet's records, the controller's store and hold, and one job, with TLC over tests/formal/FleetOwnership.tla. Use it before committing any change to control/bootstrap.py's _half (last, imported, vms_handed, took), _handed, _imported or adopted_over, handover.py's imported, machines.py's handed, unkeyed or gh_dropped, adopted.py's handed, client/taken.py, the backup's again, put or inputs, client/saves.py's sync, restore.py's fleet_of, retire.py, retire_run.py, retire_machines.py, client/hold.py, client/bridged.py's _rekeyed or _lifted, service/retiring.py, jobs.py's _admit or _held_admits, take_over.py, rebuilt.py's standing or unbooted, or fleet/mark.py's may_change or at_control; and whenever tests/unit/test_fleet_ownership_model.py fails.
 ---
 
 # Verify who may change the fleet's machines
@@ -79,12 +79,12 @@ Four properties are read when a run ends: `UntakenFailsByName`, `TakeOverFailsWh
 ## Covered code
 
 Synced at `c25c7ae61` ("Merge pull request #421", on `main`). The model was confirmed to describe the code below at
-that commit, and brought in step with the fix of finding 1 below (`fix/retire-ownership`).
+that commit, and brought in step with the fixes of findings 1 and 2 below (`fix/retire-ownership`).
 
 - `lib/claude_vm/control/bootstrap.py`: `_half.last`, `_half.imported`, `_half.vms_handed`, `_half.took`, `_handed`,
   `_imported`, `adopted_over`.
 - `lib/claude_vm/control/handover.py`: `imported` (and `_named`, which it writes).
-- `lib/claude_vm/control/machines.py`: `handed`, `unkeyed` (with `_reader_dropped` and `_gh_dropped`).
+- `lib/claude_vm/control/machines.py`: `handed`, `unkeyed` (with `_reader_dropped`, `_gh_dropped` and `gh_dropped`).
 - `lib/claude_vm/control/adopted.py`: `handed`.
 - `lib/claude_vm/control/client/taken.py`: `take`, `untaken`, `unvaulted`, `word`.
 - `lib/claude_vm/control/job/take.py`: `Take.__call__`.
@@ -95,7 +95,7 @@ that commit, and brought in step with the fix of finding 1 below (`fix/retire-ow
 - `lib/claude_vm/control/service/retiring.py`: `owing`, `operations`, `_hold`, `_told`, `_lifted`, `_given_up`.
 - `lib/claude_vm/control/retire.py`: `planned`, `retired`, `_before`, `_changed`, `_imported`, `_keyed`, `_recorded`,
   `unmarked`, `_off`, `given_up`, `_giving_up`, `rekeyed`.
-- `lib/claude_vm/control/retire_run.py`: `Here.unkeyed`; `retire_machines.py`: `_one`, `_taken`;
+- `lib/claude_vm/control/retire_run.py`: `Here.unkeyed`; `retire_machines.py`: `_one`, `_taken`, `Reached.gh_dropped`;
   `retire_hosts.py`: `Admin.removed`.
 - `lib/claude_vm/control/client/hold.py`: `held`, `still`; `client/handback.py`: `imported`;
   `client/bridged.py`: `Bridged._rekeyed`, `Bridged._lifted`; `control/keys/store.py`: `Store.rekey`.
@@ -203,7 +203,7 @@ Each numbered step is one action of the model, said in the code's words. The wor
 ### The known findings
 
 The model found three in the code it was written against, at the sync commit below, each reported to the owner. The
-first is fixed (`fix/retire-ownership`), and its fix reverted is a planted break; the other two stay known.
+first two are fixed (`fix/retire-ownership`), and each fix reverted is a planted break; the third stays known.
 
 1. **Fixed: the retire's hold taken again with no drain** (`OneParty`, `NoLateJobWrite`). A lift could land between
    the retire's drain and the hand-back it asks again where the store changed since the one it imported
@@ -212,9 +212,9 @@ first is fixed (`fix/retire-ownership`), and its fix reverted is a planted break
    after it, so a deploy admitted after the lift ran on through the proof, `still()` and the record. `_before` now
    holds and drains again after each import, until the drained hold's digest is the one imported (`while _changed`;
    `HandBackImported` goes to the hold). Its break: `finding-1-reverted`, failing `NoLateJobWrite`.
-2. **Round 9's gap** (`NoCredentialLeftOnMachine`). `retire_machines.finished` (`_one`) takes the fleet key's line and
-   `aw-reader` off the adopted machine, but not the gh login a controller's job delivered there. `machines.unkeyed`
-   does it for the VMs (finding 35's fix). Its steps: `job_writes`, `finished`, `standalone`.
+2. **Fixed: round 9's gap** (`NoCredentialLeftOnMachine`). `retire_machines.finished` (`_taken`) now takes the gh
+   login a controller delivered off the adopted machine by the VMs' rule (`machines.gh_dropped`, finding 35's), after
+   the key's line and `aw-reader` (`UnkeyedAdopted`). Its break: `finding-2-reverted`.
 3. **A stopped run the same command does not finish** (`CrashResumes`), by two paths:
    - The hand-over stopped after its record, in its take. `aw control` run again goes to the controller
      (`remote.client`: the record names it and lists no adopted machine). What finishes the take is `aw control take`,
@@ -235,8 +235,7 @@ says "Not KNOWN's finding" and exits 1. A finding is reported to the owner, neve
 model or the property to make one pass.
 
 Each entry's `closed` holds the model edits that close the finding as a fix would, and the quote test refuses an entry
-without them. For round 9's, the adopted machine's step 8 takes its gh login off too (`UnkeyedAdopted`). For
-the third, `aw control` past the record goes on as `aw control take`, and a person whose stopped
+without them. For the third, `aw control` past the record goes on as `aw control take`, and a person whose stopped
 hand-over, take or retire the hold or an owed re-key refuses runs `aw control rekey` (`Unheld`; strong fairness, since
 running the stopped command again keeps interrupting it). `just formal --breaks` first checks each such property with
 only those edits made: `CLOSED`, or `OPEN` with its counterexample, which fails the run, since then the
@@ -329,6 +328,9 @@ It does not cover:
   SKILL.md`), its grants (`.claude/skills/verify-control-grants/SKILL.md`), approvals and revokes (`revoked_hold`);
 - the store's content: the model knows whether it holds the fleet's secrets, not which;
 - what a refusal prints, NEXT STEPS lines included, but the VMs a failed take names;
+- a step 8 on the adopted machine that takes its key's line and `aw-reader` off but keeps its gh login (`GH_KEPT`, the
+  machine kept on the list): `UnkeyedAdopted` takes all of it off or none of it (`unreached`), and the code keeps a
+  machine on the list for either alike (`retire_machines._taken`);
 - the retire's cap on hand-backs taken again under the hold (`retire.AGAIN_MOST`, `UNSETTLED`): the model has one
   lift and one re-key, so it never takes a second one;
 - a drain that finds the hold gone: the model fails the run (`drain_unheld`), where `hold.held` asks `retire.hold`
@@ -360,7 +362,7 @@ What the quote test named, and the property TLC failed with the model brought in
 | Finding 35 (`996aa3b2e`, folded into `e6b36deb0`) | `UnkeyedVM` | `NoCredentialLeftOnVMs` |
 
 With the scratch change dropped, the quote test passes and `just formal` gives only the known finding above. The fixes
-of Formal #3's own finding 1 is held the same way by `finding-1-reverted`.
+of Formal #3's own findings 1 and 2 are held the same way by `finding-1-reverted` and `finding-2-reverted`.
 
 To bring the model back in line after changes that did not recheck it, follow "Keep the model true" above; where the
 pstack plugin is installed (it is not part of this repository), its `/pstack:maintain-formal-verification-skill` walks

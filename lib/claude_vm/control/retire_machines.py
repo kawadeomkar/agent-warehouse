@@ -1,8 +1,8 @@
 """The adopted machines' share of control --retire and of a take-over (cards L25e, L98, §16.11): each one machines.yml
 or the export's copy lists judged by its marker before the yes (`judged`), the person's login proved before the record
 (`proved`), and after it, one by one, its marker rewritten to none, the retired controller's lines out of every file
-sshd reads, its sessions ended (the owner's, and the automation account's where it is there: card L96) and all read
-back (`finished`), each through the owner's account and its sudo (`Reached`, `reached`)."""
+sshd reads, its sessions ended (the owner's, and the automation account's where it is there: card L96), its gh login
+taken out (round 9), all read back (`finished`), each through the owner's account and its sudo (`Reached`)."""
 
 from __future__ import annotations
 
@@ -198,7 +198,7 @@ class Machine(Protocol):
     account and, where it asks, its sudo: the key lines listed by a login of its own (J17), its marker read (J5) and
     compared and written (L20), lines taken out (J17), the automation account's key lines read through that sudo
     (listed_auto), its keys made the person's and its sessions of some keys ended (L20d), where the product's automation
-    account is there (made); and the owner's account's sessions of some keys ended (close, card L96)."""
+    account is there (made); the owner's sessions of some keys ended (close, card L96); its gh login out (round 9)."""
 
     @property
     def name(self) -> str: ...
@@ -228,6 +228,8 @@ class Machine(Protocol):
     async def end(self, fingerprints: Sequence[str]) -> account.Outcome: ...
 
     async def close(self, fingerprints: Sequence[str]) -> account.Outcome: ...
+
+    async def gh_dropped(self) -> tuple[str, tuple[str, ...]]: ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -375,8 +377,8 @@ async def _taken(
 ) -> tuple[list[str], bool] | str:
     """The retired controller's lines taken out of each's files, then, where the product's automation account is
     there (made, whatever machines.yml says now: review 729's H1), its keys made the person's and its sessions of each
-    key taken out ended, and the owner's account's too (card L96): what is said of it and whether that account is
-    there, or the sentence it stopped with."""
+    key taken out ended, and the owner's account's too (card L96), then the gh login the controller delivered taken out
+    (round 9): what is said of it and whether that account is there, or the sentence it stopped with."""
     from . import machines
 
     login = await _login(each)
@@ -413,8 +415,11 @@ async def _taken(
     closed = await each.close(prints)
     if not isinstance(closed, account.Ended):
         return _unended(each.name, OWNER, closed)
+    gh_kept, gh_gone = await each.gh_dropped()
+    if gh_kept:
+        return gh_kept
     told = [line for line in told if line != keylines.STILL_OPEN]
-    return [*told, ENDED.format(count=closed.ended, account=OWNER)], made
+    return [*told, ENDED.format(count=closed.ended, account=OWNER), *gh_gone], made
 
 
 def _unended(name: str, held: str, found: account.Outcome) -> str:
@@ -445,8 +450,8 @@ async def _one(
 ) -> tuple[str, bool, bool]:
     """One machine of step 8 in order: its marker compared and rewritten to none where it names the retired
     controller, the lines out and their keys' sessions ended, the owner's and the automation account's where it is
-    there (_taken), then all read back: what is said, whether it leaves the list, and whether it stays for a marker
-    another party wrote."""
+    there, and the gh login out (_taken), then all read back: what is said, whether it leaves the list, and whether it
+    stays for a marker another party wrote."""
     import datetime
 
     name = each.name
@@ -669,6 +674,13 @@ class Reached:
     async def close(self, fingerprints: Sequence[str]) -> account.Outcome:
         on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
         return await account.sessions(self.job, self.target, fingerprints, **on)
+
+    async def gh_dropped(self) -> tuple[str, tuple[str, ...]]:
+        from ..engine import release
+        from . import machines
+
+        on = release.Machine(self.job, self.target, self.env, self.name, "", self.password, SUDO)
+        return await machines.gh_dropped(on, self.target.account)
 
 
 def _split(home: Home, names: Sequence[str], joined: str) -> tuple[list[str], list[str]]:

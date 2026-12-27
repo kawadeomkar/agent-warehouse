@@ -22,6 +22,7 @@ from ..vendors.transport import TransportError
 from .retire import RETIRE, Proof
 
 if TYPE_CHECKING:
+    from ..engine import release
     from ..fleet.opened import Host
     from ..pve.access import Administrator
     from ..runs.attached import Context
@@ -522,13 +523,10 @@ async def unkeyed(
 
 
 async def _gh_dropped(ctx: Context, host: Host, reached: runner.Target, name: str) -> tuple[str, tuple[str, ...]]:
-    """Step 8's gh act on VM name (card L43's finding 35): where the marker gh-login records the token gh holds for
-    vm_user, github.com's entry taken out of gh's hosts.yml and the marker removed, never gh auth logout nor a revoke; a
-    marker whose token gh no longer holds removed alone; read back. As _reader_dropped: (the line that keeps name on
-    the list, or "", and what is said)."""
+    """Step 8's gh act on VM name (card L43's finding 35): gh_dropped for vm_user, through the account reached logs in
+    as and its sudo where that is another. As _reader_dropped: (the line that keeps name on the list, or "", and what
+    is said)."""
     from ..engine import release
-    from ..guest.layer2 import github as gh_step
-    from ..schema.words import Line
 
     person = host.user or reached.account
     password = remote.Password(lambda: host.password)
@@ -542,6 +540,19 @@ async def _gh_dropped(ctx: Context, host: Host, reached: runner.Target, name: st
         SUDO,
         person="" if person == reached.account else person,
     )
+    return await gh_dropped(on, person)
+
+
+async def gh_dropped(on: release.Machine, person: str) -> tuple[str, tuple[str, ...]]:
+    """The gh login a retired controller delivered taken off on, a VM or an adopted machine (finding 35, round 9):
+    where the marker gh-login records the token gh holds for person, github.com's entry taken out of gh's hosts.yml and
+    the marker removed, never gh auth logout nor a revoke; a marker whose token gh no longer holds removed alone; read
+    back. (GH_KEPT where it is not taken out, which keeps the machine on the list, or "", and what is said)."""
+    from ..engine import release
+    from ..guest.layer2 import github as gh_step
+    from ..schema.words import Line
+
+    name = on.name
 
     async def said(script: str, *words: str) -> tuple[str, ...] | str:
         found = await on.run(["sh", "-c", script, "sh", *words])
