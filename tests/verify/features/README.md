@@ -5,8 +5,13 @@ What a person does with agent-warehouse, feature by feature, and how the verify-
 under `.claude/` only a skill's `SKILL.md` (`tests/check_no_local_files.sh`), so the map and the command line's
 helpers live here, in `tests/verify/`, and the page's helper beside the browser job, `tests/browser/verify_page.py`.
 
-Every entry runs on a lane, never on a person's own computer: `drive.py` and `verify_page.py` refuse macOS. Each file
-has the same four parts: the sub-features, how a person reaches the feature, how the helper drives it
+Every entry runs on a lane, never on a person's own computer: `drive.py` and `verify_page.py` refuse macOS. The
+helpers are no tests of the suite: pytest collects none of them, and `.claude/rules/tests.md`'s rules of what earns a
+test its place (at most three cases for a test that starts something, no product constant waited at its real value,
+no `sleep` past 0.1 s) do not bind them, because a journey drives the product whole at its real timings, as a person
+meets them: `deploy --check`'s claim taken after its real 10 s was found only so.
+
+Each file has the same four parts: the sub-features, how a person reaches the feature, how the helper drives it
 (the journey's steps, each an entry point with its folder of evidence), and the gotchas, among them what the stand-ins
 leave unproved for a live run, which is the owner's.
 

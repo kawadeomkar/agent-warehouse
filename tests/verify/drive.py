@@ -25,8 +25,9 @@ the clipboards first on PATH, and a stand-in ssh of tests/unit/aw_machine.py's a
 The evidence goes in ~/verify-evidence/<stamp>/ (--evidence), outside the checkout, so that a lane's --drop leaves it:
 one folder a step, <feature>/<NN>-<entry>/, holding command.txt, stdout.txt, stderr.txt, exit.txt, step.json, the
 fake's state.json after the step and the lines of its calls.log the step added, the stand-ins' calls, and checks.json
-and SUMMARY.md at the top. tests/verify/fetch brings it back. Exit status: 0 when every check held, 1 when one did not
-(a finding), 2 when the world could not be built or the helper was misused, 3 on a Mac.
+and SUMMARY.md at the top, every output and error with this account's home as ~ and the checkout as <checkout>.
+tests/verify/fetch brings it back. Exit status: 0 when every check held, 1 when one did not (a finding), 2 when a world
+could not be built or broke, the --evidence folder exists already, or the helper was misused or failed, 3 on a Mac.
 """
 
 from __future__ import annotations
@@ -85,6 +86,15 @@ def shown(path: Path) -> str:
     return "~" + text[len(home) :] if text == home or text.startswith(home + "/") else text
 
 
+def redacted(text: str) -> str:
+    """Text as the evidence keeps it: the checkout's path as <checkout>, then this account's home as ~, so that no
+    line names the lane's account (aw's own lines, a traceback's paths)."""
+    for path, put in ((REPO, "<checkout>"), (HOME.resolve(), "~"), (HOME, "~")):
+        if str(path) != "/":
+            text = text.replace(str(path), put)
+    return text
+
+
 def stamp() -> str:
     return datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
 
@@ -129,7 +139,7 @@ class Evidence:
         self.steps: list[dict[str, Any]] = []
         self.numbers: dict[str, int] = {}
         self.broken: list[str] = []
-        root.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=True)
         (root / "network.txt").write_text(isolation + "\n")
 
     def folder(self, feature: str, entry: str) -> Path:
@@ -139,7 +149,7 @@ class Evidence:
         return made
 
     def check(self, feature: str, entry: str, what: str, held: object, observed: object = "") -> bool:
-        kept = Check(feature, entry, what, bool(held), str(observed)[:2000])
+        kept = Check(feature, entry, what, bool(held), redacted(str(observed))[:2000])
         self.checks.append(kept)
         print(f"  [{kept.mark}] {feature}/{entry}: {what}" + ("" if held else f" (observed: {observed})"))
         self.write()
@@ -165,11 +175,13 @@ class Evidence:
         return 2 if self.broken else (1 if failed else 0)
 
     def failed_world(self, feature: str, error: BaseException) -> None:
-        said = "".join(traceback.format_exception(error))
-        self.broken.append(f"{feature}: {type(error).__name__}: {error}")
+        said = redacted("".join(traceback.format_exception(error)))
+        told = redacted(f"{type(error).__name__}: {error}")
+        self.broken.append(f"{feature}: {told}")
         (self.root / feature).mkdir(parents=True, exist_ok=True)
-        (self.root / feature / "world-error.txt").write_text(said)
-        print(f"  [!!] {feature}: the world or a step broke: {type(error).__name__}: {error}")
+        with (self.root / feature / "world-error.txt").open("a") as kept:
+            kept.write(said)
+        print(f"  [!!] {feature}: the world or a step broke: {told}")
         self.write()
 
     def write(self) -> None:
@@ -321,8 +333,8 @@ class World:
         except pytest.fail.Exception as ended:  # run_aw's end of a run that outlived its timeout
             code, stdout, stderr = -1, "", f"[drive.py] {ended}\n"
         seconds = round(time.monotonic() - began, 1)
-        (folder / "stdout.txt").write_text(stdout)
-        (folder / "stderr.txt").write_text(stderr)
+        (folder / "stdout.txt").write_text(redacted(stdout))
+        (folder / "stderr.txt").write_text(redacted(stderr))
         (folder / "exit.txt").write_text(f"{code}\n")
         (folder / "calls.log").write_text("".join(self._calls()[before:]))
         state = self._pve("state.json")
@@ -441,11 +453,14 @@ class World:
 
         aw_kit.end_sessions(aw_kit.stand_ins(self.home))
         while self._ends:
+            ending = self._ends.pop()
             try:
-                self._ends.pop()()
+                ending()
                 self.evidence.check(self.feature, "world-end", "the fake's end checks held", True)
             except AssertionError as error:
                 self.evidence.check(self.feature, "world-end", "the fake's end checks held", False, error)
+            except Exception as error:  # the world broke ending: the next end still runs
+                self.evidence.failed_world(self.feature, error)
 
 
 def _finish(generator: Iterator[Any]) -> None:
@@ -883,15 +898,20 @@ def drive(features: list[str], evidence: Path, keep: bool, body: Callable[[World
     try:
         for feature in features:
             print(f"== {feature}")
-            world = World(feature, scratch, ev)
+            world: World | None = None
             try:
+                world = World(feature, scratch, ev)
                 (body or JOURNEYS[feature])(world)
             except BaseException as error:
                 ev.failed_world(feature, error)
                 if isinstance(error, KeyboardInterrupt):
                     raise
             finally:
-                world.end()
+                if world is not None:
+                    try:
+                        world.end()
+                    except Exception as error:  # the stand-ins' sessions did not end: a broken world, exit 2
+                        ev.failed_world(feature, error)
     finally:
         ev.write()
         if not keep:
@@ -914,7 +934,7 @@ def system(evidence: Path) -> int:
     except subprocess.TimeoutExpired as ended:
         code, stdout, stderr = -1, str(ended.stdout or ""), f"{ended.stderr or ''}\n[drive.py] ended after 5400 s\n"
     seconds = round(time.monotonic() - began, 1)
-    for name, text in (("stdout.txt", stdout), ("stderr.txt", stderr), ("exit.txt", f"{code}\n")):
+    for name, text in (("stdout.txt", redacted(stdout)), ("stderr.txt", redacted(stderr)), ("exit.txt", f"{code}\n")):
         (folder / name).write_text(text)
     where = str(folder.relative_to(ev.root))
     ev.steps.append({"folder": where, "command": "just test system", "exit": code, "seconds": seconds})
@@ -961,6 +981,9 @@ def main(argv: list[str]) -> int:
         return pack(args.stamp)
     if args.command == "cleanup":
         return cleanup(args.stamp)
+    if args.evidence is not None and args.evidence.exists():
+        print(f"drive.py: {shown(args.evidence)} exists already: no run's evidence is written over", file=sys.stderr)
+        return 2
     if args.command == "system":
         return system(args.evidence or EVIDENCE / stamp())
     if args.evidence is None:
@@ -1004,4 +1027,8 @@ def _word(text: str) -> str:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception:  # the helper's own fault, never a finding's exit 1
+        print(redacted(traceback.format_exc()), file=sys.stderr, end="")
+        sys.exit(2)

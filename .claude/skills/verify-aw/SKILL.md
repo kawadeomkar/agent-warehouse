@@ -21,7 +21,10 @@ the page's helper beside the browser job in `tests/browser/`, because git admits
 - **Every run is on a lane**: a VM lane or the Docker lane, by the runner's scripts, in the folder `AW_RUNNER` names
   (the owner's notes say where it is; its `README.md` is the manual).
   `lanes.sh` says which lanes answer and whose lock is free. Molecule (`just test system`) needs a VM lane; the Docker
-  lane refuses it. `just vagrant` needs VirtualBox and runs on no lane. Never make, start, stop or remove a lane.
+  lane refuses it. The Docker lane's mode (`--isolate none`, `drive.py pack`, `fetch docker`) is unproved: it has
+  never been run, because Galaxy refused its install (2026-12-26). Prefer a VM lane, and on the Docker lane read its
+  evidence as from a first run. `just vagrant` needs VirtualBox and runs on no lane. Never make, start, stop or remove
+  a lane.
 - **Never on this computer**: no `aw`, `pytest`, `just`, `uv sync` or Playwright here. `drive.py` and `verify_page.py`
   refuse macOS (exit 3).
 - **Never the owner's real Proxmox host, controller, VMs or tailnet**, and never the `agent-warehouse` MCP tools. A
@@ -109,12 +112,14 @@ The system play: `tools/env-run python -I tests/verify/drive.py system` (a VM la
 Each prints `evidence: ~/verify-evidence/<stamp>` first and last (a stamp is the run's time, `20261226T164214Z`; an
 `--evidence` folder of your own is named by one too), every check as `[ok]`, `[!!]` (a finding) or `[..]`
 (pending: the redesign's control is not on the page yet, neither pass nor finding), and exits 0 when every check held,
-1 when one did not, 2 when a world broke.
+1 when one did not, 2 when a world could not be built or broke (its `world-error.txt`), when the `--evidence` folder
+exists already (no run's evidence is written over) or when the helper itself failed.
 
 ## Evidence
 
 On the lane, outside the checkout, so that the lane's `--drop` leaves it: `~/verify-evidence/<stamp>/`.
 
+- Every output, error and observed value names the lane's home as `~` and the checkout as `<checkout>`.
 - `<feature>/<NN>-<entry>/` a step: `command.txt`, `stdout.txt`, `stderr.txt`, `exit.txt`, `step.json` (the time,
   what was first on `PATH`, whether a stand-in was reached), the fake's `state.json` after the step, `calls.log` (the
   lines of the fake's request log the step added), `stand-ins.txt` (each refused tool, opener, clipboard and stand-in
@@ -131,7 +136,8 @@ tests/verify/fetch <lane> <stamp> <folder>                               # a VM 
 tests/verify/fetch docker <stamp> <folder> --worktree <worktree folder name>   # the Docker lane, by drive.py pack
 ```
 
-`fetch` lands `<folder>/<stamp>/` with its `SCAN.txt` where nothing was found; where something was, it leaves
+`fetch` lands `<folder>/<stamp>/` with its `SCAN.txt` where nothing was found; where something was (a VM lane's home
+path or `<account>@`, its host name, or those three unreadable over ssh, among the rest), it leaves
 `<folder>/<stamp>.held/`, prints each line and exits 4: read every line, take out what must not be kept, then move it.
 Read the rest yourself too: the scan knows patterns, not meanings.
 
