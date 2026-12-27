@@ -98,6 +98,13 @@ def _destroyed(base: str, vmid: int) -> None:
         time.sleep(0.1)
 
 
+def _until(done, what: str, within: float = 60) -> None:
+    end = time.monotonic() + within
+    while not done():
+        assert time.monotonic() < end, f"{what} did not come within {within} s"
+        time.sleep(0.05)
+
+
 def _started(world) -> list[list[str]]:
     """The command line of each detached run the server started."""
     return [each["argv"] for each in world.notes("program") if "--detach" in each["argv"]]
@@ -344,24 +351,24 @@ def test_one_run_asked_for_two_names_alike_in_lower_case_counts_two(capped, home
 
 def test_a_run_that_marks_its_vm_between_the_two_reads_is_counted_in_one(capped, home) -> None:
     """Room for one, and eta held under way: the next call's status read comes before eta is a marked VM, and is held
-    on (slow-status) while eta is made and marked and its run ends. The runs are read before status, so eta counts."""
+    on (slow-status) until eta is made and marked and its run ends. The runs are read before status, so eta counts."""
     world, base = capped
     _six(home)
     world.told("hold")
     (first,) = _calls(world, ("deploy", {"names": ["eta"], "wait_seconds": 1}))
     assert not first.is_error and "still running" in _text(first), _text(first)
     (job,) = [each for each in jobs.listed(world.jobs_dir) if jobs.state(each) in mcp_runs.RUNNING]
-    now = time.time()
-    (world.control / "slow-status").write_text(str(now + 25))
+    (world.control / "slow-status").write_text("marked")
 
     def made() -> None:
-        time.sleep(max(0.0, now + 12 - time.time()))
-        _pve_vm(base, 9016, "eta")
-        recorded(base, (9016,), made_by_agent=True)
-        world.told("go")
-        end = time.monotonic() + 10
-        while jobs.state(job) in mcp_runs.RUNNING and time.monotonic() < end:
-            time.sleep(0.1)
+        try:
+            _until(lambda: (world.control / "slow-status-reached").exists(), "the status read")
+            _pve_vm(base, 9016, "eta")
+            recorded(base, (9016,), made_by_agent=True)
+            world.told("go")
+            _until(lambda: jobs.state(job) not in mcp_runs.RUNNING, "the end of eta's run")
+        finally:
+            world.told("marked")
 
     marking = threading.Thread(target=made)
     marking.start()
@@ -396,9 +403,24 @@ def test_a_name_under_way_in_another_case_is_counted_though_that_run_ends_first(
     world.told("hold")
     (first,) = _calls(world, ("deploy", {"names": ["eta"], "wait_seconds": 1}))
     assert not first.is_error and "still running" in _text(first), _text(first)
+    (job,) = [each for each in jobs.listed(world.jobs_dir) if jobs.state(each) in mcp_runs.RUNNING]
     world.told("go-at-start")
-    (world.control / "slow-start").write_text(str(time.time() + 10))
-    (second,) = _calls(world, ("deploy", {"names": ["Eta"], "wait_seconds": 1}))
+    (world.control / "slow-start").write_text("ended")
+    answered = threading.Event()
+
+    def ended() -> None:
+        try:
+            _until(lambda: answered.is_set() or jobs.state(job) not in mcp_runs.RUNNING, "eta's end or the answer")
+        finally:
+            world.told("ended")
+
+    releasing = threading.Thread(target=ended)
+    releasing.start()
+    try:
+        (second,) = _calls(world, ("deploy", {"names": ["Eta"], "wait_seconds": 1}))
+    finally:
+        answered.set()
+        releasing.join()
     assert "Eta" in _refused(second, 6, 6)
     assert len(_started(world)) == 1
 
@@ -420,13 +442,15 @@ def test_the_lock_is_held_until_the_run_has_said_its_job(capped, home) -> None:
 
 
 def _one_of_two(world, slow: str) -> None:
-    """Two deploys of a held run sent at once over stdio, the stand-in's control slow ending 20 s on: one is admitted,
-    and the other refused, counting it."""
+    """Two deploys of a held run sent at once over stdio, the stand-in's control slow held until both are in and the
+    first has reached it: one is admitted, and the other refused, counting it."""
     world.told("hold")
     raw = Raw(world)
-    (world.control / slow).write_text(str(time.time() + 20))
+    (world.control / slow).write_text("both-in")
     try:
         asked = [raw.call("deploy", {"names": [name], "wait_seconds": 1}) for name in ("eta", "theta")]
+        _until(lambda: (world.control / f"{slow}-reached").exists(), f"the first call's {slow}")
+        world.told("both-in")
         found = _answers(raw, asked)
     finally:
         raw.close()

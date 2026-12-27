@@ -32,7 +32,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from aw_kit import environment, imports_of
+from aw_kit import environment
 from harness import REPO
 
 from claude_vm.fleet import files, mark, paths, record
@@ -716,14 +716,3 @@ def test_nothing_of_fleet_or_runs_makes_a_folder_but_through_files() -> None:
 )
 def test_the_scan_sees_each_way_to_make_a_folder(source: str, found: list) -> None:
     assert _folders_made(ast.parse(source)) == found
-
-
-# ---------------------------------------------------------------- what the modules import ----
-
-
-@pytest.mark.parametrize("module", ["claude_vm.fleet.record", "claude_vm.fleet.mark", "claude_vm.fleet.files"])
-def test_the_modules_import_nothing_outside_the_standard_library(home, module: str) -> None:
-    added = imports_of(module=module, home=home) - imports_of(module="claude_vm.fleet", home=home)
-    assert module in added, sorted(added)
-    assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
-    assert not added & {"asyncio", "subprocess", "uuid"}, "uuid is imported when an ID is made, never before"

@@ -922,11 +922,7 @@ def test_a_rebuild_stopped_before_its_tailnet_step_says_this_computer_reaches_th
     unresolved = f"ssh: Could not resolve hostname {client.address}: Name or service not known"
     unpinned, timed = "Host key verification failed.", "no answer within 30 s"
     named = {"controller": OWN_ID, "address": client.address}
-    hint = (
-        ": the controller's rebuild here has not reached its tailnet step, and this computer reaches the rebuilt"
-        " controller only once that step gives it the old name and pins its host key here: run aw control --rebuild"
-        " <file> again with the same export, which goes on from where it stopped"
-    )
+    hint = transport.REBUILDING.format(again="aw control --rebuild <file>")
     kept = {"format": bootstrap.FORMAT, "vmid": 9001, "tpm": False, "mark": "0a1b", "rebuild": "f" * 64}
     kept |= {field: "x" for field in ("host", "node", "name", "address", "gateway", "nameserver")}
     joined = {**kept, bootstrap.TAILNET: {"node": "n1", "name": "aw-control"}}

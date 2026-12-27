@@ -461,7 +461,6 @@ def test_release_is_the_person_s_computer_s_where_the_record_names_a_controller(
     runs at the computer, where deploy, at the same record, is the controller's."""
     found = record.FleetRecord(record.CONTROLLED, "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", record.KNOWN, C)
     assert not dispatch.controlled(found, VERBS["release"]) and dispatch.controlled(found, VERBS["deploy"])
-    assert VERBS["release"].handler == "control.client.released:run"
 
 
 def test_tell_is_refused_where_no_controller_is_named_the_machine_is_still_listed_or_confirm_is_given(

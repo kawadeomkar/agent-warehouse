@@ -28,7 +28,6 @@ import asyncio
 import base64
 import contextlib
 import functools
-import gc
 import hashlib
 import json
 import os
@@ -101,6 +100,7 @@ TABLE = {
         "grant.open",
         "host.key",
         "host.released",
+        "input.drop",
         "input.put",
         "lock",
         "rekey.approved",
@@ -138,7 +138,6 @@ TABLE = {
         "store.export",
     ],
 }
-DEVICE_TABLE = {"computer": ["input.put", "rekey", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
 
 
@@ -246,8 +245,9 @@ def test_the_table_of_verbs_by_peer_is_this_literal() -> None:
     flat = {str(role): sorted(methods) for role, methods in service.METHODS.items()}
     flat["on a grant"] = sorted(service.GRANTED)
     assert flat == TABLE
-    assert {str(kind): sorted(methods) for kind, methods in service.DEVICE_METHODS.items()} == DEVICE_TABLE
-    assert set(service.DEVICE_METHODS) == set(Kind)
+    devices = service.DEVICE_METHODS
+    assert set(devices) == set(Kind) and all(devices[kind] <= service.METHODS[Role.BRIDGE] for kind in Kind)
+    assert devices[Kind.AGENT] <= {service.INPUT_PUT} and devices[Kind.EDITOR] == frozenset()
     assert set(service.METHODS) == set(service.KEY_ROLES)
     assert set(service.PARAMS) == set().union(*service.METHODS.values(), service.GRANTED)
 
@@ -837,6 +837,18 @@ async def test_an_input_is_taken_once_by_its_own_job_and_not_after_its_life(tmp_
     assert list(holder.shelf) == []
 
 
+@pytest.mark.anyio
+async def test_the_service_drops_a_job_s_inputs_unread_and_a_device_may_not(tmp_path: Path) -> None:
+    """input.drop, the service's alone: each input of a job it closed unstarted taken off the shelf, others kept."""
+    holder = _unsealed(tmp_path / "keys")
+    for job_id, name in (("job-1", "claude.code"), ("job-1", "late"), ("job-2", "claude.code")):
+        await _ok(holder, SERVICE, "input.put", job_id=job_id, name=name, value=CODE)
+    assert _code(await _call(holder, BRIDGE, "input.drop", job_id="job-1")) == "method.not_admitted"
+    assert _code(await _call(holder, SERVICE, "input.drop", job_id="job 1")) == "arguments"
+    assert await _ok(holder, SERVICE, "input.drop", job_id="job-1") == {}
+    assert list(holder.shelf) == [("job-2", "claude.code")]
+
+
 @contextlib.asynccontextmanager
 async def _listening(holder: Holder) -> AsyncIterator[str]:
     with tempfile.TemporaryDirectory(prefix="keys-", dir="/tmp") as folder:
@@ -915,55 +927,6 @@ async def test_a_grant_ends_with_its_connection_and_drops_what_its_job_left_on_t
     assert [line["verb"] for line in _log(folder)][-2:] == ["grant.redeem", "grant.close"]
 
 
-@pytest.mark.anyio
-async def test_a_handler_waiting_after_its_caller_s_end_is_held_until_it_answers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """L77, as L76 found at the relay: once a caller has sent its end (the bridge's, at its input's end), a handler
-    waiting on another connection is reached from nothing but itself, so serve holds it in handling, and a collection
-    while it waits ends no request. Today's handlers wait on a thread or the holder's lock; the stand-in reads a
-    connection of its own."""
-    holder = Holder({ME: Role.SERVICE}, tmp_path / "keys")
-    asked, collected = asyncio.Event(), asyncio.Event()
-
-    async def answering(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await reader.readline()
-        asked.set()
-        await collected.wait()
-        writer.write(b"answered\n")
-        await writer.drain()
-        writer.close()
-
-    async with _listening(holder) as path:
-        other = str(Path(path).with_name("other"))
-
-        async def waiting(arguments: Mapping[str, object], peer: Peer) -> dict[str, object]:
-            reader, writer = await asyncio.open_unix_connection(other)
-            try:
-                writer.write(b"?\n")
-                return {"said": (await reader.readline()).decode().strip()}
-            finally:
-                writer.close()
-
-        monkeypatch.setitem(holder._handlers, service.STATUS, waiting)
-        standing = await asyncio.start_unix_server(answering, path=other)
-        try:
-            reader, writer = await asyncio.open_unix_connection(path)
-            writer.write(json.dumps({"jsonrpc": "2.0", "id": 7, "method": service.STATUS, "params": {}}).encode())
-            writer.write(b"\n")
-            writer.write_eof()
-            await asyncio.wait_for(asked.wait(), 10)
-            gc.collect()
-            collected.set()
-            said = await asyncio.wait_for(reader.read(), 10)
-            writer.close()
-        finally:
-            standing.close()
-            await standing.wait_closed()
-    replies = [json.loads(line).get("result") for line in said.splitlines()]
-    assert (replies, holder.handling) == ([{"said": "answered"}], set())
-
-
 def test_the_wait_doubles_from_one_second_to_its_ceiling() -> None:
     assert [service.delay(failures) for failures in range(1, 13)] == [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 900, 900]
 
@@ -1007,6 +970,7 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
         "rekey.approved": {"device": "laptop"},
         "secret.remove": {"name": "anthropic_api_key"},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
+        "input.drop": {"job_id": "job-1"},
         "rekey": {"secret": PASSPHRASE},
         "status": {},
         "grant.open": {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A},

@@ -16,6 +16,7 @@ from test_control_jobs import DEPLOY, _audit, _code, _service
 
 from claude_vm.control import names, restore, retire
 from claude_vm.control.client import hold, transport
+from claude_vm.control.job.keyed import PLAN as KEYED
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, jobs, retiring
 from claude_vm.control.service.admission import Kind
@@ -30,7 +31,6 @@ METHODS = frozenset(
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 OTHER = dataclasses.replace(LAPTOP, device="laptop2")
 EXPORT = jobs.Plan(lambda given: {}, lambda given: ["export"])
-KEYED = jobs.Plan(lambda given: {}, lambda given: ["keyed"])
 
 
 @dataclasses.dataclass
@@ -533,12 +533,6 @@ def test_still_reads_the_hold_again_and_stops_where_this_computer_no_longer_hold
     assert session.asked == [retiring.DRAINED]
     head = None if words is None else words.split("({why})")[0].format(controller="ctl")
     assert found is None if head is None else (found or "").startswith(head), found
-
-
-def test_a_hold_asked_through_asyncio_answers_the_same() -> None:
-    """held is synchronous, as transport's sessions are: the retire's Held runs it in a thread."""
-    found = asyncio.run(asyncio.to_thread(hold.held, Session(_answer()), "ctl", say=print))
-    assert found == retire.Hold(hold.HELD.format(controller="ctl"), DIGEST)
 
 
 @pytest.mark.parametrize("exported", [DIGEST, None, "AB" * 32, "ab" * 31], ids=["digest", "none", "upper", "short"])

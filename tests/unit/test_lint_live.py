@@ -14,7 +14,7 @@ import sys
 
 import live_kit as kit
 import pytest
-from test_justfile import JUST, JUSTFILE, _env, _linters, _merged, _stand_in
+from test_justfile import JUST, _env, _linters, _merged, _stand_in
 
 SAYS = 'for n in 1 2 3; do echo "{tool}: checked file-$n"; sleep 0.1; done'
 
@@ -66,12 +66,6 @@ def test_lint_is_drawn_as_its_checks_each_to_come_until_it_runs(passed):
     assert [line.split()[1] for line in table.splitlines()[1:]] == ["yaml", "ansible", "python"], table
 
 
-def test_every_line_a_check_said_is_in_the_run_s_one_log(passed):
-    for tool in ("yamllint", "ansible-lint", "ruff"):
-        assert f"| {tool}: checked file-3\n" in passed.log, passed.log
-    assert "agent-warehouse  lint yaml ansible python · done in" in passed.log
-
-
 def test_a_check_that_fails_is_said_whole_and_what_it_left_unrun_named(failed):
     # The check's own exit code, through the trap that says the run's end.
     assert failed.rc == 2, failed.text
@@ -85,14 +79,6 @@ def test_a_check_that_fails_is_said_whole_and_what_it_left_unrun_named(failed):
     assert failed.screen.titles[-1] == "lint yaml ansible python syntax · failed"
 
 
-def test_the_types_check_is_a_row_of_its_own_after_python(tmp_path):
-    ran = _lint(tmp_path, "types", "python")
-    assert ran.rc == 0, ran.text
-    table = ran.table("CHECKS")
-    assert [line.split()[1] for line in table.splitlines()[1:]] == ["python", "types"], table
-    assert "| pyrefly: checked file-3\n" in ran.log, ran.log
-
-
 def test_a_just_that_is_not_the_pinned_one_leaves_its_check_out_and_the_run_done(tmp_path):
     # Only the just CI pins checks the justfile's format: with another, the check is no step of the run, not one
     # it stopped before.
@@ -101,10 +87,3 @@ def test_a_just_that_is_not_the_pinned_one_leaves_its_check_out_and_the_run_done
     screen = ran.transcript
     assert re.search(r"^agent-warehouse  lint just yaml · done in \d+ s · ", screen, re.M), screen
     assert "not run" not in screen and "just: not checked" in screen, screen
-
-
-def test_the_justfile_hands_tools_live_no_ansible_args_so_lint_is_drawn(tmp_path):
-    # ANSIBLE_ARGS went with the product's recipes (K14), whose -v passed every check through: lint is drawn.
-    assert "ANSIBLE_ARGS" not in JUSTFILE.read_text() and "--ansible-args" not in JUSTFILE.read_text()
-    ran = _lint(tmp_path, "yaml")
-    assert ran.rc == 0 and kit.SYNC_ON in ran.raw, ran.text

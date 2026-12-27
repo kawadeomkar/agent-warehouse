@@ -10,7 +10,6 @@ sessions.py, on the very files the helper packs, moved here when K24 deleted tha
 
 from __future__ import annotations
 
-import ast
 import asyncio
 import contextlib
 import hashlib
@@ -246,27 +245,6 @@ def _helped(verb: str, asked: dict) -> tuple[int, dict]:
     lines = done.stdout.decode().splitlines()
     assert lines[0] == bundle.STARTED and len(lines) == 2, done
     return done.returncode, json.loads(lines[1])
-
-
-def _calls(tree: ast.AST, module: str, name: str) -> list[str]:
-    """The function around each call of module.name in tree."""
-    found = []
-    for function in ast.walk(tree):
-        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            for node in ast.walk(function):
-                if isinstance(node, ast.Call) and ast.unparse(node.func) == f"{module}.{name}":
-                    found.append(function.name)
-    return found
-
-
-def test_the_module_runs_each_command_through_one_function_of_its_kind() -> None:
-    tree = ast.parse((REPO / "lib" / "claude_vm" / "engine" / "handoff.py").read_text())
-    assert _calls(tree, "runner", "run") == ["on_machine"]
-    assert _calls(tree, "remote", "helper") == ["helper_there"]
-    assert sorted(_calls(tree, "children", "start")) == ["helper_here", "rsync"]
-    imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)
-                for alias in node.names}  # fmt: skip
-    assert not {"subprocess", "pty", "os"} & imported
 
 
 def test_a_module_s_main_runs_as_ansible_runs_it_and_fails_as_ansible_fails_it(tmp_path) -> None:

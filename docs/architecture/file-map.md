@@ -59,6 +59,8 @@ tools/bytecode.py                 just install, aw install: lib/claude_vm compil
                                   that does not compile named on one line
 tools/unit_durations.py           tests/unit/durations.json from a run's JUnit report: what the unit tests' shards balance by
 tools/molecule-lanes              just test molecule --jobs 4: the scenarios that many at a time, each in a log of its own
+tools/formal.py                   just formal: TLC, pinned with its Java by SHA256, over tests/formal/ControlUpdate.tla,
+                                  each counterexample told as steps of the code, and the planted breaks (§16.11)
 pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); requirements.yml: the Galaxy collections
 .ansible-lint, .yamllint          the linters' settings: ansible-lint's production profile, and yamllint, which skips
                                   what git ignores
@@ -76,7 +78,8 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   guest.md                        what a machine installs, layer 2's steps and sign-ins, layer 1's play, child and roles
   control.md                      the controller's names, service, keys, jobs, grants and approvals
   fleet.md                        the fleet's files: its hosts and its settings
-  tests.md                        what a test never touches, the fakes, the scenarios and xdist's groups
+  tests.md                        what earns a test its place, what a test never touches, the fakes, the scenarios
+                                  and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
 .claude/skills/                   the project's skills, each a folder holding its SKILL.md alone, which Claude Code
@@ -84,6 +87,10 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   verify-control-grants/          the controller's authorization checked whole against a spec written by hand
                                   (tests/unit/test_control_grants.py, §16.11): when a change touches it, the one
                                   command, how to read a failure, the bounds and the commit it was last held to
+  verify-control-update/          the control VM's update against the jobs it runs, model-checked by TLC
+                                  (tests/formal/ControlUpdate.tla, §16.11): when a change touches it, the one command,
+                                  how to read a counterexample, the known findings, the bounds and the commit it was
+                                  last held to
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
                                   files end their lines
 
@@ -408,6 +415,9 @@ tests/
                                   which go with their files; pve_schema.py, which holds the client's requests to Proxmox
                                   VE 9.2's schema (§11.4); comments.json, the count of prose tools/comments holds each
                                   file of the package's to
+  formal/                         ControlUpdate.tla, a TLA+ model of the control VM's update against the jobs it runs,
+                                  each step quoting the code it stands for (tests/unit/test_control_update_model.py
+                                  holds the quotes to the code), which tools/formal.py checks (§16.11)
   browser/                        the browser job (docs/development/testing.md): the controller's page in a real Chromium
                                   at a phone's widths, served in-process by served.py; axe.min.js, axe-core vendored
                                   whole, its SHA-256 held by tests/unit/test_control_phone.py

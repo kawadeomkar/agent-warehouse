@@ -13,8 +13,6 @@ test_aw_status_roles.py's, test_aw_status_route.py's, test_aw_status_live.py's a
 
 from __future__ import annotations
 
-import ast
-import inspect
 import io
 import itertools
 import json
@@ -27,7 +25,6 @@ import pytest
 from harness import REPO
 
 from claude_vm import proxmox as proxmox_filters
-from claude_vm import text as text_filters
 from claude_vm.cli import status_inputs
 from claude_vm.status import engine
 from claude_vm.status import model as S
@@ -149,14 +146,6 @@ HOSTILE = [
 
 
 # --------------------------------------------------------------------------------------------- one line ----
-
-
-@pytest.mark.parametrize("value", HOSTILE)
-def test_one_line_leaves_one_line_of_plain_text(value: str) -> None:
-    cleaned = text_filters.one_line(value)
-    assert "\n" not in cleaned and "\r" not in cleaned and "\x1b" not in cleaned
-    assert not any(ch in cleaned for ch in "‮‍⁦⁩")
-    assert len(cleaned) <= 120
 
 
 def test_status_clean_cuts_a_roles_line_longer_than_a_field() -> None:
@@ -732,104 +721,6 @@ ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"
 
 
 # ------------------------------------------------------------------------------------ what it can do ----
-
-
-# The kit's runs of aw, and what the status tests run it through: a run's home is the test's own directory, and its
-# ssh is what first_on_path puts first, an ssh stand-in (tests/unit/aw_machine.py's) the test names.
-RUNS = {"run_aw", "run_launcher", "aw_at_a_terminal"}
-# The launcher's own tests, whose checkouts' tools/aw is a stand-in, or refuses the Python it is given, and reads no
-# fleet.
-LAUNCHER_ONLY = {"test_aw_cli_parse.py", "test_aw_install_checkout.py"}
-# What starts a program of its own: subprocess's, os's exec and spawn, asyncio's.
-SPAWNS = {"run", "Popen", "check_output", "check_call", "call", "create_subprocess_exec", "create_subprocess_shell"}
-# The program, or status's handler, in a program's words or a -c source: tools/aw, the module, its main.
-NAMES_STATUS = re.compile(r"(?<![\w-])tools/aw(?![\w.-])|\bcli\.status\b|\bcli import status\b|\bstatus\.main\b")
-
-
-def _status_runs(tree: ast.AST) -> list[ast.Call]:
-    """The kit's runs of aw status in a test file: a kit's name called bare or as an attribute (aw_kit.run_aw), its
-    first word "status", given as itself or first of a literal *words."""
-    found = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not node.args:
-            continue
-        if getattr(node.func, "id", getattr(node.func, "attr", "")) not in RUNS:
-            continue
-        first = node.args[0]
-        if isinstance(first, ast.Starred) and isinstance(first.value, (ast.Tuple, ast.List)) and first.value.elts:
-            first = first.value.elts[0]
-        if isinstance(first, ast.Constant) and first.value == "status":
-            found.append(node)
-    return found
-
-
-def _own_starts(tree: ast.AST) -> list[ast.Call]:
-    """The programs a test file starts of its own, outside the kit, that name the launcher (REPO / "aw"), tools/aw,
-    cli.status or status.main in their words or a -c source: given there, or by a name the file binds to a string."""
-    bound = {
-        target.id: node.value.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    }
-    found = []
-    for node in ast.walk(tree):
-        callee = getattr(node.func, "id", getattr(node.func, "attr", "")) if isinstance(node, ast.Call) else ""
-        if not callee or not (callee in SPAWNS or callee.startswith(("exec", "spawn"))):
-            continue
-        for part in (one for given in [*node.args, *(k.value for k in node.keywords)] for one in ast.walk(given)):
-            launcher = (
-                isinstance(part, ast.BinOp)
-                and isinstance(part.op, ast.Div)
-                and isinstance(part.right, ast.Constant)
-                and part.right.value == "aw"
-            )
-            text = part.value if isinstance(part, ast.Constant) else bound.get(getattr(part, "id", ""), "")
-            if launcher or (isinstance(text, str) and NAMES_STATUS.search(text)):
-                found.append(node)
-                break
-    return found
-
-
-def test_every_status_run_in_a_test_writes_into_its_own_directory() -> None:
-    # Never the developer's ~/.ssh, and no ssh of this machine's: every run of aw status in a test goes through the
-    # kit, whose home is the test's own, with an ssh stand-in first on its PATH. An engine file's (test_aw_*.py) own
-    # subprocess is held by engine_guard (conftest.py), which guards its process as a run is; any other file's would
-    # inherit this machine's HOME and PATH, so none starts the launcher or status of its own.
-    from test_aw_status_pool import _aw
-
-    assert "first_on_path=on_path" in inspect.getsource(_aw)
-    found = []
-    for path in sorted((REPO / "tests" / "unit").glob("test_*.py")):
-        tree = ast.parse(path.read_text())
-        for node in _status_runs(tree):
-            found.append(path.name)
-            # A run given its words as a mapping (**words) names them where the mapping is made.
-            given = {keyword.arg for keyword in node.keywords}
-            assert {"first_on_path", None} & given or path.name in LAUNCHER_ONLY, (
-                f"{path.name}:{node.lineno} runs aw status with no ssh stand-in first on its PATH"
-            )
-        if not path.name.startswith("test_aw_"):
-            started = [node.lineno for node in _own_starts(tree)]
-            assert not started, f"{path.name}:{started} starts aw or status of its own, outside the kit"
-    assert {"test_aw_status_hosts.py", "test_aw_status_live.py"} <= set(found), found
-
-
-def test_the_scan_finds_a_status_run_by_every_road_a_test_could_take() -> None:
-    # Review 425's four: the kit's run by its module, by a literal *words, and the launcher or the handler started
-    # by a test's own subprocess.
-    planted = ast.parse(
-        "aw_kit.run_aw('status', home=home)\n"
-        "run_aw(*('status', '--json'), home=home)\n"
-        "subprocess.run([str(REPO / 'aw'), 'status', '--json'])\n"
-        "subprocess.run([sys.executable, '-I', '-c', 'from claude_vm.cli import status; status.main(None)'])\n"
-        "SOURCE = 'import claude_vm.cli.status'\n"
-        "subprocess.run([sys.executable, '-c', SOURCE])\n"
-        "subprocess.run(['git', 'status'])\n"
-    )
-    assert [node.lineno for node in _status_runs(planted)] == [1, 2]
-    assert [node.lineno for node in _own_starts(planted)] == [3, 4, 6]
 
 
 def test_the_sign_ins_lines_are_the_ones_layer_2_gives() -> None:

@@ -109,7 +109,8 @@ async def test_the_scan_says_the_keys_at_the_listed_address_and_port_and_none_an
     out = f"# 192.0.2.30:2222 SSH-2.0-OpenSSH_9.6\n192.0.2.30 {HOST}\n[192.0.2.30]:2222 {HOST}\nbad line\n".encode()
     ctx = _Ctx({prove.MACHINE: PI, prove.PLACE: PLACE}, out)
     assert await prove.scan(ctx) == "succeeded"  # type: ignore[arg-type]
-    assert ctx.started == [[prove.SSH_KEYSCAN, "-T", str(prove.SCAN_WAIT), "-p", "2222", "--", "192.0.2.30"]]
+    [argv] = ctx.started
+    assert argv[argv.index("-p") + 1] == "2222" and argv[argv.index("--") + 1 :] == ["192.0.2.30"], argv
     said = prove.SCAN_SAID.format(name="pi", address="192.0.2.30", port=2222, count=1)
     assert ctx.events == [(prove.SCANNED, PI, said, {prove.KEYS: [HOST]})]
     with pytest.raises(job_main.Refused) as refused:
@@ -355,15 +356,7 @@ async def test_the_proof_reaches_the_listed_machine_strictly_through_the_relay_a
     """Review 663's L1: prove.reached's machine, its key the one given and checked strictly, signed through the relay;
     refused where the unit names no relay."""
     from claude_vm.control.job import reach
-    from claude_vm.engine import routes
 
-    made: list[dict[str, object]] = []
-
-    async def target(job: object, identity: str, address: str, account: str, control: str, **given: object) -> str:
-        made.append({"at": (identity, address, account), **given})
-        return "target"
-
-    monkeypatch.setattr(routes, "controller_target", target)
     ctx = SimpleNamespace(
         home=str(tmp_path), method=names.PROVE_MACHINE, register=lambda _: None, control=lambda *_: str(tmp_path / "s")
     )
@@ -373,11 +366,11 @@ async def test_the_proof_reaches_the_listed_machine_strictly_through_the_relay_a
         await prove.reached(ctx, PI, place, HOST)  # type: ignore[arg-type]
     monkeypatch.setenv(reach.RELAY, str(tmp_path / "relay.sock"))
     _, found, _ = await prove.reached(ctx, PI, place, HOST)  # type: ignore[arg-type]
-    [asked] = made
-    assert found == "target" and asked["at"] == (PI, "192.0.2.30", "dev") and asked["port"] == 2222
-    assert Path(str(asked["known_hosts"])).read_text() == f"{PI} {HOST}\n"
-    assert asked["settled"] == {"route": "direct", "hop": {}, "policy": "yes"}
-    assert asked["given"] == {reach.AGENT_OPTION: str(tmp_path / "relay.sock")}
+    words = runner.argv(found, ["true"])
+    assert f"StrictHostKeyChecking={runner.STRICT}" in words, words
+    assert f"{reach.AGENT_OPTION}={tmp_path / 'relay.sock'}" in words, words
+    assert words[-7:-1] == ["-l", "dev", "-p", "2222", "--", "192.0.2.30"], words
+    assert (tmp_path / reach.KNOWN.format(identity=PI)).read_text() == f"{PI} {HOST}\n"
 
 
 @pytest.mark.anyio

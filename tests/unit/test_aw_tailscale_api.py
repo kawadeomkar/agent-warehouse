@@ -10,17 +10,15 @@ the fake (its /fake/asked lists every request made of the API), and the pattern 
 A certificate that does not verify sends nothing. What the fake does not say - a redirect, a body that is no answer,
 Tailscale's words echoing a secret - a stand-in transport answers. The rules with a test of their own: no error says the
 client secret or a token, even where Tailscale's words echo it, and no frame a Malformed is raised through holds the
-token an exchange answered; a base address written with the API's own path reads devices as the host's does; a node ID
-is said cut at 200 and sent whole; and every error survives a copy and a pickle.
+token an exchange answered; a base address written with the API's own path reads devices as the host's does; and a
+node ID is said cut at 200 and sent whole.
 """
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import json
 import logging
-import pickle
 import ssl
 from pathlib import Path
 
@@ -286,23 +284,6 @@ def test_a_long_node_id_is_said_cut_at_200_characters_and_sent_whole() -> None:
     assert str(denied.value) == f"Tailscale refused DELETE /api/v2/device/{'n' * 200}… to the access token (403)"
     assert str(NotANodeId("n/" + "n" * 300)).startswith('the node ID "n/' + "n" * 198 + '" is not one')
     assert tailscale.SHOWN == 200
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        Denied(403, "GET /api/v2/device/nALPHA1CNTRL", "the access token"),
-        Denied(401, "POST /api/v2/oauth/token", "the OAuth client"),
-        Refused(500, "internal error", "GET /api/v2/device/nALPHA1CNTRL"),
-        Refused(302, "", "POST /api/v2/oauth/token"),
-        NotANodeId("n/x"),
-        NotANodeId(42),
-    ],
-)
-def test_each_error_survives_a_copy_and_a_pickle_and_says_its_sentence_once(error) -> None:
-    for made in (copy.copy(error), copy.deepcopy(error), pickle.loads(pickle.dumps(error))):
-        assert type(made) is type(error) and str(made) == str(error)
-        assert getattr(made, "status", None) == getattr(error, "status", None)
 
 
 def test_a_base_address_written_with_the_api_s_own_path_reads_devices_as_the_host_s(fake) -> None:

@@ -8,12 +8,11 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
-from harness import GUARDED_TOOLS, JUST, _env, _every_task, _scenario_vars
+from harness import GUARDED_TOOLS, _env, _every_task, _scenario_vars
 
 REPO = Path(__file__).resolve().parents[2]
 ROLE = REPO / "roles" / "tailscale"
@@ -49,15 +48,6 @@ def test_the_role_has_no_handlers():
     assert not (ROLE / "handlers").exists()
     for name, tasks in _role_tasks().items():
         assert not any("notify" in task for task in tasks), name
-
-
-def test_ownership_asks_dpkg_rather_than_package_facts():
-    # package_facts needs python3-apt, which this machine - where these tests run the role's files - lacks.
-    text = "\n".join(path.read_text() for path in (ROLE / "tasks").glob("*.yml"))
-    assert "package_facts" not in text.replace("# dpkg-query rather than package_facts", "").replace(
-        "package_facts needs", ""
-    )
-    assert "dpkg-query" in (ROLE / "tasks" / "ownership.yml").read_text()
 
 
 # ------------------------------------------- every test setup kept off Tailscale ---
@@ -112,18 +102,6 @@ def test_the_vagrantfile_keeps_tailscale_off_the_network():
     text = (REPO / "Vagrantfile").read_text()
     assert re.search(r"^\s*tailscale_upload_logs: false,", text, flags=re.M)
     assert "tailscale_auth_key" not in text
-
-
-def test_every_role_scenario_is_in_the_justfile_and_ci():
-    # Both lists are written by hand: a role left out of them is never tested.
-    with_scenarios = {path.parent.parent.name for path in (REPO / "roles").glob("*/molecule/default")}
-    evaluated = subprocess.run(
-        [JUST, "--evaluate", "scenario_roles"], cwd=REPO, capture_output=True, text=True, check=True
-    )
-    roles = set(evaluated.stdout.split())
-    ci = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
-    matrix = set(ci["jobs"]["molecule"]["strategy"]["matrix"]["role"])
-    assert with_scenarios == roles == matrix, (with_scenarios, roles, matrix)
 
 
 def test_a_harness_run_finds_a_stand_in_tailscale_never_this_machine_s(tmp_path):

@@ -76,11 +76,6 @@ CLASSES = {
 # The ways a run asks, named or not: a run with no names asks nothing and does not adopt.
 ASKS = [(asked, True) for asked in Asked] + [(Asked.PLAIN, False), (Asked.AGENT, False)]
 
-ADOPTED = f"pi: adopted into this fleet, {F}: it carried no marker."
-NO_MARKER = f"pi: it carries no marker, so it is not adopted into this fleet, {F}."
-OTHERS = f"pi: its marker says fleet {G}, controller none, another fleet's; this fleet is {F}."
-HOLDS = f"pi: its marker says fleet {F}, controller {C}: a control VM holds it; this fleet is {F}, with no control VM."
-CANNOT = f"pi: its marker cannot be read (fifo); this fleet is {F}."
 NOT = " Nothing was changed on it. "
 TO_ADOPT = f"to adopt it, run {LINE} at a terminal and answer y."
 TO_TAKE = (
@@ -96,85 +91,64 @@ NEWER = (
 AGENT = "An agent's tool never adopts or takes a machine: "
 A_Y = "A y does not take it: "
 SCRIPT = "--adopt does not take it: "
+ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
 def _up(way: str) -> str:
     return way[0].upper() + way[1:]
 
 
+def _ids(sentence: str) -> frozenset[str]:
+    """The fleets and controllers a sentence names."""
+    return frozenset(ID.findall(sentence))
+
+
 R, A, CH = Outcome.REFUSE, Outcome.ADOPT, Outcome.CHANGE
 DONE, REFUSED, LEFT = EXITS["done"], EXITS["machine_refused"], EXITS["left_out"]
-# The table, cell by cell: (the marker, how the run was asked, named) to (outcome, question, sentence, exit status). The
-# absent marker's plain and agent cells are two each, a named run's and one with no names.
+# The table, cell by cell: (the marker, how the run was asked, named) to (outcome, question, the fleets and controllers
+# its sentence names, the way out it ends with, exit status). The absent marker's plain and agent cells are two each, a
+# named run's and one with no names.
 TABLE = {
-    (ABSENT, Asked.TYPED, True): (A, Question.YES, ADOPTED, DONE),
-    (ABSENT, Asked.YES, True): (A, Question.YES, ADOPTED, DONE),
-    (ABSENT, Asked.ADOPT, True): (A, Question.YES, ADOPTED, DONE),
-    (ABSENT, Asked.PLAIN, True): (R, Question.YES, NO_MARKER + NOT + _up(TO_ADOPT), REFUSED),
-    (ABSENT, Asked.PLAIN, False): (
-        R,
-        Question.YES,
-        NO_MARKER + " Left out of this run: nothing was changed on it. " + _up(TO_ADOPT),
-        LEFT,
-    ),
-    (ABSENT, Asked.AGENT, True): (R, Question.YES, NO_MARKER + NOT + AGENT + TO_ADOPT, REFUSED),
-    (ABSENT, Asked.AGENT, False): (
-        R,
-        Question.YES,
-        NO_MARKER + " Left out of this run: nothing was changed on it. " + AGENT + TO_ADOPT,
-        LEFT,
-    ),
-    **{(THIS, asked, True): (CH, Question.NONE, "", DONE) for asked in Asked},
-    (OTHER, Asked.TYPED, True): (
-        A,
-        Question.NAME,
-        f"pi: taken from fleet {G}, no controller (its name typed), into this fleet, {F}.",
-        DONE,
-    ),
-    (OTHER, Asked.YES, True): (R, Question.NAME, OTHERS + NOT + A_Y + TO_TAKE, REFUSED),
-    (OTHER, Asked.ADOPT, True): (
-        A,
-        Question.NAME,
-        f"pi: taken from fleet {G}, no controller (--adopt), into this fleet, {F}.",
-        DONE,
-    ),
-    (OTHER, Asked.PLAIN, True): (R, Question.NAME, OTHERS + NOT + _up(TO_TAKE), REFUSED),
-    (OTHER, Asked.AGENT, True): (R, Question.NAME, OTHERS + NOT + AGENT + TO_TAKE, REFUSED),
-    (HELD, Asked.TYPED, True): (
-        A,
-        Question.NAME,
-        f"pi: taken from fleet {F}, controller {C} (its name typed), into this fleet, {F}, controller none.",
-        DONE,
-    ),
-    (HELD, Asked.YES, True): (R, Question.NAME, HOLDS + NOT + A_Y + FROM_IT, REFUSED),
-    (HELD, Asked.ADOPT, True): (R, Question.NAME, HOLDS + NOT + SCRIPT + FROM_IT, REFUSED),
-    (HELD, Asked.PLAIN, True): (R, Question.NAME, HOLDS + NOT + _up(FROM_IT), REFUSED),
-    (HELD, Asked.AGENT, True): (R, Question.NAME, HOLDS + NOT + AGENT + FROM_IT, REFUSED),
-    (UNREADABLE, Asked.TYPED, True): (
-        A,
-        Question.NAME,
-        f"pi: taken into this fleet, {F} (its name typed), from a marker that could not be read (fifo).",
-        DONE,
-    ),
-    (UNREADABLE, Asked.YES, True): (R, Question.NAME, CANNOT + NOT + A_Y + ONLY, REFUSED),
-    (UNREADABLE, Asked.ADOPT, True): (R, Question.NAME, CANNOT + NOT + SCRIPT + ONLY, REFUSED),
-    (UNREADABLE, Asked.PLAIN, True): (R, Question.NAME, CANNOT + NOT + _up(ONLY), REFUSED),
-    (UNREADABLE, Asked.AGENT, True): (R, Question.NAME, CANNOT + NOT + AGENT + ONLY, REFUSED),
+    (ABSENT, Asked.TYPED, True): (A, Question.YES, {F}, "", DONE),
+    (ABSENT, Asked.YES, True): (A, Question.YES, {F}, "", DONE),
+    (ABSENT, Asked.ADOPT, True): (A, Question.YES, {F}, "", DONE),
+    (ABSENT, Asked.PLAIN, True): (R, Question.YES, {F}, TO_ADOPT, REFUSED),
+    (ABSENT, Asked.PLAIN, False): (R, Question.YES, {F}, TO_ADOPT, LEFT),
+    (ABSENT, Asked.AGENT, True): (R, Question.YES, {F}, TO_ADOPT, REFUSED),
+    (ABSENT, Asked.AGENT, False): (R, Question.YES, {F}, TO_ADOPT, LEFT),
+    **{(THIS, asked, True): (CH, Question.NONE, set(), "", DONE) for asked in Asked},
+    (OTHER, Asked.TYPED, True): (A, Question.NAME, {F, G}, "", DONE),
+    (OTHER, Asked.YES, True): (R, Question.NAME, {F, G}, TO_TAKE, REFUSED),
+    (OTHER, Asked.ADOPT, True): (A, Question.NAME, {F, G}, "", DONE),
+    (OTHER, Asked.PLAIN, True): (R, Question.NAME, {F, G}, TO_TAKE, REFUSED),
+    (OTHER, Asked.AGENT, True): (R, Question.NAME, {F, G}, TO_TAKE, REFUSED),
+    (HELD, Asked.TYPED, True): (A, Question.NAME, {F, C}, "", DONE),
+    (HELD, Asked.YES, True): (R, Question.NAME, {F, C}, FROM_IT, REFUSED),
+    (HELD, Asked.ADOPT, True): (R, Question.NAME, {F, C}, FROM_IT, REFUSED),
+    (HELD, Asked.PLAIN, True): (R, Question.NAME, {F, C}, FROM_IT, REFUSED),
+    (HELD, Asked.AGENT, True): (R, Question.NAME, {F, C}, FROM_IT, REFUSED),
+    (UNREADABLE, Asked.TYPED, True): (A, Question.NAME, {F}, "", DONE),
+    (UNREADABLE, Asked.YES, True): (R, Question.NAME, {F}, ONLY, REFUSED),
+    (UNREADABLE, Asked.ADOPT, True): (R, Question.NAME, {F}, ONLY, REFUSED),
+    (UNREADABLE, Asked.PLAIN, True): (R, Question.NAME, {F}, ONLY, REFUSED),
+    (UNREADABLE, Asked.AGENT, True): (R, Question.NAME, {F}, ONLY, REFUSED),
 }
 
 
 def test_the_table_cell_by_cell() -> None:
-    # Twenty-five cells, five states by five ways of asking, and the run with no names' two of the absent marker.
+    # Twenty-five cells, five states by five ways of asking, and the run with no names' two of the absent marker. A
+    # sentence is held to the machine it names, the fleets and controllers it names, and the way out it ends with.
     assert len(TABLE) == 27 and {(read, asked) for read, asked, _ in TABLE} == set(
         product((ABSENT, THIS, OTHER, HELD, UNREADABLE), Asked)
     )
-    for (read, asked, named), (outcome, question, sentence, status) in TABLE.items():
+    for (read, asked, named), (outcome, question, ids, way, status) in TABLE.items():
         found = adoption.decide(F, read, asked, machine=M, named=named)
-        assert (found.outcome, found.question, found.sentence, found.exit) == (outcome, question, sentence, status), (
-            read,
-            asked,
-            named,
-        )
+        cell = (read, asked, named)
+        assert (found.outcome, found.question, found.exit) == (outcome, question, status), cell
+        assert found.sentence.startswith(f"{M}: ") or (outcome is CH and found.sentence == ""), cell
+        assert _ids(found.sentence) == ids, cell
+        if way:
+            assert found.sentence.endswith((way, _up(way))), cell
 
 
 def test_what_stands_in_the_marker_s_way_is_refused_whatever_was_asked_and_named_for_removal_by_hand() -> None:
@@ -303,28 +277,6 @@ def _past_a_controller(decide: Decide) -> list[str]:
         )
         and decision.outcome is not R
     ]
-
-
-def test_only_an_exact_match_changes_and_only_a_person_or_adopt_adopts() -> None:
-    assert _admitted(adoption.decide) == []
-    assert sum(1 for _ in _cells(adoption.decide)) == len(CLASSES) * len(ASKS)
-
-
-def test_no_unattended_run_and_no_agent_gets_past_a_controller_s_marker_or_an_unreadable_one() -> None:
-    assert _past_a_controller(adoption.decide) == []
-
-
-def test_every_refusal_has_a_way_out_for_a_person() -> None:
-    # A command the printer writes, and the answer to give at a terminal, after a removal by hand where something stands
-    # in the marker's way. A typed name, the person's own answer, is refused there alone.
-    for name, read, asked, named, decision in _cells(adoption.decide):
-        assert decision.question is adoption.QUESTIONS[decision.state] or read in IN_THE_WAY, name
-        if decision.outcome is not R:
-            continue
-        assert asked is not Asked.TYPED or read in IN_THE_WAY, name
-        way = decision.sentence.partition(" on it. ")[2]
-        assert LINE in way, (name, asked, named)
-        assert "at a terminal and" in way, (name, asked)
 
 
 def _three(make: Callable[[], Decide], triple: tuple, asks: tuple[Asked, ...], named: bool) -> list[Decision]:

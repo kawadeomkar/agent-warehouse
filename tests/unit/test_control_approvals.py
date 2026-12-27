@@ -18,6 +18,7 @@ import hashlib
 import inspect
 import json
 import sqlite3
+import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -205,7 +206,7 @@ def _approval(reply: Mapping[str, object]) -> str:
 @dataclass
 class Soft:
     """A passkey in software: a P-256 key from a fixed scalar and a fixed credential ID, which signs what a browser
-    would relay, its counter, flags, origin, type and crossOrigin as each case sets them."""
+    would relay, its counter, flags, origin, type, crossOrigin and topOrigin as each case sets them."""
 
     scalar: int = KEY_SCALAR
     credential: bytes = CREDENTIAL
@@ -238,7 +239,9 @@ class Soft:
 
     def _client(self, kind: str, challenge: str, **said: object) -> bytes:
         origin, cross = said.get("origin", ORIGIN), said.get("cross", False)
-        return json.dumps({"type": kind, "challenge": challenge, "origin": origin, "crossOrigin": cross}).encode()
+        top = {"topOrigin": said["top"]} if "top" in said else {}
+        data = {"type": kind, "challenge": challenge, "origin": origin, "crossOrigin": cross, **top}
+        return json.dumps(data).encode()
 
 
 async def _enrolled(service: Service, soft: Soft, device: str = "laptop1", **said: object) -> bytes:
@@ -502,10 +505,10 @@ async def test_a_signature_for_one_operation_is_refused_for_another_and_good_for
     assert (kind, by, request, state) == ("vm.destroy", first, "r1", "running")
     assert repeat["result"] == {"id": job, "state": "running"}
     assert {str(row[0]): row[1] for row in states} == {first: "consumed", second: "pending"}
-    assert acts == [
-        (approvals.APPROVE, "assertion.invalid", None, second, None, "Wrong challenge in response."),
-        (approvals.APPROVE, approvals.APPROVED, job, first, approvals.subject(CREDENTIAL), "counter 0 to 1"),
-    ]
+    crossed_act, own_act = acts
+    assert crossed_act[:5] == (approvals.APPROVE, "assertion.invalid", None, second, None)
+    approved = (approvals.APPROVE, approvals.APPROVED, job, first, approvals.subject(CREDENTIAL), "counter 0 to 1")
+    assert own_act == approved
 
 
 @pytest.mark.anyio
@@ -575,6 +578,7 @@ ORIGINS = [
     {"origin": "http://localhost"},
     {"cross": True},
     {"cross": "yes"},
+    {"top": "https://other.test"},
     {"rp": f"sub.{RP}"},
     {"kind": "webauthn.create"},
 ]
@@ -582,8 +586,9 @@ ORIGINS = [
 
 @pytest.mark.anyio
 async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_site_s_frame(tmp_path: Path) -> None:
-    """fido2's own verify_origin takes another port, a subdomain, :443, a trailing / and upper case, and never reads
-    crossOrigin (X12): the service compares the origin whole and refuses crossOrigin but false."""
+    """fido2's own verify_origin takes another port, a subdomain, :443, a trailing / and upper case, and its default
+    verify_top_origin takes crossOrigin true or a topOrigin (X12): the service compares the origin whole, refuses
+    crossOrigin but false and has fido2 refuse any topOrigin."""
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -597,15 +602,30 @@ async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_sit
 
 
 @pytest.mark.anyio
+async def test_no_passkey_is_enrolled_from_another_site_s_frame_and_fido2_s_server_warns_of_nothing(
+    tmp_path: Path,
+) -> None:
+    """fido2 2.3.0's default verify_top_origin takes a topOrigin and warns as its server is made: the service's server
+    is made with no warning and refuses a registration with a topOrigin, crossOrigin false, as an approval's."""
+    async with _service(tmp_path) as service:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            type(service.approvals).server.func(service.approvals)
+        soft = Soft()
+        with pytest.raises(ValueError):
+            await _enrolled(service, soft, top="https://other.test")
+        await _enrolled(service, soft)
+
+
+@pytest.mark.anyio
 async def test_user_verification_and_presence_are_both_required_at_registration_and_approval(tmp_path: Path) -> None:
     flag = AuthenticatorData.FLAG
     async with _service(tmp_path) as service:
         soft = Soft()
-        refused = []
         for flags in (flag.UP, flag.UV):
-            with pytest.raises(ValueError) as raised:
+            with pytest.raises(ValueError):
                 await _enrolled(service, soft, flags=flags)
-            refused.append(str(raised.value))
+        refused = await service.rows("SELECT count(*) FROM passkeys")
         with pytest.raises(ValueError):
             await _enrolled(service, soft, origin=f"{ORIGIN}:443")
         with pytest.raises(ValueError):
@@ -622,7 +642,7 @@ async def test_user_verification_and_presence_are_both_required_at_registration_
                 )
             )
         [stored] = await service.rows("SELECT counter, backup_eligible, backed_up FROM passkeys")
-    assert refused == ["User verification required, but User Verified flag not set.", "User Present flag not set."]
+    assert refused == [(0,)]
     assert said == ["assertion.invalid", "assertion.invalid"] and stored == (0, 0, 0)
 
 

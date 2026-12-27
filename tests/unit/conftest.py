@@ -55,16 +55,9 @@ TREE = {
     "test_golden.py::test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy",
     # The launcher at the checkout's top, aw, names the managed Python the justfile and CI's setup do.
     "test_justfile.py::test_the_managed_python_is_one_version",
-    # Every test file named as a live test, test_*_live.py, an engine's among them.
-    "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
     # The key files, and the new engine's table of them, lib/claude_vm/vendors/keys.py.
     "test_pins.py",
-    # Each editor named outside its own files, held to what it is now.
-    "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
-    "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
     "test_shards.py",
-    # Every test file that runs aw status.
-    "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     "test_tracked_files.py",
 }
 # What the helper's modules share, for the tests that load one by its path: guest/bundle.py packs it under

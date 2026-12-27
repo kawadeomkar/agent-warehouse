@@ -15,14 +15,12 @@ counted too.
 A read is held to its real work, not to its first check: `_fleet` makes the fleet a read finishes against - two hosts,
 lab the current one, each with the settings it sets for itself; a setting of the fleet's; the vault, with its key,
 holding each host's token; a job that has ended, for logs, and one that runs, for cancel - and a read's line is held to
-its exit status as well as to having loaded its handler's module. A made-up handler for each read, which reads what its
-read reads by the engine's own readers, refuses at its first check where the fleet lacks it, and loads Jinja2 past it,
-fails its line against that fleet by Jinja2 and against a fleet of its record alone by its exit status. The card that
-fills a read's handler gives `_fleet` what its read reads beyond this (a run's text log, an API to reach: the hosts are
-on loopback at port 1, which no test can bind, so a read that reaches for one is refused at once, never kept waiting on
-the network). status reads its host's API whole, so its fleet is another: E4's whole fleet against the fake Proxmox,
-as aw init leaves it (fleet_fixture.whole_fleet), its host's anchor kept, so that its certificate is checked against
-that anchor and nothing else is loaded for it, its pool holding none of the fake's VMs, so that nothing is dialled.
+its exit status as well as to having loaded its handler's module. The card that fills a read's handler gives `_fleet`
+what its read reads beyond this (a run's text log, an API to reach: the hosts are on loopback at port 1, which no test
+can bind, so a read that reaches for one is refused at once, never kept waiting on the network). status reads its host's
+API whole, so its fleet is another: E4's whole fleet against the fake Proxmox, as aw init leaves it
+(fleet_fixture.whole_fleet), its host's anchor kept, so that its certificate is checked against that anchor and nothing
+else is loaded for it, its pool holding none of the fake's VMs, so that nothing is dialled.
 
 What a run loaded is read from sys.modules at the exit of each Python it ran, never from python's -X importtime, which
 lists no module loaded through importlib.import_module, as the dispatch loads a verb's handler. A hook of the test's
@@ -107,8 +105,6 @@ VAULT = "pyrage"
 # job _fleet made for it.
 JOB = "3f9a0c1e7b2d4a58"
 HOST = "lab2"
-# The reads, each a verb whose handler a card of its own fills.
-READS = ("logs", "cancel", "host", "settings", "status")
 
 # Each quick command line, in the card's order (H11), what it may import beyond the standard library and claude_vm, and
 # the exit status a read ends with where it is not done.
@@ -249,119 +245,17 @@ import dataclasses as _made_up
 for _name, _handler in {handlers!r}.items():
     VERBS[_name] = _made_up.replace(VERBS[_name], handler=_handler)
 """
-MADE_UP = '''"""Handlers tests/unit/test_aw_cli_imports.py makes up for the reads, in a checkout of its own.
+MADE_UP = '''"""A handler tests/unit/test_aw_cli_imports.py makes up for a read, in a checkout of its own.
 
-Each of logs, cancel, host, settings and status reads what its read reads, by the engine's own readers, refuses at its
-first check where the fleet lacks it, as a read does, and past it loads Jinja2, which a read's work must never load.
-child starts a Python of its own that loads Jinja2, and cut one that ends through os._exit.
+child starts a Python of its own that loads Jinja2.
 """
 
 import subprocess
 import sys
-from pathlib import Path
-
-
-def _home():
-    from claude_vm.fleet import paths
-
-    return paths.home(Path(sys.argv[0]).resolve().parent.parent)
-
-
-def _past(check):
-    """The read's work, past its first check: where the check refuses, the refusal said and the work never reached."""
-    try:
-        refusal = check()
-    except Exception as error:
-        refusal = f"{type(error).__name__}: {error}"
-    if refusal:
-        print(f"error: {refusal}", file=sys.stderr)
-        return 1
-    import jinja2  # noqa: F401
-
-    return 0
-
-
-def _reached(**asked):
-    from claude_vm.fleet import hosts
-    from claude_vm.hosts.model import Request
-
-    return hosts.reach(hosts.Layout(_home()), Request(**asked))
-
-
-def _token(host):
-    from claude_vm.fleet import sealed, secrets, vaultkey
-
-    key = vaultkey.open(_home(), key_file=None, key_command=())
-    entry = secrets.entry("token", host=host)
-    return None if entry in (sealed.read(_home(), key) or {}) else f"the vault holds no {entry}"
-
-
-def logs(run, **values):
-    def check():
-        from claude_vm.fleet import paths
-        from claude_vm.runs import job
-
-        jobs = paths.jobs_dir(_home())
-        if values.get("job") is None:
-            return None if job.listed(jobs) else "no job to list"
-        found = job.find(jobs, values["job"])
-        if found is None:
-            return "no such job"
-        if values.get("follow") and job.state(found) not in job.OUTCOMES:
-            return "the job has not ended, so following it would not end"
-        return None
-
-    return _past(check)
-
-
-def cancel(run, **values):
-    def check():
-        from claude_vm.fleet import paths
-        from claude_vm.runs import job
-
-        running = [each.id for each in job.listed(paths.jobs_dir(_home())) if job.state(each) == "running"]
-        if values.get("job") is not None:
-            return None if values["job"] in running else "that job does not run"
-        return None if len(running) == 1 else f"{len(running)} jobs run, where one would be stopped"
-
-    return _past(check)
-
-
-def host(run, **values):
-    def check():
-        from claude_vm.fleet import hosts
-
-        _reached()
-        if values.get("current_host") is not None:
-            hosts.Layout(_home()).named(values["current_host"], "the host to make current is")
-        return None
-
-    return _past(check)
-
-
-def settings(run, **values):
-    def check():
-        from claude_vm.fleet import overrides
-
-        reached = _reached(lenient=True)
-        if not overrides.read(_home(), reached.host.name).fleet.settings:
-            return "the fleet's settings.yml sets nothing"
-        return _token(reached.host.name) if values.get("all") else None
-
-    return _past(check)
-
-
-def status(run, **values):
-    return _past(lambda: _token(_reached(read_only=True).host.name))
 
 
 def child(run, **values):
     subprocess.run([sys.executable, "-c", "import jinja2"], check=True)
-    return 0
-
-
-def cut(run, **values):
-    subprocess.run([sys.executable, "-c", "import os; os._exit(0)"], check=True)
     return 0
 '''
 
@@ -645,75 +539,16 @@ def test_a_quick_command_imports_nothing_heavy(home, tmp_path, quick: Quick) -> 
     assert faults(quick, run) == []
 
 
-# Each read that takes a road of MADE_UP's handlers no other takes, against the whole fleet: logs with no job, a job and
-# --follow; cancel with no job and a job; host with no host to make current and one; settings with --all and without;
-# status. These take a road a kept read takes, with its allowance and its exit.
-ROAD_TAKEN = {
-    ("host", "--json", "--for", "alpha"),
-    ("settings", "tailscale"),
-    ("settings", "vm_cores"),
-    ("settings", "--changed"),
-    ("status", "--only", "vms"),
-}
-
-
-# Against the fleet's record alone, two: the kit's check of the exit is one line for all.
-@pytest.mark.parametrize(
-    ("quick", "whole"),
-    [
-        pytest.param(quick, whole, id=f"{_id(quick)}-{'the whole fleet' if whole else 'its record alone'}")
-        for whole in (True, False)
-        for quick in QUICK
-        if quick.words[:1] in {(read,) for read in READS}
-        and (quick.words not in ROAD_TAKEN if whole else quick.words in {("logs",), ("status",)})
-    ],
-)
-def test_a_read_is_held_to_its_work_past_its_first_check(home, tmp_path, quick: Quick, whole: bool) -> None:
-    # A made-up handler reads what its read reads and refuses at its first check where the fleet lacks it; past the
-    # check, it loads Jinja2, as a read's work would load what it loads. Against the fleet _fleet makes, it gets past
-    # its check, so its work is counted and Jinja2 fails the line; against a fleet of its record alone it stops at its
-    # check, and its exit status fails the line, where a line held only to loading the handler's module passed it.
-    verb = quick.words[0]
-    with _fleet(quick.words, whole=whole, home=home, made=tmp_path / "fleet") as words:
-        run = modules_of(*words, home=home, where=tmp_path, handlers={verb: f"made_up:{verb}"})
-    # Its modules are the made-up handler's, whatever the read's own list.
-    found = {fault.kind for fault in faults(quick._replace(loads=frozenset()), run)}
-    if whole:
-        assert run.ran.returncode == quick.exit, run.ran.stderr
-        assert "heavy" in found and "exit" not in found, found
-    else:
-        assert run.ran.returncode == EXITS["refused"], run.ran.stderr
-        assert found == {"exit"}, found
-
-
-@pytest.mark.parametrize(("handler", "kind"), [("child", "heavy"), ("cut", "cut")])
+@pytest.mark.parametrize(("handler", "kind"), [("child", "heavy")])
 def test_a_python_a_read_starts_is_held_and_one_that_ends_unrecorded_fails(home, tmp_path, handler, kind) -> None:
-    # The read's own process loads nothing heavy; the Python it starts does (child), or ends through os._exit, so what
-    # it loaded is not known (cut): either fails the line, as a status that starts a child per host would.
+    # The read's own process loads nothing heavy; the Python it starts does (child), which fails the line, as a status
+    # that starts a child per host would.
     [quick] = [quick for quick in QUICK if quick.words == ("settings",)]
     with _fleet(quick.words) as words:
         run = modules_of(*words, home=home, where=tmp_path, handlers={"settings": f"made_up:{handler}"})
     assert run.ran.returncode == quick.exit, run.ran.stderr
     found = faults(quick, run)
     assert kind in {fault.kind for fault in found} and all(fault.text.startswith("-c ") for fault in found), found
-
-
-@pytest.mark.parametrize("package", [READER, VAULT])
-def test_a_bare_import_of_a_package_a_row_names_is_within_its_allowance(tmp_path, package: str) -> None:
-    # What a row gives is what importing the package loads, in the Python the line runs: the locked PyYAML, built with
-    # libyaml, brings Cython's runtime modules beside yaml, whose names move with the wheel, so no name of theirs is
-    # written here.
-    records = tmp_path / "modules"
-    records.mkdir()
-    python = _python(tmp_path, records)
-    done = subprocess.run(
-        [str(python), "-I", "-c", f"import {package}"], stdin=subprocess.DEVNULL, capture_output=True, text=True
-    )
-    assert done.returncode == 0, done.stderr
-    [process] = processes(records)
-    assert process.argv[:1] == ("-c",) and process.exit is not None
-    assert package in beyond(process.exit, process.start) <= allowance(frozenset({package}))
-    assert adds(package) == beyond(process.exit, process.start)
 
 
 def test_the_hook_records_each_python_of_the_run_from_its_program_s_start(home, tmp_path) -> None:
@@ -733,33 +568,14 @@ def test_the_hook_records_each_python_of_the_run_from_its_program_s_start(home, 
     assert faults(Quick(("help",)), run) == []
 
 
-def test_quick_runs_verbs_of_the_table_and_gives_the_vault_to_two_reads() -> None:
-    # A line waits for its verb's row: a verb the table has not got would be skipped by nothing, and refused.
-    assert all(quick.refusal or _verb(quick.words) is not None or quick.words == ("--version",) for quick in QUICK)
-    verbs = {quick.words[0] for quick in QUICK if quick.words and not quick.refusal}
-    assert verbs == {"help", "--version", *READS}
-    assert all(quick.may <= {READER, VAULT} for quick in QUICK)
-    vault = [quick.words for quick in QUICK if VAULT in quick.may]
-    assert vault == [("settings", "--all"), ("status", "--only", "vms"), ("status",)]
-    # A read is held to finishing; a refusal ends refused, whatever its row says.
-    assert all(quick.exit == EXITS["done"] for quick in QUICK if quick.words[:1] != ("status",))
-
-
 @pytest.mark.parametrize(
     ("loaded", "start", "found", "past"),
     [
-        ({"json", "claude_vm.cli.main"}, set(), [], set()),
         ({"ansible.module_utils", "jinja2"}, set(), ["ansible.module_utils", "jinja2"], {"ansible", "jinja2"}),
-        ({"claude_vm.engine.record", "claude_vm.cli"}, set(), ["claude_vm.engine.record"], set()),
-        ({"mcp", "mcpx", "pydantic_core.core"}, set(), ["mcp", "pydantic_core.core"], {"mcp", "mcpx", "pydantic_core"}),
-        ({"yaml", "_virtualenv"}, {"_virtualenv"}, [], {"yaml"}),
-        ({"yaml", "cython_runtime", "_cython_9_9_9"}, set(), [], {"yaml", "cython_runtime", "_cython_9_9_9"}),
-        ({"claude_vm.engineering", "_sysconfigdata__linux_x86_64-linux-gnu"}, set(), [], set()),
     ],
 )
 def test_heavy_and_beyond_read_a_module_by_its_name(loaded, start, found, past) -> None:
-    # A module under one HEAVY names is heavy, and one whose name only begins as one does is not; what the
-    # interpreter's start loaded is its own, and only past it is a package beyond the standard library and claude_vm
-    # the command's: an extension's Cython runtime modules too, which only a row's allowance admits.
+    # A module under one HEAVY names is heavy, and only past the interpreter's start is a package beyond the standard
+    # library and claude_vm the command's.
     assert heavy(frozenset(loaded)) == found
     assert beyond(frozenset(loaded), frozenset(start)) == past

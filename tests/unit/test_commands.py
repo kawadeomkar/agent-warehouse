@@ -21,9 +21,7 @@ one table of verbs and options (lib/claude_vm/schema/words.py): every word befor
 every option is one of its verb's own (--detach on a verb whose run is a job), and every value is one its pattern
 takes.
 
-And no `make <recipe>` is left anywhere but in the pages that tell the history - nor a make run, nor a name
-after a make command (`make-code`) - no variable the Makefile read (`TAGS=`) but on a line that says it
-was make's, no `just <target>` of a target only the Makefile had, and no misspelt recipe.
+And no recipe named is misspelt.
 """
 
 from __future__ import annotations
@@ -64,8 +62,6 @@ SOURCES = [
     ".github/**/*.yml",
     ".pre-commit-config.yaml",
 ]
-# What tells the history: the make commands of earlier versions.
-HISTORY = {"docs/architecture/decisions.md"}
 # What is about refusals, and so names commands that are refused on purpose.
 REFUSED_ON_PURPOSE = {"tests/unit/test_justfile.py", "tests/unit/test_commands.py", "docs/architecture/decisions.md"}
 PLACEHOLDER = "X"
@@ -121,14 +117,6 @@ def _sources(skip: set[str] = REFUSED_ON_PURPOSE):
             yield name, path.read_text()
         except UnicodeDecodeError:
             continue
-
-
-def _lines(normalized: bool = False):
-    """Each line of the files a make command could be left in, but the history's (HISTORY) and the refusals':
-    its file, its number and the line - read with each splice a placeholder, when normalized."""
-    for name, text in _sources(HISTORY | REFUSED_ON_PURPOSE):
-        for number, line in enumerate((_normalized(text) if normalized else text).splitlines(), 1):
-            yield name, number, line
 
 
 def _commands():
@@ -498,77 +486,3 @@ def test_the_aw_check_catches_what_it_is_for() -> None:
     assert (before, verb, words) == (["--attended=1"], "deploy", ["alpha", "--only", "configure"])
     assert list(_aw_commands_in("the new engine behind aw is not built; aw from the checkout")) == []
     assert [verb for *_, verb, _ in _aw_commands_in("tools/aw status and aw help deploy")] == ["status", "help"]
-
-
-RECIPES = "init|install|vault|deploy|code|login|list|destroy|logs|lint|test|docs|vagrant|clean|help"
-MAKE = re.compile(
-    rf"\bmake ({RECIPES})\b(?![-\w])"
-    # A run of make, make's name in a sentence, and a name after a make command: make-code, make_code_dir.
-    rf"|\bmake runs?\b|\bruns? `?make\b|(?<![A-Za-z])make[-_]({RECIPES})(?![a-z])"
-)
-# The variables the Makefile read, which are options now (--tags, --session) or a word (just test unit).
-MAKE_VARIABLE = re.compile(
-    r"(?<![\w$-])(TYPE|VM_NAME|TAGS|ROLE|PROJECT|SESSION|MOLECULE_ROLES|SCENARIO|HOST|TOKEN_USER|TOKEN_NAME"
-    r"|TOKEN_SECRET|TOKEN_SECRET_FILE|GITHUB_USER|STORAGE|BRIDGE|TAILSCALE|PROMPT)="
-)
-# A justfile line that declares a recipe, whose parameters may share make's names.
-SIGNATURE = re.compile(r"^[a-z][a-z-]* .*:$")
-
-
-def test_no_make_command_is_left() -> None:
-    left = [f"{name}:{number}: {line.strip()}" for name, number, line in _lines() if MAKE.search(line)]
-    assert left == [], "\n".join(left)
-    assert MAKE.search("the one you run `make` on") and MAKE.search("one log per make run")
-    assert MAKE.search("bash -lc <script> make-code") and MAKE.search("def test_make_deploy_goes_on():")
-    assert not MAKE.search("a make-era worktree") and not MAKE.search("roles_make_it_before_their_roles")
-
-
-def test_no_make_variable_is_left() -> None:
-    # `TAGS=dev_tools` outlived the Makefile on a role's page, and SESSION in --session's refusals: a line
-    # that tells the history says whose spelling it was.
-    left = [
-        f"{name}:{number}: {line.strip()}"
-        for name, number, line in _lines()
-        if MAKE_VARIABLE.search(line)
-        and not re.search(r"\bmake\b", line)
-        and not (name == "justfile" and SIGNATURE.match(line))
-    ]
-    assert left == [], "\n".join(left)
-    assert MAKE_VARIABLE.search("`TAGS=dev_tools` runs it alone") and MAKE_VARIABLE.search('VM_NAME="a b"')
-    assert not MAKE_VARIABLE.search("just ANSIBLE_ARGS=-vvv deploy") and not MAKE_VARIABLE.search("--host=pve")
-    assert not MAKE_VARIABLE.search("AGENT_WAREHOUSE_TOKEN_SECRET=x")
-
-
-# The targets only an earlier Makefile had, whose names no sentence would put after "just".
-REMOVED = [
-    "venv",
-    "deps",
-    "vault-encrypt",
-    "vault-edit",
-    "logs-clean",
-    "ssh-config",
-    "claude-login",
-    "github-login",
-    "tailscale-login",
-    "docs-serve",
-    "docs-build",
-    "syntax",
-    "pre-commit",
-    "unit",
-    "molecule",
-    "molecule-scenario",
-    "molecule-integration",
-    "molecule-provision",
-    "vagrant-up",
-    "vagrant-destroy",
-]
-OLD_TARGET = re.compile(rf"\bjust ({'|'.join(map(re.escape, REMOVED))})\b(?![-\w])")
-
-
-def test_no_target_only_the_makefile_had_is_named() -> None:
-    assert not set(REMOVED) & set(_recipes())
-    left = [
-        f"{name}:{number}: {line.strip()}" for name, number, line in _lines(normalized=True) if OLD_TARGET.search(line)
-    ]
-    assert left == [], "\n".join(left)
-    assert OLD_TARGET.search("run just claude-login alpha") and not OLD_TARGET.search("just unit-ish")

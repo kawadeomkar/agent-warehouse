@@ -603,21 +603,21 @@ def test_an_answer_past_the_bound_on_lines_is_refused_whole_within_the_call_s_ti
 
 def test_the_parse_of_an_answer_ends_within_the_call_s_time(tmp_path, engine_guard, job, monkeypatch) -> None:
     alpha = _reached(tmp_path, engine_guard)
-    _python3(alpha, f"printf '%s\\n' '{STARTED}'\nyes '{{\"n\": 1}}' | head -n 40\n")
+    _python3(alpha, f"printf '%s\\n' '{STARTED}'\nyes '{{\"n\": 1}}' | head -n 80\n")
     loads = remote.loads
 
     def slow(line: str) -> object:
-        # A line that takes a quarter of a second to parse: the forty of them, ten seconds.
-        time.sleep(0.25)
+        # A line that takes a twentieth of a second to parse: the eighty of them, four seconds.
+        time.sleep(0.05)
         return loads(line)
 
     monkeypatch.setattr(remote, "loads", slow)
     began = time.monotonic()
-    answer = _helper(job, alpha, limits=runner.Limits(seconds=3))
+    answer = _helper(job, alpha, limits=runner.Limits(seconds=0.5))
     took = time.monotonic() - began
-    assert answer == remote.NotAnswered("it took longer than 3 s", reached=True), answer
+    assert answer == remote.NotAnswered("it took longer than 0.5 s", reached=True), answer
     # Within the call's time, to within one line's parse.
-    assert took < 3 + 1.5, took
+    assert took < 0.5 + 1.5, took
 
 
 # ---------------------------------------------------------------- nothing on the command line ----

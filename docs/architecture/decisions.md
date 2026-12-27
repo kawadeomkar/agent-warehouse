@@ -234,9 +234,6 @@ user's choice. What was decided, and why:
   In 3.0 nothing is migrated ([§15.18](#1518-a-clean-slate-no-migration-from-1x-or-2x)): the names 3.0 writes
   are the only ones it reads. `tests/unit/test_persisted_names.py` still holds 2.x's, and goes with the 2.x carry-over
   (K24 to K29).
-- **Coupling only shrinks.** `tests/unit/test_editor_conformance.py` holds how many lines name VS Code, and Zed,
-  outside its own files, file by file, to what they are, and fails when one grows. Its table of the lines that read
-  Proxmox's API outside its own roles went with those roles (K25): the engine reads Proxmox through `pve/` alone.
 
 ## 15.5 The VPN as a choice, beside the editor
 

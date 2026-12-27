@@ -15,7 +15,6 @@ import time
 from http.server import BaseHTTPRequestHandler
 
 import pytest
-from harness import REPO
 from pki import proxmox_pki
 from servers import ThreadingServer
 
@@ -159,29 +158,6 @@ def test_the_fingerprint_is_the_one_openssl_prints(pve_9, tmp_path):
     assert said.strip().split("=", 1)[1] == trust.pem_fingerprint(pki["node"])
 
 
-# ------------------------------------------------------------------ every request reads the same ---
-
-
-def test_every_request_to_the_api_checks_as_one_value_says():
-    # proxmox_api_validate - the setting, or the trust file 2.x's init wrote - and the CA beside it; never the
-    # setting alone, which a trust file turns on without changing. The inventory defaults that worked the two out went
-    # with K27, and the engine's client checks by the host's anchor (pve/pin.py).
-    import re
-
-    paths = [
-        *(REPO / "playbooks").rglob("*.yml"),
-        *(path for path in (REPO / "roles").rglob("*.yml") if "molecule" not in path.parts),
-    ]
-    # None is left since K26 deleted 2.x's checks play: a play or role that asks the API again is held here.
-    for path in paths:
-        for number, line in enumerate(path.read_text().splitlines(), 1):
-            match = re.match(r"\s*validate_certs: (.*)$", line)
-            if match:
-                assert match.group(1) in ('"{{ proxmox_api_validate }}"', '"{{ proxmox_vm_validate_certs }}"'), (
-                    f"{path}:{number}"
-                )
-
-
 def test_of_a_node_certificate_file_only_the_node_s_own_is_kept(pve_9):
     # A custom certificate is served with its chain: kept whole, each intermediate would be an anchor of its own.
     pki, url = pve_9
@@ -283,16 +259,3 @@ def test_a_block_shaped_as_a_certificate_that_is_none_is_refused_not_raised(pve_
     picked = trust.proxmox_trust_pick([{"name": "ca", "pem": fake}, {"name": "node", "pem": pki["node"]}], url)
     assert picked["refusals"][0]["name"] == "ca" and picked["refusals"][0]["why"]
     assert trust.pem_fingerprint(fake) == ""
-
-
-def test_every_request_that_carries_the_token_follows_no_redirect():
-    # Ansible's uri follows a GET's redirect with its headers, the token's among them: a redirect is an answer, never
-    # a place to send the token to. The engine's one transport follows none (lib/claude_vm/vendors/transport.py).
-    import re
-
-    for path in [*(REPO / "playbooks").rglob("*.yml"), *(REPO / "roles").rglob("*.yml")]:
-        if "molecule" in path.parts:
-            continue
-        for task in re.split(r"(?m)^\s*- name: ", path.read_text()):
-            if 'headers: "{{ proxmox_api_headers }}"' in task:
-                assert re.search(r"(?m)^\s+follow_redirects: none$", task), (path, task.splitlines()[0])

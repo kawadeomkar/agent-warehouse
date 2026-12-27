@@ -47,6 +47,7 @@ WITHHELD: Final = "<a page shown to the computer that asked for it alone>"
 CANCEL: Final = "job.cancel"
 OVER: Final = "job.over"
 CANCELLING: Final = "cancelling"
+CANCELLED: Final = "cancelled"
 REQUEST_ID: Final = "request_id"
 VALIDATE_ONLY: Final = "validate_only"
 THEN: Final = "then"
@@ -255,6 +256,7 @@ class Jobs:
         self.verbs: dict[str, str | None] = {}
         self.follows: dict[str, Follows] = {}
         self._watching: dict[str, asyncio.Task[None]] = {}
+        self._launching: dict[str, str | None] = {}
 
     def operation(
         self, method: str, verb: str | None, plan: Plan, taken: Mapping[str, api.Own] | None = None
@@ -334,21 +336,29 @@ class Jobs:
 
         if await self.starter.alive(job):
             return None
-        from claude_vm.control.service import saves
-
         record = await asyncio.to_thread(_record, self.folder / job)
         ended = _outcome(record) or LOST
+        await self._closing(job, ended, cloned(record))
+        return ended
+
+    async def _closing(self, job: str, ended: str, made: frozenset[str] | None) -> None:
+        import asyncio
+
+        from claude_vm.control.service import saves
+
         await asyncio.to_thread(saves.unrecorded, self.folder / job)
         await asyncio.to_thread(_unhanded, self.folder / job)
-        closed = await self.store.write(
-            functools.partial(_close, self.audit, job, ended, self.clock(), made=cloned(record))
-        )
+        closed = await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock(), made=made))
         if closed and self.ended is not None:
             try:
                 self.ended(job, ended)
             except Exception as error:
                 self._said(job, error)
-        return ended
+
+    async def _unstarted(self, job: str) -> dict[str, object]:
+        # test: tests/unit/test_control_jobs.py::test_a_cancel_before_the_start_begins_closes_the_job_unstarted
+        await self._closing(job, CANCELLED, frozenset())
+        return {"id": job, "state": CANCELLED}
 
     async def counted(self) -> Mapping[str, object]:
         """The agents' cap as it stands: most, agents_vm_cap (0 for none, and where no cap is given); counted, each name
@@ -458,9 +468,11 @@ class Jobs:
         """The job admitted started through the starter, its compact inputs in its folder (with approved, the approval's
         ID and the machines approved, by name, identity and VMID, where one admitted it; AGENT where an agent asked;
         what handed gives, its layer kept as its kind's last where it starts, and what its plan's inputs gives), and
-        watched: its ID and state."""
+        watched: its ID and state. One cancelled before its start begins, its row read last or its cancel kept here
+        from launch's first line, is never started, but closed cancelled."""
         import asyncio
 
+        self._launching[job] = None
         try:
             folder = self.folder / job
             plan = self.plans.get(method)
@@ -474,10 +486,15 @@ class Jobs:
             if handing is not None:
                 await handing(folder)
             hosts = () if plan is None or plan.reached is None else plan.reached(asked)
+            cancelled = await self.state(job) == CANCELLING
+            if self._launching.pop(job, None) is not None or cancelled:
+                return await self._unstarted(job)
             await self.starter.start(job, folder, method, given, hosts=hosts)
         except BaseException:
             self._watch(job)
             raise
+        finally:
+            self._launching.pop(job, None)
         await self.store.write(functools.partial(_started, job, method, handed, self.clock()))
         self._watch(job)
         return {"id": job, "state": "running"}
@@ -560,6 +577,9 @@ class Jobs:
         if refused is not None:
             raise api.Refused(refused)
         by = caller.device or str(caller.role or names.Role.SERVICE)
+        if job in self._launching:
+            self._launching[job] = self._launching[job] or by
+            return {"id": job, "state": CANCELLING, "sent": True}
         return {"id": job, "state": CANCELLING, "sent": await cancel(job, by)}
 
     async def _relay(self, job: str, after: int, notices: api.Notices, whole: bool = False) -> None:

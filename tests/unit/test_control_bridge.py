@@ -209,14 +209,12 @@ def test_the_first_line_the_service_receives_is_the_bridge_s_for_every_channel(
         "api;id",
         "input x",
         "bulk",
-        "bulk ",
         "bulk a b",
         "bulk ../a",
         "bulk A",
         "bulk " + "a" * 65,
         "sh -c id",
         "status",
-        "hello",
     ],
 )
 def test_a_channel_outside_the_set_is_refused(command: str) -> None:

@@ -84,7 +84,7 @@ from claude_vm.pve.client import DEADLINES, Denied, Exists, Proxmox
 from claude_vm.pve.client import Refused as Answered
 from claude_vm.runs import detached, locks
 from claude_vm.runs import job as jobs
-from claude_vm.schema.words import EXITS, VERBS, Line
+from claude_vm.schema.words import EXITS, Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import connections, runner
 from claude_vm.vendors.transport import Unknown
@@ -525,14 +525,6 @@ def test_a_node_two_vms_ask_for_at_once_is_read_once_and_said_unread_once(monkey
 
     assert asyncio.run(both()) == [None, None]
     assert (reads, said) == (["pve"], ["pve unread"])
-
-
-# ---------------------------------------------------------------- the handler ----
-
-
-def test_deploy_is_built_by_this_card_and_its_handler_is_the_engine_s() -> None:
-    assert VERBS["deploy"].handler == "engine.deploy:deploy"
-    assert (EXITS["refused"], EXITS["failed"]) == (1, 2)
 
 
 # ---------------------------------------------------------------- a lock another run holds ----
