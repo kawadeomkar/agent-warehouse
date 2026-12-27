@@ -45,6 +45,8 @@ from pathlib import Path
 import pytest
 from aw_kit import imports_of, owned_as_recorded
 from harness import ENGINE_POOL, ENGINE_ROLE, ENGINE_TOKEN, ENGINE_USER, _pve, _pve_cli, _pve_cli_state, fake_fleet
+from hypothesis import given
+from hypothesis import strategies as st
 from pki import proxmox_pki
 
 from claude_vm.engine import access
@@ -614,19 +616,56 @@ def test_only_what_is_missing_is_made() -> None:
     assert access.plan(listed, unpropagated, host_flag="").steps == (access.Step(grant),)
 
 
-@pytest.mark.parametrize("held", [{"VM.Audit"}, {"VM.Audit", "Sys.Modify"}, set()], ids=["one", "and more", "none"])
-def test_a_role_of_the_engine_s_own_that_lacks_a_privilege_gets_it_appended_and_loses_none(held) -> None:
-    listed = access.objects(_host())
-    wanted = set(_roles(listed)[access.ROLE].privileges)
-    found = _with_role(_everything(listed), access.ROLE, held)
-    answer = access.check(_roles(listed)[access.ROLE], found, host_flag="")
-    lacking = tuple(sorted(wanted - held))
-    assert answer == access.Answer(access.OWN, lacking, tuple(sorted(held - wanted)))
+# Each host the list is made for, the seed route's three exact roles among them.
+PLANNED = [*HOSTS.values(), _host(files="local"), _host(custom_template=TEMPLATE, files="local")]
+# Privileges a role may hold beyond its own: a person's hand, or a release whose table had more.
+MORE = ("Datastore.Allocate", "Pool.Allocate", "Sys.Modify", "VM.Allocate", "VM.Console")
+
+
+@given(data=st.data())
+def test_a_role_lacking_a_privilege_is_appended_to_and_one_holding_more_is_granted_unless_held_exactly(
+    data: st.DataObject,
+) -> None:
+    """For any privileges each role of the engine's holds, or none, and any of its grants gone, the
+    plan appends to each role exactly what it needs and does not hold, takes nothing away, and makes each missing grant
+    but a role's held exactly that holds more, which is neither appended to nor granted; each role holding more is said
+    once with the line that keeps it to its own; and a second plan, once the first is made, makes nothing."""
+    listed = access.objects(data.draw(st.sampled_from(PLANNED)))
+    roles, grants = _roles(listed), _grants(listed)
+    found = _everything(listed)
+    for name, role in roles.items():
+        if data.draw(st.booleans()):
+            lacking = data.draw(st.sets(st.sampled_from(role.privileges), max_size=2))
+            others = [each for each in MORE if each not in role.privileges]
+            more = data.draw(st.sets(st.sampled_from(others), max_size=2))
+            found = _with_role(found, name, (set(role.privileges) - lacking) | more)
+        elif data.draw(st.booleans()):
+            found = _without(found, role)
+    for grant in data.draw(st.sets(st.sampled_from(grants))):
+        found = _without(found, grant)
+    held = {name: set(found.roles[name]) for name in roles if name in found.roles}
+    beyond = {name: more for name, role in roles.items() if (more := held.get(name, set()) - set(role.privileges))}
+    withheld = {name for name in beyond if roles[name].exact}
     planned = access.plan(listed, found, host_flag="")
-    assert planned.steps == (access.Step(_roles(listed)[access.ROLE], lacking),)
-    assert len(planned.said) == (1 if held - wanted else 0)
+    expected = []
+    for obj in listed:
+        if isinstance(obj, access.Role) and obj.name not in withheld:
+            if obj.name not in held:
+                expected.append(access.Step(obj))
+            elif set(obj.privileges) - held[obj.name]:
+                expected.append(access.Step(obj, tuple(sorted(set(obj.privileges) - held[obj.name]))))
+        elif isinstance(obj, access.Grant) and obj.role not in withheld and obj not in found.grants:
+            expected.append(access.Step(obj))
+    assert planned.steps == tuple(expected)
+    assert len(planned.said) == len(beyond)
+    for name, said in zip([name for name in roles if name in beyond], planned.said, strict=True):
+        assert said.startswith(f"The role {name} holds ") and (
+            f"pveum role modify {name} --privs {','.join(roles[name].privileges)} keeps it to" in said
+        ), said
+        granted_there = any(each.role == name and each in found.grants for each in grants)
+        assert ("so it is not granted" in said) is (name in withheld and not granted_there), said
     after = _applied(found, planned.steps)
-    assert set(after.roles[access.ROLE]) == wanted | held
+    assert all(held[name] <= set(after.roles[name]) for name in held)
     assert access.plan(listed, after, host_flag="").steps == ()
 
 
@@ -657,6 +696,16 @@ def test_the_engine_s_role_holding_more_is_granted_all_the_same_and_said_with_th
     assert len(role.privileges) == 15 and not set(WIDER) & set(role.privileges)
 
 
+def test_check_answers_what_the_engine_s_own_role_lacks_and_holds_beyond_its_own() -> None:
+    listed = access.objects(_host())
+    role = _roles(listed)[access.ROLE]
+    wanted = set(role.privileges)
+    for held in ({"VM.Audit"}, {"VM.Audit", "Sys.Modify"}, set()):
+        found = _with_role(_everything(listed), access.ROLE, held)
+        answer = access.Answer(access.OWN, tuple(sorted(wanted - held)), tuple(sorted(held - wanted)))
+        assert access.check(role, found, host_flag="") == answer, held
+
+
 EXACT = [
     (_host(), access.AUDIT_ROLE, "VM.Audit", GUEST_PATHS, "every guest there"),
     (
@@ -670,66 +719,34 @@ EXACT = [
 
 
 @pytest.mark.parametrize(("host", "role", "own", "path", "over"), EXACT, ids=["the audit role", "the clone role"])
-def test_a_role_held_exactly_that_holds_more_is_said_with_its_fix_and_not_granted(host, role, own, path, over) -> None:
-    listed = access.objects(host)
-    held = {*own.split(","), "VM.Allocate"}
-    fresh = _with_role(access.Found(), role, held)
-    assert access.check(_roles(listed)[role], fresh, host_flag="") == access.Answer(access.OWN, (), ("VM.Allocate",))
-    planned = access.plan(listed, fresh, host_flag="")
-    made = [step.object for step in planned.steps]
-    # Neither the role nor any grant of it, on its path, for the user or the token; everything else as on a fresh host.
-    assert made == [obj for obj in listed if obj != _roles(listed)[role] and getattr(obj, "role", None) != role]
-    assert not [obj for obj in made if isinstance(obj, access.Grant) and obj.path == path]
-    assert all(not step.append for step in planned.steps)
-    (said,) = planned.said
-    assert said == (
-        f"The role {role} holds VM.Allocate beyond {own.replace(',', ', ')}, so it is not granted: on {path} it would"
-        f" give the token each of them over {over}. As root on the Proxmox host, pveum role modify {role}"
-        f" --privs {own} keeps it to {own.replace(',', ', ')}, and init then grants it."
-    )
-    # Once it holds exactly its privileges it is granted; and one of its name that lacks one is given it, and granted.
-    exact = _with_role(_applied(fresh, planned.steps), role, set(own.split(",")))
-    regranted = access.plan(listed, exact, host_flag="")
-    assert regranted.said == () and {step.object.path for step in regranted.steps} == {path}
-    lacking = access.plan(listed, _with_role(access.Found(), role, set()), host_flag="")
-    assert lacking.said == () and access.Step(_roles(listed)[role], tuple(own.split(","))) in lacking.steps
-    assert {step.object.path for step in lacking.steps if isinstance(step.object, access.Grant)} >= {path}
-
-
-@pytest.mark.parametrize(("host", "role", "own", "path", "over"), EXACT, ids=["the audit role", "the clone role"])
-def test_a_role_held_exactly_that_holds_more_and_is_granted_already_is_said_to_give_it_now(
-    host, role, own, path, over
-) -> None:
-    listed = access.objects(host)
-    found = _with_role(_everything(listed), role, {*own.split(","), "VM.Console"})
-    planned = access.plan(listed, found, host_flag="")
-    assert planned.steps == ()
-    (said,) = planned.said
-    assert said == (
-        f"The role {role} holds VM.Console beyond {own.replace(',', ', ')} and is granted on {path} already: there it"
-        f" gives each of them over {over} now. As root on the Proxmox host, pveum role modify {role} --privs {own}"
-        f" keeps it to {own.replace(',', ', ')}."
-    )
-    # Granted to the user alone, it is granted there all the same, and the token's grant of it is not made.
-    token_grant = next(each for each in _grants(listed) if each.role == role and "!" in each.subject)
-    partly = access.plan(listed, _without(found, token_grant), host_flag="")
-    assert partly.steps == () and "is granted on" in partly.said[0]
-
-
-@pytest.mark.parametrize(("host", "role", "own", "path", "over"), EXACT, ids=["the audit role", "the clone role"])
-def test_a_role_held_exactly_that_lacks_one_and_holds_more_is_neither_appended_to_nor_granted(
-    host, role, own, path, over
-) -> None:
+def test_a_role_held_exactly_that_holds_more_is_said_word_for_word_granted_or_not(host, role, own, path, over) -> None:
+    # The sentences, word for word, check's answers, and on a fresh host no grant of the role at all.
     listed = access.objects(host)
     wanted = own.split(",")
-    fresh = _with_role(access.Found(), role, {*wanted[:-1], "VM.Allocate"})
-    answer = access.check(_roles(listed)[role], fresh, host_flag="")
-    assert answer == access.Answer(access.OWN, (wanted[-1],), ("VM.Allocate",))
+    fresh = _with_role(access.Found(), role, {*wanted, "VM.Allocate"})
+    assert access.check(_roles(listed)[role], fresh, host_flag="") == access.Answer(access.OWN, (), ("VM.Allocate",))
     planned = access.plan(listed, fresh, host_flag="")
+    # On a fresh host neither the role nor any grant of it is made, for the user or the token; nothing is appended to.
     assert not [step for step in planned.steps if step.object == _roles(listed)[role] or step.append]
     assert not [step for step in planned.steps if getattr(step.object, "role", None) == role]
-    (said,) = planned.said
-    assert said.startswith(f"The role {role} holds VM.Allocate beyond") and "so it is not granted" in said
+    assert planned.said == (
+        f"The role {role} holds VM.Allocate beyond {own.replace(',', ', ')}, so it is not granted: on {path} it would"
+        f" give the token each of them over {over}. As root on the Proxmox host, pveum role modify {role}"
+        f" --privs {own} keeps it to {own.replace(',', ', ')}, and init then grants it.",
+    )
+    granted = _with_role(_everything(listed), role, {*wanted, "VM.Console"})
+    assert access.plan(listed, granted, host_flag="").said == (
+        f"The role {role} holds VM.Console beyond {own.replace(',', ', ')} and is granted on {path} already: there it"
+        f" gives each of them over {over} now. As root on the Proxmox host, pveum role modify {role} --privs {own}"
+        f" keeps it to {own.replace(',', ', ')}.",
+    )
+    token_grant = next(each for each in _grants(listed) if each.role == role and "!" in each.subject)
+    partly = access.plan(listed, _without(granted, token_grant), host_flag="")
+    assert partly.steps == () and "is granted on" in partly.said[0]
+    short = _with_role(access.Found(), role, {*wanted[:-1], "VM.Allocate"})
+    assert access.check(_roles(listed)[role], short, host_flag="") == access.Answer(
+        access.OWN, (wanted[-1],), ("VM.Allocate",)
+    )
 
 
 # A host set up under node, its template named, a storage and bridge of its own: then run with every setting the

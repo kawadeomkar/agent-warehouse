@@ -21,19 +21,22 @@ it; a VM's first form, which names no UUID, is no copy by this (review 19, G1.md
 
 The rules with a test of their own: no module of the new engine but engine/record.py names a VM's description to send
 it, the client, its table and its reader of answers aside; importing claude_vm.pve.record loads nothing but the
-standard library, claude_vm.text and the command line's patterns; and its plain parse refuses every value the typed
-record refuses (card G28), its copy of the VPN's mark held to vpn/model.py's.
+standard library, claude_vm.text and the command line's patterns; and its plain parse takes a line exactly where the
+typed record takes its value (card G28), its copy of the VPN's mark held to vpn/model.py's.
 """
 
 from __future__ import annotations
 
 import ast
 import dataclasses
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from aw_kit import owned_as_recorded
 from harness import ENGINE_POOL, _pve, _pve_requests, engine_token, fake_fleet
+from hypothesis import assume, example, given
+from hypothesis import strategies as st
 from pki import proxmox_pki
 from test_aw_transport import _new_engine, _rel
 
@@ -45,7 +48,7 @@ from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
 from claude_vm.pve.client import EDITS, DigestMismatch, Proxmox, Token
 from claude_vm.pve.ownership import Owned
-from claude_vm.schema.patterns import PATTERNS
+from claude_vm.schema.patterns import AUTOMATION, PATTERNS
 from claude_vm.secret import Secret
 from claude_vm.vpn.model import MARK as VPN_MARK
 
@@ -95,16 +98,6 @@ def _fields(made: Record) -> dict:
 # ------------------------------------------------------------------------------------------ the block ----
 
 
-def test_every_field_round_trips() -> None:
-    notes = block.render("", WHOLE.fields())
-    assert notes.splitlines()[0] == "agent-warehouse record (format 1)" and notes.splitlines()[-1] == block.END
-    assert [line.partition(":")[0] for line in notes.splitlines()[1:-1]] == list(block.FIELDS)
-    assert block.parse(notes) == _fields(WHOLE)
-    assert Record.of(block.parse(notes)) == WHOLE
-    first = Record(kind="vm", stage="cloning", name="alpha", job="3f9a0c1e7b2d4a58")
-    assert Record.of(block.parse(block.render("", first.fields()))) == first
-
-
 def test_the_typed_record_has_every_field_of_the_block_in_its_order() -> None:
     assert [field.name for field in dataclasses.fields(Record)] == list(block.FIELDS)
     assert list(WHOLE.fields()) == list(block.FIELDS)
@@ -117,16 +110,6 @@ def test_an_own_list_of_no_repositories_is_a_list_and_a_line_left_out_is_none() 
     assert Record.of(block.parse(notes)).repositories == ()
     follows = block.render("", dataclasses.replace(WHOLE, repositories=None).fields())
     assert "repositories" not in block.parse(follows) and Record.of(block.parse(follows)).repositories is None
-
-
-def test_a_person_s_lines_beside_the_block_are_kept_byte_for_byte() -> None:
-    before = f"My notes\r\nwith a tab\tand é ü 日本 ✓\r\n{TODAY}\n\n"
-    after = "\n\n  and after it, indented\n# a heading of mine"
-    first = block.render(before + _block("kind: template", f"uuid: {UUID}") + after, WHOLE.fields())
-    assert first == before + block.render("", WHOLE.fields()) + after
-    again = block.render(first, dataclasses.replace(WHOLE, stage="unfinished", provisioned=False).fields())
-    assert again.startswith(before) and again.endswith(after)
-    assert block.parse(again)["stage"] == "unfinished" and "provisioned" not in block.parse(again)
 
 
 def test_the_block_s_own_line_ending_is_kept_where_it_was_written() -> None:
@@ -143,108 +126,253 @@ def test_a_block_is_added_last_after_a_blank_line() -> None:
 
 def test_notes_are_rendered_as_proxmox_gives_them_back_so_a_second_render_is_the_same() -> None:
     notes = block.render(f"mine\n\n{_block('kind: template', f'uuid: {UUID}')}\n\n\n", WHOLE.fields())
-    assert notes == block.kept(notes) and not notes.endswith("\n")
+    assert notes == notes.rstrip() and not notes.endswith("\n")
     assert block.render(notes, WHOLE.fields()) == notes
 
 
-@pytest.mark.parametrize(
-    "notes",
-    [
-        None,
-        "",
-        "mine",
-        TODAY,
-        f"{proxmox.VM_REPOS_RECORD} one,two",
-        "Golden by agent-warehouse: key=k; build=1",
-        # A person's sentence that names the block's first line is not it.
-        "see agent-warehouse record (format 1) for what this is",
-        "agent-warehouse record",
-        "Agent-Warehouse Record (Format 1)",
-    ],
+# A value of each field that a block's line holds, as render takes it.
+PLAIN = st.characters(exclude_categories=(*block.NOT_PLAIN, "Zs"))
+VALUES: dict[str, st.SearchStrategy] = {
+    "kind": st.sampled_from(block.KINDS),
+    "uuid": st.from_regex(block.UUID, fullmatch=True),
+    "name": st.from_regex(PATTERNS["vm_name"].text, fullmatch=True).filter(lambda name: "," not in name),
+    "stage": st.sampled_from(block.STAGES),
+    **{flag: st.just(block.YES) for flag in block.FLAGS},
+    "automation": st.from_regex(AUTOMATION, fullmatch=True),
+    "repositories": st.lists(st.from_regex(block.REPOSITORY, fullmatch=True), max_size=3).map(tuple),
+    "cores": st.integers(1, 999).map(str),
+    "memory": st.from_regex(PATTERNS["memory"].text, fullmatch=True),
+    "disk": st.from_regex(PATTERNS["disk"].text, fullmatch=True),
+    "build": st.integers(1, 999_999_999).map(str),
+    **{digest: st.from_regex(block.DIGEST, fullmatch=True) for digest in ("image", "key", "converged", "present")},
+    "image_url": st.tuples(st.sampled_from(["http://", "https://"]), st.text(PLAIN, min_size=1, max_size=40)).map(
+        "".join
+    ),
+    "packages": st.lists(st.from_regex(block.PACKAGE, fullmatch=True), unique=True, max_size=3).map(tuple),
+    "built": st.from_regex(block.STAMP, fullmatch=True),
+    "joined": st.sampled_from([(), ("tailscale",)]),
+    "job": st.from_regex(block.JOB, fullmatch=True),
+}
+# The fields of a block: its kind, and any of the others.
+FIELDS = st.fixed_dictionaries(
+    {"kind": VALUES["kind"]}, optional={field: VALUES[field] for field in block.FIELDS if field != "kind"}
 )
-def test_notes_with_no_block_of_this_engine_s_hold_no_record(notes) -> None:
+
+
+def _no_block(text: str) -> bool:
+    """Whether text, a person's, has no line that starts or ends a block of the engine's."""
+    lines = [line.strip() for line in text.splitlines()]
+    return not any(line == block.END or line.startswith("agent-warehouse record (format") for line in lines)
+
+
+# A person's text, with no block of the engine's in it.
+PERSONS = st.text(max_size=60).filter(_no_block)
+# What a person's text before a block ends with, and after it starts with: a line ending.
+ENDINGS = st.sampled_from(["\n", "\r\n"])
+
+
+def _spaced(notes: str, pads: list[str]) -> str:
+    """notes, a block render wrote alone, with white space around each line's key and value and a blank line after
+    each, as pads say: none of it read."""
+    spaced = []
+    for at, line in enumerate(notes.split("\n")):
+        pad = pads[at % len(pads)] if pads else ""
+        key, colon, value = line.partition(":")
+        spaced.append(f"{pad}{key}{pad}{colon}{pad}{value}{pad}" if colon and 0 < at else f"{pad}{line}{pad}")
+        if pad:
+            spaced.append(pad)
+    return "\n".join(spaced)
+
+
+@example(
+    fields=WHOLE.fields(),
+    before=f"My notes\r\nwith a tab\tand é ü 日本 ✓\r\n{TODAY}\n",
+    ending="\n",
+    after="\n  and after it, indented\n# a heading of mine",
+    pads=[],
+)
+@example(
+    fields=WHOLE.fields(),
+    before="  an indented first line\n\n",
+    ending="\r\n",
+    after="\n\n  and after it, indented\n",
+    pads=[],
+)
+@example(
+    fields=Record(kind="vm", stage="cloning", name="alpha", job="3f9a0c1e7b2d4a58").fields(),
+    before="",
+    ending="\n",
+    after="",
+    pads=["  ", "", " "],
+)
+@given(
+    fields=FIELDS,
+    before=PERSONS,
+    ending=ENDINGS,
+    after=PERSONS,
+    pads=st.lists(st.sampled_from(["", " ", "\t", "  "]), max_size=4),
+)
+def test_every_field_round_trips_and_a_person_s_text_beside_the_block_is_kept_byte_for_byte(
+    fields: dict, before: str, ending: str, after: str, pads: list[str]
+) -> None:
+    # What render writes parse reads back as it was given, a field given None left out; a second render of the same
+    # fields is the same text; the person's lines before and after a block it replaces are kept byte for byte, and
+    # where there is none the block goes last; white space around a line's key and value and a blank line inside the
+    # block are read through.
+    given = {field: value for field, value in fields.items() if value is not None}
+    alone = block.render("", fields)
+    lines = alone.split("\n")
+    assert (lines[0], lines[-1]) == ("agent-warehouse record (format 1)", block.END)
+    assert [line.partition(":")[0] for line in lines[1:-1]] == [field for field in block.FIELDS if field in given]
+    assert block.parse(alone) == given and block.parse(_spaced(alone, pads)) == given
+    before = before + ending if before else ""
+    notes = before + _block("kind: template", f"uuid: {UUID}").replace("\n", ending) + ending + after
+    written = block.render(notes, fields)
+    assert written == (before + alone + ending + after).rstrip()
+    assert block.parse(written) == given and block.render(written, fields) == written
+    beside = block.render(before + after, fields)
+    assert beside == (f"{(before + after).rstrip()}\n\n{alone}" if (before + after).rstrip() else alone)
+
+
+@example(notes="see agent-warehouse record (format 1) for what this is")
+@example(notes="Agent-Warehouse Record (Format 1)")
+@given(notes=st.one_of(st.none(), PERSONS, st.sampled_from([TODAY, f"{proxmox.VM_REPOS_RECORD} one,two"])))
+def test_notes_with_no_block_of_this_engine_s_hold_no_record(notes: str | None) -> None:
     assert block.parse(notes) is None
-    assert block.render(notes, WHOLE.fields()).startswith(block.kept(notes))
+    assert block.render(notes, WHOLE.fields()).startswith((notes or "").rstrip())
 
 
-@pytest.mark.parametrize("number", ["2", "0", "01", "x", "", "1.0"])
-def test_a_block_of_a_format_this_program_does_not_read_is_refused_and_never_rewritten(number: str) -> None:
-    notes = "mine\n" + _block("kind: vm", f"uuid: {UUID}", "stage: finished", "colour: blue", number=number)
+# A line that is no field of format 1, and a format number this program does not read.
+NO_FIELDS = st.sampled_from(["colour: blue", "a line of mine", "Kind: vm", "UUID: x", "kind", ": vm"])
+NUMBERS = st.text(st.characters(exclude_categories=("Cc", "Zl", "Zp"), exclude_characters="()"), max_size=4).filter(
+    lambda number: number not in ("1",)
+)
+
+
+@st.composite
+def _unreadable(draw: st.DrawFn) -> tuple[str, str]:
+    """Notes with a block of the engine's that it cannot read: a key twice, a line of no field, no kind, no end, an end
+    with no start, two blocks, or a format number it does not read; and what its refusal says."""
+    lines = block.render("", draw(FIELDS)).split("\n")
+    way = draw(st.sampled_from(["twice", "no field", "no kind", "unended", "end alone", "two", "format"]))
+    at = draw(st.integers(1, len(lines) - 1))
+    if way == "twice":
+        lines.insert(at, lines[draw(st.integers(1, len(lines) - 2))])
+    elif way == "no field":
+        lines.insert(at, draw(NO_FIELDS))
+    elif way == "no kind":
+        lines.pop(1)
+    elif way == "unended":
+        lines.pop()
+    elif way == "end alone":
+        lines = draw(st.sampled_from([["mine", block.END], [block.END, *lines]]))
+    elif way == "two":
+        lines += lines
+    else:
+        lines[0] = block.BEGIN.format(format=draw(NUMBERS))
+    return draw(st.sampled_from(["", "mine\n"])) + "\n".join(lines), "never rewritten"
+
+
+# Each block written here by hand that the engine cannot read, and what its refusal says.
+CANNOT_READ = [
+    (_block("kind: vm", "colour: blue"), "line 3 of the notes is no field of format 1"),
+    (_block("kind: vm", "a line of mine"), "line 3 of the notes is no field of format 1"),
+    (_block("kind: vm", "Kind: vm"), "line 3 of the notes is no field of format 1"),
+    (_block("kind: vm", "kind: template"), "it names kind twice"),
+    (_block(f"uuid: {UUID}"), "it does not say what it is a record of"),
+    (_block("kind: machine"), "kind is one of vm, build, golden, template"),
+    (_block("kind: vm", "stage: done"), "stage is one of cloning, unfinished, finished"),
+    (_block("kind: vm", "provisioned: no"), "provisioned is yes, or left out"),
+    (_block("kind: vm", "job: one\u202etwo"), "job must be one line of plain text"),
+    (_block("kind: vm", "joined: tail\u200bscale"), "joined must be one line of plain text"),
+    (_block("kind: vm") + "\n" + _block("kind: vm"), "they hold two records"),
+    (_block("kind: vm").rsplit("\n", 1)[0], "does not end"),
+    ("mine\n" + block.END, "with no record before it"),
+    (block.END + "\n" + _block("kind: vm"), "does not end"),
+] + [
+    ("mine\n" + _block("kind: vm", f"uuid: {UUID}", "stage: finished", "colour: blue", number=n), f"format {n},")
+    for n in ["2", "0", "01", "x", "", "1.0"]
+]
+
+
+def _cannot_read(test: Callable[..., None]) -> Callable[..., None]:
+    for row in reversed(CANNOT_READ):
+        test = example(unreadable=row)(test)
+    return test
+
+
+@_cannot_read
+@given(unreadable=_unreadable())
+def test_a_block_this_engine_cannot_read_is_refused_and_never_rewritten(unreadable: tuple[str, str]) -> None:
+    notes, said = unreadable
     with pytest.raises(Unreadable) as refused:
         block.parse(notes)
-    assert f"format {number}," in str(refused.value) and "never rewritten" in str(refused.value)
+    assert "never rewritten" in str(refused.value) and said in str(refused.value)
     with pytest.raises(Unreadable):
         block.render(notes, WHOLE.fields())
 
 
-@pytest.mark.parametrize(
-    ("notes", "said"),
-    [
-        (_block("kind: vm", "colour: blue"), "line 3 of the notes is no field of format 1"),
-        (_block("kind: vm", "a line of mine"), "line 3 of the notes is no field of format 1"),
-        (_block("kind: vm", "Kind: vm"), "line 3 of the notes is no field of format 1"),
-        (_block("kind: vm", "kind: template"), "it names kind twice"),
-        (_block(f"uuid: {UUID}"), "it does not say what it is a record of"),
-        (_block("kind: machine"), "kind is one of vm, build, golden, template"),
-        (_block("kind: vm", "stage: done"), "stage is one of cloning, unfinished, finished"),
-        (_block("kind: vm", "provisioned: no"), "provisioned is yes, or left out"),
-        (_block("kind: vm", "job: one‮two"), "job must be one line of plain text"),
-        (_block("kind: vm", "joined: tail​scale"), "joined must be one line of plain text"),
-        (_block("kind: vm") + "\n" + _block("kind: vm"), "they hold two records"),
-        (_block("kind: vm").rsplit("\n", 1)[0], "does not end"),
-        ("mine\n" + block.END, "with no record before it"),
-        (block.END + "\n" + _block("kind: vm"), "does not end"),
-    ],
-)
-def test_a_block_this_engine_cannot_read_is_refused_and_never_rewritten(notes: str, said: str) -> None:
-    with pytest.raises(Unreadable) as refused:
-        block.parse(notes)
-    assert said in str(refused.value)
-    with pytest.raises(Unreadable):
-        block.render(notes, WHOLE.fields())
+# What no value of a line may hold: a line's end, a control, a format character or a line separator.
+NOT_PLAIN = ["\n", "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x85", "\u2028", "\u2029", "\x00", "\x1b[31m", "\t", "\u202e"]
 
 
-def test_a_blank_line_and_white_space_inside_the_block_are_read_through() -> None:
-    notes = f"  agent-warehouse record (format 1)  \nkind :  vm\n\n  stage:unfinished \nuuid: {UUID}\n{block.END}  "
-    assert block.parse(notes) == {"kind": "vm", "stage": "unfinished", "uuid": UUID}
+@st.composite
+def _broken(draw: st.DrawFn) -> tuple[dict, str | None]:
+    """Fields render could not read back, and what its refusal says, where that is held: a value that is not plain text
+    on one line (its field) or has white space at an end (so it says), a list's item with a comma, a flag that is not
+    yes, a list given as text, a field the format does not have, or no kind."""
+    fields = {field: value for field, value in draw(FIELDS).items() if value is not None}
+    field = draw(st.sampled_from(sorted(fields)))
+    way = draw(st.sampled_from(["not plain", "white space", "comma", "flag", "text", "unknown", "no kind"]))
+    value = fields[field]
+    if way in ("not plain", "white space"):
+        item = (value[0] if value else "a") if field in block.LISTS else value
+        at = draw(st.integers(0, len(item)))
+        put = draw(st.sampled_from(NOT_PLAIN)) if way == "not plain" else " "
+        item = item[:at] + put + item[at:] if way == "not plain" else draw(st.sampled_from([put + item, item + put]))
+        fields[field] = (item, *value[1:]) if field in block.LISTS else item
+        return fields, f"the record's {field}" if way == "not plain" else "white space"
+    if way == "comma":
+        fields[draw(st.sampled_from(sorted(block.LISTS)))] = ("a,b",)
+    elif way == "flag":
+        fields[draw(st.sampled_from(sorted(block.FLAGS)))] = draw(st.sampled_from(["no", "true", "Yes", ""]))
+    elif way == "text":
+        fields[draw(st.sampled_from(sorted(block.LISTS)))] = "a,b"
+    elif way == "unknown":
+        fields["colour"] = "blue"
+    else:
+        del fields["kind"]
+    return fields, None
 
 
-# Every way a value could end its line, or read in an order of its own.
-BREAKS = ["\n", "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x85", " ", " ", "\x00", "\x1b[31m", "\t", "‮"]
-
-
-@pytest.mark.parametrize("brk", BREAKS)
-def test_a_value_with_a_line_break_or_any_character_that_is_not_plain_text_is_refused(brk: str) -> None:
-    for field, value in [("job", f"one{brk}two"), ("name", f"alpha{brk}"), ("repositories", (f"a{brk}b",))]:
-        with pytest.raises(ValueError, match=f"the record's {field}"):
-            block.render("", {"kind": "vm", field: value})
-    with pytest.raises(ValueError):
-        dataclasses.replace(WHOLE, job=f"one{brk}two")
-
-
-@pytest.mark.parametrize("value", [" alpha", "alpha ", " alpha"])
-def test_white_space_at_either_end_of_a_value_is_refused(value: str) -> None:
-    with pytest.raises(ValueError, match="white space"):
-        block.render("", {"kind": "vm", "job": value})
-
-
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"kind": "vm", "colour": "blue"},
-        {"stage": "finished"},
-        {"kind": "vm", "repositories": ("a,b",)},
-        {"kind": "vm", "repositories": ("../x",)},
-        {"kind": "vm", "repositories": "a,b"},
-        {"kind": "vm", "joined": ("",)},
-        {"kind": "vm", "provisioned": "no"},
-        {"kind": "vm", "made_by_agent": "true"},
-        {"kind": "vm", "push": "no"},
-    ],
-)
-def test_render_refuses_fields_it_could_not_read_back(fields: dict) -> None:
-    with pytest.raises((TypeError, ValueError)):
+@example(broken=({"kind": "vm", "job": "one\r\ntwo"}, "the record's job"))
+@example(broken=({"kind": "vm", "job": "one\x85two"}, "the record's job"))
+@example(broken=({"kind": "vm", "name": "alpha\x1b[31m"}, "the record's name"))
+@example(broken=({"kind": "vm", "repositories": ("a\u202eb",)}, "the record's repositories"))
+@example(broken=({"kind": "vm", "job": " alpha"}, "white space"))
+@example(broken=({"kind": "vm", "job": "alpha "}, "white space"))
+@example(broken=({"kind": "vm", "job": "\u2003alpha"}, "white space"))
+@example(broken=({"kind": "vm", "colour": "blue"}, None))
+@example(broken=({"stage": "finished"}, None))
+@example(broken=({"kind": "vm", "repositories": ("a,b",)}, None))
+@example(broken=({"kind": "vm", "repositories": ("../x",)}, None))
+@example(broken=({"kind": "vm", "repositories": "a,b"}, None))
+@example(broken=({"kind": "vm", "joined": ("",)}, None))
+@example(broken=({"kind": "vm", "provisioned": "no"}, None))
+@example(broken=({"kind": "vm", "made_by_agent": "true"}, None))
+@example(broken=({"kind": "vm", "push": "no"}, None))
+@given(broken=_broken())
+def test_render_refuses_fields_it_could_not_read_back(broken: tuple[dict, str | None]) -> None:
+    fields, said = broken
+    with pytest.raises((TypeError, ValueError)) as refused:
         block.render("", fields)
+    assert said is None or said in str(refused.value), refused.value
+
+
+def test_a_typed_record_refuses_a_job_with_a_line_break_or_any_character_that_is_not_plain_text() -> None:
+    for put in NOT_PLAIN:
+        with pytest.raises(ValueError, match="job"):
+            dataclasses.replace(WHOLE, job=f"one{put}two")
 
 
 def test_notes_past_8192_characters_are_refused_counted_in_characters_not_bytes() -> None:
@@ -332,16 +460,16 @@ def test_writing_the_list_changes_that_line_alone() -> None:
         ({"converged": "abc"}, "converged is a SHA-256"),
         ({"build": 0}, "build is a whole number from 1"),
         ({"build": True}, "build is a whole number from 1"),
+        ({"build": "1"}, "build is a whole number from 1"),
         ({"image_url": "ftp://example.invalid/x.img"}, "image_url is an http or https URL"),
         ({"image_url": "https://"}, "image_url is an http or https URL"),
-        ({"build": "1"}, "build is a whole number from 1"),
         ({"packages": ("Qemu",)}, "name each Debian package once"),
         ({"packages": ("a",)}, "name each Debian package once"),
         ({"packages": ("vim", "vim")}, "name each Debian package once"),
         ({"packages": ("a,b",)}, "packages is a word with no comma"),
         ({"joined": ("wireguard",)}, "names each VPN once"),
         ({"joined": ("tailscale", "tailscale")}, "names each VPN once"),
-        ({"job": "a‮b"}, "job"),
+        ({"job": "a\u202eb"}, "job"),
         ({"job": "3f9a0c1e7b2d4a58 pid 4242 on laptop"}, "job is a job's ID, with the run's computer"),
         ({"repositories": ("../x",)}, "repositories"),
         # Card F23: the automation account, as vm_automation_user's rule takes one.
@@ -352,22 +480,6 @@ def test_writing_the_list_changes_that_line_alone() -> None:
 )
 def test_a_record_holds_each_field_to_what_it_may_be(changes: dict, said: str) -> None:
     with pytest.raises(ValueError, match=said):
-        dataclasses.replace(WHOLE, **changes)
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"provisioned": 1},
-        {"made_by_agent": "yes"},
-        {"push": "yes"},
-        {"repositories": ["a"]},
-        {"joined": ["tailscale"]},
-        {"packages": ["vim"]},
-    ],
-)
-def test_a_record_s_flags_and_lists_are_of_their_own_types(changes: dict) -> None:
-    with pytest.raises(TypeError):
         dataclasses.replace(WHOLE, **changes)
 
 
@@ -418,7 +530,7 @@ def test_a_block_whose_values_are_not_what_their_fields_may_be_is_unreadable_and
 
 
 # Each value of a field that engine/record.py's typed Record refuses, as a line of a block: review 51's P3 (an
-# upper-case UUID, cores: 0) and every other field's form (G1.md 1, E11.md 9).
+# upper-case UUID, cores: 0) and every other field's form (G1.md 1, E11.md 9), written here by hand.
 REFUSED_LINES = [
     f"uuid: {UUID.upper()}",
     f"uuid: {UUID[:-1]}",
@@ -443,6 +555,8 @@ REFUSED_LINES = [
     "joined: tailscale,tailscale",
     "automation: root",
     "automation: AW",
+    "automation: ALL",
+    "automation: ci.bot",
 ]
 
 
@@ -463,6 +577,98 @@ def test_the_plain_parse_refuses_every_value_the_typed_record_refuses(line: str)
     fields.update({key: tuple(fields[key].split(",")) for key in block.LISTS & set(fields)})
     with pytest.raises(ValueError):
         block.render("", fields)
+
+
+# What a near miss of a value puts in, takes out or turns: characters a field's form may refuse, none of them a line's
+# end.
+PUT = ["A", "-", "0", ",", ".", "é", "_", "/", ":", " ", "\u202e", "\u200b", "\x00"]
+
+
+def _text(value: str | tuple[str, ...]) -> str:
+    return ",".join(value) if isinstance(value, tuple) else value
+
+
+@st.composite
+def _lines(draw: st.DrawFn) -> str:
+    """A line of a field but a flag, its value one the field takes or a near miss of one: a character put in, taken out
+    or its case turned, or a list's item twice."""
+    field = draw(st.sampled_from([field for field in block.FIELDS if field not in block.FLAGS]))
+    value = _text(draw(VALUES[field]))
+    way = draw(st.sampled_from(["as it is", "put", "take", "case", "twice"]))
+    at = draw(st.integers(0, len(value)))
+    if way == "put":
+        value = value[:at] + draw(st.sampled_from(PUT)) + value[at:]
+    elif way == "take" and value:
+        value = value[: min(at, len(value) - 1)] + value[min(at, len(value) - 1) + 1 :]
+    elif way == "case":
+        value = value[:at] + value[at:].swapcase()
+    elif way == "twice" and field in block.LISTS and value:
+        value = f"{value},{value}"
+    return f"{field}: {value.strip()}".strip()
+
+
+def _parse(line: str) -> bool:
+    """Whether a block of a VM's record, finished, with line in it is read."""
+    fields = {"kind": "kind: vm", "uuid": f"uuid: {UUID}", "stage": "stage: finished"}
+    fields[line.partition(":")[0]] = line
+    try:
+        block.parse(_block(*fields.values()))
+    except Unreadable:
+        return False
+    return True
+
+
+def _typed(line: str) -> bool:
+    """Whether the typed record of a VM, finished, takes the value of line, as parse would give it."""
+    field, _, value = line.partition(":")
+    value = value.strip()
+    read: str | tuple[str, ...] = value
+    if field in block.LISTS:
+        read = tuple(part.strip() for part in value.split(",") if part.strip())
+        if field == "repositories":
+            read = tuple(name for name in read if block.REPOSITORY.fullmatch(name))
+    try:
+        Record.of({"kind": "vm", "uuid": UUID, "stage": "finished", field: read})
+    except ValueError:
+        return False
+    return True
+
+
+@example(line=f"uuid: {UUID.upper()}")
+@example(line="cores: 0")
+@example(line="memory: 16GB")
+@example(line="joined: tailscale,tailscale")
+@example(line="automation: root")
+@given(line=_lines())
+def test_the_plain_parse_takes_a_line_exactly_where_the_typed_record_takes_its_value(line: str) -> None:
+    """So that status, which reads a record by parse alone (card G16), never takes one the engine refuses, nor refuses
+    one it takes (card G28, review 51's 5): each field's form is pve/record.py's, which Record and parse both hold."""
+    assume(line != "uuid:")
+    assert _parse(line) is _typed(line)
+
+
+@pytest.mark.parametrize("field", sorted(block.FLAGS | block.LISTS | {"cores", "build"}))
+@given(data=st.data())
+def test_a_record_s_flags_lists_and_numbers_are_of_their_own_types(field: str, data: st.DataObject) -> None:
+    # A flag is True or False, a list a tuple of what it may hold, cores and build an int in range: never a bool, a
+    # list, or the text of one.
+    item = {"repositories": "a", "packages": "vim", "joined": "tailscale"}.get(field, "yes")
+    value = data.draw(
+        st.one_of(st.booleans(), st.integers(-2, 1_000_000_000), st.sampled_from(["yes", "1", "", (item,), [item]]))
+    )
+    if field in block.FLAGS:
+        takes = isinstance(value, bool)
+    elif field in block.LISTS:
+        takes = value == (item,)
+    else:
+        most = 999 if field == "cores" else 999_999_999
+        takes = isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= most
+    try:
+        dataclasses.replace(WHOLE, **{field: value})
+    except (TypeError, ValueError):
+        assert not takes, value
+    else:
+        assert takes, value
 
 
 def test_the_vpn_s_form_is_today_s_mark_of_one() -> None:
