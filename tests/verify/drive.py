@@ -493,7 +493,8 @@ def journey_init(world: World) -> None:
         "vmbr0",
         first_on_path=(world.no_guest(),),
     )
-    ev.check(f, "again", "a second init exits as the first (0, or 1 with !! lines)", again.returncode in (0, 1), again)
+    exited = again.returncode
+    ev.check(f, "again", "a second init exits as the first (0, or 1 with !! lines)", exited in (0, 1), exited)
     ev.check(f, "again", "a second init keeps the fleet's ID", (record.read(where) or kept).fleet == made.fleet)
     ev.check(f, "again", "a second init writes nothing to the host", world.writes(again) == [], world.writes(again))
 
@@ -509,7 +510,8 @@ def journey_deploy(world: World) -> None:
     ev.check(f, "provision", "it is a member of the engine's pool", vmid in made.members(), sorted(made.members()))
     kept = made.record(vmid)
     (ran.folder / "record.json").write_text(json.dumps(dataclasses.asdict(kept), default=str, indent=1))
-    ev.check(f, "provision", "its notes hold the engine's record, the machine's UUID", kept.uuid == machine.uuid, kept)
+    uuid = kept.uuid
+    ev.check(f, "provision", "its notes hold the engine's record, the machine's UUID", uuid == machine.uuid, uuid)
     ev.check(f, "provision", "it runs", made.status(vmid) == "running", made.status(vmid))
     sent = world.writes(ran)
     (ran.folder / "writes.txt").write_text("\n".join(sent) + "\n")
@@ -608,7 +610,8 @@ def journey_destroy(world: World) -> None:
     harness._pve(world.base, "DELETE", f"nodes/pve/qemu/{twin}")
     ev.check(f, "twins", f"the twin {twin} was taken away again (the world's own call)", twin not in made.listed())
     asked = world.aw("unconfirmed", "destroy", "echo", first_on_path=guests)
-    ev.check(f, "unconfirmed", "with no terminal and no --confirm nothing is deleted", echo in made.listed(), asked)
+    kept = echo in made.listed()
+    ev.check(f, "unconfirmed", "with no terminal and no --confirm nothing is deleted", kept, asked.said)
     ev.check(f, "unconfirmed", "nothing was written", world.writes(asked) == [], world.writes(asked))
     whole = world.aw("confirmed", "destroy", "delta", "--confirm=delta", first_on_path=guests, timeout=420)
     ev.check(f, "confirmed", "exit 0", whole.returncode == 0, whole.returncode)
