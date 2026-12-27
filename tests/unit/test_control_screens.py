@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import shlex
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -24,14 +25,17 @@ from typing import Any, cast
 
 import httpx2
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
-from claude_vm.cli import status_inputs
+from claude_vm.cli import parse, status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import status_read
 from claude_vm.control.service import admission, api, approvals, attention, main, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import screens, session
 from claude_vm.schema import printer
+from claude_vm.text import one_line
 
 NOW = 1_000_000
 NAME = "control.stand-in.ts.net"
@@ -506,26 +510,57 @@ async def test_a_host_the_newest_read_missed_says_so_with_that_read_s_lines_thro
         assert WARM.search(text) is None and WARM.search(alpha) is None
 
 
-HELD = {
-    **dict.fromkeys(status_inputs._commands("beta", "pve").values(), True),
-    **dict.fromkeys(status_inputs._commands("beta", "").values(), True),
-    status_inputs.lines("pve")["repair"].replace(str(printer.PLACEHOLDER), "beta"): True,
-    "aw login beta --host pve --only claude": True,
-    "aw deploy app": True,
-    "aw code beta --host pve": True,
-    "aw deploy beta; rm -rf ~": False,
-    "aw deploy 'beta' $(id)": False,
-    "rm -rf ~": False,
-    "aw": False,
-    "aw deploy 'unclosed": False,
-    "restart it from Proxmox, then aw deploy beta": False,
-    EVIL: False,
-}
+NAMED = st.from_regex(r"[a-z][a-z0-9-]{0,12}", fullmatch=True)
+HOSTS = st.sampled_from(["", "pve", "nuc"])
+PRINTED = st.builds(lambda name, host: sorted(status_inputs._commands(name, host).values()), NAMED, HOSTS).flatmap(
+    st.sampled_from
+)
+# A command and whether it is offered as itself: True for a line the printer writes, False for one with a shell's word
+# or a quote added to it, or no string; None where only the one check's reading says.
+COMMANDS = st.one_of(
+    PRINTED.map(lambda line: (line, True)),
+    st.builds(
+        lambda line, more: (line + more, False), PRINTED, st.sampled_from(["; rm -rf ~", " $(id)", " && x", "|sh"])
+    ),
+    st.builds(lambda more, line: (more + line, False), st.sampled_from(["sudo ", "rm -rf ~ ", "x", "'"]), PRINTED),
+    st.builds(lambda line, at: (f"{line[:at]}'{line[at:]}", False), PRINTED, st.integers(0, 40)),
+    st.builds(lambda line: (line + "\n", False), PRINTED),
+    st.text(max_size=40).map(lambda text: (text, None)),
+    (st.none() | st.integers()).map(lambda value: (value, False)),
+)
+REPAIR = status_inputs.lines("pve")["repair"].replace(str(printer.PLACEHOLDER), "beta")
 
 
-def test_a_command_is_offered_with_copy_only_where_the_one_check_reads_it_as_an_aw_line() -> None:
-    assert {command: screens.held(command) == command for command in HELD} == HELD
-    assert screens.held(7) == screens.held(None) == ""
+@given(drawn=COMMANDS, name=NAMED, host=HOSTS)
+@example(drawn=(REPAIR, True), name="beta", host="pve")
+@example(drawn=("aw login beta --host pve --only claude", True), name="beta", host="pve")
+@example(drawn=("aw deploy app", True), name="beta", host="pve")
+@example(drawn=("aw code beta --host pve", True), name="beta", host="pve")
+@example(drawn=("aw deploy beta; rm -rf ~", False), name="beta", host="")
+@example(drawn=("aw deploy 'beta' $(id)", False), name="beta", host="pve")
+@example(drawn=("rm -rf ~", False), name="beta", host="pve")
+@example(drawn=("aw", False), name="beta", host="pve")
+@example(drawn=("aw deploy 'unclosed", False), name="beta", host="pve")
+@example(drawn=("restart it from Proxmox, then aw deploy beta", False), name="beta", host="pve")
+@example(drawn=(EVIL, False), name="beta", host="pve")
+@example(drawn=(7, False), name="beta", host="pve")
+@example(drawn=(None, False), name="beta", host="")
+def test_a_command_is_offered_with_copy_only_where_the_one_check_reads_it_as_an_aw_line(
+    drawn: tuple[object, bool | None], name: str, host: str
+) -> None:
+    """P10: held(command) is command where it is a line the printer writes, each line a VM's report says to run among
+    them, and never command where a shell's word, a quote or another program is added to one; any line it holds is
+    one line a POSIX shell reads as aw and the words the one check reads."""
+    command, offered = drawn
+    assert all(screens.held(line) == line for line in status_inputs._commands(name, host).values())
+    held = screens.held(command)
+    if offered is not None:
+        assert (held == command) is offered, (command, held)
+    if held:
+        assert isinstance(command, str) and held == one_line(command, screens.LINE_MOST)
+        words = shlex.split(held)
+        assert words[0] == "aw" and shlex.join(words) == held
+        parse.read(words[1:])
 
 
 @pytest.mark.anyio

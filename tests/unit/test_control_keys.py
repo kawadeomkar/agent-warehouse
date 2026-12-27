@@ -32,14 +32,18 @@ import hashlib
 import json
 import os
 import socket
+import string
 import tempfile
 import time
 import types
 from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm.control import names
 from claude_vm.control.keys import service, store
@@ -1204,6 +1208,87 @@ async def test_a_refusal_never_says_the_input_back(tmp_path: Path, peer: Peer, m
     assert holder.devices == DEVICES
 
 
+# Capitals alone: no code or message of the key holder's holds eight in a row, so eight of them in a reply are copied.
+DRAWN_SECRET = st.text(alphabet=string.ascii_uppercase, min_size=8, max_size=24)
+# The methods that take a value from the request alone, each refused before anything changes (rekey's scrypt apart):
+# the peer each is asked by, its arguments' names, and the codes a request of those names but no value of its form
+# (each string holds the drawn secret) may be refused with, written out here, not read from the service.
+ASKED: dict[str, tuple[Peer, frozenset[str], frozenset[str]]] = {
+    "unlock": (SERVICE, frozenset({"slot", "secret"}), frozenset({"arguments", "slot.unknown"})),
+    "secret.put": (BRIDGE, frozenset({"name", "value"}), frozenset({"arguments", "secret.unknown"})),
+    "secret.remove": (SERVICE, frozenset({"name"}), frozenset({"arguments", "secret.unknown"})),
+    "input.put": (BRIDGE, frozenset({"job_id", "name", "value"}), frozenset({"arguments", "grant.unknown"})),
+    "grant.open": (SERVICE, frozenset({"job_id", "kind", "target", "unit"}), frozenset({"arguments", "grant.kind"})),
+    "grant.close": (SERVICE, frozenset({"grant"}), frozenset({"arguments", "grant.unknown"})),
+    "devices.set": (SERVICE, frozenset({"devices"}), frozenset({"arguments"})),
+    "device.revoke": (SERVICE, frozenset({"device"}), frozenset({"arguments", "device.unknown"})),
+    "slot.add": (ROOT, frozenset({"slot", "secret"}), frozenset({"arguments"})),
+    # A well-formed job ID with nothing on the shelf drops nothing and answers.
+    "input.drop": (SERVICE, frozenset({"job_id"}), frozenset({"arguments", "result"})),
+}
+
+
+@st.composite
+def _holder_requests(draw: st.DrawFn) -> tuple[str, Peer, str, object]:
+    """A drawn secret, a peer, a method and its arguments: the secret as an unknown method, asked by any peer, or a
+    method of ASKED asked by its peer with its names, a name more or fewer, or any; the secret in an argument's name or
+    value, a piece of a value or a device's member."""
+    secret = draw(DRAWN_SECRET)
+    held = st.builds(
+        lambda before, after: f"{before}{secret}{after}",
+        st.sampled_from(["", "job-", "token@", "aw-job@"]),
+        st.sampled_from(["", "\n", " x", "/x", ".service"]),
+    )
+    method = draw(st.sampled_from([*ASKED, secret]))
+    peer = ASKED[method][0] if method in ASKED else draw(st.sampled_from([SERVICE, BRIDGE, ROOT]))
+    fields = sorted(ASKED[method][1] if method in ASKED else set()) + ["device", "kind", "revoked", secret]
+    leaf = st.none() | st.booleans() | st.integers() | held
+    value = st.recursive(
+        leaf, lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.sampled_from(fields), inner), max_leaves=6
+    )
+    if method not in ASKED:
+        return secret, peer, method, draw(st.dictionaries(st.sampled_from(fields), value, max_size=4) | value)
+    names = sorted(ASKED[method][1])
+    params = {name: draw(held | value) for name in names}
+    how = draw(st.sampled_from(["its names", "a name more", "a name fewer", "any"]))
+    if how == "a name more":
+        params[draw(st.sampled_from([name for name in fields if name not in names]))] = draw(held | value)
+    elif how == "a name fewer":
+        del params[draw(st.sampled_from(names))]
+    elif how == "any":
+        return secret, peer, method, draw(st.dictionaries(st.sampled_from(fields), value, max_size=4) | value)
+    return secret, peer, method, params
+
+
+@given(drawn=_holder_requests())
+def test_no_eight_bytes_of_a_request_reach_a_refusal_and_a_refusal_changes_nothing(
+    drawn: tuple[str, Peer, str, object],
+) -> None:
+    """C5 over the key holder's envelope: a request of an unknown method is refused method.unknown; one whose arguments
+    are not its method's names, arguments; one of those names, a code of its method's in ASKED, devices.set of no
+    device alone taken. A refusal holds no eight bytes in a row of the drawn secret and changes nothing."""
+    secret, peer, method, params = drawn
+    if method not in ASKED:
+        wanted = {"method.unknown"}
+    elif not isinstance(params, dict) or params.keys() != ASKED[method][1]:
+        wanted = {"arguments"}
+    elif method == "devices.set" and params == {"devices": []}:
+        wanted = {"result"}
+    else:
+        wanted = set(ASKED[method][2])
+    with tempfile.TemporaryDirectory() as folder:
+        holder = _unsealed(Path(folder) / "keys")
+        reply = asyncio.run(holder.dispatch(api.Request(method, params), peer))
+        code = "result" if "result" in reply else reply["error"]["data"]["code"]
+        assert code in wanted, (code, reply)
+        if code == "result":
+            return
+        said = json.dumps(reply)
+        assert not [secret[at : at + 8] for at in range(len(secret) - 7) if secret[at : at + 8] in said], said
+        assert holder.store is not None and holder.store.names() == {} and holder.shelf == {} and holder.grants == {}
+        assert holder.devices == DEVICES
+
+
 @pytest.mark.anyio
 async def test_a_ciphertext_moved_to_another_name_or_version_is_never_released(tmp_path: Path) -> None:
     faults: list[tuple[str, BaseException]] = []
@@ -1240,6 +1325,68 @@ def test_a_store_file_this_code_did_not_write_is_refused(tmp_path: Path, text: b
     with pytest.raises(store.Unreadable):
         store.Store.load(tmp_path / "keys")
     assert store.Store.load(tmp_path / "nothing") is None
+
+
+# Values of another type than a store file's members are, for each mutation below that sets one.
+ANOTHER_TYPE = st.none() | st.booleans() | st.floats(allow_nan=False) | st.lists(st.integers(), max_size=2)
+
+
+@st.composite
+def _unwritten(draw: st.DrawFn, document: dict[str, Any]) -> bytes:
+    """document, a store file Store.create wrote with two secrets put, changed into one this code never writes: its
+    bytes cut into no JSON, a member more or fewer, its format, recipient, a slot, or a secret's name, version or
+    members."""
+    changed = json.loads(json.dumps(document))
+    secrets_kept, entry = changed["secrets"], draw(st.sampled_from(sorted(document["secrets"])))
+    how = draw(st.sampled_from(["cut", "more", "fewer", "format", "recipient", "slot", "name", "version", "members"]))
+    if how == "cut":
+        text = json.dumps(document).encode()
+        return text[: draw(st.integers(0, len(text) - 1))]
+    if how == "more":
+        changed[draw(st.text(max_size=8).filter(lambda name: name not in document))] = draw(ANOTHER_TYPE)
+    elif how == "fewer":
+        del changed[draw(st.sampled_from(["format", "slots", "secrets"]))]
+    elif how == "format":
+        changed["format"] = draw(
+            (ANOTHER_TYPE | st.integers() | st.text(max_size=3)).filter(lambda v: v != 1 or type(v) is not int)
+        )
+    elif how == "recipient":
+        recipient = document["recipient"]
+        at = draw(st.integers(4, len(recipient) - 1))
+        other = draw(st.sampled_from(string.ascii_letters + string.digits).filter(lambda c: c != recipient[at]))
+        changed["recipient"] = draw(
+            st.just(recipient[:at] + other + recipient[at + 1 :]) | ANOTHER_TYPE | st.integers()
+        )
+    elif how == "slot":
+        slot = draw(st.text(max_size=34).filter(lambda name: not store.SLOT.fullmatch(name)))
+        changed["slots"] = draw(st.just({slot: "x"}) | st.just({"pass": draw(ANOTHER_TYPE | st.integers())}))
+    elif how == "name":
+        secrets_kept[draw(st.text(max_size=12)) + "!"] = secrets_kept.pop(entry)
+    elif how == "version":
+        secrets_kept[entry]["version"] = draw(ANOTHER_TYPE | st.text(max_size=3) | st.integers(max_value=0))
+    elif draw(st.booleans()):
+        secrets_kept[entry][draw(st.text(max_size=8).filter(lambda name: name not in ("version", "age")))] = 1
+    else:
+        del secrets_kept[entry][draw(st.sampled_from(["version", "age"]))]
+    return json.dumps(changed).encode()
+
+
+def test_every_change_of_a_store_file_into_one_this_code_never_writes_is_refused(tmp_path: Path) -> None:
+    """Store.load raises Unreadable for every mutation of a store file Store.create wrote, two secrets put, that is not
+    itself such a file."""
+    made = store.Store.create(tmp_path / "keys", {})
+    made.put("token@lab", Secret(HOST_UUID))
+    made.put("audit_token@lab", Secret(AUDIT))
+    document = json.loads((tmp_path / "keys" / store.FILE).read_bytes())
+
+    @given(text=_unwritten(document))
+    @example(text=json.dumps({**document, "format": True}).encode())
+    def refused(text: bytes) -> None:
+        (tmp_path / "keys" / store.FILE).write_bytes(text)
+        with pytest.raises(store.Unreadable):
+            store.Store.load(tmp_path / "keys")
+
+    refused()
 
 
 def test_peer_pid_is_the_process_at_the_other_end_of_the_socket() -> None:

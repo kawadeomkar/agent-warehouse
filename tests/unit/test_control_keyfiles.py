@@ -21,8 +21,10 @@ import base64
 import contextlib
 import ipaddress
 import json
+import re
 import shutil
 import sqlite3
+import string
 import struct
 import subprocess
 import sys
@@ -31,8 +33,11 @@ from pathlib import Path
 
 import pytest
 from harness import REPO
+from hypothesis import given
+from hypothesis import strategies as st
 from test_control_approvals import BY_COMPUTER
 
+from claude_vm.control import names
 from claude_vm.control.service import admission, api, keyfiles, store
 from claude_vm.control.service.keyfiles import ADDRESS, KEY, NAME, Key, Left
 
@@ -344,6 +349,131 @@ def test_a_name_key_or_address_outside_its_form_is_left_out_and_said(
         assert held.left == (Left(device.name, part, device.name if part == NAME else device.public_key),)
 
 
+NOT_IN_A_NAME = st.characters().filter(lambda character: character not in string.ascii_lowercase + string.digits + "_")
+NOT_IN_BASE64 = st.sampled_from(list(' \n\t"!@#$%&*(),;:'))
+REFUSED_NETWORKS = ("127.0.0.0/8", "0.0.0.0/32", "224.0.0.0/4", "169.254.0.0/16", "240.0.0.0/4")
+
+
+def _reachable(address: ipaddress.IPv4Address) -> bool:
+    return not (
+        address.is_loopback
+        or address.is_unspecified
+        or address.is_multicast
+        or address.is_link_local
+        or address.is_reserved
+    )
+
+
+@st.composite
+def _keys(draw: st.DrawFn) -> str:
+    """A key of a type the files take, its blob naming that type, a payload after it, in canonical base64."""
+    kind = draw(st.sampled_from(sorted(keyfiles.KEY_TYPES)))
+    named = kind.encode()
+    blob = struct.pack(">I", len(named)) + named + draw(st.binary(min_size=1, max_size=64))
+    return f"{kind} {base64.b64encode(blob).decode()}"
+
+
+@st.composite
+def _unkeyed(draw: st.DrawFn, key: str) -> str:
+    """key out of its form: a comment, a character base64 has not got, another type, a blob of another type's or of no
+    payload, padding past its end, or bits base64 does not use set."""
+    kind, _, blob = key.partition(" ")
+    raw = base64.b64decode(blob)
+    how = draw(st.sampled_from(["comment", "character", "type", "label", "bare", "padding", "uncanonical"]))
+    if how == "comment":
+        return f"{key} {draw(st.text(min_size=1, max_size=8))}"
+    if how == "character":
+        at = draw(st.integers(0, len(key)))
+        return key[:at] + draw(NOT_IN_BASE64) + key[at:]
+    if how == "type":
+        return f"{draw(st.text(max_size=20).filter(lambda text: text not in keyfiles.KEY_TYPES))} {blob}"
+    if how == "label":
+        label = draw(st.text(max_size=20).filter(lambda text: text != kind)).encode()
+        return f"{kind} {base64.b64encode(struct.pack('>I', len(label)) + label + raw[4 + len(kind) :]).decode()}"
+    if how == "bare":
+        return f"{kind} {base64.b64encode(raw[: 4 + len(kind)]).decode()}"
+    if how == "padding":
+        return f"{key}="
+    if len(raw) % 3 == 0:
+        raw += b"\0"
+    canonical = base64.b64encode(raw).decode().rstrip("=")
+    alphabet = string.ascii_uppercase + string.ascii_lowercase + string.digits + "+/"
+    unused = alphabet[alphabet.index(canonical[-1]) | 1]
+    return f"{kind} {canonical[:-1]}{unused}{'=' * (-len(canonical) % 4)}"
+
+
+@st.composite
+def _unnamed(draw: st.DrawFn, name: str) -> str:
+    """name out of its form: a character outside it, none, or a character past the 40th."""
+    how = draw(st.sampled_from(["character", "empty", "long"]))
+    if how == "character":
+        at = draw(st.integers(0, len(name)))
+        return name[:at] + draw(NOT_IN_A_NAME) + name[at:]
+    return "" if how == "empty" else name + "_" * (41 - len(name))
+
+
+def _unaddressed() -> st.SearchStrategy[object]:
+    """An address outside its form: of a network nothing is reached at, IPv6, written another way, or no string."""
+    written = st.ip_addresses(v=4).map(str)
+    return st.one_of(
+        *(st.ip_addresses(network=network).map(str) for network in REFUSED_NETWORKS),
+        st.ip_addresses(v=6).map(str),
+        st.builds(
+            lambda address, how: how.format(address), written, st.sampled_from([" {}", "{}\n", "{}:22", "{}/24"])
+        ),
+        written.map(lambda address: "0" + address),
+        st.ip_addresses(v=4).map(int),
+        st.ip_addresses(v=4).map(lambda address: address.packed),
+        st.ip_addresses(v=4),
+        st.none(),
+    )
+
+
+ADDRESSED = st.ip_addresses(v=4).filter(_reachable).map(str)
+
+
+@st.composite
+def _editors(draw: st.DrawFn, part: str | None) -> tuple[Key, dict[str, object], list[object]]:
+    """An editor device and the addresses of its machines, part (its name or key, or neither) out of its form and any
+    of the addresses: the device, the addresses by machine, and the addresses left out."""
+    name, key = draw(st.from_regex(keyfiles.DEVICE, fullmatch=True)), draw(_keys())
+    name = draw(_unnamed(name)) if part == NAME else name
+    key = draw(_unkeyed(key)) if part == KEY else key
+    addresses = draw(st.lists(st.tuples(st.booleans(), ADDRESSED, _unaddressed()), max_size=4))
+    machines = {f"m{at}": good if kept else bad for at, (kept, good, bad) in enumerate(addresses)}
+    left = [bad for kept, _, bad in addresses if not kept]
+    return Key(name, "editor", key, tuple(machines)), machines, left
+
+
+@pytest.mark.parametrize("part", [None, NAME, KEY])
+@given(data=st.data())
+def test_a_device_s_lines_are_kept_exactly_when_its_name_key_and_addresses_are_of_their_form(
+    part: str | None, data: st.DataObject
+) -> None:
+    """keyfiles.files keeps a device's lines exactly when its name and key are of their form, and an editor's address
+    exactly when it is a string IPv4Address parses outside loopback, unspecified, multicast, link-local and reserved:
+    each part left out is said in left, the rest of the device's lines kept."""
+    device, machines, left = data.draw(_editors(part))
+    held = keyfiles.files([device], machines.get)
+    if part is not None:
+        assert (dict(held.files), held.left) == (
+            {BRIDGE: (), JUMP: ()},
+            (Left(device.name, part, getattr(device, "name" if part == NAME else "public_key")),),
+        )
+        return
+    opened = [
+        str(each) for each in sorted({ipaddress.IPv4Address(value) for value in machines.values() if value not in left})
+    ]
+    assert held.files[BRIDGE] == (keyfiles.bridge_line(device.name, device.public_key),)
+    assert held.files[JUMP] == ((keyfiles.jump_line(device.public_key, opened),) if opened else ())
+    said = [
+        Left(device.name, ADDRESS, machine if value is None else value)
+        for machine, value in machines.items()
+        if value in left
+    ]
+    assert list(held.left) == said
+
+
 OPENS = 'permitopen="192.0.2.3:22",permitopen="192.0.2.20:22"'
 
 
@@ -413,6 +543,53 @@ OPENS = 'permitopen="192.0.2.3:22",permitopen="192.0.2.20:22"'
 def test_a_line_of_any_other_form_is_refused_by_the_check(path: object, line: object) -> None:
     assert all(keyfiles.check(made, kept) for made, lines in LINES.items() for kept in lines)
     assert keyfiles.check(path, line) is False
+
+
+def _made_again(path: str, line: str) -> bool:
+    """Whether line is the line files makes at path for the name, key and addresses read back out of it."""
+    if path == BRIDGE:
+        found = re.fullmatch(rf'restrict,command="{re.escape(names.BRIDGE_COMMAND)} ([^"]*)" (.*)', line, re.S)
+        if found is None:
+            return False
+        made = keyfiles.files([Key(found[1], "computer", found[2])], lambda _: None)
+        return made.files[BRIDGE] == (line,)
+    jump = rf'restrict,port-forwarding,((?:permitopen="[^"]*",)+)command="{re.escape(keyfiles.NOLOGIN)}" (.*)'
+    found = re.fullmatch(jump, line, re.S)
+    if found is None:
+        return False
+    machines = dict(enumerate(re.findall(r'permitopen="([^"]*):22",', found[1])))
+    made = keyfiles.files([Key("editor", "editor", found[2], tuple(map(str, machines)))], lambda at: machines[int(at)])
+    return made.files[JUMP] == (line,)
+
+
+@st.composite
+def _changed_lines(draw: st.DrawFn, how: str) -> tuple[str, str]:
+    """A line files makes for a drawn device, at its path, with a character inserted, deleted or changed as how says,
+    or a jump line's forwards in the reverse order."""
+    name, key = draw(st.from_regex(keyfiles.DEVICE, fullmatch=True)), draw(_keys())
+    addresses = draw(st.lists(ADDRESSED, min_size=1, max_size=3))
+    machines = {f"m{at}": address for at, address in enumerate(addresses)}
+    made = keyfiles.files([Key(name, "editor", key, tuple(machines))], machines.get)
+    path = JUMP if how == "reorder" else draw(st.sampled_from([BRIDGE, JUMP]))
+    line = made.files[path][0]
+    assert keyfiles.check(path, line) and not keyfiles.check(JUMP if path == BRIDGE else BRIDGE, line)
+    at = draw(st.integers(0, len(line) - 1))
+    character = draw(st.sampled_from(list(',"=:. \n/0123456789aA+*')) | st.characters())
+    if how == "reorder":
+        opens = re.findall(r'permitopen="[^"]*",', line)
+        return path, line.replace("".join(opens), "".join(reversed(opens)), 1)
+    changed = {"insert": line[:at] + character + line[at:], "delete": line[:at] + line[at + 1 :]}
+    return path, changed.get(how, line[:at] + character + line[at + 1 :])
+
+
+@pytest.mark.parametrize("how", ["insert", "delete", "change", "reorder"])
+@given(data=st.data())
+def test_the_check_takes_exactly_the_lines_files_makes(how: str, data: st.DataObject) -> None:
+    """keyfiles.check(path, line) is true exactly when line is the bridge's line files makes at the bridge's file, or an
+    editor's jump line with its addresses sorted at the jump's file: a character inserted, deleted or changed in one, or
+    its forwards in another order, is refused unless it makes another such line."""
+    path, line = data.draw(_changed_lines(how))
+    assert keyfiles.check(path, line) is _made_again(path, line)
 
 
 @pytest.mark.parametrize(

@@ -61,6 +61,21 @@ def test_every_unit_of_names_is_written_in_its_order() -> None:
     assert all(text.endswith("\n") and "[Unit]\n" in text for text in UNITS.values())
 
 
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("systemd-analyze"), reason="systemd reads the units")
+def test_systemd_reads_every_unit_of_the_install(tmp_path: Path) -> None:
+    """Every unit install.units writes, as written for the systemd that reads them, its release's interpreter this
+    one's, which the lane has."""
+    said = subprocess.run(["systemd-analyze", "--version"], capture_output=True, text=True, timeout=60, check=True)
+    every = install.units(RELEASE, NAME, int(said.stdout.split()[1]))
+    for name, text in every.items():
+        (tmp_path / name).write_text(text.replace(install.python(RELEASE), sys.executable))
+    done = subprocess.run(
+        ["systemd-analyze", "verify", "--man=no", *(str(tmp_path / name) for name in every)],
+        capture_output=True, text=True, timeout=60, check=False,
+    )  # fmt: skip
+    assert (done.returncode, done.stderr) == (0, ""), done.stderr
+
+
 def test_each_socket_listens_at_its_path_and_hands_its_program_the_name_it_takes() -> None:
     """The service takes aw-api.socket and aw-page.socket by LISTEN_FDNAMES, the key holder its two, and nothing reads
     a descriptor's position (X31)."""

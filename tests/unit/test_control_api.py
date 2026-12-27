@@ -18,12 +18,15 @@ import gc
 import json
 import os
 import socket
+import string
 import tempfile
 import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
+import hypothesis
 import pytest
+from hypothesis import strategies as st
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
@@ -201,7 +204,7 @@ async def test_an_internal_error_is_said_to_the_service_s_fault_alone() -> None:
     assert [type(error) for _, error in faults] == kinds
 
 
-# A secret given in each place a request has, each refused.
+# A secret given in each place a request has, each refused; the property below draws every other place.
 SECRETS = [
     pytest.param(SECRET.encode() + b"\n", id="the-line"),
     pytest.param(_line(SECRET), id="method"),
@@ -209,13 +212,13 @@ SECRETS = [
     pytest.param(_line(jsonrpc=SECRET), id="jsonrpc"),
     pytest.param(_line(**{SECRET: SECRET}), id="envelope-member"),
     pytest.param(_line("deploy", SECRET), id="params"),
-    pytest.param(_deploy(**{SECRET: SECRET}), id="argument-name"),
     pytest.param(_deploy(names=[f"{SECRET}\n"]), id="names"),
     pytest.param(_deploy(names=[f"{SECRET},-b"]), id="names-piece"),
     pytest.param(_deploy(cores=SECRET), id="value"),
     pytest.param(_deploy(cores=[SECRET]), id="value-type"),
-    pytest.param(_deploy(tags=SECRET), id="rule-that-names-the-value"),
     pytest.param(_line("lying"), id="facts"),
+    pytest.param(_deploy(**{SECRET: SECRET}), id="argument-name"),
+    pytest.param(_deploy(tags=SECRET), id="rule-that-names-the-value"),
     pytest.param(_line("broken"), id="exception"),
 ]
 
@@ -229,6 +232,52 @@ async def test_an_error_never_carries_the_input(line: bytes) -> None:
     reply = await _api().answer(line, EVERY)
     assert SECRET.encode() not in reply
     assert "error" in _reply(reply)
+
+
+# Capitals alone: no code, message or fact of the table holds eight in a row, so eight of them in an error are copied.
+DRAWN_SECRET = st.text(alphabet=string.ascii_uppercase, min_size=8, max_size=24)
+DEPLOY_FIELDS = sorted(api._fields(VERBS["deploy"]))
+
+
+@st.composite
+def _secret_requests(draw: st.DrawFn) -> tuple[str, bytes]:
+    """A drawn secret and a line holding it: the line whole, or a request built from the API's envelope with the
+    secret in its method, ID, jsonrpc, a member of its own, its arguments' names or values, or a piece of a value."""
+    secret = draw(DRAWN_SECRET)
+    if draw(st.booleans()) and draw(st.booleans()):
+        junk = st.binary(max_size=8)
+        return secret, draw(junk) + secret.encode() + draw(junk) + b"\n"
+    held = st.builds(
+        lambda before, after: f"{before}{secret}{after}",
+        st.sampled_from(["", "alpha,", " ", "-"]),
+        st.sampled_from(["", "\n", ",-b", " x"]),
+    )
+    leaf = st.none() | st.booleans() | st.integers() | st.sampled_from(["alpha", "8", ""]) | held
+    value = st.recursive(
+        leaf,
+        lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.sampled_from([secret, *DEPLOY_FIELDS]), inner),
+        max_leaves=6,
+    )
+    message: dict[str, object] = {
+        "jsonrpc": draw(st.sampled_from([api.JSONRPC, secret]) | value),
+        "id": draw(st.integers(-(2**53) + 1, 2**53 - 1) | st.just(secret) | value),
+        "method": draw(st.sampled_from(["hello", "deploy", "locked", secret]) | value),
+    }
+    if draw(st.booleans()):
+        message["params"] = draw(st.dictionaries(st.sampled_from([secret, *DEPLOY_FIELDS]), value, max_size=4) | value)
+    if draw(st.booleans()):
+        message[draw(st.sampled_from([secret, "extra", "params"]))] = draw(value)
+    return secret, json.dumps(message).encode() + b"\n"
+
+
+@hypothesis.given(drawn=_secret_requests())
+def test_no_eight_bytes_of_a_secret_anywhere_in_a_request_reach_its_error(drawn: tuple[str, bytes]) -> None:
+    """C5: for any request built from the API's envelope, the error holds no eight bytes in a row of the secret it was
+    given, the ID apart, which is said back only once held to its form."""
+    secret, line = drawn
+    reply = _reply(asyncio.run(_api().answer(line, EVERY)))
+    said = json.dumps(reply.get("error", {}))
+    assert not [secret[at : at + 8] for at in range(len(secret) - 7) if secret[at : at + 8] in said], said
 
 
 @pytest.fixture

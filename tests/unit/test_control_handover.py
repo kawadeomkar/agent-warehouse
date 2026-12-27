@@ -22,12 +22,17 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from claude_vm.control import handover, names
+from claude_vm.control.job.verbs import RECIPIENT as RECIPIENT_FORM
 from claude_vm.control.keys import service, slots, store
 from claude_vm.control.keys.service import Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service.api import Refused
+from claude_vm.control.service.keyfiles import DEVICE
+from claude_vm.control.service.page.guard import STABLE_ID
 from claude_vm.fleet import sealed
 from claude_vm.secret import Secret
 
@@ -826,6 +831,100 @@ def test_a_hand_over_step_s_request_or_answer_out_of_form_or_refused_is_said(ste
     with pytest.raises(handover.Unhanded) as refused:
         step(request_, ask=ask or unasked)
     assert said in str(refused.value) and asked == []
+
+
+# Values of another type than any field of a step's takes.
+ANOTHER_TYPE = (
+    st.none()
+    | st.booleans()
+    | st.floats()
+    | st.lists(st.text(max_size=3), max_size=2)
+    | st.dictionaries(st.text(max_size=3), st.text(max_size=3), max_size=1)
+)
+OFF_DEVICE = ANOTHER_TYPE | st.integers() | st.text(max_size=45).filter(lambda text: not DEVICE.fullmatch(text))
+OFF_RECIPIENT = (
+    ANOTHER_TYPE.filter(lambda value: value is not None)
+    | st.integers()
+    | st.text(max_size=70).filter(lambda text: not RECIPIENT_FORM.fullmatch(text))
+)
+# A step, a request of its form, and what each field takes out of its form.
+STEPS = {
+    "enrolled": (
+        {"device": "laptop", "key": LAPTOP},
+        {
+            "device": OFF_DEVICE,
+            "key": ANOTHER_TYPE | st.integers() | st.sampled_from(["", "k" * (handover.KEY_MOST + 1)]),
+        },
+    ),
+    "linked": (
+        {"device": "laptop", "node": "nLAPTOP"},
+        {
+            "device": OFF_DEVICE,
+            "node": ANOTHER_TYPE
+            | st.integers()
+            | st.text(max_size=70).filter(lambda text: not STABLE_ID.fullmatch(text)),
+        },
+    ),
+    "waited": (
+        {"device": "laptop", "approvers": 1, "seconds": 0},
+        {
+            "device": OFF_DEVICE,
+            "approvers": ANOTHER_TYPE
+            | st.text(max_size=3)
+            | st.integers().filter(lambda n: not 1 <= n <= handover.APPROVERS_MOST),
+            "seconds": ANOTHER_TYPE
+            | st.text(max_size=3)
+            | st.integers().filter(lambda n: not 0 <= n <= handover.WAIT_MOST),
+        },
+    ),
+    "kept": (
+        {"computer": RECIPIENT, "recovery": RECOVERY, "device": "laptop"},
+        {"computer": OFF_RECIPIENT, "recovery": OFF_RECIPIENT, "device": OFF_DEVICE},
+    ),
+}
+
+
+@st.composite
+def _out_of_form(draw: st.DrawFn, step: str, change: str) -> dict[str, object]:
+    """A request of step's form changed once: a field more, a field fewer, or the field change names given a value of
+    another type or off its pattern."""
+    good, off = STEPS[step]
+    request: dict[str, object] = dict(good)
+    if change == "more":
+        request[draw(st.text(max_size=8).filter(lambda name: name not in good))] = draw(st.text(max_size=8))
+    elif change == "fewer":
+        del request[draw(st.sampled_from(sorted(good)))]
+    else:
+        request[change] = draw(off[change])
+    return request
+
+
+@pytest.mark.parametrize(
+    ("step", "change"), [(step, change) for step, (good, _) in STEPS.items() for change in ("more", "fewer", *good)]
+)
+@given(data=st.data())
+def test_a_hand_over_step_s_request_out_of_its_form_is_refused_and_asks_nothing(
+    step: str, change: str, data: st.DataObject
+) -> None:
+    """A request of enrolled, linked, waited or kept drawn outside its form (a field more or fewer, a value of another
+    type or off its pattern) raises Unhanded and asks neither tailscale nor any service."""
+    request = data.draw(_out_of_form(step, change))
+    run, ran = _whois()
+    asked: list[str] = []
+
+    def unasked(method: str, params: Mapping[str, object]) -> object:
+        asked.append(method)
+        return {}
+
+    with pytest.raises(handover.Unhanded) as refused:
+        if step == "enrolled":
+            handover.enrolled(request, PEER, run=run, ask=unasked)
+        elif step == "kept":
+            handover.kept(request, ask=unasked, keys=unasked)
+        else:
+            getattr(handover, step)(request, ask=unasked)
+    assert "not of its form" in str(refused.value)
+    assert (asked, ran) == ([], [])
 
 
 def test_the_program_gives_each_new_step_its_request(monkeypatch, capsys) -> None:

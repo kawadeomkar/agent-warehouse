@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import re
 import shutil
+import string
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm.control import names, upkeep
 from claude_vm.control.updater import updater
@@ -79,14 +82,55 @@ def test_the_table_answers_on_the_tailnet_and_the_owner_s_interface_alone_and_re
         ("agents0", "tailscale0", "tailscale0 is no interface the owner or the agents' bridge can name."),
         ("agents0", "agents0", "The owner's interface cannot be the agents' bridge, where nothing answers."),
         ('eth0" accept', None, "An interface's name is 1 to 15 letters, digits, dots, dashes or underscores."),
-        ("agents0", "a" * 16, "An interface's name is 1 to 15 letters, digits, dots, dashes or underscores."),
-        ("", None, "An interface's name is 1 to 15 letters, digits, dots, dashes or underscores."),
     ],
 )
 def test_an_interface_the_table_cannot_name_is_refused(bridge: str, owner: str | None, said: str) -> None:
     with pytest.raises(upkeep.Refused) as refused:
         upkeep.table(bridge, owner)
     assert str(refused.value) == said
+
+
+INTERFACES = st.text(alphabet=string.ascii_letters + string.digits + '_.-" ;{}\n\t#', max_size=18) | st.sampled_from(
+    ["lo", "tailscale0", "eth0", "agents0", "-eth0", ".x", "_x", "x" * 15, "x" * 16]
+)
+NAME_FORM = "An interface's name is 1 to 15 letters, digits, dots, dashes or underscores."
+
+
+def _refusal(bridge: str, owner: str | None) -> str | None:
+    """What table(bridge, owner) is refused with, written out here: a name not of a letter or digit then up to 14
+    letters, digits, dots, dashes or underscores, then loopback or the tailnet, each the bridge's first, then the
+    owner's the bridge's; None where it is written."""
+    for interface in (bridge, *([] if owner is None else [owner])):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}", interface, re.ASCII):
+            return NAME_FORM
+        if interface in ("lo", "tailscale0"):
+            return f"{interface} is no interface the owner or the agents' bridge can name."
+    return "The owner's interface cannot be the agents' bridge, where nothing answers." if owner == bridge else None
+
+
+@given(bridge=INTERFACES, owner=st.none() | INTERFACES)
+@example(bridge="agents0", owner="a" * 16)
+@example(bridge="", owner=None)
+@example(bridge="-eth0", owner=None)
+@example(bridge="agents0", owner=".x")
+@example(bridge="agents0", owner="eth0")
+@example(bridge="x" * 15, owner=None)
+def test_a_name_the_table_refuses_never_reaches_it(bridge: str, owner: str | None) -> None:
+    """P10: table(bridge, owner) is written exactly where each name is a letter or digit then up to 14 letters, digits,
+    dots, dashes or underscores, neither loopback nor the tailnet, the owner's not the bridge, and refused with
+    _refusal's sentence otherwise; each interface it names is then one of loopback, the tailnet, the bridge and the
+    owner, each rule on a line of its own."""
+    said = _refusal(bridge, owner)
+    if said is not None:
+        with pytest.raises(upkeep.Refused) as refused:
+            upkeep.table(bridge, owner)
+        assert str(refused.value) == said
+        return
+    text = upkeep.table(bridge, owner)
+    given = [bridge, *([] if owner is None else [owner])]
+    named = set(re.findall(r'iifname (?:!= )?"([^"]*)"', text))
+    assert named == {"lo", "tailscale0", *given}
+    assert len(text.splitlines()) == len(upkeep.table("agents0", None if owner is None else "eth0").splitlines())
 
 
 def test_the_firewall_s_unit_checks_its_file_first_and_deletes_only_its_own_table() -> None:

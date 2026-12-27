@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -23,6 +24,8 @@ from pathlib import Path
 import pytest
 from aw_kit import Guard
 from cryptography.hazmat.primitives import serialization
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm.cli import parse
 from claude_vm.control import bootstrap
@@ -557,31 +560,42 @@ def test_a_client_hands_control_to_its_words(tmp_path: Path) -> None:
 
 
 PAGE = f"https://ctl.example/approvals/{APPROVAL}"
-# Each: the link the controller gave, what browse answers (None: no browse given), and the sentence said.
-WAITS_SAID = [
-    (PAGE, True, control.OPENED),
-    (PAGE, False, control.LINKED),
-    (PAGE, None, control.LINKED),
-    (None, True, control.WAITS),
-    (f"https://ctl.example/approvals/{'b' * 32}", True, control.WAITS),
-    (f"http://ctl.example/approvals/{APPROVAL}", True, control.WAITS),
-    (f"https://ctl.example/enrol/{APPROVAL}", True, control.WAITS),
-    (f"https://ctl.example/approvals/{APPROVAL}\n", True, control.WAITS),
-    (f"https://ctl.example\x1b/approvals/{APPROVAL}", True, control.WAITS),
-    (f"https://-x;open/approvals/{APPROVAL}", True, control.WAITS),
-]
+HOST_NAMES = st.from_regex(r"[a-z0-9]([a-z0-9-]{0,20}\.){0,3}[a-z0-9-]{1,20}", fullmatch=True)
+LINKS = st.builds(
+    lambda scheme, host, path, approval, tail: f"{scheme}://{host}/{path}/{approval}{tail}",
+    st.sampled_from(["https", "http", "HTTPS", "javascript"]),
+    HOST_NAMES | st.text(max_size=12),
+    st.sampled_from(["approvals", "enrol", "approvals/x", "Approvals"]),
+    st.sampled_from([APPROVAL, "b" * 32, APPROVAL.upper(), APPROVAL[:-1]]),
+    st.sampled_from(["", "\n", "/", "?x", "#y", " "]),
+)
 
 
-def test_an_approval_that_waits_is_said_with_its_link_and_its_own_page_alone_is_opened() -> None:
-    """The waiting line says the approval and its page's link, opened in this computer's browser where an opener is
-    found; a link that is not that approval's own page on https is neither said nor opened."""
-    for link, answer, sentence in WAITS_SAID:
-        opened: list[str] = []
+@given(link=st.none() | st.integers() | LINKS, answer=st.none() | st.booleans())
+@example(link=PAGE, answer=True)
+@example(link=PAGE, answer=False)
+@example(link=PAGE, answer=None)
+@example(link=None, answer=True)
+@example(link=f"https://ctl.example/approvals/{'b' * 32}", answer=True)
+@example(link=f"http://ctl.example/approvals/{APPROVAL}", answer=True)
+@example(link=f"https://ctl.example/enrol/{APPROVAL}", answer=True)
+@example(link=f"https://ctl.example/approvals/{APPROVAL}\n", answer=True)
+@example(link=f"https://ctl.example\x1b/approvals/{APPROVAL}", answer=True)
+@example(link=f"https://-x;open/approvals/{APPROVAL}", answer=True)
+def test_an_approval_that_waits_is_said_with_its_link_and_its_own_page_alone_is_opened(
+    link: object, answer: bool | None
+) -> None:
+    """P10: the waiting line says the approval and its page's link, opened in this computer's browser where an opener is
+    given, exactly when the link is that approval's own page on https at a host's name; any other link is neither said
+    nor opened."""
+    opened: list[str] = []
 
-        def browse(page: str, opened: list[str] = opened, answer: bool | None = answer) -> bool:
-            opened.append(page)
-            return bool(answer)
+    def browse(page: str) -> bool:
+        opened.append(page)
+        return bool(answer)
 
-        said = control.waits(APPROVAL, link, CONTROLLER, None if answer is None else browse)
-        assert said == sentence.format(approval=APPROVAL, controller=CONTROLLER, link=link), link
-        assert opened == ([PAGE] if sentence is not control.WAITS and answer is not None else []), link
+    said = control.waits(APPROVAL, link, CONTROLLER, None if answer is None else browse)
+    own = isinstance(link, str) and re.fullmatch(rf"https://[a-z0-9][a-z0-9.-]*/approvals/{APPROVAL}", link) is not None
+    sentence = (control.OPENED if opened and answer else control.LINKED) if own else control.WAITS
+    assert said == sentence.format(approval=APPROVAL, controller=CONTROLLER, link=link)
+    assert opened == ([link] if own and answer is not None else [])
