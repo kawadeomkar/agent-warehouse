@@ -2373,7 +2373,9 @@ its asker is restarted; every drain ends. With L43's finding 11's and O2's fixes
 actions the code no longer matched, and TLC failed the model brought in step by hand. It finds two in the code it was
 written against: with the late start, a unit systemd queued before the socket's stop lists `inactive` and
 begins after the last empty listing; and a cancel asked between the admission and `Units.start` is answered
-`"sent": false`, the row left cancelling while the job works to its end.
+`"sent": false`, the row left cancelling while the job works to its end. CI's `formal` job runs `just formal` and
+`just formal --breaks` on every push to `main` and on each pull request that changes the model or its runner; a change
+to the code it describes is the quote test's to see ([CI](../ci.md)).
 
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token

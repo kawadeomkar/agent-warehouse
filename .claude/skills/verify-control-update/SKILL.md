@@ -113,6 +113,14 @@ tools/env-run pytest tests/unit/test_control_update_model.py -q -p no:xdist   # 
 
 `just formal --breaks` takes about ten seconds. `just test unit` and `just test engine` run the quote test too.
 
+CI runs both commands in its `formal` job, `Formal (the controller's update)`, on Linux: on every push to `main`, the
+weekly run and a manual run, and on a pull request that changes the model, `tools/formal.py`, the quote test, the
+justfile or `ci.yml`. TLC reads the model alone, never the covered code below, so a pull request that changes only that
+code does not run the job, and a green `Formal` check never means the change was model-checked. What sees a change to
+the covered code is the quote test, in every unit run: a quoted line or block gone fails it. A change to a step that
+leaves every quote standing passes it, which is why this skill says to read the diff and bring the model in step by
+hand.
+
 Exit codes:
 
 - 0: each result is the one expected, a pass, or a failure `KNOWN` names whose counterexample takes the finding's
