@@ -92,8 +92,13 @@ PROPERTIES = {
         "the person is told the job is cancelling while it does its work to the end.",
     ),
     "CancelReachesFromAdmission": Property(
-        "A cancel asked between a job's admission and Units.start reaches the job.",
+        "A cancel asked between a job's admission and Units.start reaches the job, or its start never begins.",
         'the person is told the job is cancelling, "sent": false, while it does its work to the end.',
+    ),
+    "UnstartedCloses": Property(
+        "A job whose start is never begun is closed, its lock rows freed.",
+        "a job cancelled before its start stays open, its locks held, and every job that needs them is refused.",
+        temporal=True,
     ),
     "SocketListeningAtReturn": Property(
         "Every return of the updater leaves the job socket listening.",
@@ -125,17 +130,7 @@ class Known:
     marks: tuple[str, ...]
 
 
-F2 = Known(
-    'F2: a cancel before Units.start begins is answered "sent": false and never reaches the job', ("cancel_unfound",)
-)
-KNOWN = {
-    ("NoStartAcrossSwitch", True): Known(
-        "F1: a start systemd queued before the socket's stop begins after the last empty listing (A1, A2)",
-        ("drain_empty", "begins"),
-    ),
-    ("CancelReachesFromAdmission", False): F2,
-    ("CancelReachesFromAdmission", True): F2,
-}
+KNOWN: dict[tuple[str, bool], Known] = {}
 
 
 @dataclass(frozen=True)
@@ -167,6 +162,13 @@ BREAKS = (
                 '/\\ upc\' = "d_stop"\n          /\\ UNCHANGED <<sock, pending>>',
             ),
         ),
+    ),
+    Break(
+        "queued-uncounted",
+        "updater._jobs no longer counts a unit listed inactive with its start pending (JOB_TYPES), as before F1's fix",
+        "NoStartAcrossSwitch",
+        True,
+        (('Counted == Listed \\cup {"queued"}', "Counted == Listed"),),
     ),
     Break(
         "admit-unbusy",
@@ -226,11 +228,32 @@ BREAKS = (
         (
             (
                 '/\\ job\' = [job EXCEPT ![j].spc = "connect", ![j].asked = "none", ![j].until = TRUE]\n'
-                '    /\\ last\' = <<"start", j>>',
+                '            /\\ last\' = <<"start", j>>',
                 '/\\ job\' = [job EXCEPT ![j].spc = "connect", ![j].until = TRUE]\n'
-                '    /\\ last\' = <<"start_unasked", j>>',
+                '            /\\ last\' = <<"start_unasked", j>>',
             ),
         ),
+    ),
+    Break(
+        "cancel-unread",
+        "Jobs.launch no longer reads the row before Units.start, so a cancel before launch began goes unseen (F2)",
+        "CancelReachesFromAdmission",
+        False,
+        (('/\\ IF job[j].row = "cancelling"\n', "/\\ IF FALSE\n"),),
+    ),
+    Break(
+        "unreserved",
+        "Jobs._cancel no longer keeps a cancel for a launch under way (_launching), so it asks Units.cancel (F2)",
+        "CancelReachesFromAdmission",
+        False,
+        (('Launching == {"launch", "read"}', "Launching == {}"),),
+    ),
+    Break(
+        "unstarted-locked",
+        "Jobs._unstarted closes the row but leaves its lock rows",
+        "UnstartedCloses",
+        False,
+        (('![j].row = "cancelled", ![j].locks = FALSE]', '![j].row = "cancelled", ![j].locks = TRUE]'),),
     ),
     Break(
         "unmarked-early",
@@ -262,7 +285,7 @@ BREAKS = (
         False,
         (
             (
-                "\\/ /\\ ~NoneListed /\\ late\n          /\\ pending' = pendingBefore /\\ upc' = \"done\"",
+                "\\/ /\\ ~NoneCounted /\\ late\n          /\\ pending' = pendingBefore /\\ upc' = \"done\"",
                 "\\/ /\\ FALSE\n          /\\ pending' = pendingBefore /\\ upc' = \"done\"",
             ),
         ),
@@ -310,8 +333,15 @@ SAID = {
     "worked": "{j}'s job does its work to its end, and its record says how the work ended.",
     "unit_ends": "{j}'s unit exits.",
     "busy": "Jobs._admit refuses {j}'s start controller.busy: the job socket's path is gone (Units.busy).",
-    "admitted": "Jobs._admit writes {j}'s row 'admitted' with its lock rows, and launch makes its inputs and folder.",
-    "start": "Units.start begins for {j}: asked[{j}] = None, until[{j}] = now + PENDING.",
+    "admitted": "Jobs._admit writes {j}'s row 'admitted' with its lock rows.",
+    "launch_begins": "Jobs.launch begins for {j}: _launching[{j}] keeps any cancel from now on, and it makes its inputs"
+    " and folder.",
+    "row_read": "Jobs.launch reads {j}'s row, not cancelling.",
+    "start": "Jobs.launch finds no cancel kept for {j}, and Units.start begins: asked[{j}] = None, until[{j}] = now +"
+    " PENDING.",
+    "start_refused": "Jobs.launch reads {j}'s row, cancelling: Units.start is never called (_unstarted).",
+    "start_kept": "Jobs.launch finds a cancel _launching kept for {j}: Units.start is never called (_unstarted).",
+    "unstarted": "Jobs._unstarted closes {j} cancelled, its lock rows with it: no unit ran, so it made nothing.",
     "start_unasked": "Units.start begins for {j}: until[{j}] = now + PENDING, and no Units.asked (O2's fix reverted).",
     "connect_refused": "_handshake's connect for {j} is refused, the socket's path gone: Refused(BUSY), until[{j}]"
     " popped, launch watches the job.",
@@ -333,6 +363,7 @@ SAID = {
     " it wrote none) and its lock rows deleted.",
     "pending_passed": "{j}'s pending seconds (starter.PENDING, 65 s) pass.",
     "cancelling": "job.cancel for {j}: _cancelling sets its row cancelling.",
+    "cancel_reserved": 'Jobs._cancel finds {j} in _launching: the cancel is kept there, "sent": true.',
     "cancel_kept": "Units.cancel finds {j} in asked: the cancel is kept for Units.start to send.",
     "cancel_sent": "Units.cancel writes the cancel on {j}'s connection (_sent).",
     "cancel_no_writer": "Units.cancel finds held[{j}] with no writer, so it asks systemd for the unit's state.",
@@ -349,7 +380,7 @@ SAID = {
     "serve_refused": "serve's _idle gives up at WAIT, a job still running: nothing was done.",
     "mark": "update writes the PENDING mark (_marked), and _drained begins.",
     "drain_stop": "_drained stops aw-job.socket: its path goes, and each connection still in its queue is reset (A3).",
-    "drain_empty": "_drained's listing (_jobs) finds no job unit running: the last empty listing.",
+    "drain_empty": "_drained's listing (_jobs) finds no job unit running or pending: the last empty listing.",
     "drain_refused": "_drained's listing finds a job running at WAIT: refused, _reopened starts the socket, and the"
     " mark goes where it is this run's.",
     "drain_waits": "_drained's listing finds a job running, so it starts the socket again and waits (_idle).",

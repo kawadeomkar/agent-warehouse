@@ -96,6 +96,7 @@ _FROM: Final[Mapping[str, tuple[str, ...]]] = {
 _IN_OPEN: Final = f"state IN ({', '.join('?' * len(OPEN))})"
 
 Put = Callable[[str, str, Secret], Awaitable[None]]
+Drop = Callable[[str], Awaitable[None]]
 Written = Callable[[bool], Callable[[sqlite3.Connection], object]]
 
 
@@ -107,6 +108,19 @@ async def put(job: str, name: str, value: Secret, path: str | Path = names.KEYS_
     keys = await Keys.connect(path)
     try:
         await keys.ask(INPUT_PUT, {"job_id": job, "name": name, "value": value.reveal()})
+    finally:
+        await keys.aclose()
+
+
+async def drop(job: str, path: str | Path = names.KEYS_SOCKET) -> None:
+    """Each input put for job taken off the key holder's shelf unread, on a connection of the service's own, closed
+    after: a job closed before its start began never takes its code."""
+    from claude_vm.control.keys.client import Keys
+    from claude_vm.control.keys.service import INPUT_DROP
+
+    keys = await Keys.connect(path)
+    try:
+        await keys.ask(INPUT_DROP, {"job_id": job})
     finally:
         await keys.aclose()
 
@@ -253,6 +267,7 @@ class Signins:
         wait: float = WAIT,
         changing: approvals.Approvals | None = None,
         place: Callable[[str], Mapping[str, object] | None] | None = None,
+        drop: Drop = drop,
     ) -> None:
         self.store = store
         self.jobs = made
@@ -264,6 +279,7 @@ class Signins:
         self.wait = wait
         self.hold = None if changing is None else changing.changing(START)
         self.place = place
+        self.drop = drop
         made.plans[START] = made.plans[COMPLETE] = made.plans[CANCEL] = PLAN
         made.follows[SIGNIN] = self._follows
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
@@ -307,8 +323,8 @@ class Signins:
         )
         if isinstance(refused, api.Refused):
             raise refused
-        await self._launched(attempt, job, START, given)
-        return {ATTEMPT: attempt, JOB: job, "state": "starting"}
+        launched = await self._launched(attempt, job, START, given)
+        return {ATTEMPT: attempt, JOB: job, "state": await self._unstarted(attempt, job) if launched else "starting"}
 
     async def complete(self, attempt: str, code: Secret, request: str, caller: api.Caller) -> dict[str, object]:
         """code handed on for a waiting attempt, once no job holds its machine (wait seconds at most): its job admitted
@@ -328,8 +344,13 @@ class Signins:
             self._said(attempt, error)
             unsent = functools.partial(self._unsent, attempt, job, before, caller, self.clock())
             raise await self.store.write(unsent) from None
-        await self._launched(attempt, job, COMPLETE, given)
-        return {ATTEMPT: attempt, JOB: job, "state": "completing"}
+        if not await self._launched(attempt, job, COMPLETE, given):
+            return {ATTEMPT: attempt, JOB: job, "state": "completing"}
+        try:
+            await self.drop(job)
+        except Exception as error:
+            self._said(attempt, error)
+        return {ATTEMPT: attempt, JOB: job, "state": await self._unstarted(attempt, job)}
 
     async def cancel(self, attempt: str, request: str, caller: api.Caller) -> dict[str, object]:
         """A waiting attempt ended on its machine by a job of its own, admitted once no job holds the machine (wait
@@ -593,11 +614,18 @@ class Signins:
         where = self.place(identity)
         return {PLACE: None if where is None else dict(where)}
 
-    async def _launched(self, attempt: str, job: str, method: str, given: Mapping[str, object]) -> None:
+    async def _launched(self, attempt: str, job: str, method: str, given: Mapping[str, object]) -> bool:
         try:
-            await self.jobs.launch(job, method, given)
+            launched = await self.jobs.launch(job, method, given)
         finally:
             self._watch(attempt, job)
+        return launched.get("state") == jobs.CANCELLED
+
+    async def _unstarted(self, attempt: str, job: str) -> str:
+        # test: tests/unit/test_control_signins.py::test_a_code_of_a_job_closed_unstarted_is_dropped_its_attempt_failed
+        await self.store.write(functools.partial(_unheard, attempt, job, jobs.CANCELLED, self.clock()))
+        found = await self.store.read(functools.partial(_attempt, attempt))
+        return "failed" if found is None else found.state
 
     def _watch(self, attempt: str, job: str) -> None:
         import asyncio

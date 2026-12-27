@@ -50,6 +50,7 @@ UNLOCK: Final = "unlock"
 PUT: Final = "secret.put"
 REMOVE: Final = "secret.remove"
 INPUT_PUT: Final = "input.put"
+INPUT_DROP: Final = "input.drop"
 APPROVED: Final = "secret.approved"
 STATUS: Final = "status"
 LOCK: Final = "lock"
@@ -88,7 +89,7 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
             {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
-            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY, REKEY_APPROVED}
+            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY, REKEY_APPROVED, INPUT_DROP}
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT, REKEY}),
         Role.JOB: frozenset({REDEEM}),
@@ -114,6 +115,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         PUT: frozenset({"name", "value"}),
         REMOVE: frozenset({"name"}),
         INPUT_PUT: frozenset({"job_id", "name", "value"}),
+        INPUT_DROP: frozenset({"job_id"}),
         APPROVED: frozenset({"device", "name"}),
         REKEY_APPROVED: frozenset({"device"}),
         STATUS: frozenset(),
@@ -516,6 +518,7 @@ class Holder:
             PUT: self._put,
             REMOVE: self._remove,
             INPUT_PUT: self._input_put,
+            INPUT_DROP: self._input_drop,
             APPROVED: self._approved,
             STATUS: self._status,
             LOCK: self._lock_store,
@@ -972,6 +975,14 @@ class Holder:
             raise Refused("arguments")
         self._sweep()
         self.shelf[job_id, name] = (Secret(given["value"]), self.clock() + INPUT_LIFE)
+        return {}
+
+    async def _input_drop(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """Each input put for the job taken off the shelf unread: the service's, for a job it closed unstarted."""
+        job_id = given["job_id"]
+        if not api._ID.fullmatch(job_id):
+            raise Refused("arguments")
+        self.shelf = {key: item for key, item in self.shelf.items() if key[0] != job_id}
         return {}
 
     async def _approved(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:

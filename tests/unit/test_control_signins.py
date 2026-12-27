@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import secrets
@@ -100,12 +101,14 @@ def alpha(tmp_path: Path, engine_guard, monkeypatch):
 
 class Keyholder:
     """The key holder, stood in on a socket: a grant the units stand-in opened redeemed by its job, and that job's
-    inputs, as the service put them, each taken once."""
+    inputs, as the service put them, each taken once or dropped; putting, where set, is told each job put for."""
 
     def __init__(self) -> None:
         self.grants: dict[str, str] = {}
         self.shelf: dict[tuple[str, str], str] = {}
         self.puts: list[tuple[str, str]] = []
+        self.dropped: list[str] = []
+        self.putting: Callable[[str], Awaitable[None]] | None = None
         self.fails = False
 
     async def put(self, job: str, name: str, value: Secret) -> None:
@@ -113,6 +116,12 @@ class Keyholder:
             raise ConnectionRefusedError("the key holder stand-in is down")
         self.puts.append((job, name))
         self.shelf[job, name] = value.reveal()
+        if self.putting is not None:
+            await self.putting(job)
+
+    async def drop(self, job: str) -> None:
+        self.dropped.append(job)
+        self.shelf = {key: value for key, value in self.shelf.items() if key[0] != job}
 
     async def connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         job = None
@@ -266,7 +275,9 @@ async def _service(
             gate = approvals.Approvals(kept, _audit, machines, RP, lambda: now[0]) if approving else None
             waits = None if gate is None else gate.gate
             made_jobs = jobs.Jobs(kept, units, _audit, folder, STEP, fault=fault, gate=waits)
-            held = signins.Signins(kept, made_jobs, _audit, machines, keys.put, lambda: now[0], fault, WAITS)
+            held = signins.Signins(
+                kept, made_jobs, _audit, machines, keys.put, lambda: now[0], fault, WAITS, drop=keys.drop
+            )
             operations = (*held.operations(), held.then(made_jobs.operation("deploy", "deploy", DEPLOY)))
             asked = gate.operations(made_jobs) if gate is not None else ()
             served = api.Api("3.1.0", (*operations, made_jobs.follower(), *asked))
@@ -569,6 +580,30 @@ async def test_a_code_the_key_holder_cannot_take_starts_no_job_and_its_attempt_s
         sent = await service.ask(signins.COMPLETE, attempt=attempt, code="sent#code", request_id="complete-2")
         assert isinstance(sent.get("result"), dict), sent
         assert (await service.until(attempt, "signed_in"))["state"] == "signed_in" and gated.codes == ["sent#code"]
+
+
+@pytest.mark.anyio
+async def test_a_code_of_a_job_closed_unstarted_is_dropped_its_attempt_failed(tmp_path: Path, short: Path) -> None:
+    """A complete's job cancelled while its code is put, before its start begins (F2 of the update's model, §16.11):
+    the job closes cancelled unstarted, its code is taken off the key holder's shelf unread, and the answer says the
+    attempt failed, as its row does, never completing."""
+    gated = Gated()
+    async with _service(tmp_path, short, None, gated.works()) as service:
+        attempt, _ = await service.started()
+        await service.until(attempt, "waiting")
+
+        async def cancelled(job: str) -> None:
+            assert await service.store.write(functools.partial(jobs._cancelling, _audit, job, LAPTOP)) is None
+
+        service.keys.putting = cancelled
+        reply = await service.ask(signins.COMPLETE, attempt=attempt, code="late#code", request_id="complete-1")
+        result = reply["result"]
+        assert isinstance(result, dict) and result["state"] == "failed", reply
+        job = result[signins.JOB]
+        assert await service.rows(f"SELECT state FROM jobs WHERE id = '{job}'") == [(jobs.CANCELLED,)]
+        assert service.keys.dropped == [job] and service.keys.shelf == {} and gated.codes == []
+        shown = await service.signins.read(attempt)
+        assert shown is not None and shown["state"] == "failed", shown
 
 
 @pytest.mark.anyio
