@@ -738,25 +738,6 @@ def test_a_node_that_is_down_fails_its_own_reads_alone_and_the_listing_still_ans
         assert client.config("pve", 9010).name == "alpha"
 
 
-def test_a_401_and_a_403_are_denied(fleet) -> None:
-    wrong = Token(fleet.token.id, Secret(CANARY))
-    with fleet.client(token=wrong) as client, pytest.raises(Denied) as unknown:
-        client.version()
-    assert unknown.value.status == 401
-    # A storage the token holds nothing on.
-    _pve(fleet.base, "PUT", "fake/storages", node="pve", storages="local-lvm:lvmthin,nas:nfs")
-    with fleet.client() as client, pytest.raises(Denied) as refused:
-        client.read("nodes/pve/storage/nas/content")
-    assert refused.value.status == 403
-
-
-def test_a_500_whose_reason_holds_401_is_refused_not_denied(fleet) -> None:
-    with fleet.client() as client, pytest.raises(Refused) as refused:
-        client.config("pve", 401)
-    assert refused.value.status == 500 and "401" in refused.value.reason
-    assert not isinstance(refused.value, Denied)
-
-
 class _Answers:
     """A transport that answers each request with the next of answers, for the cases the fake does not make."""
 

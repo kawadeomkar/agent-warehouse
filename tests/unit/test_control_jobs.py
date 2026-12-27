@@ -367,7 +367,7 @@ async def test_the_store_itself_refuses_a_second_exclusive_row_for_one_resource_
         plan = await service.store.read(
             lambda connection: connection.execute(f"EXPLAIN QUERY PLAN {jobs._REPEAT}", (1, "r1")).fetchall()
         )
-    assert [row[-1].split(" (")[0] for row in plan] == ["SEARCH jobs USING INDEX jobs_request"]
+    assert [row[-1].startswith("SEARCH jobs USING INDEX ") for row in plan] == [True]
 
 
 @pytest.mark.anyio

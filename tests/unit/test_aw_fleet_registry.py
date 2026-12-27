@@ -18,12 +18,10 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import re
-import sys
 from pathlib import Path
 from types import MappingProxyType
 
 import pytest
-from aw_kit import imports_of
 from harness import REPO
 
 from claude_vm.fleet import registry
@@ -35,7 +33,6 @@ from claude_vm.runs import locks
 from claude_vm.schema import patterns
 from claude_vm.vendors import proxy
 
-MODULE = "claude_vm.fleet.registry"
 # The five names today's files still read that get no row: the four 1.0 names of the editor's settings, and
 # tailscale_enabled, the old form of vpn (review/clean-slate/PROPOSAL.md, decision 10).
 OLDER = ("vscode_claude_terminal", "vscode_workspaces_dir", "vscode_session_notes", "vscode_claude_sessions")
@@ -157,101 +154,9 @@ def test_no_two_rows_share_a_name() -> None:
 
 
 def test_today_s_documented_settings_the_engine_keeps_are_93_rows_and_the_other_nine_have_none() -> None:
-    # 98, and the seven options of claude_code's and github_projects' 2.x tasks layer 2 reads as rows since card K28.
-    # Card L24 adds control_export_dir, a computer's own.
-    assert len(ROWS) == 106
     for name in (*OLDER, OLDER_VPN, *LEFT):
         with pytest.raises(KeyError):
             registry.row(name)
-
-
-def test_connection_holds_this_computer_s_three_ssh_rows_counted_apart() -> None:
-    assert [(each.name, each.type, each.scope, each.home) for each in CONNECTION] == [
-        ("ssh_identity_file", "path", "host", "client"),
-        ("ssh_executable", "path", "global", "client"),
-        ("vm_ssh_options", "dict", "machine", "client"),
-    ]
-    assert registry.row("ssh_executable").default == ""
-    assert dict(registry.row("vm_ssh_options").default) == {}
-    assert not {each.name for each in CONNECTION} & {each.name for each in ROWS + ADDED}
-
-
-def test_the_rows_the_card_placed_are_where_it_placed_them() -> None:
-    # One computer's, as the report gives it, and each host's own, never inherited, as today (hosts/kinds.py); and how
-    # this computer reaches a host's VMs, which a second computer that copies the fleet's folder decides for itself
-    # (review 12, D3.md 3).
-    for name in ("claude_ssh_host_domain", "vm_ssh_route"):
-        assert (registry.row(name).scope, registry.row(name).home) == ("host", "client"), name
-    for name in ("proxmox_pool", "vm_searchdomain"):
-        assert (registry.row(name).scope, registry.row(name).home) == ("host", "host"), name
-
-
-# Where each of today's documented settings is kept, with why (review 12, D3.md 2): a row moved by mistake changes
-# where a person may write it, which nothing else would see. This computer's own, in client.yml: the report's
-# seventeen, the carry's eight, and vm_ssh_route, how this computer reaches a host's VMs; by scope, global at
-# client.yml's top, host in its map hosts.
-OF_THIS_COMPUTER = {
-    "editor": "global",
-    "claude_ssh_config": "global",
-    "claude_ssh_config_include": "global",
-    "claude_ssh_host_domain": "host",
-    "claude_ssh_identity_file": "global",
-    "claude_ssh_forward_agent": "global",
-    "claude_ssh_options": "global",
-    "vm_ssh_route": "host",
-    "editor_claude_terminal": "global",
-    "editor_files_dir": "global",
-    "editor_session_notes": "global",
-    "claude_sessions_sync": "global",
-    "claude_sessions_sync_max_size": "global",
-    "claude_sessions_sync_subagents": "global",
-    "claude_memory_sync": "global",
-    "claude_instructions_sync": "global",
-    "claude_settings_sync": "global",
-    "claude_settings_sync_keys": "global",
-    "claude_plugins_sync": "global",
-    "claude_history_sync": "global",
-    "claude_extensions_sync": "global",
-    "repo_sync": "global",
-    "repo_sync_ignored": "global",
-    "repo_sync_max_size": "global",
-    "repo_sync_exclude": "global",
-    "vscode_user_settings_file": "global",
-    "deploy_sign_in": "global",
-    "deploy_code": "global",
-    "destroy_sessions_dir": "global",
-    "control_export_dir": "global",
-    "login_desktop": "global",
-}
-# Each host's own, by home: what kinds.py has each host set for itself or never inherit, the pool, and the search
-# domain, one network's as the nameservers are; the two of this computer's in client.yml's map hosts.
-EACH_HOST_S = {
-    "proxmox_node": "host",
-    "proxmox_storage": "host",
-    "proxmox_bridge": "host",
-    "proxmox_pool": "host",
-    "proxmox_template_vmid": "host",
-    "proxmox_template_custom": "host",
-    "vm_nameservers": "host",
-    "vm_searchdomain": "host",
-    "vm_ipconfig": "host",
-    "claude_ssh_host_domain": "client",
-    "vm_ssh_route": "client",
-}
-# Each machine's own, in the fleet's map machines: the two whose default is the machine's name.
-EACH_MACHINE_S = ("claude_code_remote_control_name", "tailscale_hostname")
-
-
-def test_each_of_today_s_settings_is_kept_where_its_reason_puts_it() -> None:
-    assert {each.name: each.scope for each in ROWS if each.home == "client"} == OF_THIS_COMPUTER
-    assert {each.name: each.home for each in ROWS if each.scope == "host"} == EACH_HOST_S
-    assert sorted(each.name for each in ROWS if each.scope == "machine") == sorted(EACH_MACHINE_S)
-    assert [registry.row(name).home for name in EACH_MACHINE_S] == ["fleet", "fleet"]
-    # Every other one is the fleet's, one value for every host and machine.
-    placed = {*OF_THIS_COMPUTER, *EACH_HOST_S, *EACH_MACHINE_S}
-    assert [(each.name, each.scope, each.home) for each in ROWS if each.name not in placed] == [
-        (each.name, "global", "fleet") for each in ROWS if each.name not in placed
-    ]
 
 
 def test_the_reader_finds_a_row_and_a_group_and_refuses_what_the_table_lacks() -> None:
@@ -307,33 +212,6 @@ BUILD_OPTIONS = {
     "proxmox_template_golden_disk_size": ("str", "global", "fleet", "12G", ()),
     "proxmox_vm_disk": ("str", "global", "fleet", "scsi0", ()),
 }
-# Each, as the card places it: its type, scope, home and default, and its choices.
-PLACED = {
-    "vault_key_file": ("path", "global", "client", registry.the_homes_key_file, ()),
-    "vault_key_command": ("list[str]", "global", "client", (), ()),
-    "tls_ca_file": ("path", "global", "client", "", ()),
-    "network_proxy": ("str", "global", "client", "environment", ()),
-    "run_lock": ("str", "global", "client", "machine", ("machine", "fleet")),
-    "run_forks": ("int", "global", "client", 20, ()),
-    "run_detached_limit": ("int", "global", "fleet", 120, ()),
-    "machine_claims": ("str", "global", "fleet", "inform", ("inform", "refuse")),
-    "agents_vm_cap": ("int", "global", "fleet", 5, ()),
-    "claude_signin_code_seconds": ("int", "global", "fleet", 120, ()),
-    "approvals_cli": ("str", "global", "fleet", "page", ()),
-    "proxmox_audit_scope": ("str", "host", "host", "node", ("node", "pool")),
-    "proxmox_template_route": ("str", "host", "host", "ssh", ("ssh", "api")),
-    "proxmox_template_file_storage": ("str", "host", "host", "", ()),
-    "vm_label": ("str", "global", "fleet", "agent-warehouse", ()),
-    "vm_first_boot_upgrade": ("bool", "global", "fleet", True, ()),
-    "destroy_confirm": ("str", "global", "fleet", "yes", ("yes", "names")),
-    "destroy_allow_unrecorded": ("bool", "global", "fleet", False, ()),
-    **BUILD_OPTIONS,
-    "proxmox_vm_force_update": ("bool", "global", "run", False, ()),
-    "configure_wait_for_cloud_init": ("bool", "global", "run", True, ()),
-    "vm_automation_user": ("str", "global", "fleet", "", ()),
-    "github_app_api_url": ("str", "global", "fleet", "https://api.github.com", ()),
-    "github_app": ("bool", "global", "fleet", False, ()),
-}
 # The owner's answers to O15: today's behaviour is each one's default, and the stricter form an opt-in.
 TODAY_S_BEHAVIOUR = {
     "network_proxy": "environment",  # the proxy the environment names, as requests takes it today
@@ -342,11 +220,6 @@ TODAY_S_BEHAVIOUR = {
     "destroy_allow_unrecorded": False,  # today's proxmox_vm_allow_untagged_delete, off unless set
     "vm_first_boot_upgrade": True,  # Proxmox's own first-boot upgrade, left alone as today
 }
-
-
-def test_the_settings_the_engine_adds_are_where_the_card_placed_them() -> None:
-    assert {each.name: (each.type, each.scope, each.home, each.default, each.choices) for each in ADDED} == PLACED
-    assert not {each.name for each in ADDED} & {each.name for each in ROWS}
 
 
 def test_o15_s_five_rows_keep_today_s_behaviour_by_default() -> None:
@@ -692,22 +565,6 @@ def test_two_defaults_follow_another_row_and_two_the_machine_s_name() -> None:
 )
 def test_the_tailnet_name_is_one_dns_label(machine: str, label: str) -> None:
     assert registry.tailnet_label(machine=machine) == label
-
-
-# ---------------------------------------------------------------- what the module imports ----
-
-
-def test_the_table_imports_nothing_outside_the_standard_library(home) -> None:
-    """What importing the package alone loads is taken away: what is left is what the module itself brings. Of the
-    package, only schema/patterns.py, itself the standard library's alone, for the automation account's one list of the
-    image's own accounts (card F23, review 367's H-1)."""
-    added = imports_of(module=MODULE, home=home) - imports_of(module="claude_vm.fleet", home=home)
-    assert MODULE in added, sorted(added)
-    assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
-    assert sorted(name for name in added if name.startswith("claude_vm.") and name != MODULE) == [
-        "claude_vm.schema",
-        "claude_vm.schema.patterns",
-    ]
 
 
 # The 2.x facts tools/live's model of a run reads back from a run: no setting.

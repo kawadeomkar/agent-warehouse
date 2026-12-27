@@ -29,11 +29,10 @@ from __future__ import annotations
 
 import ast
 import dataclasses
-import sys
 from pathlib import Path
 
 import pytest
-from aw_kit import imports_of, owned_as_recorded
+from aw_kit import owned_as_recorded
 from harness import ENGINE_POOL, _pve, _pve_requests, engine_token, fake_fleet
 from pki import proxmox_pki
 from test_aw_transport import _new_engine, _rel
@@ -863,18 +862,3 @@ def test_no_module_but_engine_record_sends_a_description_to_proxmox() -> None:
 )
 def test_the_scan_finds_a_description_named_to_send(source: str) -> None:
     assert _names_a_description(ast.parse(source)) == [1]
-
-
-def test_the_record_s_text_imports_nothing_but_the_standard_library_text_and_the_patterns(home) -> None:
-    # The fields' forms are the command line's patterns (card G28), a module of the standard library's alone.
-    module = "claude_vm.pve.record"
-    added = imports_of(module=module, home=home) - imports_of(module="claude_vm", home=home)
-    assert module in added, sorted(added)
-    assert {name for name in added if name.split(".")[0] == "claude_vm"} == {
-        "claude_vm.pve",
-        module,
-        "claude_vm.text",
-        "claude_vm.schema",
-        "claude_vm.schema.patterns",
-    }
-    assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []

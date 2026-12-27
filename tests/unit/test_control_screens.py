@@ -256,6 +256,65 @@ def _words(body: str) -> str:
     return " ".join(" ".join(_read(body).text).split())
 
 
+class _Marked(HTMLParser):
+    """Each host's header on the fleet's page (its machines' count, its age's words, whether old, and its clock), each
+    disabled control's words, and each term with its description, every value one line."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hosts: dict[str, dict[str, object]] = {}
+        self.disabled: list[str] = []
+        self.terms: list[tuple[str, str]] = []
+        self.header: dict[str, object] | None = None
+        self.field, self.closing, self.held, self.term = "", "", list[str](), ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        classes = str(given.get("class") or "").split()
+        if tag == "header" and "gh" in classes:
+            self.header = {}
+            return
+        field = ""
+        if self.header is not None and tag in ("h2", "span", "time"):
+            field = {"h2": "host", "time": "clock"}.get(tag, "age" if "age" in classes else "count")
+            if field == "age":
+                self.header["old"] = "old" in classes
+        elif given.get("aria-disabled") == "true":
+            field = "disabled"
+        elif tag in ("dt", "dd"):
+            field = tag
+        if field:
+            self.field, self.closing, self.held = field, tag, []
+
+    def handle_data(self, data: str) -> None:
+        if self.field:
+            self.held.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "header" and self.header is not None:
+            self.hosts[str(self.header.pop("host"))] = self.header
+            self.header = None
+        if not self.field or tag != self.closing:
+            return
+        words = " ".join("".join(self.held).split())
+        if self.field == "disabled":
+            self.disabled.append(words)
+        elif self.field == "dt":
+            self.term = words
+        elif self.field == "dd":
+            self.terms.append((self.term, words))
+        elif self.header is not None:
+            self.header[self.field] = words
+        self.field = ""
+
+
+def _marked(body: str) -> _Marked:
+    marked = _Marked()
+    marked.feed(body)
+    marked.close()
+    return marked
+
+
 @pytest.mark.anyio
 async def test_each_host_s_machines_say_how_long_ago_their_document_was_read_and_a_warm_one_is_never_current(
     tmp_path: Path,
@@ -267,7 +326,9 @@ async def test_each_host_s_machines_say_how_long_ago_their_document_was_read_and
         assert answer.status_code == 200
         text = _words(answer.text)
         missed = f"The newest status read, job {JOB}, did not read nuc: what is shown is from job {OLDER}."
-        assert "pve 3 machines Read 2 m ago 12 Jan 13:44 UTC" in text and "nuc 1 machine Read 2 h ago" in text
+        hosts = _marked(answer.text).hosts
+        assert hosts["pve"] == {"count": "3 machines", "age": "Read 2 m ago", "old": False, "clock": "12 Jan 13:44 UTC"}
+        assert (hosts["nuc"]["count"], hosts["nuc"]["age"], hosts["nuc"]["old"]) == ("1 machine", "Read 2 h ago", True)
         assert missed in text and f"{UNREAD} on nuc" in text and f"{UNREAD} on pve" not in text
         assert text.count("did not read") == 1 and 'datetime="1970-01-12T13:44:40Z"' in answer.text
         assert (
@@ -292,7 +353,12 @@ async def test_each_host_s_machines_say_how_long_ago_their_document_was_read_and
         assert (
             f"The newest status read, job {FAILED}, failed 1 m ago: what is shown is from the reads before it." in text
         )
-        assert f"pve 3 machines {screens.UNSAID}" in text and "Read 2 h ago" in text
+        hosts = _marked(answer.text).hosts
+        assert (hosts["pve"]["count"], hosts["pve"]["age"], hosts["nuc"]["age"]) == (
+            "3 machines",
+            screens.UNSAID,
+            "Read 2 h ago",
+        )
         assert answer.text.count('class="age old"') == 2 and f"aw logs {FAILED}" in _read(answer.text).copies
         assert WARM.search(text) is None
 
@@ -313,7 +379,7 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
         beta = (await shown.page("/vm/pve/beta")).text
         said, words = _read(beta), _words(beta)
         assert said.hrefs <= HREFS and screens.REMOTE_CONTROL not in said.hrefs and EVIL not in said.copies
-        assert '<span class="btn" aria-disabled="true">Open in the Claude app</span>' in beta
+        assert "Open in the Claude app" in _marked(beta).disabled
         assert "Remote Control: waits for the login" in words and "Claude not signed in" in words
         assert said.copies == [LOGIN, LOGIN, "aw code beta --host pve"] and LOGIN.endswith("--host pve")
         assert f"open {EVIL} to finish" in words and f"<code>{EVIL}</code>" in beta
@@ -331,7 +397,7 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
         said = _read(whole)
         assert said.hrefs <= HREFS and "aw code alpha" in said.copies and START in said.copies
         assert "storage1 is 91% full" in _words(whole) and "did not read" not in _words(whole)
-        assert "<dt>Next step</dt><dd>Claude is not signed in, so Remote Control is off</dd>" in whole
+        assert ("Next step", "Claude is not signed in, so Remote Control is off") in _marked(whole).terms
 
 
 @pytest.mark.anyio
@@ -462,17 +528,24 @@ def test_a_command_is_offered_with_copy_only_where_the_one_check_reads_it_as_an_
     assert screens.held(7) == screens.held(None) == ""
 
 
-def test_an_age_is_old_once_the_next_read_is_past_due_and_a_time_to_come_is_said() -> None:
+@pytest.mark.anyio
+async def test_an_age_is_old_once_the_next_read_is_past_due_and_a_time_to_come_is_said(tmp_path: Path) -> None:
     assert screens.OLD > status_read.PERIOD + status_read.DEADLINE
     back = (0, status_read.PERIOD + 1, screens.OLD, screens.OLD + 1, -screens.SKEW, -screens.SKEW - 1)
-    ages = [screens._age(NOW - each, NOW, JOB, False) for each in back]
-    assert [(age.words, age.old) for age in ages] == [
+    drawn = []
+    async with _screens(tmp_path) as shown:
+        for read_at in (*(NOW - each for each in back), None, 1e300):
+            fleet = _fleet()
+            fleet["hosts"]["pve"]["read_at"] = read_at
+            shown.answers.append(fleet)
+            drawn.append(_marked((await shown.page("/")).text).hosts["pve"])
+    assert [(host["age"], host["old"]) for host in drawn[:-1]] == [
         ("Read just now", False),
         ("Read 15 m ago", False),
         ("Read 26 m ago", False),
         ("Read 26 m ago", True),
         ("Read just now", False),
         ("Read at a time to come, by this controller's clock", True),
+        (screens.UNSAID, True),
     ]
-    assert screens._age(float("nan"), NOW, JOB, True) == screens.Age(screens.UNSAID, True, JOB)
-    assert screens._age(1e300, NOW, JOB, False).clock == ""
+    assert "clock" not in drawn[-2] and "clock" not in drawn[-1], drawn

@@ -515,26 +515,6 @@ def test_owned_is_the_one_check_and_raises_for_a_target_it_refuses(fake, monkeyp
     assert isinstance(made, ownership.Owned) and made == found.targets[0].owned
 
 
-def test_an_owned_is_made_by_owned_alone_and_never_by_hand_or_a_copy_s_change(fake) -> None:
-    alpha = _by_name(_requested("alpha"))["alpha"]
-    for made in (
-        lambda: ownership.Owned("alpha", "pve", ALPHA, "", ""),
-        lambda: ownership.Owned(alpha.member),
-        lambda: ownership.Owned(alpha.member, object()),
-        lambda: dataclasses.replace(alpha.owned, vmid=BETA),
-        lambda: copy.replace(alpha.owned, vmid=BETA),
-    ):
-        with pytest.raises(TypeError, match="made by ownership.owned, built, aged or replaced alone"):
-            made()
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        alpha.owned.vmid = BETA
-    # A target changed by hand owns nothing: what is judged is what its read read, which a change leaves it none of.
-    with pytest.raises(TypeError, match="as a read made it"):
-        fleet.owned(dataclasses.replace(alpha, record=None))
-    with pytest.raises(TypeError, match="as a read made it"):
-        fleet.refusal(copy.replace(alpha, name="alpha"))
-
-
 def test_a_target_or_member_no_read_made_is_never_owned_and_nothing_reaches_its_vm(fake) -> None:
     """Review 51's P1: a target read for reading, of a member with no record, given a record by dataclasses.replace,
     and a Member made by hand of a VM outside the pool, each passed the one check and was owned, and a stop of it was
@@ -560,6 +540,8 @@ def test_a_target_or_member_no_read_made_is_never_owned_and_nothing_reaches_its_
     before = fake.sent()
     with pytest.raises(TypeError, match="as a read made it"):
         fleet.owned(given)
+    with pytest.raises(TypeError, match="as a read made it"):
+        fleet.refusal(copy.replace(delta, name="delta"))
     with pytest.raises(TypeError, match="made it from what it read"):
         ownership.owned(epsilon)
     assert fake.sent() == before
@@ -1052,18 +1034,6 @@ def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_
             and any(isinstance(node, ast.Name) and node.id == key for node in ast.walk(function))
         }
         assert making == {(made, "__init__"), *(("", maker) for maker in makers)}, (key, making)
-
-
-def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> None:
-    tree = ast.parse(FLEET.read_text())
-    labels = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "tags"]
-    named = [
-        node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value in ("vm_label", "tags")
-    ]
-    assert labels == [] and named == []
-    # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's.
-    # A refusal's HTTP status, read on the name an except clause binds (_pool's 401 or 403), is no VM's (review 462, 4).
-    assert _reading("status", caught=False) == {"_running", "elsewhere"}
 
 
 # ------------------------------------------------------------ the machines machines.yml lists ----

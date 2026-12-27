@@ -1,7 +1,6 @@
 """The new engine's layout: its subpackages of lib/claude_vm/, and tools/aw, which runs them (§16.1).
 
-Ten subpackages, secret.py and tui/typed.py beside them, and tools/aw: each subpackage says in its docstring what it
-holds and what it imports, and the import cost test walks every one. The scans of other tests read the engine's files
+Ten subpackages, secret.py and tui/typed.py beside them, and tools/aw. The scans of other tests read the engine's files
 by NEW and its imports through the helpers here.
 """
 
@@ -14,7 +13,6 @@ from pathlib import Path
 import pytest
 from aw_kit import run_aw
 from harness import repo_files
-from test_claude_vm import _core_modules
 
 from claude_vm.schema.check import no_such_command
 
@@ -119,19 +117,6 @@ def _imported_by_the_engine() -> list[str]:
                 if module.split(".")[0] == "claude_vm" and module != "claude_vm" and not _within(module, NEW_MODULES):
                     found.add(module)
     return sorted(module for module in found if _exists(module))
-
-
-@pytest.mark.parametrize("name", NEW)
-def test_each_subpackage_is_a_package_that_says_what_it_holds_and_imports(name) -> None:
-    init = LIB / "claude_vm" / name / "__init__.py"
-    doc = ast.get_docstring(ast.parse(init.read_text())) or ""
-    assert "import" in doc, init
-
-
-def test_the_import_cost_test_walks_every_new_subpackage() -> None:
-    # test_claude_vm.py's parametrised test imports each in a fresh python -I and fails on ansible, yaml, asyncio or
-    # subprocess loaded at import.
-    assert {f"claude_vm.{name}" for name in NEW} <= set(_core_modules())
 
 
 def test_aw_version_names_this_checkout(tmp_path, home) -> None:

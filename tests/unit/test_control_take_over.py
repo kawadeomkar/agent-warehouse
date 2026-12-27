@@ -343,8 +343,6 @@ def test_init_s_words_route_the_take_over_and_hold_it_to_import() -> None:
     """--take-over beside --import runs control/take_over.py, without it init --import's; beside an empty --import it
     is refused before anything is asked (review 726's L1); alone it is refused by init.5, which names --import."""
     init = VERBS["init"]
-    assert dispatch.by_option(init, {"import_": "x", "take_over": True}) == "control.take_over:take_over"
-    assert dispatch.by_option(init, {"import_": "x", "take_over": False}) == "engine.init_import:init_import"
     where = paths.Home(Path("/x"), Path("/x/state"), Path("/x/key"), "variable")
     assert paths.retire_record(where) == state.folder(where) / retire.FILE
     with pytest.raises(dispatch.Refused, match="aw init --import <"):

@@ -22,9 +22,10 @@ file a test, before anything is asserted, so that a trial that fails still says 
 - T-3 (experiment 39): after SIGKILL of the run, whether its play ends once its events pipe has closed, how soon, and
   what its task's worker does - the task in flight finished or abandoned, a next task begun - while a second run takes
   the machine's lock the kernel freed; the same with the run ended by its ladder (SIGTERM), as the control.
-- T-8 (experiment 40): C6's locks from several processes: two runs on two machines, two on one, a create and a
-  configure of one name, a run of the whole fleet beside them, `exclusive` beside a run, a holder killed, the two
-  sections under contention, a detached run holding its own locks, and twenty runs at once on one machine.
+- T-8 (experiment 40): C6's locks from several processes: a run of the whole fleet beside runs on machines,
+  `exclusive` beside a run, a holder ended by SIGTERM or SIGHUP, the two sections under contention, and a detached run
+  holding its own locks. Two runs on two machines, two on one, a create and a configure of one name, a holder killed
+  with SIGKILL and twenty runs at once on one machine are tests/unit/test_aw_locks.py's.
 """
 
 from __future__ import annotations
@@ -1108,38 +1109,6 @@ def _took(report: dict) -> bool:
     return report.get("took") is True
 
 
-def _refusals(tmp_path: Path, names: list[str]) -> list[dict]:
-    return [_report(tmp_path, name) for name in names]
-
-
-def test_t8_two_runs_on_two_machines_go_side_by_side(home, rigs, tmp_path, findings) -> None:
-    rigs.append(_rig(home, tmp_path, "alpha", names=["alpha"]))
-    alpha = _report(tmp_path, "alpha", rigs[-1])
-    rigs.append(_rig(home, tmp_path, "beta", names=["beta"]))
-    beta = _report(tmp_path, "beta", rigs[-1])
-    findings({"alpha": alpha, "beta": beta})
-    assert _took(alpha) and _took(beta), (alpha, beta)
-
-
-@pytest.mark.parametrize(
-    "second",
-    [{"names": ["alpha"]}, {"names": ["alpha"], "only": "configure"}],
-    ids=["two runs on one machine", "a create and a configure of one name"],
-)
-def test_t8_a_second_run_on_one_machine_is_refused_at_once_naming_the_first(
-    second, home, rigs, tmp_path, findings
-) -> None:
-    rigs.append(_rig(home, tmp_path, "first", names=["alpha"]))
-    first = _report(tmp_path, "first", rigs[-1])
-    asked = time.time()
-    rigs.append(_rig(home, tmp_path, "second", names=["alpha"], values=second))
-    refused = _report(tmp_path, "second", rigs[-1])
-    status = rigs[-1].wait(30)
-    findings({"first": first, "second": refused, "its status": status, "refused within": refused["at"] - asked})
-    assert _took(first) and not _took(refused), refused
-    assert refused["holder"] == first["job"] and f"aw cancel {first['job']}" in refused["refused"], refused
-
-
 def test_t8_a_run_of_the_whole_fleet_and_runs_on_machines_keep_each_other_out(home, rigs, tmp_path, findings) -> None:
     rigs.append(_rig(home, tmp_path, "alpha", names=["alpha"]))
     alpha = _report(tmp_path, "alpha", rigs[-1])
@@ -1173,7 +1142,7 @@ def test_t8_exclusive_beside_a_run_and_a_run_beside_exclusive(home, rigs, tmp_pa
     assert "aw host pve2" not in beta["refused"], beta
 
 
-@pytest.mark.parametrize("signum", [signal.SIGKILL, signal.SIGTERM, signal.SIGHUP], ids=lambda each: each.name)
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP], ids=lambda each: each.name)
 def test_t8_a_holder_killed_holds_nothing_at_once(signum, home, jobs_dir, state, rigs, tmp_path, findings) -> None:
     rigs.append(_rig(home, tmp_path, "holder", names=["alpha"]))
     holder = _report(tmp_path, "holder", rigs[-1])
@@ -1263,33 +1232,3 @@ def test_t8_a_detached_run_holds_its_own_locks(home, jobs_dir, rigs, tmp_path, f
     assert _took(away) and away["starter"] == {"kind": "detach"}, away
     assert not _took(here) and here["holder"] == away["job"], here
     assert (_record(jobs_dir, away["job"]) or {}).get("outcome") == "succeeded"
-
-
-def test_t8_twenty_runs_at_once_on_one_machine_let_exactly_one_through(home, rigs, tmp_path, findings) -> None:
-    go = tmp_path / "go"
-    names = [f"run-{each:02d}" for each in range(20)]
-    for name in names:
-        rigs.append(_rig(home, tmp_path, name, names=["alpha"], go=str(go), hold=3))
-    _until(
-        lambda: all(any(event.get("step") == "ready" for event in _events(tmp_path, name)) for name in names),
-        "the twenty ready",
-        120,
-    )
-    go.write_text("")
-    reports = _refusals(tmp_path, names)
-    took = [report for report in reports if _took(report)]
-    sentences: dict[str, int] = {}
-    for report in reports:
-        if not _took(report):
-            form = "names its holder" if report.get("holder") else "starting or ending: try again"
-            sentences[form] = sentences.get(form, 0) + 1
-    begun = [event["at"] for name in names for event in _events(tmp_path, name) if event.get("step") == "begins"]
-    findings(
-        {
-            "took": len(took),
-            "refused": sentences,
-            "begun within, in ms": round((max(begun) - min(begun)) * 1000, 1),
-            "reports": reports,
-        }
-    )
-    assert len(took) == 1, reports

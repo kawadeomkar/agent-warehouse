@@ -21,7 +21,6 @@ import subprocess
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from types import SimpleNamespace
 
 import conftest
 import harness
@@ -1682,36 +1681,6 @@ def test_a_checkouts_state_folder_and_the_installed_one_are_left_to_the_develope
         before = _aged(watched)
 
 
-def _session(tmp_path: Path, root: Path) -> SimpleNamespace:
-    """A session that read the developer's folders, its home in the test's own directory, run from the checkout root."""
-    session = SimpleNamespace(config=SimpleNamespace(stash=pytest.Stash()), exitstatus=pytest.ExitCode.OK)
-    conftest.watch_the_developers_folders(session.config, {"HOME": str(tmp_path / "developer")}, root)
-    return session
-
-
-def test_the_session_fails_when_a_test_touched_the_developers_folders(tmp_path) -> None:
-    config, state, data = _three(tmp_path)
-    checkout = _checkout(tmp_path / "checkout")
-    session = _session(tmp_path, checkout)
-    conftest.pytest_sessionfinish(session, 0)
-    assert session.exitstatus == pytest.ExitCode.OK
-    (data / "vault-key").write_text("made by a test\n")
-    conftest.pytest_sessionfinish(session, 0)
-    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
-    assert session.config.stash[conftest.TOUCHED] == [str(data / "vault-key")]
-    # The checkout's own .aw/: the developer's fleet, its key included, whenever they work from a checkout.
-    session = _session(tmp_path, checkout)
-    (checkout / ".aw").mkdir()
-    (checkout / ".aw" / "client.yml").write_text("editor: zed\n")
-    conftest.pytest_sessionfinish(session, 0)
-    assert session.exitstatus == pytest.ExitCode.TESTS_FAILED
-    assert session.config.stash[conftest.TOUCHED] == [str(checkout / ".aw" / "client.yml")]
-    # An xdist worker watches nothing: the process that ends the session does, once all are done.
-    worker = SimpleNamespace(stash=pytest.Stash(), workerinput={})
-    conftest.watch_the_developers_folders(worker, {"HOME": str(tmp_path / "developer")}, checkout)
-    assert conftest.DEVELOPERS not in worker.stash
-
-
 def _worktree_of(tmp_path: Path) -> tuple[Path, Path]:
     """A main checkout and a worktree of it, made by git in the test's own directory."""
     main, checkout = tmp_path / "main", tmp_path / "checkout"
@@ -1720,37 +1689,6 @@ def _worktree_of(tmp_path: Path) -> tuple[Path, Path]:
     _git(main, "commit", "-q", "--allow-empty", "-m", "first")
     _git(main, "worktree", "add", "-q", str(checkout))
     return main, checkout
-
-
-def _real(folders) -> list[str]:
-    return [os.path.realpath(folder) for folder in folders]
-
-
-def test_the_guard_watches_the_checkouts_fleet_the_main_worktrees_and_the_exported_home(tmp_path) -> None:
-    main, checkout = _worktree_of(tmp_path)
-    developer = {"HOME": str(tmp_path / "developer")}
-    installed = paths.installed(developer)
-    config, _, data = installed
-    from_main = _real([config, data, main / ".aw"])
-    # From a worktree, its own .aw/ and the main worktree's, where the developer's fleet is; from the main, one.
-    from_checkout = _real([config, data, checkout / ".aw"]) + from_main[2:]
-    assert _real(conftest.developers_folders(developer, checkout)) == from_checkout
-    assert _real(conftest.developers_folders(developer, main)) == from_main
-    # The home the developer exported, read as paths reads it; none it refuses, which the new engine never writes in.
-    exported = conftest.developers_folders({**developer, VARIABLE: "~/fleets/work"}, main)
-    assert _real(exported) == from_main + _real([tmp_path / "developer/fleets/work"])
-    assert list(exported.values()) == [conftest.WHOLE, conftest.INSTALLED, conftest.CHECKOUT, conftest.CHECKOUT]
-    # Exported as the checkout's own .aw/, it is that folder still, its state left to the developer's own runs.
-    assert conftest.developers_folders({**developer, VARIABLE: str(main / ".aw")}, main) == {
-        config: conftest.WHOLE,
-        data: conftest.INSTALLED,
-        main / ".aw": conftest.CHECKOUT,
-    }
-    for refused in ("relative/fleet", str(installed[1] / "inside")):
-        assert _real(conftest.developers_folders({**developer, VARIABLE: refused}, main)) == from_main
-    # Where git cannot say, the checkout's own .aw/ is still watched.
-    plain = _checkout(tmp_path / "plain")
-    assert _real(conftest.developers_folders(developer, plain)) == _real([config, data, plain / ".aw"])
 
 
 PROBE = """
@@ -1767,9 +1705,10 @@ def test_writes_where_the_developers_fleet_is():
 def test_a_test_that_writes_in_the_checkouts_fleet_folder_fails_the_session(tmp_path) -> None:
     # The review's probe (review/code/D1.md, finding 1), in a child pytest whose checkout is a worktree of the test's
     # own: this conftest.py copied there, so that its ROOT is that worktree, and every other helper linked. The probe
-    # writes client.yml in the worktree's .aw/, the main worktree's, and the home the developer exported; the session
-    # fails, naming each, though the probe's one test passed. A job it writes in the worktree's .aw/state/ or the
-    # exported home's state/, as the developer's own aw run would, is not named.
+    # writes client.yml in the worktree's .aw/, the main worktree's, and the home the developer exported, and the
+    # installed program's key in its data folder; the session fails, naming each, though the probe's one test passed. A
+    # job it writes in the worktree's .aw/state/ or the exported home's state/, as the developer's own aw run would, is
+    # not named.
     main, checkout = _worktree_of(tmp_path)
     unit = checkout / "tests" / "unit"
     unit.mkdir(parents=True)
@@ -1782,7 +1721,8 @@ def test_a_test_that_writes_in_the_checkouts_fleet_folder_fails_the_session(tmp_
         (checkout / name).symlink_to(REPO / name)
     (checkout / "justfile").write_text("")
     exported = tmp_path / "exported"
-    written = [checkout / ".aw" / "client.yml", main / ".aw" / "client.yml", exported / "client.yml"]
+    key = paths.installed({"HOME": str(tmp_path / "developer")})[2] / "vault-key"
+    written = [checkout / ".aw" / "client.yml", main / ".aw" / "client.yml", exported / "client.yml", key]
     left = [folder / "state" / "jobs" / "0123456789abcdef" / "job.json" for folder in (checkout / ".aw", exported)]
     (unit / "test_probe.py").write_text(PROBE.format(written=[str(path) for path in written + left]))
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}

@@ -416,7 +416,7 @@ in `ssh/` tries a connection again. The engine settles its route once a run, and
 through `engine/routes.py` alone (16.4).
 
 `tests/unit/test_aw_ssh_runner.py` holds it against a stand-in `ssh` that records its words, its environment and its
-standard input: the options and their order, word for word, for every form; the values they hold as this machine's own
+standard input: the options and their order, word for word, for every form but a machine's command line; the values they hold as this machine's own
 `ssh -G` shows them, a person's options among them and a person's configuration outranked; each option refused by its
 name, ssh's other names among them, which this machine's own `ssh -G` reads as the one refused; the Proxmox host from a
 long home, its lines and its forward's carrying `ControlPath=none`, nothing refused; no secret in a word or a

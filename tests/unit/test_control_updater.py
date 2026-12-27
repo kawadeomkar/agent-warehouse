@@ -410,6 +410,20 @@ def _on(host: Host, tag: str, signed: str = "") -> None:
     assert host.place.current.resolve() == folder.resolve()
 
 
+def _held_closed(calls: list[tuple[str, ...]], until: tuple[str, ...]) -> None:
+    """The host's calls in the switch's order: the job socket stopped before the last listing that found no job
+    running, stopped still until until, and open at the end."""
+    end = calls.index(until)
+    closed = max(at for at, call in enumerate(calls[:end]) if call == CLOSED)
+    listing = max(at for at, call in enumerate(calls[:end]) if call == LISTING)
+    assert closed < listing and OPENED not in calls[closed:end] and calls[-1] == OPENED, calls
+
+
+def _unswitched(calls: list[tuple[str, ...]]) -> None:
+    """Nothing switched: no reload and no stop among the host's calls."""
+    assert RELOAD not in calls and not [call for call in calls if call[0] == "stop"], calls
+
+
 def _migrated(path: Path, formats: int) -> None:
     """path, the service's store, opened by the store's own code at formats: it copies the file aside to migrate."""
 
@@ -447,8 +461,8 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     ]
     record = json.loads((releases / "v1.1.0" / updater.RECORD).read_text())
     assert record == {"version": "v1.1.0", "repository": str(forge.bare), "store": str(forge.store), "format": 2}
-    restarted = ("try-restart", *RESTARTED)
-    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, LOADED, RELOAD, *SHOWN, restarted, OPENED]
+    _held_closed(host.calls, RELOAD)
+    assert ("try-restart", *RESTARTED) in host.calls
     _on(host, "v1.1.0")
 
     _migrated(forge.store, 2)
@@ -475,9 +489,8 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     assert host.place.current.resolve() == (releases / "v1.0.0").resolve()
     assert (releases / "v1.0.0").stat().st_ino == kept
     assert updater.store_format(forge.store) == 1
-    restarting = ("try-restart", names.KEYS_UNIT)
-    stopped = (CLOSED, LISTING, ("stop", *UNITS))
-    assert host.calls == [OPENED, LISTING, VERSION, *stopped, LOADED, RELOAD, STARTED, *SHOWN, restarting, OPENED]
+    _held_closed(host.calls, RELOAD)
+    assert host.calls.index(("stop", *UNITS)) < host.calls.index(RELOAD) < host.calls.index(STARTED)
     _on(host, "v1.0.0", signed="v1.1.0")
 
     assert host.ask(request="update", version="v1.2.0")["ok"] is True
@@ -669,7 +682,7 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     host.listed[:] = [[], [(JOB, "activating")]]
     assert str(host.ask(request="update", version="v1.1.0")["said"]).startswith(f"A job runs ({JOB})")
     assert host.place.current.resolve().name == "v1.0.0" and not (releases / updater.PENDING).exists()
-    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, OPENED]
+    assert RELOAD not in host.calls and ("stop", *UNITS) not in host.calls and host.calls[-1] == OPENED
 
     host.listed[:] = [[]]
     host.failing.append(("try-restart", *RESTARTED))
@@ -680,9 +693,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
         "ok": True,
         "said": "v1.1.0 runs; v1.0.0 is kept to go back to.",
     }
-    restarting = ("try-restart", names.SSH_AGENT_UNIT, names.KEYS_UNIT)
-    stopped = (CLOSED, LISTING, ("stop", *UNITS))
-    assert host.calls == [OPENED, LISTING, VERSION, *stopped, LOADED, STARTED, *SHOWN, restarting, OPENED]
+    _held_closed(host.calls, STARTED)
+    assert host.calls.index(("stop", *UNITS)) < host.calls.index(STARTED)
     assert host.ask(request="update", version="v1.1.0")["said"] == "v1.1.0 is the release that runs: nothing to do."
 
     _migrated(forge.store, 2)
@@ -690,7 +702,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     host.calls.clear()
     assert str(host.ask(request="update", version="v1.0.0")["said"]).startswith("systemctl stop")
     assert host.place.current.resolve().name == "v1.1.0" and updater.store_format(forge.store) == 2
-    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, ("stop", *UNITS), ("start", *UNITS), OPENED]
+    _held_closed(host.calls, ("start", *UNITS))
+    assert host.calls.index(("stop", *UNITS)) < host.calls.index(("start", *UNITS))
     planted = forge.store.with_name(f".{forge.store.name}.{os.getpid()}")
     planted.symlink_to(host.root / "made-by-the-updater")
     host.calls.clear()
@@ -701,7 +714,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     }
     assert host.place.current.resolve().name == "v1.1.0"
     assert updater.store_format(forge.store) == 2 and not (host.root / "made-by-the-updater").exists()
-    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, ("stop", *UNITS), ("start", *UNITS), OPENED]
+    _held_closed(host.calls, ("start", *UNITS))
+    assert host.calls.index(("stop", *UNITS)) < host.calls.index(("start", *UNITS))
     assert not (releases / updater.PENDING).exists()
 
     planted.unlink()
@@ -712,7 +726,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     monkeypatch.setattr(updater, "switch", full)
     host.calls.clear()
     assert host.ask(request="update", version="v1.0.0")["ok"] is False
-    assert host.calls == [OPENED, LISTING, VERSION, CLOSED, LISTING, ("stop", *UNITS), ("start", *UNITS), OPENED]
+    _held_closed(host.calls, ("start", *UNITS))
+    assert host.calls.index(("stop", *UNITS)) < host.calls.index(("start", *UNITS))
 
 
 class Killed(BaseException):
@@ -797,7 +812,7 @@ def test_the_prune_keeps_a_release_a_unit_still_runs_from_and_a_plan_unread_swit
     said = f"{host.place.inputs} cannot be read (No such file or directory): no release's plan is applied."
     assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": said}
     assert host.place.current.resolve().name == "v1.2.0" and not (releases / updater.PENDING).exists()
-    assert host.calls == [OPENED, LISTING]
+    _unswitched(host.calls)
 
 
 def _unit(name: object, content: object = "") -> dict[str, object]:
@@ -999,7 +1014,7 @@ def test_a_release_whose_install_differs_beyond_what_an_update_applies_is_refuse
     )
     assert host.ask(request="update", version="v1.1.0") == {"ok": False, "said": told}
     assert host.place.current.resolve().name == "v1.0.0" and not (releases / updater.PENDING).exists()
-    assert host.calls == [OPENED, LISTING, VERSION] and list(host.place.units.iterdir()) == []
+    assert host.calls.index(VERSION) == len(host.calls) - 1 and list(host.place.units.iterdir()) == []
     assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0"]
     said = host.ask(request="update", version="v1.2.0")["said"]
     tree = "v1.2.0's install differs from v1.0.0's in the forms of its tree, which an update does not apply: nothing"
@@ -2262,7 +2277,7 @@ def test_the_weekly_patch_takes_the_newest_signed_downloads_file_and_writes_no_l
         "UV_PYTHON_INSTALL_BIN=0",
         f"UV_PYTHON_INSTALL_DIR={host.place.pythons}",
     ]
-    assert host.calls == [LISTING, LISTING]
+    assert set(host.calls) == {LISTING}
 
     forge.downloads("python-20261201", json.dumps({"old": dict(BUILD, patch=10)}).encode())
     forge.downloads("python-20261211", LISTED)

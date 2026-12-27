@@ -1,10 +1,10 @@
 """tools/docs.py's readers of the new engine's tables, which write the reference pages since the flip (K14).
 
-K26 deleted 2.x's list of the writes on the computer on the strength of the first test: the section made from the
-engine's own list (lib/claude_vm/engine/controller_writes.py) holds every row of 2.x's list, and the rows the new engine
-adds to it. The commands come from the one table through cli/reference.py, the writer help shares, then the repository's
-own tasks from the justfile; the settings from the settings table and the vault's named secrets. Text from a source is
-escaped as today's readers escape it. tests/unit/test_docs.py holds every page up to date.
+The section of the writes on the computer is made from the engine's own list
+(lib/claude_vm/engine/controller_writes.py), every row of it rendered once, whole. The commands come from the one table
+through cli/reference.py, the writer help shares, then the repository's own tasks from the justfile; the settings from
+the settings table and the vault's named secrets. Text from a source reads the same on GitHub and on the site.
+tests/unit/test_docs.py holds every page up to date.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from html.parser import HTMLParser
 
+import markdown
 import pytest
 from harness import load_module
 from markdown_it import MarkdownIt
@@ -23,22 +24,6 @@ from claude_vm.fleet import registry, secrets
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import BEFORE, VERBS
 
-# 2.x's list as it stood when K26 deleted it: its rows by id, and the places it named in lines of their own.
-TODAYS = ("known_hosts", "vm_known_hosts", "ssh_config", "ssh_include", "data", "vscode_extension", "editor_records")
-TODAYS += ("mcp", "sessions_dir")
-TODAYS_ALSO = ("~/.ansible/tmp", "~/.ansible/cp", "~/.ansible/galaxy_cache", "~/.cache/uv", "~/.local/share/uv/python")
-TODAYS_ALSO += ("~/.cache/pre-commit", "~/.cache/ansible-compat", "~/.cache/molecule")
-# The rows the report and the trims add to today's list: the fleet's folder, the vault's key file, the state folder's
-# job folders and lock files, a run's temporary directory, and the release folders and the launcher (H14).
-NEW_ROWS = ("fleet", "vault_key", "jobs", "locks", "run_dir", "releases", "launcher")
-# What today's list names in a line of its own that the engine's leaves out, each with why.
-LEFT_OUT = {
-    "~/.ansible/tmp": "layer 1's Ansible keeps its local_tmp in the run's own directory (guest/layer1.py): run_dir",
-    "~/.ansible/galaxy_cache": "ansible-galaxy's, which just install, a task of the repository's own, runs",
-    "~/.cache/pre-commit": "a contributor's tool, the repository's lint",
-    "~/.cache/ansible-compat": "a contributor's tool, the repository's lint",
-    "~/.cache/molecule": "a contributor's tool, the repository's scenarios",
-}
 GITHUB = MarkdownIt("commonmark").enable("table")
 
 
@@ -56,47 +41,42 @@ def _table_rows(text: str) -> list[str]:
 
 
 def test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones(docs) -> None:
-    """Each of today's rows and each new one is in the engine's list under its id, and rendered once, whole."""
-    by_id = {row.id: row for row in listed.ROWS}
-    today = TODAYS
-    assert [id_ for id_ in (*today, *NEW_ROWS) if id_ not in by_id] == []
+    """Every row of the engine's list is rendered once, whole, and each place it names apart once."""
     section = docs.controller_writes_from()[0]
     rows = [_cells(line) for line in _table_rows(section)][1:]
     assert len(rows) == len(listed.ROWS)
-    for id_ in (*today, *NEW_ROWS):
-        row = by_id[id_]
+    for row in listed.ROWS:
         named = f"`{row.setting}`" if row.setting else ""
         where = row.path + (f" ({named})" if named and named not in row.path else "")
         fields = (where, row.what, row.writer, row.when, row.removed_by)
-        assert rows.count([docs.cell(field) for field in fields]) == 1, id_
+        assert rows.count([docs.cell(field) for field in fields]) == 1, row.id
     assert [line[2:] for line in section.splitlines() if line.startswith("- ")] == [docs.escape(a) for a in listed.ALSO]
 
 
-def test_every_place_today_s_list_names_apart_is_in_the_section_or_left_out_with_why(docs) -> None:
-    section = docs.controller_writes_from()[0]
-    named = set(TODAYS_ALSO)
-    assert sorted(path for path in named if path not in section and path not in LEFT_OUT) == []
-    assert sorted(path for path in LEFT_OUT if path in section or path not in named) == []
+def _rendered(table: str) -> dict[str, list[str]]:
+    """The text of each cell of the table's last row, as GitHub renders it and as the site does."""
+    shown = {}
+    for renderer, page in (("github", GITHUB.render(table)), ("site", markdown.markdown(table, extensions=["tables"]))):
+        parser = _Rows()
+        parser.feed(page)
+        shown[renderer] = [cell.strip() for cell in parser.rows[-1][0]]
+    return shown
 
 
 def test_text_from_the_list_is_escaped_as_today(docs) -> None:
     row = listed.Row(
         id="probe",
-        path="`~/<a>|b`",
+        path="`~/<a>` | b",
         what="a <name> | b & c",
         writer="`<code>` and <code>x|y</code>",
         when="[a link](<y>)",
         removed_by=" padded ",
         setting="a_setting",
     )
-    made, source = docs.controller_writes_from([row], ["<also> `<kept>`"])
+    made, source = docs.controller_writes_from([row], [])
     assert source == "lib/claude_vm/engine/controller_writes.py"
-    assert made.splitlines()[2:] == [
-        "| `~/<a>\\|b` (`a_setting`) | a &lt;name&gt; \\| b &amp; c | `<code>` and <code>x\\|y</code>"
-        " | [a link](<y>) | padded |",
-        "",
-        "- &lt;also&gt; `<kept>`",
-    ]
+    texts = ["~/<a> | b (a_setting)", "a <name> | b & c", "<code> and x|y", "a link", "padded"]
+    assert _rendered(made) == {"github": texts, "site": texts}
 
 
 def test_the_commands_are_the_table_s_then_the_repository_s_own_tasks(docs) -> None:
@@ -202,13 +182,14 @@ def test_the_settings_section_has_a_row_for_every_setting_and_every_secret(docs)
 
 
 def test_a_setting_s_description_is_escaped_as_today(docs) -> None:
-    """A description is text from a source: a placeholder outside code is escaped, so it reads as text rather than
-    vanishing as an HTML tag; a | is kept from splitting the cell; a docs/ page is linked from docs/reference/."""
-    said = "Point aliases at <name>.<domain> & a | b, as `<x> | y` shows (docs/guides/vscode.md)."
-    assert docs._described(said) == (
-        "Point aliases at &lt;name&gt;.&lt;domain&gt; &amp; a \\| b, as `<x> \\| y` shows"
-        " ([docs/guides/vscode.md](../guides/vscode.md))."
-    )
+    """A description is text from a source: a placeholder outside code reads as text rather than vanishing as an HTML
+    tag, a | is kept from splitting the cell, and a docs/ page is linked from docs/reference/."""
+    said = "Point aliases at <name>.<domain> & a | b, as `<x>` shows (docs/guides/vscode.md)."
+    table = f"| Setting | What it is |\n|---|---|\n| `x` | {docs._described(said)} |\n"
+    plain = "Point aliases at <name>.<domain> & a | b, as <x> shows (docs/guides/vscode.md)."
+    assert _rendered(table) == {"github": ["x", plain], "site": ["x", plain]}
+    for page in (GITHUB.render(table), markdown.markdown(table, extensions=["tables"])):
+        assert '<a href="../guides/vscode.md">docs/guides/vscode.md</a>' in page, page
     made, _ = docs.settings_from_table()
     prose = {row.name: re.sub(r"`[^`]*`", "", row.description) for row in registry.rows()}
     placeholders = [name for name, text in prose.items() if re.search(r"<[a-z]", text)]

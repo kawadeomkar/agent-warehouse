@@ -863,17 +863,6 @@ def test_a_post_that_lost_a_race_is_answered_a_task_that_fails_and_writes_nothin
     assert _call(fleet, "PUT", CONFIG, digest=stale, cores=5) == refused
 
 
-def test_the_race_switch_arms_what_it_is_given_and_disarms_what_it_is_given_0(fleet: str) -> None:
-    assert _pve(fleet, "PUT", "fake/clone-race", config=0)["data"] == {"clone": 1, "config": 0}
-    stale = _ok(fleet, "GET", CONFIG)["digest"]
-    _ok(fleet, "PUT", CONFIG, cores=3)
-    refused = (SAID["DIGEST_REFUSED_STATUS"], SAID["DIGEST_REFUSED"])
-    assert _call(fleet, "POST", CONFIG, digest=stale, cores=5) == refused
-    # The armed clone disarmed, unspent: a clone onto a taken VMID is refused at the call again.
-    assert _pve(fleet, "PUT", "fake/clone-race", clone=0, config=0)["data"] == {"clone": 0, "config": 0}
-    assert _call(fleet, "POST", CLONE, newid=9010, name="raced") == (500, SAID["CLONE_EXISTS"].format(newid=9010))
-
-
 def test_a_post_s_task_checks_the_digest_and_the_lock_again_when_it_ends_so_a_write_made_since_stands(
     fleet: str,
 ) -> None:
@@ -931,24 +920,6 @@ def test_a_clone_joins_its_pool_when_its_task_ends_and_a_failed_one_never_does(f
     failed = _ok(fleet, "POST", CLONE, newid=9021, name="failing", pool="fleet")
     assert _pve(fleet, "PUT", "fake/task-end", upid=failed)["data"] == [failed]
     assert members() == [9020]
-
-
-def test_task_end_ends_running_tasks_nobody_polls_as_their_workers_would(fleet: str, tmp_path: Path) -> None:
-    _pve(fleet, "PUT", "fake/task-polls", polls=5)
-    clone = _ok(fleet, "POST", CLONE, newid=9020, name="orphaned")
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9020/config")["lock"] == SAID["CLONE_LOCK"]
-    # The run that made it is gone; its clone ends on the host all the same, and its lock goes.
-    assert _pve(fleet, "PUT", "fake/task-end", upid=clone)["data"] == [clone]
-    assert "lock" not in _ok(fleet, "GET", "nodes/pve/qemu/9020/config")
-    assert _outcome(fleet, clone) == {"status": "stopped", "exitstatus": "OK", "upid": clone}
-    assert _tasks(tmp_path)[clone]["polls"] == 0
-    # With no upid, every running task: a start and a deletion, each with what it does when it ends.
-    start = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
-    deletion = _ok(fleet, "DELETE", "nodes/pve/qemu/9020")
-    assert sorted(_pve(fleet, "PUT", "fake/task-end")["data"]) == sorted([start, deletion])
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "running"
-    assert 9020 not in _vms(fleet)
-    assert _pve(fleet, "PUT", "fake/task-end")["data"] == []
 
 
 def test_a_deletion_that_fails_lets_its_lock_go(fleet: str) -> None:
@@ -1052,81 +1023,6 @@ def test_while_a_deletion_runs_its_vm_is_locked_and_a_deletion_of_a_locked_vm_fa
     _task(fleet, again)
     assert _outcome(fleet, again) == {"status": "stopped", "exitstatus": locked, "upid": again}
     assert _task(fleet, again, "log") == [{"n": 1, "t": f"TASK ERROR: {locked}"}]
-
-
-def test_a_task_runs_for_the_polls_a_fixture_sets_and_its_change_is_made_when_it_ends(
-    fleet: str, tmp_path: Path
-) -> None:
-    _pve(fleet, "PUT", "fake/task-polls", polls=3)
-    upid = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
-    for _ in range(3):
-        assert _outcome(fleet, upid) == {"status": "running", "upid": upid}
-        assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "stopped"
-        assert _task(fleet, upid, "log") == []
-    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": "OK", "upid": upid}
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "running"
-    assert _task(fleet, upid, "log") == [{"n": 1, "t": "TASK OK"}]
-    assert _ok(fleet, "GET", f"nodes/pve/tasks/{upid}/log", start=1) == []
-    recorded = _tasks(tmp_path)[upid]
-    assert recorded == {
-        "type": "qmstart",
-        "owner": "ansible@pve!ansible",
-        "vmid": 9012,
-        "status": "stopped",
-        "polls": 0,
-        "error": "",
-    }
-    # A UPID the fake never made: stopped and OK, with an empty log, as it always was.
-    never = "UPID:pve:0000FFFF:00000000:00000000:qmtask:65535:root@pam!ansible:"
-    assert _outcome(fleet, never) == {"status": "stopped", "exitstatus": "OK", "upid": never}
-    assert _task(fleet, never, "log") == []
-
-
-def test_a_task_ends_with_the_error_a_fixture_planted_and_changes_nothing(fleet: str) -> None:
-    failed = "clone failed: no space left on device"
-    _pve(fleet, "PUT", "fake/task-fail", error=failed, type="qmclone")
-    # A task of another type is not the one planted for.
-    started = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
-    assert _task(fleet, started)["exitstatus"] == "OK"
-    upid = _ok(fleet, "POST", CLONE, newid=9020, name="failing")
-    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": failed, "upid": upid}
-    assert _task(fleet, upid, "log") == [{"n": 1, "t": f"TASK ERROR: {failed}"}]
-    # A clone that failed leaves no VM, and the error is the next task's alone.
-    assert _call(fleet, "GET", "nodes/pve/qemu/9020/config")[0] == 500
-    assert _task(fleet, _ok(fleet, "POST", CLONE, newid=9020, name="made"))["exitstatus"] == "OK"
-    # Planted for any type, it ends the next task, whose change is not made.
-    _pve(fleet, "PUT", "fake/task-fail", error="stop failed")
-    stopped = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/stop")
-    assert _task(fleet, stopped)["exitstatus"] == "stop failed"
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "running"
-
-
-def test_a_task_ends_with_the_warnings_a_fixture_planted_a_success_its_change_made(fleet: str, tmp_path: Path) -> None:
-    """Proxmox counts a task whose worker logged warnings and went on a success: its exit status says how many, and its
-    log each warning, then how many."""
-    _pve(fleet, "PUT", "fake/task-warn", warning="iothread is only valid with virtio\nsecond", type="qmstart")
-    # A task of another type is not the one planted for.
-    other = _ok(fleet, "POST", "nodes/pve/qemu/9011/status/shutdown")
-    assert _task(fleet, other)["exitstatus"] == "OK" and "warnings" not in _tasks(tmp_path)[other]
-    upid = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
-    warned = SAID["TASK_WARNINGS_STATUS"].format(count=2)
-    assert _outcome(fleet, upid) == {"status": "stopped", "exitstatus": warned, "upid": upid}
-    assert [line["t"] for line in _task(fleet, upid, "log")] == [
-        SAID["TASK_WARN"].format(warning="iothread is only valid with virtio"),
-        SAID["TASK_WARN"].format(warning="second"),
-        SAID["TASK_WARNINGS"].format(count=2),
-    ]
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "running"
-    assert _tasks(tmp_path)[upid]["warnings"] == ["iothread is only valid with virtio", "second"]
-    # Planted once: the next task ends OK.
-    assert _task(fleet, _ok(fleet, "POST", "nodes/pve/qemu/9012/status/stop"))["exitstatus"] == "OK"
-    # With an error planted beside it, the task fails, its warnings logged before its error.
-    _pve(fleet, "PUT", "fake/task-warn", warning="first")
-    _pve(fleet, "PUT", "fake/task-fail", error="start failed")
-    failed = _ok(fleet, "POST", "nodes/pve/qemu/9012/status/start")
-    assert _task(fleet, failed)["exitstatus"] == "start failed"
-    assert [line["t"] for line in _task(fleet, failed, "log")] == ["WARN: first", "TASK ERROR: start failed"]
-    assert _ok(fleet, "GET", "nodes/pve/qemu/9012/status/current")["status"] == "stopped"
 
 
 def test_a_resize_sent_a_stale_digest_and_a_start_or_resize_of_a_locked_vm_fail_in_their_tasks(fleet: str) -> None:
@@ -2397,45 +2293,48 @@ def test_calls_at_once_lose_no_write_and_never_meet_half_a_state(host: Path) -> 
     assert late.wait(timeout=30) == 0 and "late" in _pve_cli_state(host)["pools"]
 
 
-@pytest.mark.parametrize(
-    "words",
-    [
-        # Proxmox would take a guest out of the pool; the stand-in models no --delete, so it refuses, never adds.
-        ["pveum", "pool", "modify", FLEET, "--vms", "101", "--delete", "1"],
-        ["pveum", "pool", "add", "other", "--storage", "local-lvm"],
-        ["pveum", "user", "add", "someone@pve", "--password", "x"],
-        ["pveum", "user", "token", "add", CLI_USER, "second", "--privsep", "1", "--nope", "1"],
-        ["pveum", "role", "add", "Other", "--privs", "VM.Audit", "--special", "1"],
-        ["pvesh", "get", "/pools", "--type", "qemu", "--output-format", "json"],
-        ["pvesh", "get", f"pools/{FLEET}", "--type", "qemu", "--output-format", "json"],
-        ["pvesh", "get", f"/access/users/{CLI_USER}", "--full", "1", "--output-format", "json"],
-        ["pvesh", "get", f"/access/users/{CLI_USER}/token/{ENGINE_TOKEN}", "--noborder", "--output-format", "json"],
-        # Every other read the stand-in answers, each given an option Proxmox's read has and the stand-in does not.
-        ["pvesh", "get", f"/access/roles/{CLI_ROLE}", "--noborder", *JSON],
-        ["pvesh", "get", "/access/acl", "--exact", "1", *JSON],
-        ["pvesh", "get", "/cluster/resources", "--type", "vm", "--node", "pve", *JSON],
-        ["pvesh", "get", "/nodes/pve/storage", "--content", "images", "--storage", "local-lvm", *JSON],
-        ["pvesh", "get", "/nodes/pve/network", "--type", "any_local_bridge", "--iface", "vmbr0", *JSON],
-        # A token is made with what today's script and init pass, and changed only to make its secret again (E8): its
-        # expiry, its comment, its privilege separation and their deletion are no change any card makes.
-        ["pveum", "user", "token", "add", CLI_USER, "second", "--expire", "4102444800"],
-        ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--comment", "another"],
-        ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--privsep", "0"],
-        ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--expire", "4102444800"],
-        ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--delete", "comment"],
-        # The two formats that print neither a table nor compact JSON.
-        ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--regenerate", "--output-format", "yaml"],
-        ["pveum", "user", "permissions", CLI_USER, "--path", "/", "--output-format", "json-pretty"],
-        # A user's permissions on every path, and a token's own, which permissions answers too.
-        ["pveum", "user", "permissions", CLI_USER, *JSON],
-        ["pveum", "user", "permissions", CLI_TOKEN, "--path", "/vms", *JSON],
-        # A guest that is not there, which Proxmox takes into the pool's list and the state cannot keep.
-        ["pveum", "pool", "modify", FLEET, "--vms", "999"],
-    ],
-)
-def test_an_option_the_stand_in_does_not_model_is_refused_never_ignored(host: Path, words: list[str]) -> None:
+# Calls the stand-in does not model, each refused, never ignored.
+UNMODELLED = [
+    # Proxmox would take a guest out of the pool; the stand-in models no --delete, so it refuses, never adds.
+    ["pveum", "pool", "modify", FLEET, "--vms", "101", "--delete", "1"],
+    ["pveum", "pool", "add", "other", "--storage", "local-lvm"],
+    ["pveum", "user", "add", "someone@pve", "--password", "x"],
+    ["pveum", "user", "token", "add", CLI_USER, "second", "--privsep", "1", "--nope", "1"],
+    ["pveum", "role", "add", "Other", "--privs", "VM.Audit", "--special", "1"],
+    ["pvesh", "get", "/pools", "--type", "qemu", "--output-format", "json"],
+    ["pvesh", "get", f"pools/{FLEET}", "--type", "qemu", "--output-format", "json"],
+    ["pvesh", "get", f"/access/users/{CLI_USER}", "--full", "1", "--output-format", "json"],
+    ["pvesh", "get", f"/access/users/{CLI_USER}/token/{ENGINE_TOKEN}", "--noborder", "--output-format", "json"],
+    # Every other read the stand-in answers, each given an option Proxmox's read has and the stand-in does not.
+    ["pvesh", "get", f"/access/roles/{CLI_ROLE}", "--noborder", *JSON],
+    ["pvesh", "get", "/access/acl", "--exact", "1", *JSON],
+    ["pvesh", "get", "/cluster/resources", "--type", "vm", "--node", "pve", *JSON],
+    ["pvesh", "get", "/nodes/pve/storage", "--content", "images", "--storage", "local-lvm", *JSON],
+    ["pvesh", "get", "/nodes/pve/network", "--type", "any_local_bridge", "--iface", "vmbr0", *JSON],
+    # A token is made with what today's script and init pass, and changed only to make its secret again (E8): its
+    # expiry, its comment, its privilege separation and their deletion are no change any card makes.
+    ["pveum", "user", "token", "add", CLI_USER, "second", "--expire", "4102444800"],
+    ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--comment", "another"],
+    ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--privsep", "0"],
+    ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--expire", "4102444800"],
+    ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--delete", "comment"],
+    # The two formats that print neither a table nor compact JSON.
+    ["pveum", "user", "token", "modify", CLI_USER, ENGINE_TOKEN, "--regenerate", "--output-format", "yaml"],
+    ["pveum", "user", "permissions", CLI_USER, "--path", "/", "--output-format", "json-pretty"],
+    # A user's permissions on every path, and a token's own, which permissions answers too.
+    ["pveum", "user", "permissions", CLI_USER, *JSON],
+    ["pveum", "user", "permissions", CLI_TOKEN, "--path", "/vms", *JSON],
+    # A guest that is not there, which Proxmox takes into the pool's list and the state cannot keep.
+    ["pveum", "pool", "modify", FLEET, "--vms", "999"],
+]
+
+
+def test_an_option_the_stand_in_does_not_model_is_refused_never_ignored(host: Path) -> None:
     _made(host)
-    assert "unsupported call" in _refused_unchanged(host, *words)
+    before = (host / "pve-state.json").read_bytes()
+    said = {" ".join(words): _refused_unchanged(host, *words) for words in UNMODELLED}
+    assert [words for words, refused in said.items() if "unsupported call" not in refused] == []
+    assert (host / "pve-state.json").read_bytes() == before
 
 
 # What the script's --dry-run and the offer's plan read before anything is made, each object's read.

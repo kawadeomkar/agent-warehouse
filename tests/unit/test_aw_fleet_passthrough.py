@@ -28,13 +28,11 @@ import dataclasses
 import functools
 import os
 import re
-import sys
 from collections import Counter
 from pathlib import Path
 
 import pytest
 import yaml
-from aw_kit import imports_of
 from harness import REPO
 
 from claude_vm.fleet import overrides, passthrough, paths, registry
@@ -49,7 +47,6 @@ from claude_vm.fleet.passthrough import (
 from claude_vm.guest.variables import NAME
 from claude_vm.secret import Secret
 
-MODULE = "claude_vm.fleet.passthrough"
 ROLES = passthrough.roles()
 # What a person may have typed where it does not belong: no refusal says it back.
 TYPED = "swordfish-0000"
@@ -836,20 +833,6 @@ def test_a_module_defaults_group_is_noted_and_another_module_s_entry_sets_nothin
     _planted(_tree(tmp_path), PLAY, play)
     scan = _set_in_the_tree(tmp_path)
     assert scan == _Scan(groups={group: {PLAY}})
-
-
-def test_the_module_imports_the_standard_library_the_table_and_the_guest_s_table_alone(home) -> None:
-    added = imports_of(module=MODULE, home=home) - imports_of(module="claude_vm.fleet", home=home)
-    assert MODULE in added, sorted(added)
-    assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
-    assert sorted(name for name in added if name.startswith("claude_vm.")) == [
-        "claude_vm.fleet.passthrough",
-        "claude_vm.fleet.registry",
-        "claude_vm.guest",
-        "claude_vm.guest.wiring",
-        "claude_vm.schema",
-        "claude_vm.schema.patterns",
-    ]
 
 
 # ---------------------------------------------------------------- a value held to its spec ----

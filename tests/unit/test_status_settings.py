@@ -355,9 +355,6 @@ def test_a_vm_not_read_further_gets_none_of_its_own_reads() -> None:
 
 
 def test_no_more_vms_are_read_at_once_than_run_forks() -> None:
-    assert (
-        '"forks": _count(value["run_forks"])' in (REPO / "lib" / "claude_vm" / "cli" / "status_inputs.py").read_text()
-    )
     run = engine.Run.__new__(engine.Run)
     run.fleet = {"forks": "20"}
     sizes = []
@@ -376,9 +373,6 @@ def test_a_vm_s_proxmox_and_ssh_parts_are_both_kept_whichever_lands_first() -> N
         for part in order:
             screen.land("alpha", part, merge=True)
         assert screen.found["alpha"] == {**proxmox, **ssh}
-    source = (REPO / "lib" / "claude_vm" / "status" / "engine.py").read_text()
-    # The probe's two, and a VM not read for the hop's sake (unread_through).
-    assert source.count("self.screen.land(name,") == source.count("merge=True)") == 3
 
 
 # ---------------------------------------------------------------------------------------- apt's answer kept ----

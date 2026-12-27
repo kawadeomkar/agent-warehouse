@@ -369,18 +369,19 @@ def test_status_at_a_client_is_one_call_of_the_controller_s_status_and_each_end_
     assert session.calls == [(status_read.SHOWN, {"names": ["alpha"], "set": ["vm_cores=4"]})] and session.closed
     refused = transport.Answered(status_read.UNSET, status_read.SHOWN_REFUSALS[status_read.UNSET].message, {})
     message = status_read.SHOWN_REFUSALS[status_read.UNSET].message
-    said = f"error: the controller refused aw status: {message}\n"
+    said = remote.REFUSED.format(command="aw status", message=message) + "\n"
     assert _asked(tmp_path, Fake(refused), {}) == (EXITS["refused"], "", said)
     dirty = transport.Answered(status_read.UNSET, "no\x1b]0;owned\x07 \x1b[2Jmore\nthan that", {})
-    assert _asked(tmp_path, Fake(dirty), {})[2] == "error: the controller refused aw status: no more than that\n"
+    cleaned = remote.REFUSED.format(command="aw status", message="no more than that") + "\n"
+    assert _asked(tmp_path, Fake(dirty), {})[2] == cleaned
     unknown = transport.Answered("method.unknown", "no such method", {})
-    older = f"error: the controller {CONTROLLER}, release 3.0.4, does not run aw status: nothing was run\n"
+    older = remote.UNKNOWN.format(controller=CONTROLLER, release="3.0.4", command="aw status") + "\n"
     assert _asked(tmp_path, Fake(unknown), {}) == (EXITS["refused"], "", older)
     lost = _asked(tmp_path, Fake(transport.Lost("it hung up")), {})
     unreached = _asked(tmp_path, transport.Lost("no route"), {})
     assert (lost[0], unreached[0]) == (STATUS_EXITS["failed"], STATUS_EXITS["failed"])
-    unreachable = f"error: the controller {CONTROLLER} cannot be reached at ctl.example: it hung up."
-    assert lost[2] == unreachable + " Nothing was asked of it\n"
+    hung = transport.UNREACHABLE.format(controller=CONTROLLER, address="ctl.example", why="it hung up") + "\n"
+    assert lost[2] == hung
     interrupted = Fake(KeyboardInterrupt())
     assert _asked(tmp_path, interrupted, {}) == (STATUS_EXITS["cancelled"], "", "aw status: interrupted\n")
     assert interrupted.ended

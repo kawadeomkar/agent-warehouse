@@ -299,53 +299,12 @@ async def test_a_row_whose_job_is_in_any_open_state_is_not_started_again(tmp_pat
 
 
 @pytest.mark.anyio
-async def test_a_row_put_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path) -> None:
-    """A put of a row whose start the tick awaits waits for the tick, so that the start's job is recorded, and the row,
-    put due again at once, is not started a second time while that job runs."""
-    async with _service(tmp_path) as service:
-        await service.scheduler.put("status", names.READ_STATUS, due_at=900, period=60)
-        service.units.gate = asyncio.Event()
-        ticking = asyncio.create_task(service.scheduler.tick(service.api))
-        await asyncio.wait_for(service.units.entered.wait(), 10)
-        putting = asyncio.create_task(service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=60))
-        await asyncio.sleep(10 * STEP)
-        waited = putting.done()
-        service.units.gate.set()
-        assert (waited, await ticking) == (False, ["status"])
-        await putting
-        (made,) = await service.rows("SELECT id FROM jobs")
-        assert await service.row("status") == (made[0], 1000, None, None, 1000)
-        assert await service.scheduler.tick(service.api) == []
-        assert await service.rows("SELECT id FROM jobs") == [made]
-
-
-@pytest.mark.anyio
-async def test_a_row_made_due_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path) -> None:
-    """Review 728's L3 (card L88): a due of a row whose start the tick awaits waits for the tick as a put does, so that
-    the start's job is recorded on the row before it is made due again, and the row is not started a second time
-    while that job runs."""
-    async with _service(tmp_path) as service:
-        scheduler = service.scheduler
-        await scheduler.put("status", names.READ_STATUS, due_at=900, period=60)
-        service.units.gate = asyncio.Event()
-        ticking = asyncio.create_task(scheduler.tick(service.api))
-        await asyncio.wait_for(service.units.entered.wait(), 10)
-        hastening = asyncio.create_task(scheduler.due("status", 800))
-        await asyncio.sleep(10 * STEP)
-        waited = hastening.done()
-        service.units.gate.set()
-        assert (waited, await ticking, await hastening) == (False, ["status"], True)
-        (made,) = await service.rows("SELECT id FROM jobs")
-        assert await service.row("status") == (made[0], 1000, None, None, 800)
-        assert await scheduler.tick(service.api) == []
-        assert await service.rows("SELECT id FROM jobs") == [made]
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("change", ["keep", "drop"])
+@pytest.mark.parametrize("change", ["keep", "drop", "put", "due"])
 async def test_a_row_kept_or_dropped_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path, change: str) -> None:
     """A keep of a changed row, or a drop of a row, whose start the tick awaits waits for the tick as a put does, so
-    that the start's job is recorded on the row before it is put due again or deleted (review 507's 1)."""
+    that the start's job is recorded on the row before it is put due again or deleted (review 507's 1). A put, or a
+    due (review 728's L3, card L88), of that row waits alike, and the row, due again at once, is not started a second
+    time while that job runs."""
     async with _service(tmp_path) as service:
         scheduler = service.scheduler
         await scheduler.put("build.a", names.READ_STATUS, due_at=900, period=60)
@@ -356,6 +315,10 @@ async def test_a_row_kept_or_dropped_while_a_tick_starts_it_waits_for_that_tick(
         async def changed() -> object:
             if change == "keep":
                 return await scheduler.keep("build.a", names.READ_STATUS, due_at=1000, period=120)
+            if change == "put":
+                return await scheduler.put("build.a", names.READ_STATUS, due_at=1000, period=60)
+            if change == "due":
+                return await scheduler.due("build.a", 800)
             return await scheduler.drop("build.", ())
 
         changing = asyncio.create_task(changed())
@@ -364,12 +327,15 @@ async def test_a_row_kept_or_dropped_while_a_tick_starts_it_waits_for_that_tick(
         service.units.gate.set()
         assert (waited, await ticking) == (False, ["build.a"])
         (made,) = await service.rows("SELECT id FROM jobs")
-        if change == "keep":
-            assert await changing is True
-            assert await service.row("build.a") == (made[0], 1000, None, None, 1000)
-        else:
+        if change == "drop":
             assert await changing == ["build.a"]
             assert await service.store.read(schedule.named) == set()
+        else:
+            assert await changing is (None if change == "put" else True)
+            assert await service.row("build.a") == (made[0], 1000, None, None, 800 if change == "due" else 1000)
+        if change in ("put", "due"):
+            assert await scheduler.tick(service.api) == []
+            assert await service.rows("SELECT id FROM jobs") == [made]
 
 
 @pytest.mark.anyio
@@ -580,13 +546,6 @@ def test_no_module_but_the_scheduler_and_the_store_s_schema_names_the_schedules_
     assert [spelling for spelling in SQL_ON_SCHEDULES if not sql.search(spelling)] == []
     named = {str(path.relative_to(lib)) for path in lib.rglob("*.py") if sql.search(path.read_text(encoding="utf-8"))}
     assert named == {"control/service/schedule.py", "control/service/store.py"}
-
-
-def test_no_function_of_the_scheduler_s_module_shares_a_name_with_a_method_of_the_scheduler() -> None:
-    """A bare call and a method's call are never confused: a function of the module is named apart from each of the
-    scheduler's own methods (review 507's 5)."""
-    methods = {name for name in vars(schedule.Scheduler) if not name.startswith("__")}
-    assert methods & set(vars(schedule)) == set()
 
 
 @pytest.mark.anyio

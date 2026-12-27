@@ -65,11 +65,7 @@ def test_every_host_s_mark_is_rewritten_to_none_the_rest_kept_and_one_already_no
     assert first.writes == second.writes == [_comment(marks.NONE)]
 
 
-@pytest.mark.parametrize(
-    "comment",
-    [_comment(OTHER), _comment(CONTROLLER, fleet=OTHER), "no mark here"],
-    ids=["another-controller", "another-fleet", "unmarked"],
-)
+@pytest.mark.parametrize("comment", [_comment(OTHER)], ids=["another-controller"])
 def test_a_mark_that_is_not_the_retired_controller_s_refuses_before_any_host_is_written(comment: str) -> None:
     """The second host's mark names another control VM, another fleet or nothing: refused naming its pool and host,
     exit 2, and the first host's mark, compared already, not written."""

@@ -44,7 +44,6 @@ import importlib.util
 import json
 import os
 import pty
-import re
 import select
 import shutil
 import signal
@@ -207,10 +206,8 @@ def _json_lines(path: Path) -> list:
     return [json.loads(line) for line in _lines(path)]
 
 
-# Where the stand-in gh, claude and tailscale (tests/molecule/fake_*.sh) record each call, under a host's directory.
+# Where the stand-in gh (tests/molecule/fake_gh.sh) records each call, under a host's directory.
 GH_CALLS = (".config", "gh", "calls.log")
-CLAUDE_CALLS = (".claude", "fake", "calls.log")
-TAILSCALE_CALLS = (".tailscale-fake", "calls.log")
 
 
 def _calls(root: Path, host: str, *path: str) -> list[str]:
@@ -225,17 +222,8 @@ def _executable(path: Path, text: str) -> Path:
     return path
 
 
-# ssh, scp and sftp for a VM that is down: what ssh says when nothing listens,
-# and the exit status the ssh plugin takes for "unreachable".
-SSH_REFUSED = """#!/bin/sh
-echo "$*" >> "$(dirname "$0")/ssh.log"
-echo "ssh: connect to host 192.0.2.10 port 22: Connection refused" >&2
-exit 255
-"""
-
-# The ssh first on a run's PATH, for a run that would otherwise reach this machine's own (_refusing_ssh), where
-# SSH_REFUSED is a host's connection: it records how it was called, a line each, in ssh-calls.log beside it, and
-# refuses as an unreachable host does.
+# The ssh first on a run's PATH, for a run that would otherwise reach this machine's own (_refusing_ssh): it records how
+# it was called, a line each, in ssh-calls.log beside it, and refuses as an unreachable host does.
 REFUSING_SSH = """#!/bin/sh
 printf '%s\\n' "$*" >> "$(dirname "$0")/ssh-calls.log"
 echo "ssh: connect to host stand-in port 22: Connection refused" >&2
@@ -277,21 +265,6 @@ def _local_hosts(root: Path, names: Iterable[str], tools: dict | None = None, *,
     return hosts
 
 
-def _unreachable(hostvars: dict, root: Path) -> None:
-    """Make a host of _local_hosts a VM that is down: reached over ssh, which the stand-in in root/bin refuses, so
-    nothing leaves this machine and nothing reads ~/.ssh."""
-    refused = str(_executable(root / "bin" / "ssh", SSH_REFUSED))
-    hostvars.update(
-        ansible_connection="ssh",
-        ansible_ssh_executable=refused,
-        ansible_scp_executable=refused,
-        ansible_sftp_executable=refused,
-        # No ControlPersist, so no socket directory is made for it.
-        ansible_ssh_args="",
-        ansible_control_path_dir=str(root / "cp"),
-    )
-
-
 def _stand_in_hosts(root: Path, logins: dict, **options) -> dict:
     """Inventory hosts, one per canned login, whose modules run with the stand-ins; returns their hostvars.
 
@@ -305,13 +278,6 @@ def _stand_in_hosts(root: Path, logins: dict, **options) -> dict:
         # never the developer's.
         hosts[name]["claude_code_home"] = str(home)
     return hosts
-
-
-def _seed_settings(root: Path, host: str, settings: dict) -> None:
-    """Put a settings.json where that host's modules read it: under its HOME, and under its claude_code_home."""
-    claude_dir = root / host / ".claude"
-    claude_dir.mkdir()
-    (claude_dir / "settings.json").write_text(json.dumps(settings))
 
 
 def _desktop(root: Path) -> Path:
@@ -352,11 +318,6 @@ def _refusing_ssh(root: Path, env: dict | None = None) -> dict:
     return (env or {}) | {
         "PATH": f"{stand_in}{os.pathsep}{_desktop(root)}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
     }
-
-
-def _ssh_calls(root: Path) -> str:
-    """What the refusing ssh under root was asked, a call a line: nothing, where no run reached for ssh."""
-    return _text(root / "ssh-stand-in" / "ssh-calls.log")
 
 
 def _fail_if_the_desktop_was_reached(root: Path) -> None:
@@ -818,15 +779,6 @@ def _results(report: dict):
                 yield task["task"]["name"], host, result
 
 
-def _messages(report: dict, task: str) -> dict:
-    """What each host printed from the task whose name ends with `task`."""
-    return {
-        host: result["msg"]
-        for name, host, result in _results(report)
-        if name.endswith(task) and "msg" in result and not result.get("skipped")
-    }
-
-
 def _ran(report: dict, task: str, host: str | None = None) -> dict:
     """The results of the tasks whose name ends with `task`, skipped ones left out: {host: [result, ...]}, in the
     order they ran, for host alone when given."""
@@ -850,28 +802,6 @@ def _standing(report: dict) -> dict:
         if result.get("failed") or result.get("unreachable"):
             failures[host] = f"{name}: {result.get('msg')}"
     return {host: text for host, text in failures.items() if report["stats"][host]["failures"]}
-
-
-def _batches(report: dict, play: str) -> list[list[str]]:
-    """The hosts of each batch the play ran: the json callback reports each batch of a serial play as a play."""
-    return [
-        sorted({host for task in entry["tasks"] for host in task["hosts"]})
-        for entry in report["plays"]
-        if entry["play"]["name"] == play
-    ]
-
-
-def _task_seconds(report: dict, task: str, host: str) -> float:
-    """How long the task whose name ends with `task` ran for the host: the first that ran for it."""
-    for play in report["plays"]:
-        for entry in play["tasks"]:
-            if entry["task"]["name"].endswith(task) and host in entry["hosts"]:
-                duration = entry["task"]["duration"]
-                start, end = (
-                    datetime.datetime.fromisoformat(duration[key].replace("Z", "+00:00")) for key in ("start", "end")
-                )
-                return (end - start).total_seconds()
-    raise AssertionError(f"no task {task!r} ran for {host}")
 
 
 def _leaked(report: dict, secrets) -> list:
@@ -984,39 +914,6 @@ def _every_task(node):
         yield item
         for key in ("block", "rescue", "always"):
             yield from _every_task(item.get(key))
-
-
-# What of a task is never logged: its name, its conditions, what it registers, no_log itself and its tags.
-NOT_LOGGED = frozenset({"name", "when", "changed_when", "failed_when", "until", "register", "no_log", "tags"})
-
-
-def _rendering(tasks: Iterable[dict], pattern: re.Pattern, *, ignore: Iterable[str] = NOT_LOGGED) -> dict:
-    """Each of tasks that renders what pattern matches, in anything but ignore's keys, by name: its no_log. A block
-    is its tasks, each looked at on its own."""
-    rendering = {}
-    for task in tasks:
-        if "block" in task:
-            continue
-        if pattern.search(json.dumps({key: value for key, value in task.items() if key not in ignore})):
-            rendering[task["name"]] = task.get("no_log")
-    return rendering
-
-
-def _role_tasks_play(role: str, tasks_from: Iterable[str], name: str) -> dict:
-    """A play named name that runs each of a role's task files of tasks_from, in order, on every stand-in VM: the
-    part of the role under test, as its main.yml runs it."""
-    return {
-        "name": name,
-        "hosts": "claude_vms",
-        "gather_facts": False,
-        "tasks": [
-            {
-                "name": f"Run the role's {tasks} tasks",
-                "ansible.builtin.include_role": {"name": role, "tasks_from": tasks},
-            }
-            for tasks in tasks_from
-        ],
-    }
 
 
 def _scenario_vars(paths: Iterable[Path]) -> dict:
@@ -1274,31 +1171,6 @@ def _pve_vm(base: str, vmid: int, name: str, *, running: bool = False, agent_pol
                 _pve(base, "GET", f"nodes/pve/qemu/{vmid}/agent/network-get-interfaces")
             except urllib.error.HTTPError as refused:  # the fake refuses the first polls on purpose
                 refused.close()
-
-
-def _pve_vars(directory: Path, base: str, pinned: dict | None = None) -> Path:
-    """directory/group_vars/all for a run against the fake at base: the project's defaults.yml, linked, and
-    fake_api.yml - the fake's address, the token's secret, the VM user, the SSH files of this machine in directory
-    (the managed config, the user's own and so the known_hosts files beside each: never the developer's ~/.ssh), then
-    pinned. Returns that directory."""
-    group_vars = directory / "group_vars" / "all"
-    group_vars.mkdir(parents=True, exist_ok=True)
-    defaults = group_vars / "defaults.yml"
-    if not defaults.is_symlink():
-        defaults.symlink_to(REPO / "inventory" / "group_vars" / "all" / "defaults.yml")
-    api = {
-        "proxmox_api_host": "127.0.0.1",
-        "proxmox_api_port": int(base.rsplit(":", 1)[1]),
-        "vault_proxmox_api_token_secret": PVE_SECRET,
-        "vm_user": "dev",
-        "claude_ssh_config_file": str(directory / ".ssh" / "agent-warehouse.conf"),
-        "claude_ssh_user_config": str(directory / ".ssh" / "config"),
-        # Straight to each VM: auto would ask this machine's ssh, through the developer's own config, where it dials
-        # the fake's host. A test of the route through the host pins its own.
-        "vm_ssh_route": "direct",
-    }
-    (group_vars / "fake_api.yml").write_text(yaml.safe_dump({**api, **(pinned or {})}))
-    return group_vars
 
 
 def _pve_requests(directory: Path) -> list[dict]:
