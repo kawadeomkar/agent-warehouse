@@ -101,6 +101,7 @@ TABLE = {
         "grant.open",
         "host.key",
         "host.released",
+        "input.drop",
         "input.put",
         "lock",
         "rekey.approved",
@@ -837,6 +838,18 @@ async def test_an_input_is_taken_once_by_its_own_job_and_not_after_its_life(tmp_
     assert list(holder.shelf) == []
 
 
+@pytest.mark.anyio
+async def test_the_service_drops_a_job_s_inputs_unread_and_a_device_may_not(tmp_path: Path) -> None:
+    """input.drop, the service's alone: each input of a job it closed unstarted taken off the shelf, others kept."""
+    holder = _unsealed(tmp_path / "keys")
+    for job_id, name in (("job-1", "claude.code"), ("job-1", "late"), ("job-2", "claude.code")):
+        await _ok(holder, SERVICE, "input.put", job_id=job_id, name=name, value=CODE)
+    assert _code(await _call(holder, BRIDGE, "input.drop", job_id="job-1")) == "method.not_admitted"
+    assert _code(await _call(holder, SERVICE, "input.drop", job_id="job 1")) == "arguments"
+    assert await _ok(holder, SERVICE, "input.drop", job_id="job-1") == {}
+    assert list(holder.shelf) == [("job-2", "claude.code")]
+
+
 @contextlib.asynccontextmanager
 async def _listening(holder: Holder) -> AsyncIterator[str]:
     with tempfile.TemporaryDirectory(prefix="keys-", dir="/tmp") as folder:
@@ -1007,6 +1020,7 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
         "rekey.approved": {"device": "laptop"},
         "secret.remove": {"name": "anthropic_api_key"},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
+        "input.drop": {"job_id": "job-1"},
         "rekey": {"secret": PASSPHRASE},
         "status": {},
         "grant.open": {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A},

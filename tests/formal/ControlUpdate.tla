@@ -19,8 +19,8 @@
 (*  A1 A connection systemd accepted on the job socket (Accept=yes) gets   *)
 (*     its own aw-job@ unit, whose start may begin after systemd answered  *)
 (*     later calls, the socket's stop and a listing among them, where Lag. *)
-(*  A2 A unit whose start has not begun lists as inactive, so the          *)
-(*     updater's _jobs does not count it.                                  *)
+(*  A2 A unit whose start has not begun lists as inactive, its start      *)
+(*     pending in list-units' JOB column, in the one listing _jobs reads.  *)
 (*  A3 The socket's stop resets each connection still in its queue, and    *)
 (*     no unit it started and no connection it accepted.                   *)
 (*  A4 The socket's path is there exactly while it listens (RemoveOnStop). *)
@@ -36,8 +36,12 @@ CONSTANTS
 Open == {"admitted", "running", "cancelling"}
 \* A unit list-units names in any ACTIVE state but inactive or failed (A2).
 Listed == {"run", "grant", "work", "stopping"}
+\* What _jobs counts: those, and a unit whose start is pending (A2).
+Counted == Listed \cup {"queued"}
 \* Units.start under way: from its first line until it returns or raises.
 Starting == {"connect", "answer", "keeping", "granting", "redeem"}
+\* Jobs.launch under way, from its first line, where Jobs._launching keeps a cancel for it, until Units.start begins.
+Launching == {"launch", "read"}
 \* How a job's exit record says it ended, where it wrote one.
 Outcomes == {"unstarted", "bare", "cancelled", "worked"}
 Draining == {"s_idle", "d_stop", "d_list", "d_idle"}
@@ -66,14 +70,15 @@ VARIABLES
 \* connection met broken before its work began). Its connection: conn (none, open, closed), grantLine and cancelLine
 \* (the service's lines written on it; a line written once the job ended reaches no one, and none is written on a
 \* connection the service closed), answerLine and redeemedLine (the job's). The service's: row (the jobs row: none,
-\* admitted, running, cancelling, closed by its record, lost), locks (its job_locks rows), spc (where launch and
-\* Units.start are), asked, held and until (Units' entries; held "file" is one read from unit.json, never given a
-\* writer), file (unit.json written), cpc (where its cancel is). What happened, for the properties: refusedBusy,
-\* admittedStopped, connectRefused, cancelInLaunch, cancelInStart, stopSent.
+\* admitted, running, cancelling, closed by its record, lost, cancelled before its start began), locks (its job_locks
+\* rows), spc (where launch and Units.start are), asked, held and until (Units' entries; held "file" is one read from
+\* unit.json, never given a writer), file (unit.json written), cpc (where its cancel is), launchBy (a cancel
+\* Jobs._launching keeps). What happened, for the properties: refusedBusy, admittedStopped, connectRefused,
+\* cancelInLaunch, cancelInStart, stopSent.
 Fresh == [unit |-> "none", stopped |-> FALSE, began |-> FALSE, jend |-> "", broke |-> FALSE,
           conn |-> "none", grantLine |-> FALSE, cancelLine |-> FALSE, answerLine |-> FALSE, redeemedLine |-> FALSE,
           row |-> "none", locks |-> FALSE, spc |-> "idle", asked |-> "absent", held |-> "none", file |-> FALSE,
-          until |-> FALSE, cpc |-> "idle",
+          until |-> FALSE, cpc |-> "idle", launchBy |-> FALSE,
           refusedBusy |-> FALSE, admittedStopped |-> FALSE, connectRefused |-> FALSE,
           cancelInLaunch |-> FALSE, cancelInStart |-> FALSE, stopSent |-> FALSE]
 
@@ -90,6 +95,7 @@ Init ==
 
 Listening == sock = "listening"
 NoneListed == \A k \in Jobs: job[k].unit \notin Listed
+NoneCounted == \A k \in Jobs: job[k].unit \notin Counted
 
 \* systemctl stop --no-block of the job's unit: a process past its answer has its SIGTERM handler set and runs its
 \* stop (Job.stop); one before it dies with no record. Job.run sets the handler a few lines after it sends its answer,
@@ -103,8 +109,8 @@ UnitStopped(r) ==
 
 \* The service's process gone: its tasks, Units' entries and the connections it held with it.
 ServiceGone(r) ==
-    [r EXCEPT !.spc = IF @ \in {"idle", "refused"} THEN @ ELSE "gone",
-              !.asked = "absent", !.held = "none", !.until = FALSE,
+    [r EXCEPT !.spc = IF @ \in {"idle", "refused", "unstarted"} THEN @ ELSE "gone",
+              !.asked = "absent", !.held = "none", !.until = FALSE, !.launchBy = FALSE,
               !.cpc = IF @ \in {"units", "found", "show"} THEN "done" ELSE @,
               !.conn = IF @ = "open" THEN "closed" ELSE @]
 
@@ -211,12 +217,24 @@ Ask(j) ==
     /\ IF ~Listening
        THEN /\ job' = [job EXCEPT ![j].spc = "refused", ![j].refusedBusy = TRUE]
             /\ last' = <<"busy", j>>
-       ELSE /\ job' = [job EXCEPT ![j].spc = "launch", ![j].row = "admitted", ![j].locks = TRUE,
+       ELSE /\ job' = [job EXCEPT ![j].spc = "admitted", ![j].row = "admitted", ![j].locks = TRUE,
                                   ![j].admittedStopped = ~Listening]
             /\ last' = <<"admitted", j>>
     /\ UNCHANGED <<sock, backlog, updv>>
 
-\* Every await between the admission and Units.start, each a point a cancel can come in at (spc "launch"):
+\* The admission's await returns into launch's first line, where Jobs._launching keeps any cancel from then on; a
+\* cancel's own transaction and Units.cancel may come before it (a sign-in's code is put between the two).
+\* code: lib/claude_vm/control/service/jobs.py Jobs._asked
+\*   "return self.followed(await self.launch(job, method, own, agent=caller.agent), given, caller)"
+\* code: lib/claude_vm/control/service/jobs.py Jobs.launch
+\*   "self._launching[job] = None"
+LaunchBegins(j) ==
+    /\ svcUp /\ job[j].spc = "admitted"
+    /\ job' = [job EXCEPT ![j].spc = "launch"]
+    /\ last' = <<"launch_begins", j>>
+    /\ UNCHANGED <<sock, backlog, updv>>
+
+\* Every await of launch's before Units.start, each a point a cancel can come in at (spc "launch"), the row's read last:
 \* block: lib/claude_vm/control/service/jobs.py Jobs.launch
 \*   "handed = None if self.handed is None else await self.handed()"
 \*   "asked = {\"method\": method, \"arguments\": given, **(approved or {}), **({AGENT: True} if agent else {})}"
@@ -228,6 +246,20 @@ Ask(j) ==
 \*   "if handing is not None:"
 \*   "await handing(folder)"
 \*   "hosts = () if plan is None or plan.reached is None else plan.reached(asked)"
+\*   "if await self.state(job) == CANCELLING or self._launching.pop(job, None) is not None:"
+StartRead(j) ==
+    /\ svcUp /\ job[j].spc = "launch"
+    /\ IF job[j].row = "cancelling"
+       THEN /\ job' = [job EXCEPT ![j].spc = "unstarting"]
+            /\ last' = <<"start_refused", j>>
+       ELSE /\ job' = [job EXCEPT ![j].spc = "read"]
+            /\ last' = <<"row_read", j>>
+    /\ UNCHANGED <<sock, backlog, updv>>
+
+\* The read returns, and no await comes between giving up the kept cancel and Units.start's asked:
+\* block: lib/claude_vm/control/service/jobs.py Jobs.launch
+\*   "if await self.state(job) == CANCELLING or self._launching.pop(job, None) is not None:"
+\*   "return await self._unstarted(job)"
 \*   "await self.starter.start(job, folder, method, given, hosts=hosts)"
 \* block: lib/claude_vm/control/service/starter.py Units.start
 \*   "self.asked[job] = None"
@@ -236,9 +268,22 @@ Ask(j) ==
 \* code: lib/claude_vm/control/service/starter.py Units._start
 \*   "self.until[job] = self.clock() + self.pending"
 StartBegins(j) ==
-    /\ svcUp /\ job[j].spc = "launch"
-    /\ job' = [job EXCEPT ![j].spc = "connect", ![j].asked = "none", ![j].until = TRUE]
-    /\ last' = <<"start", j>>
+    /\ svcUp /\ job[j].spc = "read"
+    /\ IF job[j].launchBy
+       THEN /\ job' = [job EXCEPT ![j].spc = "unstarting"]
+            /\ last' = <<"start_kept", j>>
+       ELSE /\ job' = [job EXCEPT ![j].spc = "connect", ![j].asked = "none", ![j].until = TRUE]
+            /\ last' = <<"start", j>>
+    /\ UNCHANGED <<sock, backlog, updv>>
+
+\* code: lib/claude_vm/control/service/jobs.py Jobs._unstarted
+\*   "await self._closing(job, CANCELLED, frozenset())"
+\* code: lib/claude_vm/control/service/jobs.py Jobs._closing
+\*   "closed = await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock(), made=made))"
+Unstarted(j) ==
+    /\ svcUp /\ job[j].spc = "unstarting"
+    /\ job' = [job EXCEPT ![j].spc = "unstarted", ![j].row = "cancelled", ![j].locks = FALSE]
+    /\ last' = <<"unstarted", j>>
     /\ UNCHANGED <<sock, backlog, updv>>
 
 \* code: lib/claude_vm/control/service/starter.py _handshake
@@ -376,7 +421,10 @@ CancelAsked(j) ==
     /\ last' = <<"cancelling", j>>
     /\ UNCHANGED <<sock, backlog, updv>>
 
-\* code: lib/claude_vm/control/service/jobs.py Jobs._cancel
+\* block: lib/claude_vm/control/service/jobs.py Jobs._cancel
+\*   "if job in self._launching:"
+\*   "self._launching[job] = self._launching[job] or by"
+\*   "return {\"id\": job, \"state\": CANCELLING, \"sent\": True}"
 \*   "return {\"id\": job, \"state\": CANCELLING, \"sent\": await cancel(job, by)}"
 \* block: lib/claude_vm/control/service/starter.py Units.cancel
 \*   "if job in self.asked:"
@@ -390,8 +438,12 @@ CancelAsked(j) ==
 CancelUnits(j) ==
     /\ svcUp /\ job[j].cpc = "units"
     /\ LET r == job[j]
-           h == [r EXCEPT !.cancelInLaunch = r.spc = "launch", !.cancelInStart = r.spc \in Starting]
-       IN CASE r.asked # "absent" ->
+           h == [r EXCEPT !.cancelInLaunch = r.spc \in {"admitted", "launch", "read"},
+                          !.cancelInStart = r.spc \in Starting]
+       IN CASE r.spc \in Launching ->
+                 /\ job' = [job EXCEPT ![j] = [h EXCEPT !.launchBy = TRUE, !.cpc = "done"]]
+                 /\ last' = <<"cancel_reserved", j>>
+            [] r.asked # "absent" ->
                  /\ job' = [job EXCEPT ![j] = [h EXCEPT !.asked = "by", !.cpc = "done"]]
                  /\ last' = <<"cancel_kept", j>>
             [] r.asked = "absent" /\ r.held = "writer" ->
@@ -400,7 +452,7 @@ CancelUnits(j) ==
             [] r.asked = "absent" /\ r.held \in {"nowriter", "file"} ->
                  /\ job' = [job EXCEPT ![j] = [h EXCEPT !.cpc = "show"]]
                  /\ last' = <<"cancel_no_writer", j>>
-            [] r.asked = "absent" /\ r.held = "none" ->
+            [] r.asked = "absent" /\ r.held = "none" /\ r.spc \notin Launching ->
                  /\ job' = [job EXCEPT ![j] = [h EXCEPT !.cpc = "found"]]
                  /\ last' = <<"cancel_finds", j>>
     /\ UNCHANGED <<sock, backlog, updv>>
@@ -453,10 +505,10 @@ Request ==
 \*   "raise Refused(f\"A job still runs after {WAIT:g} s of waiting: nothing was done.\")"
 ServeIdle ==
     /\ upc = "s_idle"
-    /\ \/ /\ NoneListed
+    /\ \/ /\ NoneCounted
           /\ upc' = "mark"
           /\ last' = <<"serve_idle">>
-       \/ /\ ~NoneListed /\ late
+       \/ /\ ~NoneCounted /\ late
           /\ upc' = "done"
           /\ last' = <<"serve_refused">>
     /\ UNCHANGED <<sock, backlog, job, svcUp, current, applied, restartedOn, pending, pendingBefore, late>>
@@ -490,20 +542,21 @@ DrainStop ==
 \*   "_act(place, \"start\", names.JOB_SOCKET_UNIT)"
 \*   "if stopped and (told := _reopened(place, error)) is not None:"
 \* code: lib/claude_vm/control/updater/updater.py _jobs
-\*   "if len(words) >= 3 and _template(words[0]) == names.JOB_UNIT and words[2] not in SETTLED:"
+\*   "if len(words) >= 3 and _template(words[0]) == names.JOB_UNIT:"
+\*   "if words[2] not in SETTLED or (len(words) >= 5 and words[4] in JOB_TYPES):"
 \* code: lib/claude_vm/control/updater/updater.py update
 \*   "if pending is None:"
 \*   "if restoring or pending is not None:"
 DrainList ==
     /\ upc = "d_list"
-    /\ \/ /\ NoneListed
+    /\ \/ /\ NoneCounted
           /\ upc' = IF pendingBefore THEN "p_stop" ELSE "switch"
           /\ UNCHANGED <<sock, pending>>
           /\ last' = <<"drain_empty">>
-       \/ /\ ~NoneListed /\ late
+       \/ /\ ~NoneCounted /\ late
           /\ sock' = "listening" /\ pending' = pendingBefore /\ upc' = "done"
           /\ last' = <<"drain_refused">>
-       \/ /\ ~NoneListed /\ ~late
+       \/ /\ ~NoneCounted /\ ~late
           /\ sock' = "listening" /\ upc' = "d_idle"
           /\ UNCHANGED pending
           /\ last' = <<"drain_waits">>
@@ -514,11 +567,11 @@ DrainList ==
 \*   "stopped = True"
 DrainIdle ==
     /\ upc = "d_idle"
-    /\ \/ /\ NoneListed
+    /\ \/ /\ NoneCounted
           /\ upc' = "d_stop"
           /\ UNCHANGED pending
           /\ last' = <<"drain_idle">>
-       \/ /\ ~NoneListed /\ late
+       \/ /\ ~NoneCounted /\ late
           /\ pending' = pendingBefore /\ upc' = "done"
           /\ last' = <<"drain_refused_open">>
     /\ UNCHANGED <<sock, backlog, job, svcUp, current, applied, restartedOn, pendingBefore, late, crashes, requests>>
@@ -641,7 +694,8 @@ Tick ==
 
 JobStep(j) == Accept(j) \/ UnitBegins(j) \/ JobAnswers(j) \/ JobGranted(j) \/ JobWorks(j) \/ JobEnds(j)
 ServiceStep(j) ==
-    \/ Ask(j) \/ StartBegins(j) \/ Connects(j) \/ Answered(j) \/ Kept(j) \/ Granting(j) \/ Redeemed(j)
+    \/ Ask(j) \/ LaunchBegins(j) \/ StartRead(j) \/ StartBegins(j) \/ Unstarted(j) \/ Connects(j)
+    \/ Answered(j) \/ Kept(j) \/ Granting(j) \/ Redeemed(j)
     \/ Started(j) \/ Settle(j) \/ PendingPassed(j)
     \/ CancelAsked(j) \/ CancelUnits(j) \/ CancelFound(j) \/ CancelShown(j)
 UpdaterStep ==
@@ -655,7 +709,7 @@ Next ==
 Spec ==
     /\ Init /\ [][Next]_vars
     /\ WF_vars(UpdaterStep) /\ WF_vars(Tick)
-    /\ \A j \in Jobs: WF_vars(Settle(j)) /\ WF_vars(PendingPassed(j))
+    /\ \A j \in Jobs: WF_vars(Settle(j)) /\ WF_vars(PendingPassed(j)) /\ WF_vars(Unstarted(j))
 
 (******************************** properties ********************************)
 
@@ -678,11 +732,14 @@ RefusedConnectSettlesLost == \A j \in Jobs: job[j].connectRefused ~> (job[j].row
 CancelReachesWhileStarting ==
     \A j \in Jobs: job[j].cancelInStart /\ job[j].spc \in {"started", "watched"} /\ job[j].cpc = "done"
                    => job[j].cancelLine \/ job[j].stopSent
-\*    ... and so is one that reached it between the job's admission and Units.start.
+\*    ... and so is one that reached it between the job's admission and Units.start, whose start never begins.
 CancelReachesFromAdmission ==
     \A j \in Jobs: (job[j].cancelInLaunch \/ job[j].cancelInStart) /\ job[j].spc \in {"started", "watched"}
                    /\ job[j].cpc = "done"
                    => job[j].cancelLine \/ job[j].stopSent
+
+\*    A job whose start is never begun is closed, cancelled or (the service gone first) lost, its lock rows freed.
+UnstartedCloses == \A j \in Jobs: job[j].spc = "unstarting" ~> (job[j].row \notin Open /\ ~job[j].locks)
 
 \* 5. Every return of the updater leaves the job socket listening (a crash is no return: the next request starts it).
 SocketListeningAtReturn == upc = "done" => Listening

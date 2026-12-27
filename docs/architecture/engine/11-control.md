@@ -2368,14 +2368,22 @@ stands for, which `tests/unit/test_control_update_model.py` holds to the code. T
 `tools/formal.py`, checks every interleaving of two jobs and an update, a crash of the updater and the update that
 finishes its mark included, with systemd's late start of an accepted unit and without: no unit starts between the last
 empty listing and the reload; a start refused busy binds nothing; a refused connect settles lost and frees its locks; a
-cancel asked during a start reaches the job; every return leaves the socket listening; an update's outcome stands though
-its asker is restarted; every drain ends. With L43's finding 11's and O2's fixes each reverted, the quote test named the
-actions the code no longer matched, and TLC failed the model brought in step by hand. It finds two in the code it was
-written against: with the late start, a unit systemd queued before the socket's stop lists `inactive` and
-begins after the last empty listing; and a cancel asked between the admission and `Units.start` is answered
-`"sent": false`, the row left cancelling while the job works to its end. CI's `formal` job runs `just formal` and
-`just formal --breaks` on every push to `main` and on each pull request that changes the model or its runner; a change
-to the code it describes is the quote test's to see ([CI](../ci.md)).
+cancel asked during a start reaches the job, and one asked before it ends the job unstarted, its lock rows freed; every
+return leaves the socket listening; an update's outcome stands though its asker is restarted; every drain ends. With
+L43's finding 11's and O2's fixes each reverted, the quote test named the actions the code no longer matched, and TLC
+failed the model brought in step by hand. It found two in the code it was written against, both since fixed. With the
+late start, a unit systemd queued at the accept, before the socket's stop, lists `inactive` and began after the last
+empty listing: systemd queues an accepted connection's unit's start as a job, the unit stays `inactive` until the job
+runs, and `systemctl list-units` names that job in its `JOB` column ("Pending job for the unit"), shown where any listed
+unit has one, so `updater._jobs` counts an instance whose job is pending (`JOB_TYPES`), read in the same listing as its
+state. And a cancel asked between the admission and `Units.start`, which finds no start under way, no connection and no
+`unit.json`, was answered `"sent": false` while the job worked to its end: `Jobs.launch` now keeps a cancel asked from
+its first line on (`_launching`, answered sent) and reads the job's row last before `Units.start`, for one set before it
+began (a sign-in's code put first); either closes the job `cancelled`, its lock rows with it, its start never begun
+(`_unstarted`). No await comes between giving up the kept cancel and `Units.start`'s `asked`, so a cancel after it is
+sent once the job redeems. CI's `formal` job runs `just formal` and `just formal --breaks` on every push to `main` and
+on each pull request that changes the model or its runner; a change to the code it describes is the quote test's to see
+([CI](../ci.md)).
 
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token
@@ -2961,6 +2969,8 @@ ends among them; then one transaction admits the completing job and moves the at
 the code at the key holder as that job's input (`input.put`, on a connection of its own) and starts the job, which takes
 it once and hands it to the keeper's writer on standard input alone. A put that fails starts no job: the job is closed
 unstarted, the attempt waits again under its start's job, and the refusal, `signin.unsent`, says the code was not sent.
+Where the job was cancelled before its start began (`Jobs._unstarted`), the service takes the code off the key
+holder's shelf unread (`input.drop`, the service's alone), and the complete answers the attempt `failed`, as its row is.
 The code is in no row, audit row, job argument, event or log of the service's, and the API's errors never say it back. A
 code claude refuses ends claude at once, and the attempt `failed` in claude's words with `signin.start` offered again; a
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits

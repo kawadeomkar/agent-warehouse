@@ -862,6 +862,39 @@ async def test_a_cancel_sets_an_open_job_cancelling_with_its_audit_row_and_asks_
         assert service.unit.cancelled == [(job, "laptop1")]
 
 
+class Unfound(StandIn):
+    """A unit that a cancel cannot find before its start begins, as Units.cancel finds none: nothing asked of
+    Units.start yet, no connection held and no unit.json."""
+
+    async def cancel(self, job: str, by: str) -> bool:
+        self.cancelled.append((job, by))
+        return False
+
+
+@pytest.mark.anyio
+async def test_a_cancel_before_the_start_begins_closes_the_job_unstarted(tmp_path: Path) -> None:
+    """A cancel between the job's admission and its start (F2 of the update's model, §16.11), which the starter could
+    not find: kept by launch from its first line and answered sent, never asked of the starter; the start never
+    begins, and the job closes cancelled with its lock rows, made nothing."""
+    async with _service(tmp_path, Unfound()) as service:
+        answered: list[dict[str, object]] = []
+
+        async def handed() -> None:
+            [(job,)] = await service.rows("SELECT id FROM jobs")
+            answered.append(await service.ask(jobs.CANCEL, id=job))
+
+        service.jobs.handed = handed
+        reply = await service.ask("deploy", request_id="r1", names=["alpha"])
+        [(job,)] = await service.rows("SELECT id FROM jobs")
+        assert reply == {"result": {"id": job, "state": jobs.CANCELLED}}
+        assert answered == [{"result": {"id": job, "state": jobs.CANCELLING, "sent": True}}]
+        assert service.unit.started == [] and service.unit.cancelled == []
+        assert await service.rows(f"SELECT state FROM jobs WHERE id = '{job}'") == [(jobs.CANCELLED,)]
+        assert await service.rows("SELECT count(*) FROM job_locks") == [(0,)]
+        audited = await service.rows(f"SELECT operation, outcome FROM audit WHERE job = '{job}' ORDER BY seq")
+        assert audited == [("deploy", "admitted"), (jobs.CANCEL, jobs.CANCELLING), ("deploy", jobs.CANCELLED)]
+
+
 @pytest.mark.anyio
 async def test_the_twenty_first_open_deploy_is_refused_full_binding_nothing_and_admitted_once_one_ends(
     tmp_path: Path,

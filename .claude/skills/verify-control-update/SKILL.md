@@ -1,6 +1,6 @@
 ---
 name: verify-control-update
-description: Model-check the control VM's update against the jobs it runs - the updater's drain and switch, the service's admission, start, cancel and settling of a job, and the job's own first steps - with TLC over tests/formal/ControlUpdate.tla. Use it before committing any change to the updater's update, serve, _drained, _idle, _jobs, _reopened, _restarted or _stopped_through (control/updater/updater.py), to jobs.py's _admit, launch, settle, recover or _cancel, to starter.py's Units (start, busy, alive, cancel, _handshake), to job/main.py's Job.run, _granted_run, _worked or _cancels, or to the job socket's unit text (control/job/units.py); and whenever tests/unit/test_control_update_model.py fails.
+description: Model-check the control VM's update against the jobs it runs - the updater's drain and switch, the service's admission, start, cancel and settling of a job, and the job's own first steps - with TLC over tests/formal/ControlUpdate.tla. Use it before committing any change to the updater's update, serve, _drained, _idle, _jobs, _reopened, _restarted or _stopped_through (control/updater/updater.py), to jobs.py's _admit, launch, _unstarted, settle, _closing, recover or _cancel, to starter.py's Units (start, busy, alive, cancel, _handshake), to job/main.py's Job.run, _granted_run, _worked or _cancels, or to the job socket's unit text (control/job/units.py); and whenever tests/unit/test_control_update_model.py fails.
 ---
 
 # Verify the control VM's update against running jobs
@@ -21,7 +21,8 @@ the code, so no TLA+ is needed to read one.
 | `RefusedConnectNotAlive` | An admitted start whose connect `_handshake` finds refused is not alive at once (`Units.alive`). | Its lock rows stay held for the start's pending seconds, refusing every job that needs them. |
 | `RefusedConnectSettlesLost` | Such a start is always closed lost, its lock rows deleted (a property over time). | Its row stays open and its locks held. |
 | `CancelReachesWhileStarting` | A cancel that reaches `Units.cancel` while `Units.start` runs is written on the job's connection once it redeems, or its unit is stopped (L43's O2). | The person is told the job is cancelling while it works to its end. |
-| `CancelReachesFromAdmission` | The same for a cancel that reaches it between `_admit` and `Units.start`. | As above, with `"sent": false`. |
+| `CancelReachesFromAdmission` | The same for a cancel that reaches it between `_admit` and `Units.start`, or the job's start never begins (F2's fix). | As above, with `"sent": false`. |
+| `UnstartedCloses` | A job whose start is never begun is always closed, cancelled or (the service gone first) lost, its lock rows deleted (a property over time). | It stays open, its locks held. |
 | `SocketListeningAtReturn` | Every return of the updater leaves `aw-job.socket` listening. | Every job asked afterwards is refused busy. |
 | `OutcomeStands` | Once the updater rests (done, or died), the release is whole (`names.CURRENT`, the applied plan and the restarted units agree) or the `PENDING` mark stands for the next update to finish. | The switch restarts the service that asked, so its answer is lost: a release half applied that `report` does not show. |
 | `DrainEnds` | Every drain ends, either empty or refused at `WAIT` (a property over time). | The update, and every job asked meanwhile, waits forever. |
@@ -36,7 +37,7 @@ Three of them hold by the construction of one action each, so TLC adds little to
 - `UnstartedSaysSo`: `JobAnswers` and `JobGranted` write `"unstarted"` exactly where they set `broke`.
 
 Their worth is as tripwires: a change that splits or reorders one of those steps breaks the property, and its planted
-break shows the property can fail. The other seven depend on how the parties' steps interleave, which is what TLC is
+break shows the property can fail. The other eight depend on how the parties' steps interleave, which is what TLC is
 for.
 
 ### How the model stays true to the code
@@ -54,8 +55,8 @@ for.
 - What systemd does is assumed, not read from code. The model's header lists the assumptions:
   - A1: a connection systemd accepted gets an `aw-job@` unit whose start may begin late, after later `systemctl`
     calls have returned. This applies only when `Lag` is TRUE.
-  - A2: a unit whose start has not begun lists as `inactive`. `_jobs` reads only the ACTIVE column of
-    `list-units --all`.
+  - A2: a unit whose start has not begun lists as `inactive`, its pending start in the JOB column of
+    `list-units --all`, which `_jobs` reads in the same listing (`JOB_TYPES`, F1's fix).
   - A3: the socket's stop resets the connections still in its queue, and nothing it already accepted.
   - A4: the socket's path exists exactly while it listens (`RemoveOnStop=yes`).
   - A5: `systemctl start` succeeds, and each stop, switch, plan or restart may fail.
@@ -66,9 +67,9 @@ Synced at `266603a44` ("Merge pull request #416", on `main`). The model was conf
 that commit.
 
 - `lib/claude_vm/control/updater/updater.py`: `serve`, `update`, `_drained`, `_idle`, `_waits`, `_jobs` (`LISTING`,
-  `SETTLED`), `_reopened`, `_listening`, `_restarted`, `_stopped_through`, `main`, `_flushed`, `WAIT`.
-- `lib/claude_vm/control/service/jobs.py`: `_admit`, `Jobs._asked`, `Jobs.launch`, `_started`, `_running`,
-  `Jobs.settle`, `Jobs.recover`, `_close`, `Jobs._cancel`, `_cancelling`.
+  `SETTLED`, `JOB_TYPES`), `_reopened`, `_listening`, `_restarted`, `_stopped_through`, `main`, `_flushed`, `WAIT`.
+- `lib/claude_vm/control/service/jobs.py`: `_admit`, `Jobs._asked`, `Jobs.launch`, `Jobs._unstarted`, `_started`,
+  `_running`, `Jobs.settle`, `Jobs._closing`, `Jobs.recover`, `_close`, `Jobs._cancel`, `_cancelling`.
 - `lib/claude_vm/control/service/starter.py`: `Units.start`, `Units._start`, `Units.busy`, `Units.alive`,
   `Units.cancel`, `Units._sent`, `Units._answer`, `_handshake`, `_kept`, `PENDING`.
 - `lib/claude_vm/control/job/main.py`: `Job.run`, `Job._granted_run`, `Job._worked`, `Job._cancels`, `received`.
@@ -105,11 +106,11 @@ just formal --breaks                 # each planted break must fail its property
 tools/env-run pytest tests/unit/test_control_update_model.py -q -p no:xdist   # the quotes, in a second
 ```
 
-`just formal` takes about three minutes on four CPUs:
+`just formal` takes about two minutes on four CPUs:
 
-- the invariants are checked together over two jobs: about 9.4 million distinct states in 50 s without A1, and 17.7
-  million in 100 s with it;
-- the two properties over time are checked alone, over one job, in seconds each.
+- the invariants are checked together over two jobs: about 4.2 million distinct states in 41 s without A1, and 4.8
+  million in 44 s with it;
+- the three properties over time are checked alone, over one job, in seconds each.
 
 `just formal --breaks` takes about ten seconds. `just test unit` and `just test engine` run the quote test too.
 
@@ -136,11 +137,10 @@ Exit codes:
 
 The runner's own output is enough to read a result. Where the pstack plugin is installed (it is not part of this
 repository), its `/statechart` skill also shows each invariant violation as its shortest path in plain words, and
-draws how the system moves between states when the check passes.
+draws how the system moves between states when the check passes. F1's failure, before its fix, read:
 
 ```
 FAIL NoStartAcrossSwitch          A1 on   2 job(s)         2688 states    0.4 s
-  Known:    F1: a start systemd queued before the socket's stop begins after the last empty listing (A1, A2)
   Property: No job unit starts between the updater's last empty listing and its reload.
   Harm:     a job started there runs the release being left, then the new release's ExecStopPost after its stop (X21).
   Counterexample, the fewest steps TLC found:
@@ -154,28 +154,31 @@ Each numbered step is one action of the model, said in the code's words. The wor
 
 ### Known findings
 
-The current code fails two properties. `KNOWN` in `tools/formal.py` names them, each with the steps its
-counterexample takes (`marks`, `SAID`'s tags in their order), so the run still exits 0. A failure of the same property
-whose counterexample does not take those steps is another finding: the runner says "Not KNOWN's finding" and exits 1.
-Both are findings, reported to the owner, and not modeling errors. Never weaken the model or the property to make one
-pass.
+The current code fails no property, so `KNOWN` in `tools/formal.py` is empty. A finding the code is known to fail goes
+there with the steps its counterexample takes (`marks`, `SAID`'s tags in their order), so the run still exits 0; a
+failure of the same property whose counterexample does not take those steps is another finding: the runner says "Not
+KNOWN's finding" and exits 1. A finding is reported to the owner, never a modeling error. Never weaken the model or the
+property to make one pass.
 
-- **F1, `NoStartAcrossSwitch`, with A1 only.** Its marks: `drain_empty`, then `begins`.
-  1. A job's connection is accepted, and systemd queues its unit's start.
-  2. The update begins. `_drained` stops the socket.
-  3. `_jobs` finds nothing running, because the queued unit lists as `inactive`, with its pending start shown only
-     in the JOB column.
-  4. The unit begins after that last empty listing, inside the switch.
+The model found two, both fixed, each fix with a planted break that reverts it:
 
-  L43's finding 11 measured starts that waited longer than `starter.WAIT`, 10 s, so A1 is realistic. Whether systemd
-  orders that start after the socket's stop, as the counterexample needs, has not been seen on a machine.
-- **F2, `CancelReachesFromAdmission`, both settings.** Its mark: `cancel_unfound`.
-  1. A cancel arrives between `_admit`'s write and the first line of `Units.start`, while `launch` awaits `handed()`,
-     the plan's inputs, `_made` or `handing`. The asker can know the job's ID by then: a repeat of the same
-     `request_id` answers it (`Jobs._asked`), and so does the page's `job.list`.
-  2. `Units.cancel` finds the job in neither `asked` nor `held`, and `_found` finds no `unit.json`, so `job.cancel`
-     answers `"sent": false` with the row set to `cancelling`.
-  3. Nothing reads the row afterwards. `_running` leaves it `cancelling`, and the job works to its end.
+- **F1, `NoStartAcrossSwitch`, with A1 only** (marks `drain_empty`, then `begins`). A job's connection is accepted and
+  systemd queues its unit's start; the update's `_drained` stops the socket, and `_jobs` found nothing running, the
+  queued unit listing `inactive`; the unit began after that last empty listing, inside the switch. L43's finding 11
+  measured starts that waited longer than `starter.WAIT`, 10 s, so A1 is realistic. The fix: systemd queues an accepted
+  connection's unit's start as a job, the unit stays `inactive` until it runs, and `systemctl list-units` names the
+  job in its JOB column ("Pending job for the unit"), shown where any listed unit has one. `_jobs` counts an instance
+  with a job pending (`JOB_TYPES`), from the same listing as its state. Break: `queued-uncounted`.
+- **F2, `CancelReachesFromAdmission`, both settings** (mark `cancel_unfound`). A cancel between `_admit`'s write and
+  `Units.start` (while `launch` awaits `handed()`, the plan's inputs, `_made` or `handing`, or a sign-in's code is put)
+  found the job in neither `asked` nor `held` and no `unit.json`, was answered `"sent": false`, and the job worked to
+  its end. The asker can know the job's ID by then: a repeat of the same `request_id` answers it, and so does the
+  page's `job.list`. The fix, two parts, each with its break: `Jobs._launching` keeps a cancel asked from
+  `launch`'s first line on, answered sent (`unreserved`), and `launch` reads the row last before `Units.start`, for a
+  cancel set before it began (`cancel-unread`). Either closes the job `cancelled` with its lock rows (`_unstarted`),
+  never started, and `UnstartedCloses` holds that it closes. No await comes between giving up the kept cancel and
+  `Units.start`'s `asked`, so a later cancel is sent once the job redeems; nothing rests on the order the event loop
+  resumes tasks in.
 
 When a fix lands, its property passes, and the runner prints "KNOWN says it fails ... take it out of KNOWN". Remove
 the entry in the same commit as the fix, and say so in the commit's body.
@@ -203,7 +206,7 @@ Decide before changing anything:
    the property, the counterexample as printed, and in one sentence what a user would see. Do not change product code
    unless they ask.
 4. **The counterexample needs an assumption** (a step marked A1, or one that relies on A2-A5). Then it is real only as
-   far as systemd behaves so. Report it with the assumption named, as F1 is.
+   far as systemd behaves so. Report it with the assumption named, as F1 was.
 
 ## Keep the model true
 
@@ -229,7 +232,7 @@ passes.
 The bounds:
 
 - two jobs for the invariants, taken as alike (TLC's symmetry), each asked once and cancelled at most once;
-- one job for the two properties over time;
+- one job for the three properties over time;
 - one update request, and a second one only after the updater died once (`UpdaterDies`, at most once);
 - time is not measured, only events: `WAIT` and `READ_WAIT` passing are one `Tick`, `starter.WAIT` is the choice of
   "unanswered", and `PENDING` passing is `PendingPassed`;
@@ -267,8 +270,9 @@ in the code itself.
   `CancelUnits`. Brought in step, the model is the break `o2-reverted`, and TLC fails `CancelReachesWhileStarting`:
   a cancel during the start finds no `unit.json` yet, is answered `"sent": false`, and the job works to its end.
 
-Each other property but `CancelReachesFromAdmission`, which the code fails as it is (F2), has a planted break of
-its own: nine breaks in all (`just formal --breaks`).
+Each property has a planted break of its own, `NoStartAcrossSwitch` two (`list-before-stop`, and `queued-uncounted`,
+F1's fix reverted, checked with A1) and `CancelReachesFromAdmission` two (`cancel-unread` and `unreserved`, F2's fix's
+two parts reverted): thirteen breaks in all (`just formal --breaks`).
 
 To bring the model back in line after changes that did not recheck it, follow "Keep the model true" above; where the
 pstack plugin is installed (it is not part of this repository), its `/pstack:maintain-formal-verification-skill` walks
