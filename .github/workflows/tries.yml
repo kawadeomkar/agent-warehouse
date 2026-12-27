@@ -1,0 +1,76 @@
+---
+name: The engine's tries
+
+# A half of ci.yml's engine job that GitHub found no runner for, which it
+# cancels with no step run after about 15 minutes of asking ("not acquired by
+# Runner of type hosted even after multiple attempts"; macOS arm64's hosted
+# runners have been short since 2026-12-21), is run again by a re-run of the
+# run's failed jobs, at most twice: a re-run's job takes the place of the
+# cancelled one among the commit's checks, the pull request's among them, so a
+# half that runs at a later attempt leaves no cancelled check behind. A job of
+# another key, named as the engine's, did not: each kept its own check run,
+# and the pull request unstable. The run must have ended for a re-run, so it
+# is this workflow's, on the run's end.
+# Only a run whose every job that did not pass or skip is such a half, or CI
+# result, is run again, and only the newest run of its concurrency group (a
+# pull request's, or a branch's pushes, schedule and manual runs): a re-run
+# joins ci.yml's concurrency group, and of a run a later one superseded it
+# would cancel the later one. Under workflow_run the file is the
+# default branch's, and the job's token may write; so it checks nothing out,
+# runs nothing of the run's, reads the run's branch only from its
+# environment, and prints no job's name, which a fork names, at a line's start
+# (tests/unit/test_ci.py holds it and runs its script).
+"on":
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  again:
+    name: The engine's halves with no runner, run again
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Run the run's failed jobs again where each is a half with no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          # ci.yml's concurrency group is the ref's: a pull request's own, and
+          # one for a branch's pushes, schedule and manual runs together.
+          if [ "$EVENT" = pull_request ]; then
+            newest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
+              -f branch="$BRANCH" -f event=pull_request -f per_page=1 --jq '.workflow_runs[0].id')
+          else
+            newest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
+              -f branch="$BRANCH" -f per_page=1 --jq '.workflow_runs[0].id')
+          fi
+          if [ "$newest" != "$RUN" ]; then
+            echo "Run $RUN is not the newest of its concurrency group ($newest is): not run again"
+            exit 0
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[]' > "$RUNNER_TEMP/jobs.json"
+          jq -s '[.[] | select(.conclusion != "success" and .conclusion != "skipped")
+              | {name, norunner: ((.name | test("^Engine tests \\(")) and .conclusion == "cancelled" and (.steps | length) == 0),
+                conclusion}]' "$RUNNER_TEMP/jobs.json" > "$RUNNER_TEMP/ended.json"
+          jq -r '.[] | "- \(.name): " + (if .norunner then "no runner" else .conclusion end)' "$RUNNER_TEMP/ended.json"
+          if jq -e 'any(.[]; .norunner) and all(.[]; .norunner or .name == "CI result")' "$RUNNER_TEMP/ended.json" > /dev/null; then
+            # A refusal (a re-run already started by hand, an API error) is
+            # said, never red on the default branch's commit, where this runs.
+            if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs"; then
+              echo "Run $RUN's failed jobs run again"
+            else
+              echo "::warning::Run $RUN's failed jobs were not run again: GitHub refused the re-run"
+            fi
+          else
+            echo "Run $RUN: a job failed that is no half with no runner, or none is: not run again"
+          fi
