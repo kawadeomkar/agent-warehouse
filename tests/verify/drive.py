@@ -802,11 +802,30 @@ def doctor() -> int:
         import playwright  # noqa: F401
 
         shells = sorted((Path.home() / ".cache" / "ms-playwright").glob("chromium*"))
-        found = "found" if shells else "missing"
-        print(f"{'ok' if shells else '--'} page journeys: Playwright importable, Chromium {found}")
+        lacking = _lacking(shells) if shells else []
+        found = f"found, but this lane lacks its libraries: {', '.join(lacking)}" if lacking else "found"
+        found = "found, its libraries unknown (no ldd, or ldd did not answer)" if lacking is None else found
+        found = found if shells else "missing"
+        print(f"{'ok' if shells and lacking == [] else '--'} page journeys: Playwright importable, Chromium {found}")
     except ImportError:
         print("-- page journeys: no Playwright in this environment (tests/verify/features/page.md, Launch)")
     return 0 if bad == 0 else 2
+
+
+def _lacking(shells: list[Path]) -> list[str] | None:
+    """The shared libraries Playwright's Chromium needs that this lane has not, by ldd, or None where ldd cannot say:
+    Chromium's system libraries are the lane's, never installed by the helper (tests/verify/features/page.md)."""
+    if shutil.which("ldd") is None:
+        return None
+    names = ("chrome", "chrome-headless-shell")
+    lacking: set[str] = set()
+    for binary in (path for shell in shells for path in shell.rglob("chrome*") if path.name in names):
+        try:
+            ran = subprocess.run(["ldd", str(binary)], capture_output=True, text=True, check=False, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        lacking |= {line.split()[0] for line in ran.stdout.splitlines() if "not found" in line}
+    return sorted(lacking)
 
 
 @contextlib.contextmanager
