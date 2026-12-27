@@ -50,9 +50,11 @@ import textwrap
 from collections.abc import Callable
 from pathlib import Path
 
+import hypothesis
 import pytest
 from aw_kit import LAUNCHER, environment, imports_of, on_path, run_aw, run_launcher
 from harness import REPO, _lines
+from hypothesis import strategies as st
 from test_aw_cli_parse import SAMPLES
 from test_aw_cli_rules import REFUSALS
 from test_aw_cli_words import SECRET_TEXT
@@ -423,8 +425,28 @@ AWKWARD_LINES = [
 ]
 
 
-# The shells a line is read by: zsh, macOS's, where one is on PATH, without its start-up files (X24 F7).
-SHELLS = ("/bin/sh", "bash", *(("zsh",) if shutil.which("zsh") else ()))
+# The shells a line is read by, each where it is on PATH: zsh, macOS's, without its start-up files (X24 F7).
+SHELLS = tuple(shell for shell in ("/bin/sh", "bash", "zsh") if shutil.which(shell))
+# A value of free text: any character a terminal shows as it is, each of SHELL's among them.
+FREE_TEXT = st.lists(st.one_of(st.sampled_from(SHELL), st.characters(exclude_categories=printer.UNSHOWN))).map("".join)
+# A path: a value of free text after the / or ~ it starts with.
+FREE_PATH = st.tuples(st.sampled_from("/~"), FREE_TEXT).map("".join)
+# A line of each option of free text the table has, given such a value: --set once, deploy's, every verb's being one.
+FREE_LINES = st.one_of(
+    FREE_TEXT.map(lambda text: ("settings", {"name": "vm_note", "value": text})),
+    FREE_TEXT.map(lambda text: ("mcp", {"browser": text})),
+    FREE_PATH.map(lambda path: ("mcp", {"project_dir": path})),
+    FREE_PATH.map(lambda path: ("mcp", {"vault_key_file": path})),
+    st.lists(FREE_TEXT, min_size=1, max_size=2).map(
+        lambda texts: ("deploy", {"names": ["alpha"], "set": [f"vm_note={text}" for text in texts]})
+    ),
+    FREE_TEXT.map(lambda text: ("init", {"token_secret_file": text})),
+    FREE_TEXT.map(lambda text: ("init", {"export": text})),
+    FREE_TEXT.map(lambda text: ("init", {"import_": text})),
+    FREE_TEXT.map(lambda text: ("vault", {"name": "github_token", "file": text})),
+    FREE_TEXT.map(lambda text: ("control", {"export": text})),
+    FREE_TEXT.map(lambda text: ("control", {"rebuild": text})),
+)
 
 
 def _words_read(shell: str, line: str) -> list[str]:
@@ -441,13 +463,24 @@ def _words_read(shell: str, line: str) -> list[str]:
     return ran.stdout.split("\n")[:-1]
 
 
-@pytest.mark.parametrize(("verb", "values"), AWKWARD_LINES)
-def test_a_value_any_posix_shell_reads_otherwise_survives_the_shell(verb, values, monkeypatch) -> None:
-    values = {key.replace("-", "_"): value for key, value in values.items()}
+def _awkward_lines(test: Callable[..., None]) -> Callable[..., None]:
+    """Each of AWKWARD_LINES as an explicit example of the property."""
+    for line in reversed(AWKWARD_LINES):
+        test = hypothesis.example(line=line)(test)
+    return test
+
+
+@_awkward_lines
+@hypothesis.settings(max_examples=30)
+@hypothesis.given(line=FREE_LINES)
+def test_a_value_any_posix_shell_reads_otherwise_survives_the_shell(line: tuple[str, dict]) -> None:
+    """A value of free text, of each option that takes one, printed, read back by each shell here and parsed again, as
+    it went in. Each example starts each shell once, so 30 are drawn, beside AWKWARD_LINES' rows."""
+    verb, values = line[0], {key.replace("-", "_"): value for key, value in line[1].items()}
     printed = _argv(verb, values)
     for shell in SHELLS:
         assert _words_read(shell, _line(verb, values)) == printed, shell
-    _round_trip(verb, values, monkeypatch)
+    _round_trip(verb, values, pytest.MonkeyPatch)
 
 
 @pytest.mark.parametrize(

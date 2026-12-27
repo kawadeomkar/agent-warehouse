@@ -773,7 +773,7 @@ def test_ctrl_c_stops_the_follow_with_130_and_the_job_runs_on(home, jobs_dir, ru
 
 
 # One case through tools/aw; the job ID pattern's own values are held in-process by
-# test: tests/unit/test_aw_schema.py::test_a_pattern_refuses_a_value_today_s_refuses
+# test: tests/unit/test_aw_schema.py::test_a_near_miss_of_a_value_a_pattern_takes_is_refused
 @pytest.mark.parametrize("word", ["../x"])
 def test_logs_refuses_an_id_that_is_not_sixteen_hex_digits(home, word) -> None:
     for words in (("logs", word), ("logs", word, "--follow")):

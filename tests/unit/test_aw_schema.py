@@ -1,30 +1,36 @@
 """The command line's patterns have one home, and one function holds a value to one (lib/claude_vm/schema/patterns.py;
 docs/architecture/engine/2-schema.md §16.2).
 
-Each pattern takes and refuses the values given here, most of them what today's tests give the same pattern of the
-justfile, and refuses each value it takes with a newline after it: `full` holds a value whole, never up to a newline.
-Each has its form in words and its examples: every example is held by its pattern and a near miss of each, written
-here, is not; no words hold a pattern's own characters; and `form` says the words and the first example, or the words
-alone where the pattern shows none, never the pattern itself (the owner's ruling of 2026-11-22, review/code/OWNER-9.md
-2, in the plan's folder), and an option's own words and example in their place where it gives them. Which patterns show
-no example is a set written here. The words are never wider than the text: each value a reviewer read the words as
-taking and the text refuses (review/code/H29.md 1) is refused, and its words say why, in a clause written here. A size's
-unit is taken capital or small (the owner's answer, review/code/OWNER-11.md 1). The module imports the standard library
-alone.
+Each pattern takes each value today's tests give it and its own examples, written here by hand, and refuses any value
+its text holds whole with a newline after it: `full` holds a value whole, never up to a newline. A near miss of a value
+it takes, of each kind the pattern refuses (a control character, a look-alike letter, a leading -, a letter's case, one
+character too many, a shell's or a path's character), is refused, and so is each near miss and each value today's tests
+refuse, written here by hand.
+Each has its form in words and its examples; no words hold a pattern's own characters; and `form` says the words and
+the first example, or the words alone where the pattern shows none, never the pattern itself (the owner's ruling of
+2026-11-22, review/code/OWNER-9.md 2, in the plan's folder), and an option's own words and example in their place where
+it gives them. Which patterns show no example is a set written here. The words are never wider than the text: each
+value a reviewer read the words as taking and the text refuses (review/code/H29.md 1) is refused, and its words say
+why, in a clause written here. A size's unit is taken capital or small (the owner's answer, review/code/OWNER-11.md 1).
+The module imports the standard library and Hypothesis alone.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Mapping, Sequence
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm.schema import patterns
 from claude_vm.schema.patterns import PATTERNS, form, full
 
-SESSION_ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 # The example patterns.py gives a fleet's ID.
 FLEET_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+AGE_RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+SESSION_ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 FINGERPRINT = ":".join(["AB"] * 32)
 # An SSH key's SHA256 fingerprint as ssh-keygen -l prints it: SHA256: and 43 characters of base64, with no padding.
 SSH_FINGERPRINT = "SHA256:" + "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
@@ -32,382 +38,6 @@ SSH_FINGERPRINT = "SHA256:" + "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
 # options with a pattern of characters: --address, --host, --token-user, --token-id, --token-secret-file,
 # --github-user, --storage and --bridge.
 OUTSIDE_INIT_S = ["a'b", 'a"b', "a b", "$(x)", "a`b", "a;b", "a\nb", "ålpha"]
-AGE_RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
-
-# What each pattern takes and refuses: (taken, refused). Each value comes from today's test that gives it to the same
-# pattern - tests/unit/test_justfile.py, unless the comment names test_vm_size.py, test_vm_repos.py or tools/check's own
-# check of the same value behind the pattern - or, where today's tests give that pattern none, is marked as this
-# file's own. A value taken here that today's run then refuses is refused by a rule, not by the pattern: said beside it.
-# An option's pattern takes the empty value, since an empty value is no value given.
-CASES: dict[str, tuple[list[str], list[str]]] = {
-    "vm_name": (
-        # NAME_WORDS; the underscore taken as a hyphen; destroy's names; status's be_ta; the stage words as names
-        # (refused without a terminal by a rule, which asks which was meant); tools/check names' alpha and b-2.c-d,e.
-        [
-            "alpha",
-            "beta",
-            "gamma",
-            "alpha,beta",
-            "a.b-c-d",
-            "duscope_1",
-            "my_vm",
-            "be_ta",
-            "configure",
-            "check",
-            "provision",
-            "ssh-config",
-            "alpha,configure",
-            "alpha,check",
-            "alpha,ssh-config",
-            "b-2.c-d,e",
-        ],
-        # BAD_NAMES; test_a_value_is_never_run_as_code; make's TAGS= spelling; tools/check names' a\b, the empty name
-        # and ,a.
-        [
-            "a b",
-            "a'b",
-            'a"b',
-            "a;b",
-            "$(x)",
-            "{{x}}",
-            "a`b",
-            "a\tb",
-            "alpha\nbeta",
-            "ålpha",
-            "a%",
-            "a:b",
-            "-x",
-            ".hidden",
-            "$(touch ran)",
-            "`touch ran`",
-            "TAGS=claude_code",  # make's spelling of --tags
-            "a\\b",
-            "",
-            ",a",
-        ],
-    ),
-    "vm_names": (
-        # test_destroy_confirm_answers_the_question_for_exactly_the_vms_named: each refused there by the rule that
-        # --confirm names exactly the VMs given, never by the pattern.
-        ["", "alpha", "gamma", "beta,my_vm", "alpha,beta"],
-        # This file's own.
-        ["a b", "-x", ",a", "$(x)"],
-    ),
-    # This file's own: today's tests give --host of a verb but init none.
-    "host_name": (["", "nuc", "pve-2", "a" * 31], ["a" * 32, "Nuc", "-nuc", "nuc.lan", "nuc_2", "$(x)"]),
-    # ONE_WORD's nuc; the rest this file's own.
-    "current_host": (["nuc", "pve-2", "0", "a" * 31], ["", "a" * 32, "-nuc", "Nuc", "nuc.lan"]),
-    # test_vm_size.py: the recipe's options, test_a_size_just_refuses_by_its_pattern and tools/check size; and this
-    # file's own, a unit small as well as capital, which aw takes and today's justfile refuses (the owner's answer,
-    # OWNER-11.md 1), and the near misses of a size beside them.
-    "cores": (["8", "2", "4", "999", ""], ["0", "-4", "1000", '8, "x": 1', "08"]),
-    "memory": (
-        ["16G", "3072", "512M", "8G", "", "16g", "2048m", "512m"],
-        ["8T", "12345678", "16GB", "16gb", "1.5g", "16k", "0g", "16 g", "08G", "0", "16GiB", "16Mg"],
-    ),
-    "disk": (
-        ["64G", "1T", "", "128g", "1t"],
-        ["64", "064G", "1234567G", "16GB", "16gb", "1.5g", "16k", "0g", "16 g", "128", "1tb", "16m"],
-    ),
-    "repos": (
-        # test_vm_repos.py: the recipe's option and tools/check repos. Twenty names of a hundred characters, 2019 in
-        # all, are taken by the pattern and refused by tools/check's cap of 2000, a rule of the check's.
-        [
-            "one",
-            "one,two.2,three-3",
-            "_x,A9",
-            "a",
-            "",
-            "one,two.2,_three-3",
-            "a" * 100,
-            ",".join(["a" * 100] * 20),
-        ],
-        ["owner/name", ".claude", "-x", "a,,b", ",a", "a,", "a b", "a" * 101, 'a", "b', "a\nb"],
-    ),
-    "roles": (
-        # The roles given; and claude, common,always, common,,tailscale and the comma alone, which
-        # test_tags_may_name_only_the_roles refuses by the rule that names the roles, not by the pattern.
-        [
-            "claude_code",
-            "claude_code,tailscale",
-            "github_projects",
-            "common",
-            "claude",
-            "common,always",
-            "common,,tailscale",
-            ",",
-        ],
-        # test_tags_outside_their_characters_are_refused_by_the_pattern.
-        ["claude_code;rm -rf x", "$(touch x)", "--skip-tags=common", "Common"],
-    ),
-    # DEPLOY_STAGES; test_an_option_is_checked_before_anything_runs.
-    "stage": (["template", "provision", "configure", "ssh-config", ""], ["bogus", "check"]),
-    # SIGN_INS; test_an_option_is_checked_before_anything_runs.
-    "sign_in": (["claude", "github", "tailscale", ""], ["configure"]),
-    # status --only vms,storage; test_status_refuses_a_section_it_has_not_got and the option's x.
-    "sections": (["vms", "vms,storage", ""], ["x", "vms,,storage", "vms storage", "VMS", "access;id", ",vms"]),
-    "project": (
-        # test_code_passes_a_project_as_its_own_json_extra_var, the repo beside a session, and . and .., which
-        # test_code_refuses_a_bad_project_before_the_playbook refuses by tools/check project's rule, not the pattern.
-        ["discord-music-bot", "ParkBnb", "djangoTest", "omkar_kv", "site.github.io", "x", "a" * 100, "repo", ".", ".."],
-        # test_code_refuses_a_bad_project_before_the_playbook; test_a_value_is_never_run_as_code.
-        [
-            "../etc",
-            "org/repo",
-            "/etc",
-            "a b",
-            'a"b',
-            "a,b",
-            "repo\nother",
-            "répo",
-            "a" * 101,
-            "$(touch ran)",
-            "`touch ran`",
-        ],
-    ),
-    "session": (
-        # test_code_passes_a_session_as_its_own_json_extra_var; tools/check session's none.
-        [SESSION_ID, ""],
-        # BAD_SESSIONS; test_a_value_is_never_run_as_code.
-        [
-            SESSION_ID.upper(),
-            SESSION_ID + "0",
-            SESSION_ID[:-1],
-            SESSION_ID.replace("-", ""),
-            "../" + SESSION_ID,
-            SESSION_ID + "' -e 'x=1",
-            SESSION_ID + '"}',
-            "$(x)",
-            SESSION_ID + "\nother",
-            "-" * 36,
-            "$(touch ran)",
-            "`touch ran`",
-        ],
-    ),
-    # The settings tests' names; the refused this file's own.
-    "setting_name": (
-        ["tailscale", "vm_cores", "vm_default_name", "tailscale_auth_key"],
-        ["", "Vm_cores", "1x", "vm-cores", "-x"],
-    ),
-    # This file's own: no recipe takes a job's ID.
-    "job_id": (
-        ["0123456789abcdef", "9f3c2a1b7d4e6f80"],
-        ["0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "../0123456789abc", ""],
-    ),
-    # This file's own: no recipe takes an approval's ID.
-    "approval_id": (
-        ["0123456789abcdef0123456789abcdef"],
-        ["0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "0123456789abcdef0123456789abcdef0", ""],
-    ),
-    "device_name": (
-        ["computer3f9a0c1e", "editor", "a", "a" * 40],
-        ["Computer3f9a0c1e", "computer-3f9a0c1e", "a" * 41, "../a", "a b", ""],
-    ),
-    # test_code_passes_an_editor_as_its_own_json_extra_var;
-    # test_code_refuses_an_editor_it_cannot_open_before_the_playbook.
-    "editor": (["vscode", "zed", ""], ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"]),
-    "control_word": (
-        ["unlock", "sync", "reviewed", "app", "take", "rekey", ""],
-        [
-            "Unlock",
-            "lock",
-            "unlock,unlock",
-            "unlock ",
-            "-u",
-            "Sync",
-            "rsync",
-            "sync ",
-            "review",
-            "Reviewed",
-            "App",
-            "apps",
-        ],
-    ),
-    "device_kind": (
-        ["passkey", "phone", "computer", "agent", "editor", ""],
-        ["tablet", "Agent", "agent,editor", "laptop", "-a"],
-    ),
-    "agent_approve": (
-        ["every_change", "destructive_only", ""],
-        ["Every_change", "every-change", "every_change,destructive_only", "always", "-e"],
-    ),
-    # test_just_lists_every_recipe_and_help_names_each_option, help with each recipe's name; the refused this file's
-    # own.
-    "verb": (
-        ["help", "init", "install", "vault", "deploy", "code", "login", "status", "settings", "destroy", "host"]
-        + ["logs", "mcp", "lint", "test", "docs", "vagrant", "clean"],
-        ["", "Deploy", "ssh-config", "d1", "-x"],
-    ),
-    "text": (
-        # test_settings_passes_a_value_as_one_argument_and_runs_none_of_it, the values of the settings tests, and the
-        # empty value.
-        ["$(touch ran) `touch ran` 'single' \"double\" ; | & spaces", "x", "8", "4", ""],
-        # test_settings_refuses_a_control_character_in_a_value_before_anything_runs; the rest this file's own.
-        ["8\n9", "a\tb", "a\rb", "\x7f", "\x00"],
-    ),
-    # This file's own.
-    "path": (
-        ["", "/", "/home/someone/.vault_pass", "~/projects/app"],
-        ["relative/path", ".vault_pass", "/a\nb", "~/a\tb"],
-    ),
-    # This file's own.
-    "attended": (["", "0", "1"], ["2", "yes", "01"]),
-    # GIVEN, the secret file's tests, init --host's pve.lan, nuc and the empty value; OUTSIDE_INIT_S.
-    "address": (["pve.lan", "pve.example", "nuc", ""], OUTSIDE_INIT_S),
-    "ip_prefix": (
-        ["192.0.2.20/24", "2001:db8::20/64", "192.0.2.20", ""],
-        ["pve.lan/24", "192.0.2.20/", "192.0.2.20 /24"],
-    ),
-    "proxmox_id": (["local-zfs", "vmbr1", "claude", ""], OUTSIDE_INIT_S),
-    "token_user": (["deploy@pam", ""], OUTSIDE_INIT_S),
-    "github_user": (["octo-cat", ""], OUTSIDE_INIT_S),
-    # This file's own beside them: a path with a space or a quote, as path takes one (X24 F5).
-    "secret_file": (
-        ["~/.config/pve-token", "pve-token", "", "~/my secrets/token", "a'b", "-lead"],
-        ["a\nb", "a\tb", "a\rb", "\x7f", "\x00"],
-    ),
-    "age_recipient": (
-        [AGE_RECIPIENT, ""],
-        [
-            AGE_RECIPIENT.upper(),
-            "age1" + "b" * 58,
-            AGE_RECIPIENT + "x",
-            "AGE-SECRET-KEY-1" + "Q" * 58,
-            AGE_RECIPIENT + " ",
-        ],
-    ),
-    # GIVEN's off, the other host's on; test_tailscale_is_on_or_off.
-    "on_off": (["on", "off", ""], ["yes"]),
-    # This file's own: today's tests give --certificate none.
-    "fingerprint": (
-        [FINGERPRINT, ":".join(["0f"] * 32), ""],
-        [
-            ":".join(["AB"] * 31),
-            "AB" * 32,
-            FINGERPRINT + ":AB",
-            "sha256 Fingerprint=" + FINGERPRINT,
-            ":".join(["AG"] * 32),
-        ],
-    ),
-    # This file's own, as for every pattern below: no recipe of the justfile takes these.
-    "assignment": (
-        ["vm_cores=4", "editor=zed", "github_projects=a,b", "vm_default_name=", "tailscale_hostname=$(x) `y`"],
-        ["", "=4", "vm_cores", "Vm_cores=4", "vm-cores=4", "1x=4", "vm_cores=4\n5", "vm_cores=a\tb", "-e=1"],
-    ),
-    "secret_name": (
-        ["token", "vm_password", "anthropic_api_key", "tailscale_oauth_client_secret"],
-        ["", "Token", "1x", "vault-token", "-x", "a b", "token.x"],
-    ),
-    "ssh_fingerprint": (
-        [SSH_FINGERPRINT, ""],
-        [
-            SSH_FINGERPRINT[:-1],
-            SSH_FINGERPRINT + "A",
-            SSH_FINGERPRINT + "=",
-            SSH_FINGERPRINT.replace("SHA256", "sha256"),
-            "MD5:" + SSH_FINGERPRINT[7:],
-            SSH_FINGERPRINT[7:],
-            SSH_FINGERPRINT[:-1] + "-",
-        ],
-    ),
-    "release": (
-        ["3.0.0", "v3.0.0", "v3.0.0-rc.1", "2.7.0", "v10.20.30", ""],
-        [
-            "3.0",
-            "v3",
-            "latest",
-            "3.0.0-",
-            "v3.0.0-RC.1",
-            "V3.0.0",
-            "../3.0.0",
-            "3.0.0;x",
-            "-3.0.0",
-            "3.0.0.1",
-            "1234567890.0.0",
-            "v3.0.1234567890",
-        ],
-    ),
-    "dependency_group": (["mcp", ""], ["dev", "docs", "MCP", "mcp,dev", "-x"]),
-    "release_tree": (
-        [".", "", "/srv/aw", "~/agent-warehouse", "~", "/a folder/v3.0.0"],
-        ["..", "./", "./aw", "relative", "a/b", "-x", "/a\nb", "~/a\x7fb", ". "],
-    ),
-    # This file's own, and no option takes it: the ID of the pool's mark and of an adopted machine's marker, a
-    # lowercase UUID whole, of any version.
-    "fleet_id": (
-        [FLEET_ID, "00000000-0000-0000-0000-000000000000", "ffffffff-ffff-1fff-bfff-ffffffffffff", SESSION_ID],
-        [
-            "",
-            FLEET_ID.upper(),
-            FLEET_ID[:8].upper() + FLEET_ID[8:],
-            FLEET_ID[:-12] + FLEET_ID[-12:].upper(),
-            FLEET_ID.replace("-", ""),
-            "{" + FLEET_ID + "}",
-            "urn:uuid:" + FLEET_ID,
-            FLEET_ID[:-1],
-            FLEET_ID + "0",
-            FLEET_ID.replace("6f1c", "6g1c"),
-            " " + FLEET_ID,
-            FLEET_ID + " ",
-            "6f1c2a3b4-d5e-4f60-8a7b-9c0d1e2f3a4b",
-            "none",
-        ],
-    ),
-    # The day an adopted machine's marker names (card J5): four digits, two and two, whole.
-    "date": (
-        ["2026-12-06", "0000-00-00", "9999-99-99"],
-        [
-            "",
-            "2026-12-6",
-            "26-12-06",
-            "2026/12/06",
-            "2026-12-06\n",
-            " 2026-12-06",
-            "2026-12-06T00:00",
-            "\uff12\uff10\uff12\uff16-12-06",
-        ],
-    ),
-    "account": (
-        ["pi", "_x", "Pi.X-1", "a" * 64],
-        ["", "-pi", ".pi", "pi x", "pi{{ x }}", "pi\x85x", "a" * 65, "pi\n", "pi/x", "pi@x"],
-    ),
-    # A listed machine's host name (card J1's, card J3's runner): a trailing dot, an underscore, 63 between dots and 253
-    # in all taken (a trailing dot beside them, review 326); a leading hyphen or dot, an empty label, a port, an
-    # account, a space, a pattern's character or a newline refused, and 64 between dots or 254 in all.
-    "machine_address": (
-        [
-            "build.example.net",
-            "NAS",
-            "my_box.example.",
-            "b" * 63,
-            ".".join(["c" * 63] * 4)[:253],
-            ".".join(["c" * 63] * 4)[:253] + ".",
-        ],
-        [
-            "",
-            "-oProxyCommand=x",
-            ".lan",
-            "a..b",
-            "box:22",
-            "me@box",
-            "box lan",
-            "box*",
-            "box\n",
-            "b" * 64,
-            ".".join(["c" * 63] * 4)[:254],
-            "[::1]",
-        ],
-    ),
-}
-
-TAKEN = [
-    pytest.param(name, value, id=f"{name}-{n}") for name, (taken, _) in CASES.items() for n, value in enumerate(taken)
-]
-REFUSED = [
-    pytest.param(name, value, id=f"{name}-{n}")
-    for name, (_, refused) in CASES.items()
-    for n, value in enumerate(refused)
-]
 
 
 @pytest.mark.parametrize("name", sorted(PATTERNS))
@@ -417,20 +47,326 @@ def test_a_pattern_is_its_inner_text_with_no_anchor(name: str) -> None:
     re.compile(text)
 
 
-def test_every_pattern_has_values_it_takes_and_values_it_refuses() -> None:
-    assert set(CASES) == set(PATTERNS)
-    assert [name for name, (taken, refused) in CASES.items() if not taken or not refused] == []
+def _rows(values: Mapping[str, Sequence[str]]) -> list[dict[str, str]]:
+    """values, several by each pattern's name, as dicts of one value of each pattern: the n-th of each, or its last
+    where it has fewer, so that every value is in one of them."""
+    most = max(len(each) for each in values.values())
+    return [{name: each[min(n, len(each) - 1)] for name, each in values.items()} for n in range(most)]
 
 
-@pytest.mark.parametrize(("name", "value"), TAKEN)
-def test_a_pattern_takes_a_value_today_s_takes_and_never_with_a_newline_after_it(name: str, value: str) -> None:
-    assert full(name, value), (name, value)
-    assert not full(name, value + "\n"), (name, value)
+def _examples(rows: list[dict[str, str]]) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Each of rows as an explicit example of a property given one value of each pattern, as values."""
+
+    def examples(test: Callable[..., None]) -> Callable[..., None]:
+        for row in reversed(rows):
+            test = example(values=row)(test)
+        return test
+
+    return examples
 
 
-@pytest.mark.parametrize(("name", "value"), REFUSED)
-def test_a_pattern_refuses_a_value_today_s_refuses(name: str, value: str) -> None:
-    assert not full(name, value), (name, value)
+# What each pattern takes, each value from today's test that gives it to the same pattern (test_justfile.py,
+# test_vm_size.py, test_vm_repos.py or tools/check's own check behind the pattern) or this file's own: written here by
+# hand, never drawn from the pattern's text, so that a pattern narrowed to refuse one fails. A value taken here that a
+# run then refuses is refused by a rule, not by the pattern (the stage words as names, the roles' rule, the repos cap of
+# 2000, project's . and ..). An option's pattern takes the empty value, since an empty value is no value given; X24 F5's
+# secret file takes a space and a quote, as path does.
+TAKEN: dict[str, list[str]] = {
+    "vm_name": [
+        "alpha",
+        "beta",
+        "gamma",
+        "alpha,beta",
+        "a.b-c-d",
+        "lab_1",
+        "my_vm",
+        "be_ta",
+        "configure",
+        "check",
+        "provision",
+        "ssh-config",
+        "alpha,configure",
+        "alpha,check",
+        "alpha,ssh-config",
+        "b-2.c-d,e",
+    ],
+    "vm_names": ["", "alpha", "gamma", "beta,my_vm", "alpha,beta"],
+    "host_name": ["", "nuc", "pve-2", "a" * 31],
+    "current_host": ["nuc", "pve-2", "0", "a" * 31],
+    "cores": ["8", "2", "4", "999", ""],
+    "memory": ["16G", "3072", "512M", "8G", "", "16g", "2048m", "512m"],
+    "disk": ["64G", "1T", "", "128g", "1t"],
+    "repos": [
+        "one",
+        "one,two.2,three-3",
+        "_x,A9",
+        "a",
+        "",
+        "one,two.2,_three-3",
+        "a" * 100,
+        ",".join(["a" * 100] * 20),
+    ],
+    "roles": [
+        "claude_code",
+        "claude_code,tailscale",
+        "github_projects",
+        "common",
+        "claude",
+        "common,always",
+        "common,,tailscale",
+        ",",
+    ],
+    "stage": ["template", "provision", "configure", "ssh-config", ""],
+    "sign_in": ["claude", "github", "tailscale", ""],
+    "sections": ["vms", "vms,storage", ""],
+    "project": ["music-bot", "ParkApp", "djangoApp", "app_kv", "site.github.io", "x", "a" * 100, "repo", ".", ".."],
+    "session": [SESSION_ID, ""],
+    "setting_name": ["tailscale", "vm_cores", "vm_default_name", "tailscale_auth_key"],
+    "job_id": ["0123456789abcdef", "9f3c2a1b7d4e6f80"],
+    "approval_id": ["0123456789abcdef0123456789abcdef"],
+    "device_name": ["computer3f9a0c1e", "editor", "a", "a" * 40],
+    "editor": ["vscode", "zed", ""],
+    "control_word": ["unlock", "sync", "reviewed", "app", "take", "rekey", ""],
+    "device_kind": ["passkey", "phone", "computer", "agent", "editor", ""],
+    "agent_approve": ["every_change", "destructive_only", ""],
+    "verb": ["help", "init", "install", "vault", "deploy", "code", "login", "status", "settings", "destroy", "host"]
+    + ["logs", "mcp", "lint", "test", "docs", "vagrant", "clean"],
+    "text": ["$(touch ran) `touch ran` 'single' \"double\" ; | & spaces", "x", "8", "4", ""],
+    "path": ["", "/", "/home/someone/.vault_pass", "~/projects/app"],
+    "attended": ["", "0", "1"],
+    "address": ["pve.lan", "pve.example", "nuc", ""],
+    "ip_prefix": ["192.0.2.20/24", "2001:db8::20/64", "192.0.2.20", ""],
+    "proxmox_id": ["local-zfs", "vmbr1", "claude", ""],
+    "token_user": ["deploy@pam", ""],
+    "github_user": ["octo-cat", ""],
+    "secret_file": ["~/.config/pve-token", "pve-token", "", "~/my secrets/token", "a'b", "-lead"],
+    "age_recipient": [AGE_RECIPIENT, ""],
+    "on_off": ["on", "off", ""],
+    "fingerprint": [FINGERPRINT, ":".join(["0f"] * 32), ""],
+    "assignment": [
+        "vm_cores=4",
+        "editor=zed",
+        "github_projects=a,b",
+        "vm_default_name=",
+        "tailscale_hostname=$(x) `y`",
+    ],
+    "secret_name": ["token", "vm_password", "anthropic_api_key", "tailscale_oauth_client_secret"],
+    "ssh_fingerprint": [SSH_FINGERPRINT, ""],
+    "release": ["3.0.0", "v3.0.0", "v3.0.0-rc.1", "2.7.0", "v10.20.30", ""],
+    "dependency_group": ["mcp", ""],
+    "release_tree": [".", "", "/srv/aw", "~/agent-warehouse", "~", "/a folder/v3.0.0"],
+    "fleet_id": [FLEET_ID, "00000000-0000-0000-0000-000000000000", "ffffffff-ffff-1fff-bfff-ffffffffffff", SESSION_ID],
+    "date": ["2026-12-06", "0000-00-00", "9999-99-99"],
+    "account": ["pi", "_x", "Pi.X-1", "a" * 64],
+    "machine_address": [
+        "build.example.net",
+        "NAS",
+        "my_box.example.",
+        "b" * 63,
+        ".".join(["c" * 63] * 4)[:253],
+        ".".join(["c" * 63] * 4)[:253] + ".",
+    ],
+}
+
+
+def test_a_pattern_takes_a_value_today_s_takes_and_its_own_examples() -> None:
+    assert set(TAKEN) == set(PATTERNS)
+    taken = [(name, value) for name, values in TAKEN.items() for value in (*values, *PATTERNS[name].examples)]
+    assert [(name, value) for name, value in taken if not full(name, value)] == []
+    assert [(name, value) for name, value in taken if full(name, value + "\n")] == []
+
+
+@given(values=st.fixed_dictionaries({name: st.from_regex(PATTERNS[name].text, fullmatch=True) for name in PATTERNS}))
+def test_a_value_a_pattern_holds_whole_is_never_taken_with_a_newline_after_it(values: dict[str, str]) -> None:
+    # Any value the text holds whole, refused with a newline after it, which $ would let through.
+    assert {name: value for name, value in values.items() if full(name, value + "\n")} == {}
+
+
+# What each pattern refuses, each value from today's test that gives it to the same pattern (test_justfile.py,
+# test_vm_size.py, test_vm_repos.py or tools/check's own check behind the pattern) or this file's own: written here by
+# hand, never drawn from the pattern's text, so that a pattern widened to take one fails. An option's pattern takes the
+# empty value, since an empty value is no value given; a pattern of a positional value refuses it.
+REFUSED: dict[str, list[str]] = {
+    "vm_name": [
+        "a b",
+        "a'b",
+        'a"b',
+        "a;b",
+        "$(x)",
+        "{{x}}",
+        "a`b",
+        "a\tb",
+        "alpha\nbeta",
+        "ålpha",
+        "a%",
+        "a:b",
+        "-x",
+        ".hidden",
+        "$(touch ran)",
+        "`touch ran`",
+        "TAGS=claude_code",
+        "a\\b",
+        "",
+        ",a",
+    ],
+    "vm_names": ["a b", "-x", ",a", "$(x)"],
+    "host_name": ["a" * 32, "Nuc", "-nuc", "nuc.lan", "nuc_2", "$(x)"],
+    "current_host": ["", "a" * 32, "-nuc", "Nuc", "nuc.lan"],
+    "cores": ["0", "-4", "1000", '8, "x": 1', "08"],
+    "memory": ["8T", "12345678", "16GB", "16gb", "1.5g", "16k", "0g", "16 g", "08G", "0", "16GiB", "16Mg"],
+    "disk": ["64", "064G", "1234567G", "16GB", "16gb", "1.5g", "16k", "0g", "16 g", "128", "1tb", "16m"],
+    "repos": ["owner/name", ".claude", "-x", "a,,b", ",a", "a,", "a b", "a" * 101, 'a", "b', "a\nb"],
+    "roles": ["claude_code;rm -rf x", "$(touch x)", "--skip-tags=common", "Common"],
+    "stage": ["bogus", "check"],
+    "sign_in": ["configure"],
+    "sections": ["x", "vms,,storage", "vms storage", "VMS", "access;id", ",vms"],
+    "project": [
+        "../etc",
+        "org/repo",
+        "/etc",
+        "a b",
+        'a"b',
+        "a,b",
+        "repo\nother",
+        "répo",
+        "a" * 101,
+        "$(touch ran)",
+        "`touch ran`",
+    ],
+    "session": [
+        SESSION_ID.upper(),
+        SESSION_ID + "0",
+        SESSION_ID[:-1],
+        SESSION_ID.replace("-", ""),
+        "../" + SESSION_ID,
+        SESSION_ID + "' -e 'x=1",
+        SESSION_ID + '"}',
+        "$(x)",
+        SESSION_ID + "\nother",
+        "-" * 36,
+        "$(touch ran)",
+        "`touch ran`",
+    ],
+    "setting_name": ["", "Vm_cores", "1x", "vm-cores", "-x"],
+    "job_id": ["0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "../0123456789abc", ""],
+    "approval_id": ["0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "0123456789abcdef0123456789abcdef0", ""],
+    "device_name": ["Computer3f9a0c1e", "computer-3f9a0c1e", "a" * 41, "../a", "a b", ""],
+    "editor": ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"],
+    "control_word": [
+        "Unlock",
+        "lock",
+        "unlock,unlock",
+        "unlock ",
+        "-u",
+        "Sync",
+        "rsync",
+        "sync ",
+        "review",
+        "Reviewed",
+        "App",
+        "apps",
+    ],
+    "device_kind": ["tablet", "Agent", "agent,editor", "laptop", "-a"],
+    "agent_approve": ["Every_change", "every-change", "every_change,destructive_only", "always", "-e"],
+    "verb": ["", "Deploy", "ssh-config", "d1", "-x"],
+    "text": ["8\n9", "a\tb", "a\rb", "\x7f", "\x00"],
+    "path": ["relative/path", ".vault_pass", "/a\nb", "~/a\tb"],
+    "attended": ["2", "yes", "01"],
+    "address": OUTSIDE_INIT_S,
+    "ip_prefix": ["pve.lan/24", "192.0.2.20/", "192.0.2.20 /24"],
+    "proxmox_id": OUTSIDE_INIT_S,
+    "token_user": OUTSIDE_INIT_S,
+    "github_user": OUTSIDE_INIT_S,
+    "secret_file": ["a\nb", "a\tb", "a\rb", "\x7f", "\x00"],
+    "age_recipient": [
+        AGE_RECIPIENT.upper(),
+        "age1" + "b" * 58,
+        AGE_RECIPIENT + "x",
+        "AGE-SECRET-KEY-1" + "Q" * 58,
+        AGE_RECIPIENT + " ",
+    ],
+    "on_off": ["yes"],
+    "fingerprint": [
+        ":".join(["AB"] * 31),
+        "AB" * 32,
+        FINGERPRINT + ":AB",
+        "sha256 Fingerprint=" + FINGERPRINT,
+        ":".join(["AG"] * 32),
+    ],
+    "assignment": ["", "=4", "vm_cores", "Vm_cores=4", "vm-cores=4", "1x=4", "vm_cores=4\n5", "vm_cores=a\tb", "-e=1"],
+    "secret_name": ["", "Token", "1x", "vault-token", "-x", "a b", "token.x"],
+    "ssh_fingerprint": [
+        SSH_FINGERPRINT[:-1],
+        SSH_FINGERPRINT + "A",
+        SSH_FINGERPRINT + "=",
+        SSH_FINGERPRINT.replace("SHA256", "sha256"),
+        "MD5:" + SSH_FINGERPRINT[7:],
+        SSH_FINGERPRINT[7:],
+        SSH_FINGERPRINT[:-1] + "-",
+    ],
+    "release": [
+        "3.0",
+        "v3",
+        "latest",
+        "3.0.0-",
+        "v3.0.0-RC.1",
+        "V3.0.0",
+        "../3.0.0",
+        "3.0.0;x",
+        "-3.0.0",
+        "3.0.0.1",
+        "1234567890.0.0",
+        "v3.0.1234567890",
+    ],
+    "dependency_group": ["dev", "docs", "MCP", "mcp,dev", "-x"],
+    "release_tree": ["..", "./", "./aw", "relative", "a/b", "-x", "/a\nb", "~/a\x7fb", ". "],
+    "fleet_id": [
+        "",
+        FLEET_ID.upper(),
+        FLEET_ID[:8].upper() + FLEET_ID[8:],
+        FLEET_ID[:-12] + FLEET_ID[-12:].upper(),
+        FLEET_ID.replace("-", ""),
+        "{" + FLEET_ID + "}",
+        "urn:uuid:" + FLEET_ID,
+        FLEET_ID[:-1],
+        FLEET_ID + "0",
+        FLEET_ID.replace("6f1c", "6g1c"),
+        " " + FLEET_ID,
+        FLEET_ID + " ",
+        "6f1c2a3b4-d5e-4f60-8a7b-9c0d1e2f3a4b",
+        "none",
+    ],
+    "date": [
+        "",
+        "2026-12-6",
+        "26-12-06",
+        "2026/12/06",
+        "2026-12-06\n",
+        " 2026-12-06",
+        "2026-12-06T00:00",
+        "\uff12\uff10\uff12\uff16-12-06",
+    ],
+    "account": ["", "-pi", ".pi", "pi x", "pi{{ x }}", "pi\x85x", "a" * 65, "pi\n", "pi/x", "pi@x"],
+    "machine_address": [
+        "",
+        "-oProxyCommand=x",
+        ".lan",
+        "a..b",
+        "box:22",
+        "me@box",
+        "box lan",
+        "box*",
+        "box\n",
+        "b" * 64,
+        ".".join(["c" * 63] * 4)[:254],
+        "[::1]",
+    ],
+}
+
+
+def test_a_pattern_refuses_a_value_today_s_refuses() -> None:
+    assert set(REFUSED) == set(PATTERNS)
+    assert [(name, value) for name, values in REFUSED.items() for value in values if full(name, value)] == []
 
 
 def test_full_holds_the_value_whole_as_experiment_31_asks() -> None:
@@ -513,6 +449,106 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "account": {"pi": "-pi"},
     "machine_address": {"build.example.net": "build.example..net"},
 }
+# The kinds of near miss of a value a pattern takes, each written here by hand as the patterns that refuse it: a control
+# character anywhere, which every pattern refuses; a look-alike of a letter anywhere, refused by a pattern of ASCII
+# alone; a - before it, refused by one whose value never starts with -; one letter's case flipped, refused by one of
+# lower case alone (an assignment's name, never its value); one character more than its longest; and a shell's or a
+# path's character put anywhere, the empty value too, refused by every pattern but those it holds of them, by name.
+CONTROLS = "\x00\x01\t\n\r\x0b\x0c\x1b\x1f\x7f"
+METACHARACTERS = ";$'\"` /\\:@*="
+TAKES_METACHARACTERS = {
+    "text": METACHARACTERS,
+    "path": METACHARACTERS,
+    "secret_file": METACHARACTERS,
+    "release_tree": METACHARACTERS,
+    "assignment": METACHARACTERS,
+    "address": ":",
+    "ip_prefix": ":/",
+    "token_user": "@",
+}
+LOOK_ALIKES = "åаοı０ｅ\u00a0К"
+NOT_ASCII = {"text", "path", "secret_file", "release_tree", "assignment"}
+TAKES_A_DASH = {"text", "secret_file", "project", "address", "proxmox_id", "token_user", "github_user"}
+LOWER_CASE = {
+    "host_name",
+    "current_host",
+    "roles",
+    "stage",
+    "sign_in",
+    "sections",
+    "session",
+    "setting_name",
+    "job_id",
+    "approval_id",
+    "device_name",
+    "editor",
+    "verb",
+    "on_off",
+    "assignment",
+    "secret_name",
+    "release",
+    "control_word",
+    "device_kind",
+    "agent_approve",
+    "dependency_group",
+    "age_recipient",
+    "fleet_id",
+}
+LONGEST = {
+    "host_name": 31,
+    "current_host": 31,
+    "cores": 3,
+    "device_name": 40,
+    "project": 100,
+    "account": 64,
+    "job_id": 16,
+    "approval_id": 32,
+    "session": 36,
+    "fleet_id": 36,
+    "age_recipient": 62,
+    "fingerprint": 95,
+    "ssh_fingerprint": 50,
+    "date": 10,
+}
+
+
+def _near(name: str, value: str, kind: str, at: int, control: str, metacharacter: str) -> str:
+    """value, which pattern name takes, made a near miss of kind; where kind cannot change this value (a case with no
+    letter, a longest of nothing), a control character put in at a place of at's."""
+    if kind == "dash":
+        return "-" + value
+    if kind == "case":
+        letters = [n for n, ch in enumerate(value.partition("=")[0] if name == "assignment" else value) if ch.isalpha()]
+        if letters:
+            n = letters[at % len(letters)]
+            return value[:n] + value[n].swapcase() + value[n + 1 :]
+    if kind == "longer" and value:
+        return value + value[-1] * (LONGEST[name] + 1 - len(value))
+    n = at % (len(value) + 1)
+    put = {"look-alike": LOOK_ALIKES[at % len(LOOK_ALIKES)], "metacharacter": metacharacter}.get(kind, control)
+    return value[:n] + put + value[n:]
+
+
+def _near_misses(name: str) -> st.SearchStrategy[str]:
+    """Near misses of the values pattern name takes, of each kind it refuses."""
+    kinds = ["control"]
+    kinds += [] if name in NOT_ASCII else ["look-alike"]
+    kinds += [] if name in TAKES_A_DASH else ["dash"]
+    kinds += ["case"] if name in LOWER_CASE else []
+    kinds += ["longer"] if name in LONGEST else []
+    refused = [ch for ch in METACHARACTERS if ch not in TAKES_METACHARACTERS.get(name, "")]
+    kinds += ["metacharacter"] if refused else []
+    return st.builds(
+        _near,
+        st.just(name),
+        st.from_regex(PATTERNS[name].text, fullmatch=True),
+        st.sampled_from(kinds),
+        st.integers(0, 1000),
+        st.sampled_from(CONTROLS),
+        st.sampled_from(refused or METACHARACTERS),
+    )
+
+
 # What a pattern is written with, which no words may hold: a person reads the words, never a regular expression.
 PATTERN_CHARACTERS = "[]{}\\|?*^$"
 # What help and a refusal say for the owner's five rows of "Before and after" (OWNER-9.md 2), as worded here: cores',
@@ -598,13 +634,12 @@ def test_every_pattern_has_its_words_and_its_examples() -> None:
     assert lacking == []
 
 
-@pytest.mark.parametrize("name", sorted(PATTERNS))
-def test_each_example_is_held_by_its_pattern_and_a_near_miss_of_each_is_not(name: str) -> None:
-    assert set(NEAR_MISSES) == set(PATTERNS)
-    examples = PATTERNS[name].examples
-    assert tuple(NEAR_MISSES[name]) == examples, "a near miss for each example, in its order"
-    assert [example for example in examples if not full(name, example)] == []
-    assert [near for near in NEAR_MISSES[name].values() if full(name, near)] == []
+@_examples(_rows({name: tuple(NEAR_MISSES[name].values()) for name in sorted(PATTERNS)}))
+@given(values=st.fixed_dictionaries({name: _near_misses(name) for name in PATTERNS}))
+def test_a_near_miss_of_a_value_a_pattern_takes_is_refused(values: dict[str, str]) -> None:
+    # A value each pattern takes, one character, a case or a dash away from it by a kind of near miss the pattern
+    # refuses, and the near misses written above by hand: a pattern loosened past its words fails.
+    assert {name: value for name, value in values.items() if full(name, value)} == {}
 
 
 @pytest.mark.parametrize("name", sorted(PATTERNS))
