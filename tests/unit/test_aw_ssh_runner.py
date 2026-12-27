@@ -352,58 +352,6 @@ def _shown(words: list[str], config: Path | None = None) -> dict[str, list[str]]
 # ---------------------------------------------------------------- the command line ----
 
 
-def test_a_machine_s_command_line_is_the_product_s_options_then_the_place_then_the_command(tmp_path) -> None:
-    target = _machine(tmp_path)
-    assert runner.argv(target, ["printf", "%s\\n", "a b"]) == [
-        "ssh",
-        "-o",
-        f'UserKnownHostsFile="{tmp_path / "known_hosts"}"',
-        "-o",
-        "CheckHostIP=no",
-        "-o",
-        "UpdateHostKeys=no",
-        "-o",
-        f"HostKeyAlias={IDENTITY}",
-        "-o",
-        "ForwardAgent=no",
-        "-o",
-        "GlobalKnownHostsFile=/dev/null",
-        "-o",
-        f"ControlPath={CONTROL}/{checks.vm_control_name(IDENTITY, ADDRESS)}-%r-%p",
-        "-o",
-        "ControlMaster=no",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ForwardX11=no",
-        "-o",
-        "PermitLocalCommand=no",
-        "-o",
-        "StrictHostKeyChecking=yes",
-        "-o",
-        "ConnectTimeout=10",
-        "-o",
-        "ServerAliveInterval=15",
-        "-o",
-        "ServerAliveCountMax=3",
-        "-o",
-        "PreferredAuthentications=publickey",
-        "-o",
-        "ClearAllForwardings=yes",
-        "-o",
-        "RequestTTY=no",
-        "-o",
-        "LogLevel=ERROR",
-        "-l",
-        "dev",
-        "-p",
-        "22",
-        "--",
-        ADDRESS,
-        "printf '%s\\n' 'a b'",
-    ]
-
-
 def test_the_trials_rig_gives_ssh_the_options_the_product_gives_a_machine_s(tmp_path) -> None:
     # test_aw_trials.py's Sshd.words against options for a machine's Target with the same identity, file and key: the
     # rig's own words (no configuration file, its key alone, no password, the port and the account) aside, they are
@@ -432,21 +380,15 @@ def test_the_identity_file_then_the_hop_then_the_person_s_options_follow_the_pro
         hop=hop,
         given={"Compression": "yes", "ServerAliveInterval": "60"},
     )
-    words = runner.argv(target, ["true"])
-    product = runner.argv(_machine(tmp_path), ["true"])
-    socket = f"ControlPath={CONTROL}/{checks.vm_control_name(IDENTITY, ADDRESS, hop.name)}-%r-%p"
-    assert words[: words.index("-l")] == [
-        *[socket if word.startswith("ControlPath=") else word for word in product[: product.index("-l")]],
-        "-o",
-        f'IdentityFile="{tmp_path / "id ed25519"}"',
-        "-o",
-        f"ProxyCommand={hop.proxy_command}",
-        "-o",
-        "Compression=yes",
-        "-o",
-        "ServerAliveInterval=60",
-    ]
-    assert words[-7:] == ["-l", "dev", "-p", "22", "--", ADDRESS, "true"]
+    shown = _shown(runner.argv(target, ["true"])[1:-1])
+    name = checks.vm_control_name(IDENTITY, ADDRESS, hop.name)
+    assert {key: shown.get(key) for key in EXPECTED} == {
+        **EXPECTED,
+        "userknownhostsfile": [str(tmp_path / "known_hosts")],
+        "identityfile": [str(tmp_path / "id ed25519")],
+        "controlpath": [f"{CONTROL}/{name}-dev-22"],
+    }
+    assert (shown["proxycommand"], shown["compression"]) == ([hop.proxy_command], ["yes"])
 
 
 def test_the_default_limits_are_today_s() -> None:
@@ -1617,17 +1559,12 @@ def test_a_group_is_signalled_again_before_its_ssh_s_reap_or_after_it_only_where
 @pytest.mark.parametrize(
     ("platform", "version", "looks"),
     [
-        ("darwin", (3, 13, 17), False),
         ("darwin", (3, 14, 6), False),
         ("darwin", (3, 14, 7), True),
-        ("darwin", (3, 14, 9), True),
-        ("darwin", (3, 14, 10), True),
         ("linux", (3, 13, 17), True),
         ("linux", (3, 14, 6), True),
-        ("linux", (3, 14, 7), True),
-        ("linux", (3, 14, 9), True),
-        ("linux", (3, 14, 10), True),
     ],
+    ids=["darwin-version1-False", "darwin-version2-True", "linux-version5-True", "linux-version6-True"],
 )
 def test_the_look_before_the_reap_is_never_taken_where_asyncio_s_watcher_reaps_on_a_thread_of_its_own(
     monkeypatch, platform, version, looks

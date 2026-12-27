@@ -21,8 +21,7 @@ at the next event; a machine, whose events name it by its identity, is said by t
 after the run's end; what an event says, and standard error's lines above the region, are said whole, a signal that
 comes meanwhile delivered after; a job has one view, a second refused; and a stream that has gone is written no more, a
 broken pipe pointed at /dev/null. The rule with a test of its own: nothing in runs/ writes an escape sequence or reads
-/dev/tty itself, by a scan. The cases of tests/unit/test_live_commands.py about what a run draws each have their twin
-here (TWINS), before K14 removes that file.
+/dev/tty itself, by a scan.
 
 A key a test types at a run's terminal (an act) waits for a frame that shows what the run waits for, never for the
 terminal's title alone. The region writes the title one write before the frame that says the same, and at an interrupt
@@ -71,38 +70,6 @@ STOPPING = "aw: stopping"
 NEXT_LINE = "aw login alpha --only github"
 # A machine's identity, the key of its every event (job.json's machines), beside the name a person chose.
 IDENTITY = "agent-warehouse-00000000-0000-4000-8000-000000000001"
-
-# The cases of tests/unit/test_live_commands.py, today's runs in parts, that are about what a run draws, each with its
-# twin here, before K14 removes that file with tools/live. Its other cases are a run in parts (tools/live's state
-# carried between parts, a part's child, its stdin and its log), which the new engine has no parts of: a run's children
-# and its end are runs/attached.py's (tests/unit/test_aw_attached.py), its text log C12's.
-TWINS = {
-    "test_a_command_passed_through_is_exactly_what_it_printed_and_never_sees_the_switch": (
-        "test_piped_a_run_says_a_line_as_each_step_ends_and_draws_nothing"
-    ),
-    "test_at_a_terminal_a_part_is_passed_through_without_a_title_or_with_a_v": (
-        "test_with_a_v_a_run_at_a_terminal_is_each_event_as_a_line_and_draws_nothing"
-    ),
-    "test_parts_are_drawn_as_one_run_and_its_end_says_it_whatever_ended_it": (
-        "test_a_failed_run_is_drawn_its_failure_said_above_and_its_end_says_where"
-    ),
-    "test_ctrl_c_ends_the_part_with_the_child_s_last_words_logged_and_the_run_said_stopped": (
-        "test_a_ctrl_c_is_said_above_the_region_the_footer_says_stopping_and_the_run_is_said_stopped"
-    ),
-    "test_a_run_ended_from_outside_ends_its_child_and_gives_the_echo_back": (
-        "test_a_run_ended_from_outside_gives_the_echo_back_and_says_it_stopped"
-    ),
-    "test_a_playbook_is_a_part_too_and_its_next_steps_wait_for_the_end": (
-        "test_a_canned_run_is_drawn_frame_by_frame_one_write_a_redraw_and_ends_with_its_summary_then_next_steps"
-    ),
-    "test_a_part_that_passed_with_warnings_says_them_above": (
-        "test_a_canned_run_is_drawn_frame_by_frame_one_write_a_redraw_and_ends_with_its_summary_then_next_steps"
-    ),
-    "test_a_run_ended_short_is_said_stopped": "test_a_run_that_ends_cancelled_is_said_stopped_where_it_stopped",
-    "test_next_steps_says_each_record_line_for_line_as_the_stream_does": (
-        "test_next_steps_is_said_line_for_line_drawn_and_streamed"
-    ),
-}
 
 # ---------------------------------------------------------------- a run in this process ----
 
@@ -1170,11 +1137,6 @@ def test_the_scan_passes_an_act_that_reads_a_frame_or_no_title(source) -> None:
 )
 def test_the_newest_frame_is_the_last_drawn_whole_and_none_while_one_is_drawn(output, newest) -> None:
     assert _newest_frame(output) == newest
-
-
-def test_each_drawing_case_of_todays_parts_has_its_twin_here() -> None:
-    here = {name for name in globals() if name.startswith("test_")}
-    assert set(TWINS.values()) <= here, set(TWINS.values()) - here
 
 
 def test_a_run_of_one_stage_is_drawn_as_its_steps_off_a_terminal_too(home, monkeypatch) -> None:

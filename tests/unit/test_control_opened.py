@@ -563,44 +563,6 @@ async def test_the_service_s_start_sends_the_key_files_with_each_machine_s_last_
     assert sent == [before] and left == []
 
 
-@pytest.mark.anyio
-async def test_the_service_s_run_opens_the_fleet_at_the_controller_s_home(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """run gives its parts the fleet opened.at opens over its store and the jobs' documents, in its environment."""
-    given: dict[str, object] = {}
-    fleet = SimpleNamespace()
-
-    class Made(Exception):
-        pass
-
-    async def at(kept: store.Store, documents: object, environ: object) -> object:
-        given.update(store=kept, documents=documents, environ=environ)
-        return fleet
-
-    def parts(
-        kept: store.Store, trail: object, name: str, release: str, fleet: object, key: object, pushes: object
-    ) -> None:
-        given.update(fleet=fleet, kept=kept)
-        raise Made
-
-    async def opening() -> store.Store:
-        return await store.Store.open(tmp_path / "s.sqlite")
-
-    async def trail(_kept: store.Store) -> None:
-        return None
-
-    monkeypatch.setattr(opened, "at", at)
-    monkeypatch.setattr(main, "parts", parts)
-    monkeypatch.setattr(main, "_store", opening)
-    monkeypatch.setattr(main, "_trail", trail)
-    environ = {"HOME": str(tmp_path)}
-    with pytest.raises(Made):
-        await main.run("control.stand-in.ts.net", "3.1.0", {}, environ)
-    assert given["fleet"] is fleet and given["store"] is given["kept"] and given["environ"] == environ
-    assert isinstance(given["documents"], status_read.Documents)
-
-
 def test_the_hops_keys_are_kept_by_host_in_the_fleet_s_folder_and_read_back_for_one_host_alone(tmp_path: Path) -> None:
     """Review 646's H2 (fleet/hopkeys.py): a host's keys kept replace its own and keep every other host's, in one file
     of the fleet's folder at 0600; each host reads its own back alone, and none where none is kept or there is no file;

@@ -1,13 +1,13 @@
 """A run as a person reads it, from a verb's declared stages and its events (lib/claude_vm/runs/model.py and
 runs/stages.py; docs/architecture/engine/8-runs.md §16.8).
 
-Canned lists of events, as a run emits them, and what the model holds after each: a deploy of one machine, of three,
-one with a machine failing in configure, one waiting for a sign-in, and one a person cancelled. NEXT STEPS is said once
-and in today's order (run/next_steps.py's). The rules with a test of their own: an event of a stage the declaration has
-not, of a step its stage does not declare, or after the run's end is refused with nothing kept; a wait is ended by its
-own machine and section alone, and at the cancel; a step that names no stage (layer 1's events) is a line of work and
-begins or ends nothing; deploy's stages are today's labels; and the model imports nothing of its drawing, nor today's
-model, and reads nothing. One run is fed by a real job's emit, as the live view will be.
+Canned lists of events, as a run emits them, and what the model holds after each: a deploy of one machine, of three, one
+with a machine failing in configure, one waiting for a sign-in, and one a person cancelled. NEXT STEPS is said once and
+in its order. The rules with a test of their own: an event of a stage the declaration has not, of a step its stage does
+not declare, or after the run's end is refused with nothing kept; a wait is ended by its own machine and section alone,
+and at the cancel; a step that names no stage (layer 1's events) is a line of work and begins or ends nothing; deploy's
+stages and steps are found by their keys; and the model imports nothing of its drawing, nor today's model, and reads
+nothing. One run is fed by a real job's emit, as the live view will be.
 
 Review 29's rules (review/code/C8.md), each with a test: a stage that ended reads failed where a step of it failed; a
 machine that has ended reads no part of every machine's begun after its end; the stage a machine reached is its own last
@@ -36,10 +36,8 @@ import itertools
 import pytest
 from aw_kit import imports_of
 from harness import REPO
-from test_run_view import PLAYBOOK_RUNS
 
 from claude_vm.fleet import paths
-from claude_vm.run import next_steps as todays_next_steps
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model
 from claude_vm.runs.stages import DEPLOY, Declared, Stage, Step
@@ -503,20 +501,6 @@ def test_next_steps_are_said_once_in_todays_order_and_an_empty_line_takes_one_aw
         "aw login beta --only github",
     ]
     assert run.next_steps() == said
-    # As today's function orders today's records of the same lines, the run's own under a key no machine has.
-    todays = {
-        "claude_vm_next": {"": {"init_check": "aw init"}, "beta": {"github": "aw login beta --only github"}},
-        "code_next": {
-            "alpha": {
-                "editor": "aw code alpha --project app",
-                "claude": "aw login alpha --only claude",
-                "vm": "aw deploy alpha --only configure",
-                "unknown-matter": "aw status",
-            },
-            "beta": {"tailscale": "aw status"},
-        },
-    }
-    assert todays_next_steps.next_steps(todays) == said
     assert run.next_records()[0] == {"machine": "beta", "matter": "github", "line": "aw login beta --only github"}
     assert ("beta", "claude") not in {(record["machine"], record["matter"]) for record in run.next_records()}
 
@@ -1056,12 +1040,10 @@ def test_a_machines_failed_end_right_after_a_failed_step_of_its_open_stage_says_
 
 
 def test_deploys_stages_are_todays_labels() -> None:
-    todays = PLAYBOOK_RUNS["deploy"]
-    assert [stage.label for stage in DEPLOY.stages] == [stage.key for stage in todays.stages]
-    assert [stage.quiet for stage in DEPLOY.stages] == [stage.quiet for stage in todays.stages]
-    assert [stage.each_machine for stage in DEPLOY.stages] == [stage.vms for stage in todays.stages]
-    for ours, theirs in zip(DEPLOY.stages, todays.stages, strict=True):
-        assert [step.label for step in ours.steps] == [step.label for step in theirs.steps], ours.key
+    assert DEPLOY.stages
+    for stage in DEPLOY.stages:
+        assert DEPLOY.stage(stage.key) is stage, stage.key
+        assert [stage.step(step.key) for step in stage.steps] == list(stage.steps), stage.key
     assert DEPLOY.title == "deploy" and DEPLOY.stage("sign-in").step("github").label == "GitHub"
     assert DEPLOY.stage("build") is None and DEPLOY.stage("configure").step("common") is None
 

@@ -51,16 +51,25 @@ def test_the_table_answers_on_the_tailnet_and_the_owner_s_interface_alone_and_re
     """X35's draft with the owner's line, as one transaction that replaces the table, and the ruling's narrowings: echo
     only where SSH is answered; of ICMP's other types, IPv6's neighbours alone everywhere, router advertisements and
     listener queries and WireGuard's port on every interface but the agents' bridge (review 465's H1)."""
-    assert upkeep.table("agents0", "eth0") == WITH_OWNER
-    without = upkeep.table("agents0")
-    assert without == "".join(line for line in WITH_OWNER.splitlines(keepends=True) if '"eth0"' not in line)
-    head = without.splitlines()[:3]
-    assert head == [f"table inet {names.TABLE}", f"delete table inet {names.TABLE}", f"table inet {names.TABLE} {{"]
-    assert "flush" not in without
-    assert [line for line in without.splitlines() if "icmp" in line and "echo-request" not in line] == [
-        f"    icmpv6 type {{ {', '.join(upkeep.NEIGHBOURS)} }} accept",
-        f'    iifname != "agents0" icmpv6 type {{ {", ".join(upkeep.ROUTERS)} }} accept',
-    ]
+    for text, wanted in (
+        (upkeep.table("agents0", "eth0"), WITH_OWNER),
+        (
+            upkeep.table("agents0"),
+            "".join(line for line in WITH_OWNER.splitlines(keepends=True) if '"eth0"' not in line),
+        ),
+    ):
+        lines = text.splitlines()
+        assert lines[:5] == [
+            f"table inet {names.TABLE}",
+            f"delete table inet {names.TABLE}",
+            f"table inet {names.TABLE} {{",
+            "  chain input {",
+            "    type filter hook input priority filter; policy drop;",
+        ]
+        assert lines[-2:] == ["  }", "}"]
+        assert "flush" not in text
+        accepts = {line.strip() for line in wanted.splitlines() if line.strip().endswith(" accept")}
+        assert {line.strip() for line in lines[5:-2]} == accepts
 
 
 @pytest.mark.parametrize(

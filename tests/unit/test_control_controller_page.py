@@ -256,31 +256,42 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     text = " ".join(shown.text.split())
     assert refused == 403 and unsigned.status_code == 303 and unsigned.headers["location"] == "/signin"
     assert shown.status_code == 200 and 'data-ceremony="control"' in text
-    for said in (
-        '<p class="small"><a href="/">Fleet</a> · <a href="/operations">All operations</a></p>',
-        '<b>control</b><span class="pill warn">Needs attention</span>',
-        "Up 6 days · release 3.1.0",
-        control.RESTART,
-        "<b>laptop1</b><span>Computer · key SHA256:laptop1 · uses the page</span>",
-        "<b>editor1</b><span>Editor · opens no machine · key SHA256:editor1</span>",
-        "<b>phone1</b><span>Computer · uses the page · this device</span>",
-        "<b>phone1</b><span>Made",
-        "not used yet",
-        "<b>Passkey enrolled</b><span>passkey 00010203, by phone1</span>",
-        "<b>A sign-in refused</b><span>counter.not_rising</span>",
-        "<b>A restart asked, waiting for a passkey</b><span>by phone1</span>",
-        "<b>Device revoked; its key file not yet written</b><span>laptop1</span>",
-        "Refusals by the page&#39;s guard in the last day, one a minute for each reason and node at most: 1, the last",
-        "an agent&#39;s one a minute for each method at most: agent1 1",
-        "1 refused in the last day",
-        "<b>deploy</b><span>started by phone1",
-        '<form class="row" id="enrol" method="post">',
-        'name="link"',
-        f'data-wait="{control.RESTART_WAIT}"',
-        *(note.replace("'", "&#39;") for note in (control.REVOKE_NOTE, control.HELD_NOTE, control.PASSKEY_NOTE)),
-        control.APPROVE_NOTE,
+    drawn = _drawn(shown.text)
+    assert {("/", "Fleet"), ("/operations", "All operations")} <= set(drawn.links)
+    assert [(words, kind.split()) for part, name, words, kind in drawn.rows if (part, name) == ("", "control")] == [
+        ("Needs attention", ["pill", "warn"])
+    ]
+    [age] = [words for kind, words in drawn.spans if kind == "age" and words.startswith("Up ")]
+    assert "6 days" in age and "3.1.0" in age
+    devices = {name: words for part, name, words, _ in drawn.rows if part == "Devices" and name}
+    for name, said in (
+        ("laptop1", ("Computer", "key SHA256:laptop1", "uses the page")),
+        ("editor1", ("Editor", "opens no machine", "key SHA256:editor1")),
+        ("phone1", ("Computer", "uses the page", "this device")),
     ):
-        assert said in text, said
+        assert sum(each == name for part, each, _, _ in drawn.rows if part == "Devices") == 1
+        assert all(words in devices[name] for words in said), (name, devices[name])
+    [passkey] = [words for part, name, words, _ in drawn.rows if (part, name) == ("Passkeys", "phone1")]
+    assert "not used yet" in passkey
+    trail = [(name, words) for part, name, words, _ in drawn.rows if part == "Sign-ins and changes"]
+    for title, who in (
+        ("Passkey enrolled", "phone1"),
+        ("A sign-in refused", "counter.not_rising"),
+        ("A restart asked, waiting for a passkey", "phone1"),
+        ("Device revoked; its key file not yet written", "laptop1"),
+    ):
+        assert [name for name, words in trail if name == title and who in words] == [title], (title, trail)
+    assert ("Sign-ins and changes", "1 refused in the last day") in drawn.summaries
+    guarded = control.GUARDED_SAID.split("{count}")[0] + "1, the last"
+    assert [line for line in drawn.warnings if line.startswith(guarded)] != []
+    unadmitted = control.UNADMITTED_SAID.format(counts="agent1 1")
+    assert [line for line in drawn.warnings if line.startswith(unadmitted)] != [] and control.RESTART in drawn.warnings
+    [job] = [words for part, name, words, _ in drawn.rows if (part, name) == ("Running now", "deploy")]
+    assert job.startswith("started by phone1")
+    assert {"id": "enrol", "method": "post"}.items() <= drawn.forms["enrol"].items() and "link" in drawn.inputs
+    assert drawn.forms[controller.REBOOT]["data-wait"] == control.RESTART_WAIT
+    notes = (control.REVOKE_NOTE, control.HELD_NOTE, control.PASSKEY_NOTE, control.APPROVE_NOTE)
+    assert set(notes) <= set(drawn.notes)
     assert "Parts left out" not in text and "nSTRANGER" not in text and "method.not_admitted" not in text
     assert "editor devices, enrolled at it, stay" in control.REVOKE_NOTE
     acts = {"controller.reboot", "device.revoke", "device.machines", "passkey.remove", "device.add"}
@@ -381,6 +392,64 @@ def _forms(drawn: str, method: str) -> list[dict[str, str]]:
     parsed = _Forms(method)
     parsed.feed(drawn)
     return parsed.found
+
+
+class _Drawn(html.parser.HTMLParser):
+    """A drawn page as a person reads it: its links, each bold name with the words beside it (and their class) under the
+    section whose summary names it, each summary's words, its spans by class, its notes and warnings, its forms by id or
+    data-method and its inputs' names."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.links, self.spans = list[tuple[str, str]](), list[tuple[str, str]]()
+        self.summaries = list[tuple[str, str]]()
+        self.rows, self.notes, self.warnings = list[tuple[str, str, str, str]](), list[str](), list[str]()
+        self.forms, self.inputs = dict[str, dict[str, str]](), set[str]()
+        self.part, self.bold, self.open = "", None, list[tuple[str, dict[str, str], list[str]]]()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = {key: value or "" for key, value in attrs}
+        self.bold = self.bold if tag == "span" else None
+        if tag == "form":
+            self.forms[given.get("id") or given.get("data-method", "")] = given
+        elif tag == "input" and given.get("name"):
+            self.inputs.add(given["name"])
+        elif tag in ("a", "b", "span", "p", "summary"):
+            self.open.append((tag, given, []))
+
+    def handle_data(self, data: str) -> None:
+        for _, _, text in self.open:
+            text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self.open or self.open[-1][0] != tag:
+            return
+        _, given, parts = self.open.pop()
+        text, kind = " ".join("".join(parts).split()), given.get("class", "")
+        summary = any(each == "summary" for each, _, _ in self.open)
+        if tag == "a":
+            self.links.append((given.get("href", ""), text))
+        elif tag == "b" and summary:
+            self.part = text
+        elif tag == "b":
+            self.bold = text
+        elif tag == "span" and summary:
+            self.summaries.append((self.part, text))
+        elif tag == "span" and self.bold is not None:
+            self.rows.append((self.part, self.bold, text, kind))
+            self.bold = None
+        elif tag == "span":
+            self.spans.append((kind, text))
+        elif tag == "p" and "note" in kind.split():
+            self.notes.append(text)
+        elif tag == "p" and "warnline" in kind.split():
+            self.warnings.append(text)
+
+
+def _drawn(page: str) -> _Drawn:
+    parsed = _Drawn()
+    parsed.feed(page)
+    return parsed
 
 
 @pytest.mark.anyio
@@ -593,7 +662,8 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
         ({"operation": "device.machines", "outcome": "admitted"}, "Editor's machines set", "", False),
     ]
     said = [control.entry({**row, "at": NOW - 60}, NOW) for row, _, _, _ in rows]
-    assert [(one.title, one.words, one.failed) for one in said] == [row[1:] for row in rows]
+    assert [(one.title, one.failed) for one in said] == [(title, failed) for _, title, _, failed in rows]
+    assert [words in one.words for one, (_, _, words, _) in zip(said, rows, strict=True)] == [True] * len(rows)
     counts = {"refused": 7, "guarded": 0, "guarded_at": None, "left": 2, "unadmitted": [{"device": None, "count": 3}]}
     trail = {"result": {"entries": [{**row, "at": NOW - 60} for row, _, _, _ in rows], **counts}}
     sealed = {**RECORD, "sealed": True, "restart_pending": False, "restart": ["aw-service"], "disk_free": 1 << 30}
@@ -605,13 +675,10 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
     unadmitted = control.UNADMITTED_SAID.format(counts="no device 3")
     assert drawn.failed == 7 and len(drawn.trail) == 5
     assert drawn.summary == (unadmitted, control.LEFT_SAID.format(count=2))
-    assert drawn.health.warnings == (control.LOCKED, "Waiting for a restart: aw-service.", control.DISK)
+    assert drawn.health.warnings == (control.LOCKED, control.WAITING.format(units="aw-service"), control.DISK)
     assert drawn.health.sealed and drawn.health.pill == "warn"
-    assert drawn.notices == (
-        "The controller did not answer its devices: gone",
-        "The controller did not answer its jobs: no answer",
-        "The controller did not answer its recovery keys: no answer",
-    )
+    unanswered = (("devices", "gone"), ("jobs", "no answer"), ("recovery keys", "no answer"))
+    assert drawn.notices == tuple(control.UNANSWERED.format(what=what, said=why) for what, why in unanswered)
     assert control.span(59) == "under a minute" and control.span(7300) == "2 hours" and control.span(86400) == "1 day"
     assert controls.names("beta,alpha,beta,") == ("alpha", "beta") and controls.names("") == ()
     assert controls.names("a,-b") is None and controls.names(",".join(f"m{n}" for n in range(65))) is None

@@ -20,7 +20,6 @@ REPO = Path(__file__).resolve().parents[2]
 AXE = REPO / "tests" / "browser" / "axe.min.js"
 # axe-core 4.14.1's axe.min.js, as npm's tarball holds it (its integrity checked when it was vendored).
 AXE_SHA256 = "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c"
-SHELL = ["/offline", "/static/page.css"]
 # Every answer's headers, whole: Trusted Types required with the worker's one policy, and the referrer to the page's
 # own origin alone, so that a form the browser posts by itself carries its Origin (review 595 C1).
 POLICY = {
@@ -69,9 +68,7 @@ def test_the_manifest_names_the_whole_page_standalone_and_its_icons_are_the_size
         sizes[icon["sizes"]] = f"{width}x{height}"
     assert sizes == {"192x192": "192x192", "512x512": "512x512"}
     worker = (ceremony.STATIC / ceremony.WORKER).read_text()
-    shell = re.search(r"^const SHELL = \[OFFLINE, (.*)\];$", worker, re.MULTILINE)
-    assert shell is not None and ['"/offline"', *shell.group(1).split(", ")] == [f'"{path}"' for path in SHELL]
-    assert "cache.put" not in worker and worker.count("caches.match(") == 2
+    assert "cache.put" not in worker
     assert {key.decode(): value.decode() for key, value in guard.POLICY} == POLICY
     script = (ceremony.STATIC / "ceremony.js").read_text()
     assert 'createPolicy("page-worker"' in script

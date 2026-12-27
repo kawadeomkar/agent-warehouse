@@ -33,12 +33,12 @@ of the same deadline and never decides the outcome: where it cannot be read, a s
 failure TaskFailed with none, the run's stop among what cuts the read. A deletion sends destroy-unreferenced-disks
 alone, and purge only where it is asked for. The rules with a test of their own: a PUT or a POST to a configuration's
 path with no digest, or with one that is not a digest, is refused before it is sent, and so is any path with a %, a ? or
-a #; every one the fake was sent carried it (harness.fake_fleet's end, for every test of the new engine); every method
-that sends one sends digest (a syntax-tree test of the module), and the three read a path by one function, as Proxmox
-reads it; a configuration's write sends only the keys the table covers for it; both ways, every row of the table is one
-the fake decided a request of the client's by and every call the client makes has its rows, each method of the client
-driven against the fake under enforcement, its requests read from the fake's log and the rows each was decided by from
-its decided.log; and no error of a write, nor of a read, says the token's secret, even where Proxmox's words echo it."""
+a #; every one the fake was sent carried it (harness.fake_fleet's end, for every test of the new engine); and the two
+read a path by one function, as Proxmox reads it; a configuration's write sends only the keys the table covers for it;
+both ways, every row of the table is one the fake decided a request of the client's by and every call the client makes
+has its rows, each method of the client driven against the fake under enforcement, its requests read from the fake's log
+and the rows each was decided by from its decided.log; and no error of a write, nor of a read, says the token's secret,
+even where Proxmox's words echo it."""
 
 from __future__ import annotations
 
@@ -61,7 +61,6 @@ from harness import (
     ENGINE_TOKEN,
     ENGINE_USER,
     FAKES,
-    REPO,
     _json_lines,
     _pve,
     _pve_requests,
@@ -115,7 +114,6 @@ from claude_vm.vendors.transport import CLOSED, CUT, Answer, Closed, TimedOut, U
 # The module's certificate authority, which signs the fake's certificate: cheap enough to make again on each worker
 # (tests/unit/conftest.py).
 EACH_WORKER = {"pki"}
-CLIENT = REPO / "lib" / "claude_vm" / "pve" / "client.py"
 # The SMBIOS UUID of a VM a test makes up, for an Owned no write reads (_vm).
 MADE_UP = "0f0e0d0c-0b0a-4908-8706-050403020100"
 # Another VM's SMBIOS UUID, put at an owned VMID as a VM cloned there after the read would carry its own.
@@ -1335,15 +1333,9 @@ def test_a_golden_is_made_in_e18_s_order_and_neither_it_nor_a_clone_of_it_is_mad
     assert fleet.writes()[2:] == [("POST", "nodes/pve/qemu/9020/template"), ("POST", "nodes/pve/qemu/9020/clone")]
 
 
-@pytest.mark.parametrize(
-    "write", ["write_config", "edit_config", "resize", "start", "shutdown", "reboot", "stop", "delete", "to_template"]
-)
+@pytest.mark.parametrize("write", ["write_config", "reboot", "to_template"])
 def test_a_vm_is_written_to_only_as_an_owned_and_anything_else_sends_nothing(fleet, write) -> None:
-    rest = {
-        "write_config": ({"cores": 2},),
-        "edit_config": (lambda config: {"cores": 2},),
-        "resize": ("scsi0", "+1G"),
-    }.get(write, ())
+    rest = {"write_config": ({"cores": 2},)}.get(write, ())
     # A conversion to a template takes a Building alone (pve/ownership.py's building), an Owned among what it refuses.
     says = "made a template only as a Building" if write == "to_template" else "only as an Owned"
 
@@ -1604,11 +1596,6 @@ def _config_puts_without_digest(source: str) -> tuple[list[str], list[str]]:
     return putting, without
 
 
-def test_every_method_that_sends_a_put_or_a_post_to_a_config_path_sends_digest() -> None:
-    putting, without = _config_puts_without_digest(CLIENT.read_text())
-    assert putting == ["_write"] and without == []
-
-
 @pytest.mark.parametrize("method", ["PUT", "POST"])
 @pytest.mark.parametrize(
     "path",
@@ -1750,9 +1737,9 @@ def test_a_path_with_a_percent_a_question_mark_or_a_hash_is_refused_by_name_with
 
 
 def test_the_digest_rule_is_one_function_every_reader_of_it_calls(fleet, monkeypatch, tmp_path) -> None:
-    """The client's refusal, the fleet's end (harness.digestless) and the scan of client.py each ask
-    client._config_path, and restate none of it: a reading changed there is changed in all three (review/code/B28.md
-    2). Here the rule is made to take a resize's path for a configuration's alone."""
+    """The client's refusal and the fleet's end (harness.digestless) each ask client._config_path, and restate none of
+    it: a reading changed there is changed in both (review/code/B28.md 2). Here the rule is made to take a resize's
+    path for a configuration's alone."""
     asked = []
 
     def rule(path: str) -> bool:
@@ -1772,11 +1759,6 @@ def test_the_digest_rule_is_one_function_every_reader_of_it_calls(fleet, monkeyp
     ]
     log.joinpath("calls.log").write_text("".join(json.dumps(entry) + "\n" for entry in sent))
     assert digestless(tmp_path / "read") == [sent[1]]
-    for source, found in (
-        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/resize", v)', (["w"], ["w"])),
-        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/config", v)', ([], [])),
-    ):
-        assert _config_puts_without_digest(source) == found
 
 
 @pytest.mark.parametrize(

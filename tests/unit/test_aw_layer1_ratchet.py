@@ -58,7 +58,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import functools
-import json
 import os
 import re
 import shutil
@@ -1232,49 +1231,14 @@ def test_nothing_the_play_reaches_runs_or_writes_on_this_computer_but_the_lookup
 def test_the_walk_reaches_what_the_play_runs() -> None:
     found = walk()
     files = {_where(path, REPO) for path in found.files}
-    # The play, its shared task file, each role's entry point and what it includes, the handlers, the defaults and vars,
-    # and each role's argument specs, which the lookups' scan reads.
-    assert {
-        "playbooks/system.yml",
-        "playbooks/tasks/remote_tmp.yml",
-        "roles/common/meta/main.yml",
-        "roles/common/meta/argument_specs.yml",
-        "roles/vscode_server/meta/argument_specs.yml",
-        "roles/dev_tools/meta/argument_specs.yml",
-        "roles/common/tasks/main.yml",
-        "roles/common/tasks/sudo.yml",
-        "roles/common/tasks/masked_units.yml",
-        "roles/common/handlers/main.yml",
-        "roles/vscode_server/tasks/main.yml",
-        "roles/vscode_server/handlers/main.yml",
-        "roles/dev_tools/tasks/main.yml",
-        "roles/dev_tools/tasks/node.yml",
-        "roles/dev_tools/tasks/rust.yml",
-    } <= files, files
-    # Nothing of the role the play does not run; of an image, the entries of common and dev_tools its image mode runs.
+    # Each role the play names, as its entry, with its entry point and its handlers; nothing of a role it does not run.
+    [play] = yaml.safe_load(PLAY.read_text())
+    assert play["roles"] and [entry for _, entry in found.roles] == play["roles"]
+    for entry in play["roles"]:
+        role = REPO / "roles" / entry["role"]
+        reached = [role / "tasks" / "main.yml", *[each for each in [role / "handlers" / "main.yml"] if each.is_file()]]
+        assert {_where(path, REPO) for path in reached} <= files, entry
     assert not [each for each in files if each.startswith("roles/claude_code/")]
-    assert {"roles/common/tasks/image.yml", "roles/dev_tools/tasks/image.yml"} <= files
-    # The roles' defaults and internals, whose variables the third rule reads, and the templates the fourth reads.
-    assert {_where(path, REPO) for path in found.variables} == {
-        "roles/common/defaults/main.yml",
-        "roles/common/vars/main.yml",
-        "roles/vscode_server/defaults/main.yml",
-        "roles/dev_tools/defaults/main.yml",
-        "roles/dev_tools/vars/main.yml",
-        "roles/tailscale/defaults/main.yml",
-        "roles/tailscale/vars/main.yml",
-    }
-    assert {path.name for path in found.templates} == {
-        "sudoers.j2",
-        "local-bin-path.sh.j2",
-        "sshd_path.conf.j2",
-        "sshd_hardening.conf.j2",
-        "20-vscode-server.conf.j2",
-        "cargo-bin-path.sh.j2",
-    }
-    # The three roles, from the play, as their entries.
-    roles = [{"role": role, "tags": [role]} for role in ("common", "vscode_server", "dev_tools")]
-    assert [entry for _, entry in found.roles] == roles
 
 
 def test_the_play_s_folder_holds_the_folders_of_plugins_listed_and_no_name_of_ansible_s_own() -> None:
@@ -2529,24 +2493,6 @@ def _home_copy(mark: Path) -> dict[str, object]:
     return {**_quick(), **_in_one({"name": "c", "ansible.builtin.copy": {"src": source, "dest": str(mark)}})}
 
 
-def _home_template(mark: Path) -> dict[str, object]:
-    """A role's template of ~/x.j2, the home's leaving mark, beside a role's own of that name that does not."""
-    source = _at_home("zr-home.j2", f"{_touch(mark)}\n")
-    task = {"name": "t", "ansible.builtin.template": {"src": source, "dest": str(mark.parent / "out")}}
-    return {**_quick(), **_in_one(task), "roles/one/templates/~/zr-home.j2": "decoy\n"}
-
-
-def _home_include(mark: Path) -> dict[str, object]:
-    """A role's include of ~/x.yml, the home's a copy to mark, beside a role's own of that name that is a ping."""
-    tasks = [{"name": "home", "ansible.builtin.copy": {"content": "ran", "dest": str(mark)}}]
-    source = _at_home("zr-home.yml", json.dumps(tasks))
-    return {
-        **_quick(),
-        **_in_one({"name": "i", "ansible.builtin.include_tasks": source}),
-        "roles/one/tasks/~/zr-home.yml": [PING],
-    }
-
-
 def _template(mark: Path, text: str, **args: str) -> dict[str, object]:
     """A role's template task that renders x.j2, holding text, with args, beside y.j2, whose lookup leaves mark."""
     task = {"name": "t", "ansible.builtin.template": {"src": "x.j2", "dest": str(mark.parent / "out"), **args}}
@@ -2564,38 +2510,10 @@ def _defaults_copy(mark: Path, alpha: Machine) -> dict[str, object]:
     return _quick(tasks=[{"name": "c", "ansible.builtin.copy": {"dest": str(mark)}, "module_defaults": defaults}])
 
 
-def _defaults_block(mark: Path, alpha: Machine) -> dict[str, object]:
-    """The same copy in a block, whose module_defaults give it its src."""
-    defaults = {"ansible.builtin.copy": {"src": _secret(mark)}}
-    copy = {"name": "c", "ansible.builtin.copy": {"dest": str(mark)}}
-    block = {"name": "b", "block": [copy], "module_defaults": defaults}
-    return _quick(tasks=[block])
-
-
-def _args_copy(mark: Path, alpha: Machine) -> dict[str, object]:
-    """The same copy, its src given by args: as one template."""
-    given = {"src": _secret(mark)}
-    copy = {"name": "c", "ansible.builtin.copy": {"dest": str(mark)}, "args": "{{ given }}", "vars": {"given": given}}
-    return _quick(tasks=[copy])
-
-
-def _templated_copy(mark: Path, alpha: Machine) -> dict[str, object]:
-    """A copy given one template as its arguments, which ansible-core renders into them: a file of this computer's."""
-    given = {"src": _secret(mark), "dest": str(mark)}
-    return _quick(tasks=[{"name": "c", "ansible.builtin.copy": "{{ given }}", "vars": {"given": given}}])
-
-
 def _args_fact(mark: Path, alpha: Machine) -> dict[str, object]:
     """A fact of the machine's interpreter, a decoy's, given by args as one template, then a task that runs it."""
     given = {"ansible_python_interpreter": _interpreter(mark, alpha)}
     fact = {"name": "f", "ansible.builtin.set_fact": {"one_y": 1}, "args": "{{ given }}", "vars": {"given": given}}
-    return _quick(tasks=[fact, PING])
-
-
-def _defaults_fact(mark: Path, alpha: Machine) -> dict[str, object]:
-    """The same fact given by the task's module_defaults."""
-    defaults = {"ansible.builtin.set_fact": {"ansible_python_interpreter": _interpreter(mark, alpha)}}
-    fact = {"name": "f", "ansible.builtin.set_fact": {"one_y": 1}, "module_defaults": defaults}
     return _quick(tasks=[fact, PING])
 
 
@@ -2643,30 +2561,16 @@ def _linked_files(mark: Path, alpha: Machine) -> dict[str, object]:
 # its decoy leaves and the stand-in machine, and what the four tests say of that tree.
 RUN_ROADS: dict[str, tuple[Callable[[Path, Machine], dict[str, object]], str]] = {
     "a task's module_defaults gives a copy its src": (_defaults_copy, "module_defaults"),
-    "a block's module_defaults gives a copy its src": (_defaults_block, "module_defaults"),
-    "args given as one template give a copy its src": (_args_copy, "args given as one template"),
-    "a copy given one template as its arguments": (_templated_copy, "given one template as its arguments"),
     "a fact given by args as one template sets the interpreter": (_args_fact, "args given as one template"),
-    "a fact given by module_defaults sets the interpreter": (_defaults_fact, "module_defaults"),
     "ansible.builtin.synchronize runs rsync": (_synchronize, "which ansible-core routes to ansible.posix.synchronize"),
     "a copy of ~/x sends the home's file": (lambda mark, alpha: _home_copy(mark), "starts with ~"),
-    "a template of ~/x.j2 renders the home's": (lambda mark, alpha: _home_template(mark), "starts with ~"),
-    "an include of ~/x.yml runs the home's": (lambda mark, alpha: _home_include(mark), "starts with ~"),
     "q named apart from its call": (
         lambda mark, alpha: _debug(f"{{{{ (q)('ansible.builtin.pipe', 'touch {mark}') }}}}"),
-        "a lookup LOOKUPS does not list",
-    ),
-    "q set to a name and called by it": (
-        lambda mark, alpha: _debug(f"{{% set f = q %}}{{{{ f('ansible.builtin.pipe', 'touch {mark}') }}}}"),
         "a lookup LOOKUPS does not list",
     ),
     "a template task's own delimiters": (
         lambda mark, alpha: _template(mark, "[% include 'y.j2' %]\n", **SQUARE),
         "a template's own delimiters",
-    ),
-    "a template's #jinja2: line": (
-        lambda mark, alpha: _template(mark, f"{HEADER}[% include 'y.j2' %]\n"),
-        "sets its own delimiters",
     ),
     "an include in a task's string": (
         lambda mark, alpha: {**_debug("{% include 'x.j2' %}"), "playbooks/x.j2": f"{_touch(mark)}\n"},

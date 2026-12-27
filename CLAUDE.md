@@ -127,7 +127,7 @@ file, behind globs that name every file and module it names or rests on, and its
 - `.claude/rules/guest.md`: layer 1's play, child and roles, Ansible's traps, the sign-ins, what a vendor signs.
 - `.claude/rules/control.md`: the controller's names, service, keys, jobs, grants and approvals.
 - `.claude/rules/fleet.md`: the fleet's files: its hosts and its settings.
-- `.claude/rules/tests.md`: what a test never touches, the scenarios and xdist's groups.
+- `.claude/rules/tests.md`: what earns a test its place, what a test never touches, the scenarios and xdist's groups.
 - `.claude/rules/docs.md`: how a page of the wiki is written.
 - `.claude/rules/repository.md`: how every task of the justfile runs, the toolchain's traps.
 

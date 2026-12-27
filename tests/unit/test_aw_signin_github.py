@@ -6,11 +6,11 @@ does, all of it on standard error, and never reads its input nor ends with its c
 of the deleted github_projects role's tests (card K28): the code and GitHub's own page shown, the approval found by gh's
 state and not its words, an expired code, a gh that shows no code or hangs, one that quits after naming another page,
 never quoted, the scopes set, the desktop's steps off, and its two opened_* runs with recorders first on PATH. Its own:
-X26's wrapper in the command word for word, the code read from standard error, the code shown and in no event, record or
-text log, the default shown only at an attached run's terminal and in no detached run's log, due's gates and the
-unchecked login it leaves, the login marked as the product's by its own marker, the flow ended at Ctrl-C, at the run's
-end and with the run killed with nothing of it left on the machine, gh's sign-out recording its revoke, and a private
-repository cloned after the sign-in.
+the flow under timeout 930 and its end removing its own mark alone, a link or another run's left, the code read from
+standard error, the code shown and in no event, record or text log, the default shown only at an attached run's terminal
+and in no detached run's log, due's gates and the unchecked login it leaves, the login marked as the product's by its
+own marker, the flow ended at Ctrl-C, at the run's end and with the run killed with nothing of it left on the machine,
+gh's sign-out recording its revoke, and a private repository cloned after the sign-in.
 """
 
 from __future__ import annotations
@@ -42,7 +42,6 @@ from test_aw_clones import _there
 from test_aw_github_credential import CANNED, FOREIGN_PAGE, TOKENS, USERNAME
 
 from claude_vm.fleet import paths, registry
-from claude_vm.guest import signin as signins
 from claude_vm.guest.layer2 import github, step
 from claude_vm.guest.layer2.clones import Clones
 from claude_vm.guest.layer2.github import GitHubAuth
@@ -52,8 +51,6 @@ from claude_vm.runs import job as jobs
 
 PAGE = "https://github.com/login/device"
 DEVICE_FLOW = ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key"]
-# X26's wrapper as its result gives it, word for word (section 1).
-X26 = 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)'
 FIRST = signin.counted(signin.Count())
 WAITS = (
     " This run waits for that: the wait ends by itself when the code expires, after fifteen minutes, and Ctrl-C ends"
@@ -281,19 +278,45 @@ def test_an_approved_code_signs_gh_in_and_the_product_marks_the_login_as_its_own
     _nothing_left(made)
 
 
+def _ended_with(job: jobs.Job, made: Machine, planted: str) -> Path:
+    """A flow on made, ended by the run's Ctrl-C once its code is shown, its mark replaced first by one naming another
+    run or by a link to one naming this run, where planted says so: the mark's path."""
+    mark, cancelled, shown = made.home / signin.FLOW_MARK, threading.Event(), []
+
+    async def scenario():
+        task = asyncio.ensure_future(
+            signin.attend(_ctx(job, made, cancelled=cancelled), fleet={}, run=_Run(job), show=shown.append)
+        )
+        for _ in range(LEFT * 10):
+            if shown:
+                break
+            await asyncio.sleep(0.1)
+        assert shown and mark.read_text().splitlines()[:1] == [job.id], "the flow never waited, marked, on the machine"
+        if planted == "another run's":
+            mark.write_text("0123456789abcdef\n")
+        elif planted == "a link":
+            mark.unlink()
+            (made.home / "elsewhere").write_text(f"{job.id}\n")
+            mark.symlink_to(made.home / "elsewhere")
+        cancelled.set()
+        return await asyncio.wait_for(task, LEFT)
+
+    ended = asyncio.run(scenario())
+    assert isinstance(ended, signin.Signin) and ended.state == "cancelled", ended
+    _nothing_left(made)
+    return mark
+
+
 def test_the_command_is_x26_s_wrapper_word_for_word_under_today_s_wait(job, reach):
-    made = reach()
-    assert signins.WRAPPER == ("bash", "-c", X26)
-    assert signins.wrapped("aw-claude-signin", ["claude"]) == ["bash", "-c", X26, "aw-claude-signin", "claude"]
-    _attend(job, made)
-    # GitHub's own: X26's, its mark of a flow under way ($1) removed before its kill where it is the run's own ($2),
-    # the run killed too (card K14b, review 412).
-    unmarking = X26.replace('exec "$@"', 'm=$1 i=$2; shift 2; exec "$@"')
-    mine = '[ -L "$f" ] || [ "$(head -n 1 -- "$f")" != "$i" ] || rm -f -- "$f"'
-    unmarking = unmarking.replace("cat; kill", f'cat; f="$HOME/$m"; {mine}; kill')
-    assert signin.UNMARKING == ("bash", "-c", unmarking)
-    words = ["timeout", "930", "bash", "-c", unmarking, "aw-signin", signin.FLOW_MARK, job.id, *DEVICE_FLOW]
-    assert _flow_calls(made) == [shlex.join(words)]
+    made = reach(**{"fake-approve-after": "60"})
+    own = _ended_with(job, made, "")
+    assert not own.exists() and not own.is_symlink()
+    mark = _ended_with(job, made, "another run's")
+    assert mark.read_text() == "0123456789abcdef\n"
+    mark.unlink()
+    assert _ended_with(job, made, "a link").is_symlink()
+    calls = [shlex.split(call)[:2] for call in _flow_calls(made)]
+    assert calls == [["timeout", "930"]] * 3, calls
 
 
 def test_the_scopes_set_and_the_clone_protocol_are_gh_s_words(job, reach):

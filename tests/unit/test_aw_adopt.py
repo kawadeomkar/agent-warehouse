@@ -565,61 +565,6 @@ def test_a_marker_written_by_a_run_whose_configure_never_came_is_unfinished_and_
 TAKE = "Type {name} to take it, or press Enter to leave it"
 
 
-def test_finished_writes_the_configured_line_after_six_parts_alone_and_a_read_or_write_that_fails_fails_the_machine(
-    monkeypatch,
-) -> None:
-    # Review 529's L2 and H1, Configuring._finished in this process, the marker's read and write stood in for: a
-    # configure of fewer than the six parts writes nothing; a start read of this fleet's finished marker reads nothing
-    # again; another fleet's finished marker at the start (a take) is finished here; a read again that fails (UNREAD)
-    # and a write refused (UNMARKED) each fail the machine, its own, naming aw deploy pi.
-    mine, day = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", datetime.date(2026, 12, 1)
-    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="pi")
-    calls: list[str] = []
-    answers: dict[str, object] = {}
-
-    async def read(job: object, reached: object, *, env: object) -> object:
-        calls.append("read")
-        return answers["read"]
-
-    async def write(job: object, reached: object, data: bytes, *, env: object, password: object) -> object:
-        calls.append(data.decode())
-        return answers["write"]
-
-    monkeypatch.setattr(marker, "read", read)
-    monkeypatch.setattr(marker, "write", write)
-    ours = marker.Fields(mine, marker.NONE, adopted=day)
-
-    def finished(parts: tuple[str, ...], start: object, now: object = ours, wrote: object = None) -> list[str]:
-        made = object.__new__(configure.Configuring)
-        held = fleet_record.first(mine)
-        decided = adoption.Decided(held, {"pi": start}, {"pi": adoption.Asked.ADOPT})  # type: ignore[dict-item]
-        plan = SimpleNamespace(decided=decided, parts=parts, asked={})
-        host = SimpleNamespace(environ={}, password=None, held=None)
-        for key, value in {"target": pi, "plan": plan, "host": host, "ctx": SimpleNamespace(job=None)}.items():
-            object.__setattr__(made, key, value)
-        answers.update(read=now, write=wrote or marker.Done(True))
-        del calls[:]
-        asyncio.run(made._finished(SimpleNamespace()))
-        return list(calls)
-
-    six, today = configure.CONFIGURE_ROLES, datetime.date.today().isoformat()
-    four = f"adopted as pi on 2026-12-01\nfleet={mine}\ncontroller=none\nconfigured={today}\n"
-    assert finished(six[:-1], marker.Absent()) == [] and finished(("common",), ours) == []
-    assert finished(six, marker.Absent()) == ["read", four]
-    assert finished(six, marker.Fields(mine, marker.NONE, configured=day)) == []
-    assert finished(six, marker.Fields(OTHER, marker.NONE, configured=day)) == ["read", four]
-    assert finished(six, marker.Absent(), now=marker.Fields(OTHER, marker.NONE)) == ["read"]
-    for now, wrote, sentence, why in (
-        (marker.NotReached("the machine did not answer"), None, configure.UNREAD, "the machine did not answer"),
-        (ours, marker.Refused(1, "not-root-only"), configure.UNMARKED, "not-root-only"),
-    ):
-        with pytest.raises(configure.Failed) as failed:
-            finished(six, marker.Absent(), now=now, wrote=wrote)
-        head, tail = sentence.format(name="pi", line="\0", why=why).split("\0")
-        text = failed.value.sentence
-        assert failed.value.own and text.startswith(head) and "aw deploy pi" in text and tail in text, text
-
-
 def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_after_the_line_that_says_from_what(
     made, job, engine_guard, monkeypatch
 ) -> None:
@@ -1347,6 +1292,42 @@ def test_an_adoption_whose_layer_1_fails_stays_unfinished_tags_is_refused_on_it_
     ran, said = _no_terminal(made, given, "pi")
     assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _four("pi", mine), said[-3000:]
     assert all(_touched(pi, part) for part in configure.SYSTEM_PARTS) and _writes(pi) == 2, said[-3000:]
+
+
+def test_finished_writes_the_configured_line_after_six_parts_alone_and_a_read_or_write_that_fails_fails_the_machine(
+    made, tmp_path
+) -> None:
+    # Review 529's L2 and H1, through the program on a stand-in machine whose marker is this fleet's with no configured
+    # line: a whole configure whose marker write is refused runs every part, then fails the machine, its own, naming aw
+    # deploy pi, the marker left unfinished; the next whole configure writes the configured line after its six parts;
+    # --tags common then runs that part alone and writes nothing.
+    pi = _listed(made, "pi")["pi"]
+    mine = _fleet_id()
+    _planted({"pi": pi}, pi=_three("pi", mine))
+    given = _given({"pi": pi}, _play(tmp_path))
+    folder = _marker(pi).parent
+    folder.chmod(0o555)
+    try:
+        ran, said = _no_terminal(made, given, "pi")
+    finally:
+        folder.chmod(0o755)
+    head = configure.UNMARKED.split("{line}")[0].format(name="pi")
+    assert ran.returncode == EXITS["failed"] and head in said, said[-3000:]
+    assert "deploy pi runs whole again: " in said.partition(head)[2], said[-3000:]
+    assert all(_touched(pi, part) for part in configure.SYSTEM_PARTS), said[-3000:]
+    assert _marker(pi).read_bytes() == _three("pi", mine) and _ends("pi")[-1] == {"pi": "failed"}
+    for part in system.PARTS:
+        (pi.home / TOUCHED.format(part=part)).unlink(missing_ok=True)
+    ran, said = _no_terminal(made, given, "pi")
+    assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _four("pi", mine), said[-3000:]
+    assert all(_touched(pi, part) for part in configure.SYSTEM_PARTS), said[-3000:]
+    writes = _writes(pi)
+    for part in system.PARTS:
+        (pi.home / TOUCHED.format(part=part)).unlink(missing_ok=True)
+    ran, said = _no_terminal(made, given, "pi", "--tags", "common")
+    assert ran.returncode == EXITS["done"] and _writes(pi) == writes, said[-3000:]
+    assert [part for part in system.PARTS if _touched(pi, part)] == ["common"], said[-3000:]
+    assert _marker(pi).read_bytes() == _four("pi", mine)
 
 
 def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named_and_neither_is_configured(

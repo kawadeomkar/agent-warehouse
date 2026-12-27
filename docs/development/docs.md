@@ -162,10 +162,7 @@ Pages) for the deploy to run.
   fingerprint is not that key's, its check of the tag leaves out a setting `aw install` checks a release with, a
   release it names is not its `tag=` line's, or its steps 1 to 4, run against a repository of the test's own, pass a
   `PATH` with a relative entry, a clone of a branch named as the tag, a tag signed as another release or one signed
-  by a key the line does not name, or leave the shell in a clone they refused;
-- a page, a root page, a rules file, a file of `lib/`, `tools/`, `playbooks/` or `roles/`, or the justfile describes
-  3.0 against the product before it, by the day the two stood side by side or by the switch from one to the other,
-  instead of saying what 3.0 does.
+  by a key the line does not name, or leave the shell in a clone they refused.
 
 ## Writing a page
 

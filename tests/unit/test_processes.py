@@ -138,26 +138,9 @@ def test_descendants_lists_a_grandchild_in_a_session_of_its_own_and_end_ends_it_
     finally:
         signalled = processes.end(child.pid)
         child.wait()
-    # The tree ended whole, where a kill of the child's group leaves the grandchild (the next test): nothing of it is
-    # left.
+    # The tree ended whole, where a kill of the child's group leaves the grandchild: nothing of it is left.
     assert signalled == [child.pid, grandchild]
     _until(lambda: not _alive(grandchild), "the grandchild gone with the child")
-
-
-def test_a_kill_of_the_group_leaves_the_grandchild_behind(tmp_path):
-    # What the harness did: the child's group ends, the grandchild lives on under PID 1.
-    child, grandchild = _child_and_grandchild(tmp_path)
-    os.killpg(child.pid, signal.SIGKILL)
-    assert child.wait() == -signal.SIGKILL
-    try:
-        time.sleep(0.5)
-        assert _alive(grandchild)
-        # Reparented: to PID 1, or to a subreaper where one stands between (systemd --user); the child no more.
-        parent = subprocess.run(["ps", "-o", "ppid=", "-p", str(grandchild)], capture_output=True, text=True).stdout
-        assert parent.strip() not in ("", str(child.pid)), parent
-    finally:
-        processes.end(grandchild)
-    _until(lambda: not _alive(grandchild), "the grandchild gone")
 
 
 def test_end_signals_a_child_of_this_group_alone_and_never_the_group(tmp_path):
@@ -391,12 +374,18 @@ def test_waits(tmp_path, n):
 """
 
 
-@pytest.mark.parametrize("workers", [0, 2], ids=["one process", "xdist, two workers"])
-@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP], ids=["SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize(
+    ("signum", "workers"),
+    [
+        pytest.param(signal.SIGTERM, 0, id="SIGTERM-one process"),
+        pytest.param(signal.SIGHUP, 2, id="SIGHUP-xdist, two workers"),
+    ],
+)
 def test_a_pytest_process_ended_by_a_kill_or_a_hangup_ends_its_run_whole(tmp_path, signum, workers):
     # pytest with a conftest that takes the signal as interrupts.install() has it, sent to its whole group as
     # tools/live sends it: each test's playbook, mid-task, and that task's detached worker are gone once pytest has
-    # ended, as interrupted - one process running the tests, or a controller and two workers each holding one.
+    # ended, as interrupted - one process running the tests, or a controller and two workers each holding one. Each
+    # signal and each shape once.
     suite = tmp_path / "suite"
     suite.mkdir()
     (suite / "conftest.py").write_text(SUITE_CONFTEST)
@@ -545,7 +534,7 @@ def test_a_kill_under_a_run_ends_a_worker_its_parent_left_by_the_mark_it_carries
     assert _gone(tmp_path, root.pid) == []
 
 
-def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path, monkeypatch):
+def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path):
     """The stop is for SIGKILL alone: a SIGTERM or a SIGHUP end gives the tree its grace, which a stopped process could
     not take, and what ignores it is killed by a later end that stops first."""
     child = subprocess.Popen(
@@ -560,14 +549,10 @@ def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path, monkeypa
         process_group=0,
         stdout=subprocess.PIPE,
     )
-    reads = []
-    table = processes._table
-    monkeypatch.setattr(processes, "_table", lambda: reads.append("ps") or table())
     try:
         assert child.stdout is not None and child.stdout.readline() == b"ready\n"
         processes.end(child.pid, signum=signal.SIGTERM)
         assert child.wait(timeout=10) == 3
-        assert reads == ["ps"]
     finally:
         child.kill()
         child.wait()

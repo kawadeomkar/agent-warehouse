@@ -39,6 +39,7 @@ from claude_vm.control.service import (
     credentials,
     jobs,
     passkeys,
+    retiring,
     saves,
     settings,
     store,
@@ -59,6 +60,7 @@ LAPTOP = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
 ACTING = frozenset(
     {passkeys.REVOKE, controller.ADD, controller.UPDATE, controller.REBOOT, controls.REMOVE, controls.MACHINES}
     | {credentials.REPLACE, controller.SET, names.START_SIGNIN, controls.FREE, saves.UNKEEP}
+    | {retiring.LIFT, retiring.REKEY, names.MAKE_GITHUB_APP, names.RETIRE_HANDED}
 )
 SETTING = api.Caller(frozenset({settings.SET}), 1000, Role.BRIDGE, "agent1", agent=True)
 LONG = [f"machine-with-a-rather-long-name-{at:05d}" for at in range(8)]
@@ -199,6 +201,10 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
             credentials.operation(made, _untold),
             made.act(controller.SET, approvals.Act(free, ran), {"device": value, "approve": value}, {}),
             made.act(names.START_SIGNIN, approvals.Act(free, ran, approvals.Reason.CHANGE), {"machine": value}, {}),
+            made.act(retiring.LIFT, approvals.Act(free, ran), {"holder": value}, {}),
+            made.act(retiring.REKEY, approvals.Act(free, ran), {}, {}),
+            made.act(names.MAKE_GITHUB_APP, approvals.Act(free, ran), {}, {}),
+            made.act(names.RETIRE_HANDED, approvals.Act(free, ran), {"device": value}, {}),
         )
         operations = (
             api.Operation(screens.STATUS, "status", status),
@@ -239,9 +245,13 @@ class _Page(HTMLParser):
         self.buttons: dict[str, dict[str, str | None]] = {}
         self.copies: list[str] = []
         self.text: list[str] = []
+        self.items: list[str] = []
+        self.item: list[str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         said = dict(attrs)
+        if tag == "li":
+            self.item = []
         key = said.get("id") or said.get("name") or ""
         if tag == "input":
             self.inputs[key] = said
@@ -252,6 +262,13 @@ class _Page(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         self.text.append(data)
+        if self.item is not None:
+            self.item.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "li" and self.item is not None:
+            self.items.append(" ".join("".join(self.item).split()))
+            self.item = None
 
     @property
     def words(self) -> str:
@@ -303,7 +320,7 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         shown = await browser.get(f"/approvals/{approval}")
         drawn = _read(shown.text)
         assert shown.status_code == 200 and "Delete 2 machines on pve?" in drawn.words
-        assert "Asked by phone1, a computer · ends at 08:05 UTC, in" in drawn.words
+        assert f"phone1, {deleting.KINDS['computer']}" in drawn.words and "08:05 UTC" in drawn.words
         assert f"alpha · VM 4010 · id {FLEET['alpha'].identity}" in drawn.words
         age = "read 1 m ago"
         assert f"alpha pve · VM 4010 · running, {age}" in drawn.words, drawn.words
@@ -320,7 +337,7 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         assert browser.checked == [(response, None)]
         resent = await browser.form("/delete", body)
         after = _read(resent.text)
-        assert f'<p class="okline">The controller started job {answer["result"]["id"]}.</p>' in resent.text
+        assert deleting.STARTED.format(job=answer["result"]["id"]) in after.words
         assert resent.status_code == 200
         assert "go" not in after.buttons and "typed" not in after.inputs
 
@@ -357,9 +374,7 @@ async def test_an_agent_s_request_asks_the_person_for_the_names_and_hands_them_t
         error = (await browser.served.dispatch(api.Request(names.DESTROY, asked), AGENT))["error"]
         approval = error["data"]["approval"]
         shown = _read((await browser.get(f"/approvals/{approval}")).text)
-        assert "An agent asks to delete alpha on pve" in shown.words
-        assert "Asked by agent1, an agent: it can ask, never approve" in shown.words
-        assert "An agent gives no names. Type them, comma-separated, before your passkey approves." in shown.words
+        assert f"agent1, {deleting.KINDS['agent']}" in shown.words
         assert shown.inputs["typed"]["data-names"] == "alpha" and "disabled" in shown.buttons["go"]
 
         unnamed = await browser.call(
@@ -406,37 +421,34 @@ async def test_an_act_s_approval_is_titled_by_the_act_and_lists_what_it_approves
 ) -> None:
     laptop = api.Caller(ACTING, 1000, Role.BRIDGE, "laptop1")
     acts = {
-        settings.SET: (
-            {"name": "github_projects", "value": "someone-else/private-repo"},
-            SETTING,
-            "Change the setting github_projects? Asked by agent1, an agent",
-        ),
-        passkeys.REVOKE: ({"device": "laptop2"}, laptop, "Revoke laptop2?"),
-        controller.ADD: ({controller.KIND: "agent"}, laptop, "Add a device of kind agent?"),
-        controller.UPDATE: ({controller.VERSION: "3.1.1"}, laptop, "Update the controller to 3.1.1?"),
-        controller.REBOOT: ({}, laptop, "Reboot the controller?"),
-        controls.REMOVE: ({"passkey": "ab" * 32}, laptop, "Remove a passkey?"),
-        controls.MACHINES: ({"device": "editor1", "machines": "alpha,beta"}, laptop, "Set the machines editor1 holds?"),
-        controls.FREE: ({"name": "alpha"}, laptop, "Free the name alpha from the agents' cap?"),
-        credentials.REPLACE: ({"name": "github_token"}, laptop, "Replace the secret github_token?"),
-        controller.SET: (
-            {controller.DEVICE: "agent2", controller.APPROVE: approvals.EVERY},
-            laptop,
-            "Set agent2 to wait for a person on every_change?",
-        ),
-        names.START_SIGNIN: ({"machine": "alpha"}, laptop, "Start a sign-in on alpha?"),
-        saves.UNKEEP: ({"fingerprint": "0123456789abcdef"}, laptop, "Remove the recovery key 0123456789abcdef?"),
+        settings.SET: ({"name": "github_projects", "value": "someone-else/private-repo"}, SETTING),
+        passkeys.REVOKE: ({"device": "laptop2"}, laptop),
+        controller.ADD: ({controller.KIND: "agent"}, laptop),
+        controller.UPDATE: ({controller.VERSION: "3.1.1"}, laptop),
+        controller.REBOOT: ({}, laptop),
+        controls.REMOVE: ({"passkey": "ab" * 32}, laptop),
+        controls.MACHINES: ({"device": "editor1", "machines": "alpha,beta"}, laptop),
+        controls.FREE: ({"name": "alpha"}, laptop),
+        credentials.REPLACE: ({"name": "github_token"}, laptop),
+        controller.SET: ({controller.DEVICE: "agent2", controller.APPROVE: approvals.EVERY}, laptop),
+        names.START_SIGNIN: ({"machine": "alpha"}, laptop),
+        saves.UNKEEP: ({"fingerprint": "0123456789abcdef"}, laptop),
+        retiring.LIFT: ({"holder": "laptop2"}, laptop),
+        retiring.REKEY: ({}, laptop),
+        names.MAKE_GITHUB_APP: ({}, laptop),
+        names.RETIRE_HANDED: ({"device": "laptop2"}, laptop),
     }
+    assert set(acts) == set(deleting.ACTED)
     async with _browser(tmp_path) as browser:
-        for number, (method, (given, caller, title)) in enumerate(acts.items()):
+        for number, (method, (given, caller)) in enumerate(acts.items()):
             asked = {**given, "request_id": f"act-{number}"}
             error = (await browser.served.dispatch(api.Request(method, asked), caller))["error"]
             shown = await browser.get(f"/approvals/{error['data']['approval']}")
-            words = _read(shown.text).words
+            page = _read(shown.text)
+            words, title = page.words, deleting.ACTED[method].format_map(given)
             assert shown.status_code == 200 and title in words and "aw control" not in words, method
             assert deleting.SAVED not in words and deleting.RELEASED not in words, method
-            for name, value in given.items():
-                assert f"<li>{name}: {value}</li>" in shown.text, method
+            assert page.items == [f"{name}: {value}" for name, value in sorted(given.items())], method
             assert ("Arguments none" in words) is not bool(given), method
 
 
@@ -444,10 +456,10 @@ async def test_an_act_s_approval_is_titled_by_the_act_and_lists_what_it_approves
 async def test_the_delete_screen_says_what_stops_a_deletion_and_refuses_what_is_not_its_own(tmp_path: Path) -> None:
     async with _browser(tmp_path) as browser:
         said = {
-            "/delete?names=gone&host=pve": "gone: no machine of that name in pve's newest status read",
-            "/delete?names=alpha": "alpha is on more than one host",
-            "/delete?names=pi&host=pve": "pi is an adopted machine: it is released, never deleted",
-            "/delete?names=beta,web": "The names are on more than one host",
+            "/delete?names=gone&host=pve": deleting.NOT_FOUND.format(name="gone", where="pve's newest status read"),
+            "/delete?names=alpha": deleting.SEVERAL.format(name="alpha"),
+            "/delete?names=pi&host=pve": deleting.ADOPTED.format(name="pi"),
+            "/delete?names=beta,web": deleting.HOSTS,
         }
         for path, words in said.items():
             page = _read((await browser.get(path)).text)

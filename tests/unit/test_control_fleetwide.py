@@ -241,9 +241,14 @@ class _Read(HTMLParser):
         self.forms = 0
         self.text: list[str] = []
         self._code = False
+        self.said: dict[tuple[str, str], str] = {}
+        self.ages: dict[str, str] = {}
+        self._heading, self._bold, self._open = "", "", list[tuple[str, str, list[str]]]()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         said = dict(attrs)
+        if tag in ("h2", "b", "span"):
+            self._open.append((tag, str(said.get("class") or ""), []))
         if said.get("data-copy") is not None:
             self.copies.append(str(said["data-copy"]))
         if tag in ("input", "textarea") and said.get("name"):
@@ -257,11 +262,25 @@ class _Read(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         self._code = False
+        if not self._open or self._open[-1][0] != tag:
+            return
+        _, kind, parts = self._open.pop()
+        text = " ".join("".join(parts).split())
+        if tag == "h2":
+            self._heading = text
+        elif tag == "b":
+            self._bold = text
+        elif "age" in kind.split():
+            self.ages[self._heading] = text
+        elif self._bold:
+            self.said[self._heading, self._bold], self._bold = text, ""
 
     def handle_data(self, data: str) -> None:
         self.text.append(data)
         if self._code:
             self.codes.append(data)
+        for _, _, parts in self._open:
+            parts.append(data)
 
 
 def _read(body: str) -> _Read:
@@ -388,11 +407,13 @@ async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_ca
         assert opened.status_code == 200
         drawn = _read(opened.text)
         assert len(set(drawn.requests)) == len(drawn.requests) == drawn.forms > 1
-        text = _words(opened.text)
-        assert "vm_cores default" in text and "agents_vm_cap default · a change waits for your passkey" in text
+        marks = {name: said.split(" · ") for (_, name), said in drawn.said.items()}
+        assert marks["vm_cores"][0] == marks["agents_vm_cap"][0] == "default"
+        assert "a change waits for your passkey" in set(marks["agents_vm_cap"]) - set(marks["vm_cores"])
         answer = await shown.post("/settings", {"name": "vm_cores", "value": "6", "do": "set", "request_id": "c" * 32})
         assert answer.status_code == 303 and answer.headers["location"] == "/settings#vm_cores"
-        assert "vm_cores set on the controller" in _words((await shown.get("/settings")).text)
+        set_now = _read((await shown.get("/settings")).text).said["", "vm_cores"]
+        assert set_now.split(" · ")[0] == "set on the controller"
         listed = {"name": "agents_vm_cap", "value": "9", "do": "set", "request_id": "d" * 32}
         waits = await shown.post("/settings", listed)
         assert waits.status_code == 202 and fleetwide.WAITS in _words(waits.text) and 'value="9"' not in waits.text
@@ -425,11 +446,13 @@ async def test_hosts_say_each_host_s_machines_cpu_and_memory_with_the_age_of_the
     async with _shown(tmp_path) as shown:
         answer = await shown.get("/hosts")
         assert answer.status_code == 200
-        text = _words(answer.text)
-        assert "pve Read 2 m ago" in text and "Machines 2 · 1 running CPU 8 threads · 25% busy" in text
-        assert "Memory 8.0 of 32 GiB used" in text and "nuc Read 2 m ago" in text
-        assert "CPU and memory Not read with the API token" in text
-        assert "aw init --address <address> --host <host>" in text and not _read(answer.text).copies
+        text, drawn = _words(answer.text), _read(answer.text)
+        assert ["2 m" in drawn.ages[host] for host in ("pve", "nuc")] == [True, True]
+        numbers = {key: re.findall(r"[0-9.]+", said) for key, said in drawn.said.items()}
+        assert numbers["pve", "Machines"] == ["2", "1"] and numbers["pve", "CPU"] == ["8", "25"]
+        assert numbers["pve", "Memory"] == ["8.0", "32"] and "GiB" in drawn.said["pve", "Memory"]
+        assert ("nuc", "CPU and memory") in drawn.said and ("nuc", "CPU") not in drawn.said
+        assert "aw init --address <address> --host <host>" in text and not drawn.copies
         shown.answers["status"] = api.Refused("internal")
         assert (await shown.get("/hosts")).status_code == 503
 
