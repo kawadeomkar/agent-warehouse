@@ -2385,6 +2385,34 @@ sent once the job redeems. CI's `formal` job runs `just formal` and `just formal
 on each pull request that changes the model or its runner; a change to the code it describes is the quote test's to see
 ([CI](../ci.md)).
 
+**Who may change the fleet's machines, model-checked** (`tests/formal/FleetOwnership.tla`, run by `just formal` beside
+the update's model; the skill, `.claude/skills/verify-fleet-ownership/SKILL.md`). A second TLA+ model holds the runs of
+this computer's that move the fleet between it and its controller (the hand-over's last step, `aw control take`,
+`aw control sync`, `aw control --retire` and its give-up, `aw control rekey`, `aw init --import --take-over`), the
+controller's scheduled export, its admission and its hold, one deploy job, and the world's faults (the control VM
+stopped, a message lost, a run stopped), over the pool's mark, the records, the store, and the keys and logins on each
+machine. Each action quotes the code it stands for, which `tests/unit/test_fleet_ownership_model.py` holds through the
+quote reader both models' tests share (`tests/unit/formal_kit.py`). TLC checks every interleaving of two VMs and an
+adopted machine, one job, one stop of each kind, one lift and one lost message against fifteen properties: at most one
+party can change a machine, and at rest one can; a hand-over leaves no machine that no one may change, and a VM it
+could not take fails the run by name; once the record names the controller an export follows, and sync says of one a
+take-over refuses; a take-over goes on only while the control VM is kept down, and one that fails leaves the old holder
+whole; no job admitted before the hold writes after the proof, and no lift lands between `still()` and the record; a
+retire leaves no credential the controller delivered; the secrets stay opened; and a stopped run is finished by running
+it again. With finding 29's, 32's and 35's fixes each reverted, the quote test named the actions the code no longer
+matched, and TLC failed the model brought in step by hand. It found three in the code it was written against, each
+kept in the runner's `known` with the steps its counterexample takes:
+
+- A lift between the retire's drain and the hand-back it asks again where the store changed (`retire._changed`) lets
+  that hand-back hold the controller again (`jobs._admit`: no holder, so it holds for the caller) with no drain after
+  it, so a job admitted after the lift runs on through the proof, `still()` and the record. Only a re-key whose
+  give-up did not land opens that window: until the store's identity changes, `retiring._lifted` refuses the lift.
+- `retire_machines.finished` leaves on an adopted machine the gh login a controller's job delivered (round 9's gap).
+- A hand-over stopped in its take is finished by `aw control take`, which `aw status` names, not by `aw control`
+  again, which goes to the controller once the record names it; and a take stopped while this computer's retire holds
+  the controller, or a take or a retire stopped while a give-up left a re-key owed, is refused until
+  `aw control rekey` or a give-up lifts it.
+
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token
 and the expiry gh recorded beside it; the kind's grant gets the login, the token, a refused login's digest and the record

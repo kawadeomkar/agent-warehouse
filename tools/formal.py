@@ -1,11 +1,13 @@
-"""Model-check the control VM's update against the jobs it runs: TLC over tests/formal/ControlUpdate.tla, with
-systemd's late start (the model's A1) and without, each counterexample told as steps of the code. The invariants run
-together over two jobs, each property over time alone over one. .claude/skills/verify-control-update says when to run
-it and how to read what it says.
+"""Model-check the controller's protocols with TLC, each counterexample told as steps of the code: the control VM's
+update against the jobs it runs (tests/formal/ControlUpdate.tla, with systemd's late start, its A1, and without; the
+invariants together over two jobs, each property over time alone over one), and who may change the fleet's machines
+through the hand-over, the take, the export, the retire, the take-over and the re-key (tests/formal/FleetOwnership.tla,
+the invariants together with the control VM able to stop, each property over time alone). The skills
+.claude/skills/verify-control-update and verify-fleet-ownership say when to run each and how to read what it says.
 
-    tools/formal.py [PROPERTY...]          each property, or these, under both settings of A1
-    tools/formal.py --breaks [BREAK...]    each planted break, or these: a copy of the model changed as a change to
-                                           the code would change it, which must fail its property
+    tools/formal.py [NAME...]              each property of each model, or these, under its settings
+    tools/formal.py --breaks [BREAK...]    each planted break, or these: a copy of a model changed as a change to the
+                                           code would change it, which must fail its property
     tools/formal.py --raw ...              TLC's own output beside each result
 
 Java and TLC are fetched once into this checkout's folder outside it (tools/env-run --data), each held to its SHA256
@@ -35,9 +37,6 @@ from pathlib import Path
 from typing import NoReturn
 
 TOP = Path(__file__).resolve().parents[1]
-MODEL = TOP / "tests" / "formal" / "ControlUpdate.tla"
-JOBS = ("j1", "j2")
-LIVE_JOBS = ("j1",)
 
 # The exit statuses but 0 and 1 (a result not the one expected).
 UNCHECKED, UNFETCHED, UNASKED = 2, 3, 4
@@ -63,9 +62,13 @@ JAVA = {
 
 @dataclass(frozen=True)
 class Property:
+    """One property: its sentence, the harm where it fails, whether it is over time, and the values of its model's
+    switch (A1's Lag, the control VM's Stops) it is checked under."""
+
     said: str
     harm: str
     temporal: bool = False
+    settings: tuple[bool, ...] = (False, True)
 
 
 PROPERTIES = {
@@ -123,11 +126,15 @@ PROPERTIES = {
 
 @dataclass(frozen=True)
 class Known:
-    """A finding the code is known to fail with: what it is, and the steps (SAID's tags) its counterexample takes in
-    this order. A failure of the same property whose counterexample does not take them is another, not this one."""
+    """A finding the code is known to fail with: what it is, the steps (SAID's tags) its counterexample takes in this
+    order (or those of one of its other paths, also), and the model's edits that close it as a fix would, under which
+    --breaks checks its property alone and each planted break of it, so a break's own failure shows. A failure of the
+    same property whose counterexample takes none of them is another, not this one."""
 
     said: str
     marks: tuple[str, ...]
+    closed: tuple[tuple[str, str], ...] = ()
+    also: tuple[tuple[str, ...], ...] = ()
 
 
 KNOWN: dict[tuple[str, bool], Known] = {}
@@ -138,7 +145,7 @@ class Break:
     name: str
     code: str
     prop: str
-    lag: bool
+    setting: bool
     edits: tuple[tuple[str, str], ...]
 
 
@@ -409,6 +416,564 @@ SAID = {
     "wait_passes": "The updater's WAIT (3600 s) passes.",
 }
 
+# The fleet's ownership (tests/formal/FleetOwnership.tla): its invariants checked with the control VM able to stop.
+HELD = (True,)
+
+OWNERSHIP_PROPERTIES = {
+    "OneParty": Property(
+        "At most one of this computer and the controller can change a VM or the adopted machine at any moment.",
+        "both write one machine: a deploy of this computer's and a job of the controller's undo each other, or one"
+        " takes the other's key off it.",
+        settings=HELD,
+    ),
+    "AtRest": Property(
+        "Whenever no run is under way (none runs or is owed, and the record stands in no hand-over or retire), this"
+        " computer or the controller may change each machine.",
+        "a machine neither may change: no command reaches it, and only an edit of the mark or the record by hand frees"
+        " it.",
+        settings=HELD,
+    ),
+    "HandOverOneWriter": Property(
+        "Through the hand-over, each machine stays one that this computer or the controller may change.",
+        "a hand-over stopped there leaves a machine no one may change.",
+        settings=HELD,
+    ),
+    "UntakenFailsByName": Property(
+        "A hand-over or aw control take that leaves a VM handed and not taken ends failed, naming it.",
+        "the run ends 0 failed while the VM still holds the person's key and this computer its vault, and nothing says"
+        " so (finding 32).",
+        settings=HELD,
+    ),
+    "SyncSaysUnfleeted": Property(
+        "Once the record names the controller, the export aw control sync collects is one a take-over accepts, or sync"
+        " says it is not.",
+        "the person keeps an export a take-over refuses, believing the fleet can be taken back from it (finding 29).",
+        settings=HELD,
+    ),
+    "ExportFollowsRecord": Property(
+        "Once the controller's record names it, an export is begun, unless the controller is told it is retired or is"
+        " removed first.",
+        "until the next period, a day, no export exists that a take-over accepts (finding 29).",
+        temporal=True,
+        settings=(False,),
+    ),
+    "TakeOverOnlySilent": Property(
+        "A take-over goes past rebuilt.unbooted only while the control VM is stopped and kept from starting at boot.",
+        "the control VM answers while this computer takes the fleet back: both hold it.",
+        settings=HELD,
+    ),
+    "TakeOverFailsWhole": Property(
+        "A take-over that fails leaves the old holder whole: the record and the pool's mark still name the"
+        " controller, or this computer holds the fleet's vault.",
+        "a fleet held by neither: the record names no controller, and no vault opens its secrets here.",
+        settings=HELD,
+    ),
+    "NoLateJobWrite": Property(
+        "A job admitted before the retire's hold writes nothing after the retire's proof while that hold stands (a"
+        " lift ends the proof: the retire run again proves again).",
+        "a job writes after this computer proved its login: the retire takes back machines it never checked.",
+        settings=HELD,
+    ),
+    "LiftNotBetweenStillAndRecord": Property(
+        "No lift lands between held.still() and the retire's record.",
+        "the record is written while the controller no longer holds: a job admitted then writes as this computer"
+        " takes the fleet back.",
+        settings=HELD,
+    ),
+    "NoCredentialLeftOnVMs": Property(
+        "A retire that ends done leaves on no VM a credential the retired controller delivered: the fleet key's line,"
+        " aw-reader or the gh login.",
+        "a removed controller's credential still opens the VM, and the client's next configure signs the gh login out"
+        " as its own (finding 35).",
+        settings=HELD,
+    ),
+    "NoCredentialLeftOnMachine": Property(
+        "A retire that ends done leaves on the adopted machine no credential the retired controller delivered: the"
+        " fleet key's line, aw-reader or the gh login.",
+        "the adopted machine keeps a gh login a controller that is gone delivered (round 9).",
+        settings=HELD,
+    ),
+    "SecretsOpened": Property(
+        "The fleet's secrets are always opened by this computer's vault or the controller's store.",
+        "the fleet's secrets lost: nothing opens the token, the host keys or the sign-ins.",
+        settings=HELD,
+    ),
+    "CrashResumes": Property(
+        "A run of this computer's stopped between any two steps is finished by running the same command again.",
+        "a run that can neither finish nor begin again leaves the fleet half handed, taken or retired.",
+        temporal=True,
+        settings=(False,),
+    ),
+    "TakeOverResumes": Property(
+        "A take-over stopped once the control VM is kept down, with its export at hand, is finished by running it"
+        " again.",
+        "the fleet half taken back, the control VM kept down, and no command that goes on.",
+        temporal=True,
+        settings=HELD,
+    ),
+}
+
+REHELD = (
+    "a lift between the retire's drain and its second hand-back (the store re-keyed since the first, _changed, its"
+    " give-up lost, so the release no longer names it and _lifted lets the lift in): jobs._admit holds the"
+    " controller again for the hand-back with no drain after it, so a job admitted after the lift runs on through"
+    " the proof, still() and the record"
+)
+REHELD_MARKS = ("drained", "lift", "job_admitted", "handed_back", "proved")
+REHELD_CLOSED = (
+    (
+        '/\\ Goes(IF rj.held THEN "r_proved" ELSE "r_keyed", <<"handback_imported">>)',
+        '/\\ Goes(IF rj.held THEN "r_hold" ELSE "r_keyed", <<"handback_imported">>)',
+    ),
+)
+
+OWNERSHIP_KNOWN: dict[tuple[str, bool], Known] = {
+    ("OneParty", True): Known(REHELD, REHELD_MARKS, REHELD_CLOSED),
+    ("NoLateJobWrite", True): Known(REHELD, (*REHELD_MARKS, "job_writes"), REHELD_CLOSED),
+    ("CrashResumes", False): Known(
+        "a hand-over stopped after its record, in its take, is finished by aw control take, which aw status names"
+        " (UNTAKEN_TODO), not by aw control again, which goes to the controller once the record names it"
+        " (remote.client); and a take stopped while this computer's retire holds the controller, or a take or a"
+        " retire stopped while a give-up left a re-key owed, is not finished by running it again: jobs._admit"
+        " refuses the take while held (_held_admits) and every job but the export while a re-key is owed, the"
+        " retire's hand-back among them, until aw control rekey or a give-up lifts it",
+        ("record_named", "stop_control"),
+        (
+            (
+                'Runs(c) == CASE c = "control" -> rec.ctl = "none" /\\ ~rec.gone',
+                'Runs(c) == CASE c = "control" -> (rec.ctl = "none" /\\ ~rec.gone) \\/ (rec.ctl = "C" /\\ imported)',
+            ),
+            (
+                'CASE c = "control" -> IF ~rec.handing THEN "c_import"',
+                'CASE c = "control" -> IF rec.ctl = "C" THEN "k_take" ELSE IF ~rec.handing THEN "c_import"',
+            ),
+            (
+                '(~Insist \\/ owed = "none" \\/ owed = c) /\\ Runs(c)',
+                '(~Insist \\/ owed = "none" \\/ owed = c \\/ (c = "rekey" /\\ Unheld)) /\\ Runs(c)',
+            ),
+            (
+                '/\\ WF_vars(owed # "none" /\\ Run(owed))',
+                '/\\ WF_vars(owed # "none" /\\ Run(owed))\n    /\\ SF_vars(Unheld /\\ Run("rekey"))',
+            ),
+            (
+                "Owing == released\n",
+                "Owing == released\n"
+                'Unheld == owed \\in {"control", "take", "retire"}'
+                ' /\\ (rekeying \\/ (hold /\\ owed # "retire"))\n',
+            ),
+        ),
+        (("stop_take", "take_refused"), ("stop_retire", "handback_refused"), ("stop_retire", "hold_refused")),
+    ),
+    ("NoCredentialLeftOnMachine", True): Known(
+        "round 9's gap: retire_machines.finished takes the fleet key's line and aw-reader off the adopted machine, but"
+        " not the gh login a controller's job delivered there",
+        ("job_writes", "finished", "standalone"),
+        (
+            (
+                "/\\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\\ reader' = [reader EXCEPT ![Adopted] = FALSE]\n",
+                "/\\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\\ reader' = [reader EXCEPT ![Adopted] = FALSE]\n"
+                "          /\\ gh' = [gh EXCEPT ![Adopted] = FALSE]\n",
+            ),
+            ("UNCHANGED <<marker, fkey, reader, rec>>", "UNCHANGED <<marker, fkey, reader, gh, rec>>"),
+            ("UNCHANGED <<mark, crec, bootv, pkey, gh, ctoken,", "UNCHANGED <<mark, crec, bootv, pkey, ctoken,"),
+        ),
+    ),
+}
+
+OWNERSHIP_BREAKS = (
+    Break(
+        "finding-29-reverted",
+        "finding 29's fix reverted (3bade5426): no backup.again, and aw control sync says nothing of an export made"
+        " before the hand-over's record",
+        "ExportFollowsRecord",
+        False,
+        (
+            ('ExportAgain ==\n    /\\ up /\\ crec = "C" /\\ ~begun /\\ ~due', "ExportAgain ==\n    /\\ FALSE"),
+            ('LET said == exp = "unfleeted"', "LET said == FALSE"),
+            (
+                'Ends(IF exp = "unfleeted" THEN <<"sync_unfleeted">> ELSE <<"sync">>)',
+                'Ends(IF exp = "unfleeted" THEN <<"sync_unsaid">> ELSE <<"sync">>)',
+            ),
+        ),
+    ),
+    Break(
+        "sync-unsaid",
+        "aw control sync no longer opens the export it collects (saves._export's restore.fleet_of), so it never says"
+        " EXPORT_UNFLEETED: the other half of finding 29's fix",
+        "SyncSaysUnfleeted",
+        True,
+        (
+            ('LET said == exp = "unfleeted"', "LET said == FALSE"),
+            (
+                'Ends(IF exp = "unfleeted" THEN <<"sync_unfleeted">> ELSE <<"sync">>)',
+                'Ends(IF exp = "unfleeted" THEN <<"sync_unsaid">> ELSE <<"sync">>)',
+            ),
+        ),
+    ),
+    Break(
+        "finding-32-reverted",
+        "finding 32's fix reverted (9a4a459dd): the hand-over's take no longer reads _untaken, so a VM left untaken"
+        " ends the run done",
+        "UntakenFailsByName",
+        True,
+        (
+            (
+                'THEN IF handed \\subseteq taken THEN Ends(<<"goes_on_retaken">>) ELSE Failed(handed \\ taken,'
+                ' <<"untaken">>)',
+                'THEN IF handed \\subseteq taken THEN Ends(<<"goes_on_retaken">>) ELSE Ends(<<"untaken_unfailed">>)',
+            ),
+        ),
+    ),
+    Break(
+        "finding-35-reverted",
+        "finding 35's fix reverted (996aa3b2e): machines.unkeyed no longer calls _gh_dropped",
+        "NoCredentialLeftOnVMs",
+        True,
+        (
+            (
+                "          /\\ gh' = [gh EXCEPT ![v] = FALSE]\n",
+                "          /\\ UNCHANGED gh\n",
+            ),
+            ('/\\ last\' = <<"unkeyed", v>>', '/\\ last\' = <<"unkeyed_gh_kept", v>>'),
+        ),
+    ),
+    Break(
+        "drain-skipped",
+        "hold.held returns once the hold is in, without polling retire.drained until no job is open",
+        "NoLateJobWrite",
+        True,
+        (
+            (
+                '/\\ \\/ /\\ up /\\ hold /\\ job.st \\notin {"admitted", "running"}\n'
+                "          /\\ rj' = [rj EXCEPT !.held = TRUE]\n"
+                '          /\\ Goes(IF rj.exported /\\ ~moved THEN "r_proved" ELSE "r_rekey", <<"drained">>)',
+                "/\\ \\/ /\\ up /\\ hold\n"
+                "          /\\ rj' = [rj EXCEPT !.held = TRUE]\n"
+                '          /\\ Goes(IF rj.exported /\\ ~moved THEN "r_proved" ELSE "r_rekey", <<"drain_skipped">>)',
+            ),
+        ),
+    ),
+    Break(
+        "lift-unowed",
+        "retiring._lifted no longer refuses REKEYING where a re-key is owed (owing)",
+        "LiftNotBetweenStillAndRecord",
+        True,
+        (("/\\ up /\\ hold /\\ lifts = 0 /\\ ~Owing", "/\\ up /\\ hold /\\ lifts = 0"),),
+    ),
+    Break(
+        "take-over-unread",
+        "rebuilt.standing and rebuilt.unbooted no longer read that the control VM is stopped",
+        "TakeOverOnlySilent",
+        True,
+        (
+            (
+                'IF ~up THEN Goes("t_unbooted", <<"standing">>)',
+                'IF TRUE THEN Goes("t_unbooted", <<"standing_unread">>)',
+            ),
+            (
+                '/\\ IF ~up\n       THEN /\\ onboot\' = FALSE /\\ Goes("t_taking", <<"unbooted">>)',
+                '/\\ IF TRUE\n       THEN /\\ onboot\' = FALSE /\\ Goes("t_taking", <<"unbooted_unread">>)',
+            ),
+        ),
+    ),
+    Break(
+        "recorded-before-taken-in",
+        "take_over.taken writes the record (retire._recorded) before it takes the export in (taken_in)",
+        "TakeOverFailsWhole",
+        True,
+        (
+            (
+                'Goes(IF rj.exported THEN "t_recorded" ELSE "t_taken_in", <<"taking">>)',
+                'Goes("t_recorded", <<"taking">>)',
+            ),
+            (
+                'Goes(IF rj.marked THEN "t_tokens" ELSE "t_unmarked", <<"take_over_recorded">>)',
+                'Goes(IF ~rj.exported THEN "t_taken_in" ELSE IF rj.marked THEN "t_tokens" ELSE "t_unmarked",'
+                ' <<"take_over_recorded">>)',
+            ),
+            (
+                'Goes("t_recorded", <<"taken_in">>)',
+                'Goes(IF rj.marked THEN "t_tokens" ELSE "t_unmarked", <<"taken_in">>)',
+            ),
+        ),
+    ),
+    Break(
+        "handback-unwritten",
+        "the retire's hand-back writes no vault here (handback.imported's sealed.write left out)",
+        "SecretsOpened",
+        True,
+        (
+            (
+                "/\\ vault' = TRUE /\\ same' = FALSE /\\ moved' = FALSE",
+                "/\\ vault' = vault /\\ same' = FALSE /\\ moved' = FALSE",
+            ),
+            ('<<"handback_imported">>', '<<"handback_unwritten">>'),
+        ),
+    ),
+    Break(
+        "import-unnamed",
+        "handover.imported keeps the export's record as it came, not _named: the controller's record names no"
+        " controller",
+        "HandOverOneWriter",
+        True,
+        (('THEN /\\ store\' = "held" /\\ crec\' = "C"', "THEN /\\ store' = \"held\" /\\ crec' = crec"),),
+    ),
+    Break(
+        "admit-unheld",
+        "jobs._admit no longer asks _held_admits: a job is admitted while the controller holds for a retire",
+        "OneParty",
+        True,
+        (
+            (
+                '/\\ up /\\ job.st = "none" /\\ ~rekeying /\\ ~hold /\\ ~retired /\\ store = "held"',
+                '/\\ up /\\ job.st = "none" /\\ ~rekeying /\\ ~retired /\\ store = "held"',
+            ),
+        ),
+    ),
+    Break(
+        "retire-leaves-the-mark",
+        "the retire's unmarked no longer calls admin.unnamed: the pool's mark still names the controller",
+        "AtRest",
+        True,
+        (
+            (
+                "/\\ mark' = \"none\" /\\ rj' = [rj EXCEPT !.marked = TRUE]",
+                "/\\ mark' = mark /\\ rj' = [rj EXCEPT !.marked = TRUE]",
+            ),
+        ),
+    ),
+    Break(
+        "retire-past-the-record-refused",
+        "retire.planned refuses where the record names no controller, as for a fleet no controller ever held: a retire"
+        " stopped after its record cannot go on",
+        "CrashResumes",
+        False,
+        (('[] c = "retire" -> rec.ctl = "C" \\/ rj.on', '[] c = "retire" -> rec.ctl = "C"'),),
+    ),
+    Break(
+        "take-over-past-the-record-refused",
+        "take_over.planned refuses where the record names no controller, TAKING kept or not: a take-over stopped after"
+        " its record cannot go on",
+        "TakeOverResumes",
+        True,
+        (
+            (
+                '[] c = "takeover" -> Stops /\\ (rec.ctl = "C" \\/ rj.taking)',
+                '[] c = "takeover" -> Stops /\\ rec.ctl = "C"',
+            ),
+        ),
+    ),
+)
+
+OWNERSHIP_SAID = {
+    "init": "Nothing is handed over yet: this computer holds the fleet, its vault and the person's key on each machine;"
+    " the control VM runs, its store empty, its export's row due (backup.due: the saves keys were kept at the"
+    " hand-over's recovery-key step).",
+    "run_control": "The person runs aw control: the hand-over's last step (bootstrap._half.last), going on from what"
+    " the record and bootstrap.json keep (rehanded where the record hands over).",
+    "run_take": "The person runs aw control take (taken.word).",
+    "run_sync": "The person runs aw control sync (saves.sync).",
+    "run_retire": "The person runs aw control --retire (retire.retired), going on from what the record and retire.json"
+    " keep.",
+    "run_giveup": "The person runs aw control --retire --give-up (retire.given_up).",
+    "run_rekey": "The person runs aw control rekey (retire.rekeyed).",
+    "run_takeover": "The person runs aw init --import --take-over on the newest export collected, and types the control"
+    " VM's ID (take_over.py).",
+    "stop_control": "This computer's aw control stops here (a crash, a Ctrl-C): what it wrote stays, and it is owed.",
+    "stop_take": "This computer's aw control take stops here (a crash, a Ctrl-C): what it wrote stays, and it is owed.",
+    "stop_sync": "This computer's aw control sync stops here (a crash, a Ctrl-C): what it wrote stays, and it is owed.",
+    "stop_retire": "This computer's aw control --retire stops here (a crash, a Ctrl-C): what it wrote stays, and it is"
+    " owed.",
+    "stop_giveup": "This computer's aw control --retire --give-up stops here (a crash, a Ctrl-C): what it"
+    " wrote stays, and it is owed.",
+    "stop_rekey": "This computer's aw control rekey stops here (a crash, a Ctrl-C): what it wrote stays, and it is"
+    " owed.",
+    "stop_takeover": "This computer's aw init --import --take-over stops here (a crash, a Ctrl-C): what it"
+    " wrote stays, and it is owed.",
+    "import": "IMPORT: the controller imports this computer's export (handover.imported): the secrets put in its store,"
+    " its fleet's record written naming it (_named), its fleet folder put in place.",
+    "import_down": "IMPORT finds the control VM silent: the run fails, nothing handed.",
+    "imported": "bootstrap.json keeps imported, and imported_vault, the vault's digest (_imported).",
+    "handing": "vms_handed writes this computer's record handing over to the controller (_marked).",
+    "hand": "machines.handed hands {arg}: the fleet key's line and aw-reader put on it, then bootstrap.json keeps it"
+    " handed (_handed).",
+    "adopted_handed": "adopted.handed hands the machine machines.yml lists: its marker names the controller, the fleet"
+    " key's line and aw-reader put on it.",
+    "pools_named": "adopted.handed's pool hook (pools_named): the pool's mark names the controller.",
+    "record_named": "_half.last writes this computer's record naming the controller, no hand-over under way (_marked),"
+    " and the take begins (took).",
+    "took": "taken.take takes {arg}: its job proves the fleet key and takes every other key's line off (keylines.only),"
+    " and bootstrap.json keeps it taken.",
+    "take_lost": "taken.take's call for {arg} is lost (A3): {arg} is left, its line says so.",
+    "take_refused": "taken.take's job for {arg} does not land: the control VM is silent, held, re-keying or retired, or"
+    " the fleet key's line is not there to prove: {arg} is left.",
+    "goes_on": "aw control take ends failed, naming the VMs it left and aw control take to run again (goes_on).",
+    "untaken": "The hand-over's take leaves VMs handed and not taken: _untaken names them in NEXT STEPS, and the run"
+    " ends failed.",
+    "goes_on_retaken": "The take left a VM this run, but bootstrap.json keeps every VM handed as taken: the hand-over"
+    " ends done, the vault kept.",
+    "untaken_unfailed": "The take leaves VMs handed and not taken, and the hand-over ends done, 0 failed, naming none"
+    " (finding 32's fix reverted: no _untaken).",
+    "unvaulted": "Every VM handed is taken: the vault is removed (unvaulted), its digest the one imported, and the run"
+    " ends done.",
+    "vault_changed": "Every VM handed is taken, but the vault is not the one the controller imported (a hand-back wrote"
+    " it since): it is kept (VAULT_CHANGED), and the run ends done.",
+    "export_fleeted": "The scheduled export runs on the controller: Backups.inputs reads its fleet folder, whose record"
+    " names the controller, so a take-over accepts it (restore.fleet_of).",
+    "export_unfleeted": "The scheduled export runs on the controller: Backups.inputs reads its fleet folder, which"
+    " holds no record naming the controller, so a take-over refuses it (UNFLEETED).",
+    "period": "The export's period, a day, passes: its row is due again.",
+    "export_again": "main._exported's backup.again finds the controller's record (Opened._handed) newer than any export"
+    " begun: the export's row is due now.",
+    "sync": "aw control sync collects the newest export into control_export_dir: it names the controller, or none was"
+    " new; the run ends done.",
+    "sync_unfleeted": "aw control sync collects the newest export, which holds no record naming the controller: it says"
+    " so (EXPORT_UNFLEETED) and when the next is due.",
+    "sync_unsaid": "aw control sync collects the newest export, which holds no record naming the controller, and says"
+    " nothing of it (finding 29's fix reverted).",
+    "sync_unlisted": "aw control sync finds the control VM silent: it fails, nothing collected.",
+    "job_admitted": "The controller admits a deploy of {arg} (jobs._admit): no hold, no re-key, not retired.",
+    "job_gated": "The deploy of {arg} reads the fleet at its start (engine/fleet.py's _marked): the mark and the"
+    " controller's record name the controller, so it goes on.",
+    "job_refused": "The deploy of {arg} reads the fleet at its start: the mark does not name the controller"
+    " (mark.at_control), so it is refused, changing nothing.",
+    "job_writes": "The deploy of {arg} writes over the fleet key, the gh login among what it delivers (GitHubAuth._rest"
+    " writes its marker).",
+    "job_unreached": "The deploy of {arg} finds the fleet key's line gone: it reaches nothing and ends.",
+    "lift": "Another of the controller's devices lifts its hold (retiring.lift), a person approving it: _unowed takes"
+    " out the re-key's row and every release, and lifted_hold the hold unless the controller was told it is retired.",
+    "ctrl_stops": "The control VM stops (a crash, or a person stops it): its open job ends with it.",
+    "ctrl_boots": "The control VM's host boots, and with onboot set the control VM starts again (A2).",
+    "rekey_kept": "The retire keeps REKEY true and TAKING false in retire.json (_imported) before it asks for the"
+    " hand-back.",
+    "handed_back": "The retire asks for the hand-back (held.handed_back): jobs._admit records the release of the"
+    " store's identity and holds the controller for this computer.",
+    "handback_lost": "The retire's hand-back is lost (A3): the run fails.",
+    "handback_refused": "The retire's hand-back is refused (the control VM silent, re-keying or retired): the run"
+    " fails.",
+    "handback_imported": "The hand-back is imported here: this computer's vault written (handback.imported's"
+    " sealed.write), and retire.json keeps EXPORTED.",
+    "handback_unwritten": "The hand-back is imported, but no vault is written here (the break), and retire.json keeps"
+    " EXPORTED.",
+    "keyed": "The retire's step 6 (retire._keyed): the controller's job puts the person's key back on each VM it"
+    " reaches, KEYED admitted from the holder's bridge.",
+    "hold": "The retire asks retire.hold (hold.held): the controller holds for this computer, and admits no job from"
+    " now on.",
+    "hold_refused": "retire.hold is refused (the control VM silent, or re-keying): the run fails.",
+    "drained": "retire.drained answers no job open (hold.held): retire.json keeps HELD; where the store was re-keyed"
+    " since the hand-back the retire imported (_changed), the hand-back is asked and imported again.",
+    "drain_skipped": "The retire goes on once the hold is in, without polling retire.drained for the jobs open (the"
+    " break); retire.json keeps HELD.",
+    "drain_left": "retire.drained still answers a job open at the drain's most: the run fails (LEFT).",
+    "drain_unheld": "retire.drained answers unheld, or the control VM is silent: the run fails.",
+    "proved": "The retire proves this computer's login on each VM and machine after the hold (_proved).",
+    "still": "held.still(): retire.drained answers that the controller still holds for this computer.",
+    "still_lost": "held.still()'s answer is lost (A3): MAYBE, and the run fails.",
+    "still_lifted": "held.still() finds the hold lifted: LIFTED, and the run fails.",
+    "still_down": "held.still() finds the control VM silent: the run fails.",
+    "recorded": "_recorded writes this computer's record: no controller, the retire's list of every VM and machine, the"
+    " controller kept as retired.",
+    "unmarked": "unmarked: the pool's mark names no controller (admin.unnamed), and retire.json keeps MARKED.",
+    "unkeyed": "Step 8 on {arg} (machines.unkeyed): the fleet key's line, aw-reader and the gh login the controller"
+    " delivered taken out (_reader_dropped, _gh_dropped); it leaves the retire's list.",
+    "unkeyed_gh_kept": "Step 8 on {arg} (machines.unkeyed): the fleet key's line and aw-reader taken out, the gh login"
+    " left (finding 35's fix reverted: no _gh_dropped); it leaves the retire's list.",
+    "finished": "Step 8 on the adopted machine {arg} (retire_machines.finished): its marker swapped, the fleet key's"
+    " line and aw-reader taken out (_taken), and its gh login left as it is; it leaves the retire's list.",
+    "unreached": "Step 8 does not reach {arg} (A3): it stays on the retire's list.",
+    "told": "The retire tells the controller it is retired (held.told): RETIRED, and retire.json keeps TOLD.",
+    "told_kept": "retire.json keeps TOLD, or WORD, already: the tell is not asked again.",
+    "untold": "The tell does not land (the control VM silent, or the call lost: A3): UNTOLD said, and the retire goes"
+    " on.",
+    "untold_taken_over": "The tell does not land after a take-over: UNTOLD_TAKEN_OVER said, retire.json keeps WORD.",
+    "retire_left": "VMs or machines stay on the retire's list: LEFT, the run fails, and run again it goes on from"
+    " there.",
+    "tokens": "The controller's Proxmox tokens are removed (admin.tokens), and retire.json keeps TOKENS.",
+    "removed": "The control VM is removed (admin.removed), its store with it.",
+    "standalone": "The retire ends: this computer stands alone (over.standalone), DONE, and retire.json is taken out.",
+    "given_up": "The give-up asks retire.given_up: no re-key owed, so _unowed takes out the hold and every release.",
+    "given_up_owed": "The give-up asks retire.given_up with retire.json's REKEY: a re-key is owed, so the controller"
+    " stays held for it (held_for_rekey).",
+    "given_up_refused": "retire.given_up is refused (the control VM silent, or told it is retired): the run fails.",
+    "retire_unlinked": "The give-up takes out retire.json, the retire to begin afresh, and the run ends done.",
+    "rekeyed": "aw control rekey re-keys the store (Store.rekey, one write): a new identity, which the release recorded"
+    " no longer names.",
+    "unrekeyed": "aw control rekey finds the control VM silent: it fails, nothing re-keyed.",
+    "rekey_lifted": "aw control rekey asks retire.given_up, no re-key owed now: _unowed takes out the hold, the"
+    " re-key's row and every release; retire.json is taken out, and the run ends done.",
+    "rekey_ungiven": "aw control rekey's retire.given_up does not land (lost, refused or silent): REKEYED_UNGIVEN,"
+    " retire.json keeps REKEY false, and the run ends done, the controller still held.",
+    "answers": "The take-over asks the control VM (rebuilt.answering), and it answers: ANSWERS, refused, nothing"
+    " changed.",
+    "silent": "The take-over hears nothing from the control VM (it is stopped, or the call is lost: A3), so it goes"
+    " on.",
+    "standing": "rebuilt.standing reads the control VM stopped.",
+    "standing_runs": "rebuilt.standing reads the control VM running: refused, and the run fails.",
+    "standing_unread": "rebuilt.standing goes on without reading the control VM's state (the break).",
+    "unbooted": "rebuilt.unbooted reads it stopped again, and writes onboot 0 (outside.configure).",
+    "unbooted_runs": "rebuilt.unbooted reads it running: refused, and the run fails.",
+    "unbooted_unread": "rebuilt.unbooted writes onboot 0 without reading the control VM's state (the break).",
+    "taking": "The take-over keeps TAKING true in retire.json.",
+    "taken_in": "The take-over takes the export in (taken_in, restore.fleet_of): this computer's vault written from it,"
+    " and retire.json keeps EXPORTED.",
+    "no_export": "The take-over finds no export collected: the run fails.",
+    "unfleeted": "The take-over's export holds no record naming the controller: UNFLEETED, refused, and the run fails.",
+    "take_over_recorded": "The take-over writes this computer's record: no controller, the retire's list"
+    " (retire._recorded).",
+    "take_over_rekeyed": "The take-over puts this computer's key on each VM through cloud-init's keys (made.rekeyed),"
+    " and ends done: aw control --retire run again finishes step 8.",
+}
+
+
+@dataclass(frozen=True)
+class Model:
+    """One model of tests/formal/: its module's name, the boolean constant its properties are checked under and the
+    words for its two values, its properties, the findings it is known to fail with, its planted breaks, its steps'
+    words, its other constants for the invariants and for a property over time, and the words for those bounds."""
+
+    name: str
+    switch: str
+    switched: tuple[str, str]
+    properties: dict[str, Property]
+    known: dict[tuple[str, bool], Known]
+    breaks: tuple[Break, ...]
+    said: dict[str, str]
+    constants: tuple[str, ...]
+    live: tuple[str, ...]
+    bounds: tuple[str, str]
+
+    @property
+    def path(self) -> Path:
+        return TOP / "tests" / "formal" / f"{self.name}.tla"
+
+
+MODELS = (
+    Model(
+        "ControlUpdate",
+        "Lag",
+        ("A1 off  ", "A1 on   "),
+        PROPERTIES,
+        KNOWN,
+        BREAKS,
+        SAID,
+        ("Jobs = {j1, j2}",),
+        ("Jobs = {j1}",),
+        ("2 job(s)   ", "1 job(s)   "),
+    ),
+    Model(
+        "FleetOwnership",
+        "Stops",
+        ("stays up", "may stop"),
+        OWNERSHIP_PROPERTIES,
+        OWNERSHIP_KNOWN,
+        OWNERSHIP_BREAKS,
+        OWNERSHIP_SAID,
+        ("VMs = {v1, v2}", "Adopted = m1", "Insist = FALSE"),
+        ("VMs = {v1}", "Adopted = m1", "Insist = TRUE"),
+        ("2 VMs 1 mach", "1 VM 1 mach "),
+    ),
+)
+
 STATE = re.compile(r"^(?:State (\d+)|Back to state (\d+)): ?(.*)\Z")
 LAST = re.compile(r"^/\\ last = <<(.*)>>\Z")
 PART = re.compile(r'"([^"]*)"|(\w+)')
@@ -508,23 +1073,26 @@ def tools() -> tuple[Path, Path]:
     return java / "bin" / "java", jar
 
 
-def config(props: list[str], lag: bool) -> str:
-    """TLC's configuration: invariants together, over two jobs taken as alike (SYMMETRY), the step just taken left out
-    of a state's identity (VIEW); a property over time alone, over one job, with neither."""
-    temporal = PROPERTIES[props[0]].temporal
-    jobs = ", ".join(LIVE_JOBS if temporal else JOBS)
-    lines = ["SPECIFICATION Spec", "CONSTANTS", f"    Jobs = {{{jobs}}}", f"    Lag = {'TRUE' if lag else 'FALSE'}"]
+def config(model: Model, props: list[str], setting: bool) -> str:
+    """TLC's configuration for model: invariants together, the like model values taken as alike (SYMMETRY) and the
+    step just taken left out of a state's identity (VIEW); a property over time alone, with neither."""
+    temporal = model.properties[props[0]].temporal
+    constants = model.live if temporal else model.constants
+    lines = ["SPECIFICATION Spec", "CONSTANTS", *(f"    {each}" for each in constants)]
+    lines += [f"    {model.switch} = {'TRUE' if setting else 'FALSE'}"]
     lines += [f"PROPERTY {props[0]}"] if temporal else ["VIEW View", "SYMMETRY Perms", "INVARIANT " + " ".join(props)]
     return "\n".join(lines) + "\n"
 
 
-def checked(java: Path, jar: Path, model: str, props: list[str], lag: bool) -> tuple[str | None, Result]:
-    """One TLC run of model against props, with A1 where lag: the property it found failing, or None, and the result;
-    exit 2 where TLC checked nothing."""
+def checked(
+    java: Path, jar: Path, model: Model, text: str, props: list[str], setting: bool
+) -> tuple[str | None, Result]:
+    """One TLC run of text, model's module, against props under setting: the property it found failing, or None, and
+    the result; exit 2 where TLC checked nothing."""
     with tempfile.TemporaryDirectory(prefix="formal-") as work:
         folder = Path(work)
-        (folder / "ControlUpdate.tla").write_text(model)
-        (folder / "ControlUpdate.cfg").write_text(config(props, lag))
+        (folder / f"{model.name}.tla").write_text(text)
+        (folder / f"{model.name}.cfg").write_text(config(model, props, setting))
         command = [
             str(java),
             "-XX:+UseParallelGC",
@@ -539,8 +1107,8 @@ def checked(java: Path, jar: Path, model: str, props: list[str], lag: bool) -> t
             "-metadir",
             str(folder / "states"),
             "-config",
-            "ControlUpdate.cfg",
-            "ControlUpdate.tla",
+            f"{model.name}.cfg",
+            f"{model.name}.tla",
         ]
         begun = time.monotonic()
         done = subprocess.run(command, cwd=folder, capture_output=True, text=True)
@@ -553,7 +1121,7 @@ def checked(java: Path, jar: Path, model: str, props: list[str], lag: bool) -> t
     alone = props[0] if violated and violated.group(3) and len(props) == 1 else None
     failed = violated and (violated.group(1) or violated.group(2) or alone)
     if failed and failed in props:
-        steps, tags = told(output, lag)
+        steps, tags = told(output, model.said, setting)
         return failed, Result(False, states, seconds, steps, output, tags)
     print(output[-6000:], file=sys.stderr)
     fail(
@@ -563,30 +1131,30 @@ def checked(java: Path, jar: Path, model: str, props: list[str], lag: bool) -> t
     )
 
 
-def results(java: Path, jar: Path, model: str, props: list[str], lag: bool) -> dict[str, Result]:
+def results(java: Path, jar: Path, model: Model, text: str, props: list[str], setting: bool) -> dict[str, Result]:
     """Each of props checked: a failure KNOWN names alone, the other invariants together until none fails (each that
     fails taken out, so one failure hides no other), each property over time alone."""
     found: dict[str, Result] = {}
-    invariants = [prop for prop in props if not PROPERTIES[prop].temporal]
-    together = [prop for prop in invariants if (prop, lag) not in KNOWN]
+    invariants = [prop for prop in props if not model.properties[prop].temporal]
+    together = [prop for prop in invariants if (prop, setting) not in model.known]
     for prop in invariants:
         if prop not in together:
-            found[prop] = checked(java, jar, model, [prop], lag)[1]
+            found[prop] = checked(java, jar, model, text, [prop], setting)[1]
     while together:
-        failed, result = checked(java, jar, model, together, lag)
+        failed, result = checked(java, jar, model, text, together, setting)
         if failed is None:
             found |= dict.fromkeys(together, result)
             break
         found[failed] = result
         together.remove(failed)
     for prop in props:
-        if PROPERTIES[prop].temporal:
-            found[prop] = checked(java, jar, model, [prop], lag)[1]
+        if model.properties[prop].temporal:
+            found[prop] = checked(java, jar, model, text, [prop], setting)[1]
     return found
 
 
-def told(output: str, lag: bool) -> tuple[list[str], list[str]]:
-    """Each step of TLC's counterexample in output, in the code's words, and each step's tag in SAID."""
+def told(output: str, said: dict[str, str], lag: bool) -> tuple[list[str], list[str]]:
+    """Each step of TLC's counterexample in output, in the code's words said gives, and each step's tag."""
     steps: list[str] = []
     tags: list[str] = []
     number = 0
@@ -606,7 +1174,7 @@ def told(output: str, lag: bool) -> tuple[list[str], list[str]]:
             words = [quoted or bare for quoted, bare in PART.findall(last.group(1))]
             name, arg = words[0], (words[1] if len(words) > 1 else "")
             tags.append(name)
-            text = SAID.get(name, f"(a step the runner does not name: {name})")
+            text = said.get(name, f"(a step the runner does not name: {name})")
             late = " (its start queued, not begun: A1)" if name == "accept" and lag else ""
             steps.append(f"{number:5}. " + text.format(j=arg, arg=arg, lag=late))
             number = 0
@@ -619,16 +1187,19 @@ def marked(tags: list[str], marks: tuple[str, ...]) -> bool:
     return all(mark in taken for mark in marks)
 
 
-def report(prop: str, lag: bool, result: Result, expected: Known | None, raw: bool) -> bool:
+def report(model: Model, prop: str, setting: bool, result: Result, raw: bool) -> bool:
     """Print one result, and its counterexample where it failed; whether it is the one expected: a pass where KNOWN
     names nothing, a failure where it names a finding whose steps the counterexample takes."""
-    setting = "A1 on " if lag else "A1 off"
+    expected = model.known.get((prop, setting))
     verdict = "PASS" if result.passed else "FAIL"
-    jobs = len(LIVE_JOBS if PROPERTIES[prop].temporal else JOBS)
+    temporal = model.properties[prop].temporal
+    bounds = model.bounds[temporal]
     print(
-        f"{verdict} {prop:28} {setting}  {jobs} job(s) {result.states:>12} states {result.seconds:6.1f} s", flush=True
+        f"{verdict} {prop:30} {model.switched[setting]}  {bounds} {result.states:>12} states {result.seconds:6.1f} s",
+        flush=True,
     )
-    known = expected is not None and not result.passed and marked(result.tags, expected.marks)
+    paths = () if expected is None else (expected.marks, *expected.also)
+    known = not result.passed and any(marked(result.tags, each) for each in paths)
     if result.passed and expected is not None:
         print(f"  KNOWN says it fails ({expected.said}): the finding is gone, so take it out of KNOWN and say so")
     if not result.passed:
@@ -637,13 +1208,13 @@ def report(prop: str, lag: bool, result: Result, expected: Known | None, raw: bo
         elif expected is not None:
             print(
                 f"  Not KNOWN's finding: {expected.said} takes the steps {', '.join(expected.marks)}, in this order,"
-                " and this counterexample does not"
+                f"{' or those of another of its paths' if expected.also else ''}, and this counterexample does not"
             )
-        print(f"  Property: {PROPERTIES[prop].said}")
-        print(f"  Harm:     {PROPERTIES[prop].harm}")
+        print(f"  Property: {model.properties[prop].said}")
+        print(f"  Harm:     {model.properties[prop].harm}")
         print(
             "  Counterexample, the fewest steps TLC found:"
-            if not PROPERTIES[prop].temporal
+            if not temporal
             else "  Counterexample, a behaviour that never gets there:"
         )
         print("\n".join(result.steps))
@@ -653,16 +1224,35 @@ def report(prop: str, lag: bool, result: Result, expected: Known | None, raw: bo
     return result.passed if expected is None else known
 
 
-def broken(model: str, each: Break) -> str:
-    for old, new in each.edits:
-        if model.count(old) != 1:
+def edited(model: Model, text: str, whose: str, edits: tuple[tuple[str, str], ...]) -> str:
+    """text with edits made in their order, each matching once; exit 2 naming whose where one does not."""
+    for old, new in edits:
+        if text.count(old) != 1:
             fail(
-                f"error: break {each.name}'s edit no longer matches the model once ({model.count(old)} times):"
-                f" bring it in step with tests/formal/ControlUpdate.tla\n  {old!r}",
+                f"error: {whose}'s edit no longer matches the model once ({text.count(old)} times):"
+                f" bring it in step with {model.path.relative_to(TOP)}\n  {old!r}",
                 UNCHECKED,
             )
-        model = model.replace(old, new)
-    return model
+        text = text.replace(old, new)
+    return text
+
+
+def closing(model: Model, prop: str, setting: bool) -> tuple[tuple[str, str], ...]:
+    """The edits that close the path of the finding prop is known to fail with under setting; none where it has none."""
+    known = model.known.get((prop, setting))
+    return () if known is None else known.closed
+
+
+def broken(model: Model, text: str, each: Break) -> str:
+    """text with each's property's known finding closed (closing), then each's own edits made."""
+    text = edited(model, text, f"the known finding of {each.prop}", closing(model, each.prop, each.setting))
+    return edited(model, text, f"break {each.name}", each.edits)
+
+
+def opened(model: Model) -> str:
+    """model's text, its heading printed."""
+    print(f"TLC {TLA_VERSION} on Java {JAVA_VERSION}: {model.path.relative_to(TOP)}", flush=True)
+    return model.path.read_text()
 
 
 class Parser(argparse.ArgumentParser):
@@ -677,31 +1267,55 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--breaks", action="store_true", help="run the planted breaks, each of which must fail")
     parser.add_argument("--raw", action="store_true", help="print TLC's own output too")
     asked = parser.parse_args(argv)
-    model = MODEL.read_text()
-    java, jar = tools()
-    print(f"TLC {TLA_VERSION} on Java {JAVA_VERSION}: {MODEL.relative_to(TOP)}", flush=True)
     if asked.breaks:
-        chosen = [each for each in BREAKS if not asked.names or each.name in asked.names]
-        if asked.names and len(chosen) != len(set(asked.names)):
-            fail(f"error: the breaks are {', '.join(each.name for each in BREAKS)}", UNASKED)
-        missed = 0
-        for each in chosen:
-            result = checked(java, jar, broken(model, each), [each.prop], each.lag)[1]
-            caught = not result.passed
-            missed += not caught
-            print(f"{'CAUGHT' if caught else 'MISSED':6} {each.name:20} {each.prop}: {each.code}", flush=True)
-            if caught and asked.raw:
-                print("\n".join(result.steps) + "\n")
+        every = [each.name for model in MODELS for each in model.breaks]
+        unknown = sorted(set(asked.names) - set(every))
+        if unknown:
+            fail(f"error: no break {', '.join(unknown)}; the breaks are {', '.join(every)}", UNASKED)
+    else:
+        every = [prop for model in MODELS for prop in model.properties]
+        unknown = sorted(set(asked.names) - set(every))
+        if unknown:
+            fail(f"error: no property {', '.join(unknown)}; the properties are {', '.join(every)}", UNASKED)
+    java, jar = tools()
+    missed = unexpected = 0
+    for model in MODELS:
+        if asked.breaks:
+            chosen = [each for each in model.breaks if not asked.names or each.name in asked.names]
+            text = opened(model) if chosen else ""
+            shut: dict[tuple[tuple[tuple[str, str], ...], bool], set[str]] = {}
+            named = {(each.prop, each.setting) for each in chosen}
+            for (prop, setting), known in model.known.items():
+                if known.closed and (not asked.names or (prop, setting) in named):
+                    shut.setdefault((known.closed, setting), set()).add(prop)
+            for (edits, setting), props in shut.items():
+                closed = edited(model, text, f"the known finding of {min(props)}", edits)
+                found = results(java, jar, model, closed, sorted(props), setting)
+                for prop in sorted(props):
+                    missed += not found[prop].passed
+                    held = "CLOSED" if found[prop].passed else "OPEN"
+                    print(f"{held:6} {prop:26} holds with its known finding's path closed in the model", flush=True)
+                    if not found[prop].passed:
+                        print("\n".join(found[prop].steps) + "\n")
+            for each in chosen:
+                result = checked(java, jar, model, broken(model, text, each), [each.prop], each.setting)[1]
+                caught = not result.passed
+                missed += not caught
+                print(f"{'CAUGHT' if caught else 'MISSED':6} {each.name:26} {each.prop}: {each.code}", flush=True)
+                if caught and asked.raw:
+                    print("\n".join(result.steps) + "\n")
+            continue
+        names = [prop for prop in model.properties if not asked.names or prop in asked.names]
+        text = opened(model) if names else ""
+        for setting in (False, True):
+            props = [prop for prop in names if setting in model.properties[prop].settings]
+            if not props:
+                continue
+            found = results(java, jar, model, text, props, setting)
+            for prop in props:
+                unexpected += not report(model, prop, setting, found[prop], asked.raw)
+    if asked.breaks:
         return 1 if missed else 0
-    names = asked.names or list(PROPERTIES)
-    unknown = [name for name in names if name not in PROPERTIES]
-    if unknown:
-        fail(f"error: no property {', '.join(unknown)}; the properties are {', '.join(PROPERTIES)}", UNASKED)
-    unexpected = 0
-    for lag in (False, True):
-        found = results(java, jar, model, names, lag)
-        for prop in names:
-            unexpected += not report(prop, lag, found[prop], KNOWN.get((prop, lag)), asked.raw)
     print("Each result is the one expected." if not unexpected else f"{unexpected} result(s) not the one expected.")
     return 1 if unexpected else 0
 

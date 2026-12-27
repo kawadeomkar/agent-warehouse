@@ -391,16 +391,20 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
       part on --step on --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s on
     fi
 
-# The control VM's update against the jobs it runs, model-checked whole: TLC over
-# tests/formal/ControlUpdate.tla, the invariants together over two jobs and
-# each property over time alone over one, with systemd's late start and
-# without (tools/formal.py; the verify skill is
-# .claude/skills/verify-control-update/SKILL.md). Java and TLC are fetched at
-# their pins, each held to its SHA256, into this checkout's folder outside it
-# (tools/env-run --data); Linux alone, so it runs on a lane or in a container.
-[arg('NAMES', pattern='[A-Za-z0-9-]+', help='Only these properties (just formal NoStartAcrossSwitch), or with --breaks only these breaks (just formal --breaks o2-reverted)')]
-[arg('BREAKS', long='breaks', value='yes', help='Run the planted breaks instead, each a copy of the model changed as a change to the code would change it: each must fail its property')]
-[doc("Model-check the control VM's update against the jobs it runs with TLC, each counterexample told in the code's words")]
+# The controller's protocols, model-checked whole with TLC (tools/formal.py):
+# the control VM's update against the jobs it runs (tests/formal/ControlUpdate.tla,
+# the invariants together over two jobs and each property over time alone over
+# one, with systemd's late start and without; the verify skill is
+# .claude/skills/verify-control-update/SKILL.md), and who may change the fleet's
+# machines through the hand-over, the take, the export, the retire, the
+# take-over and the re-key (tests/formal/FleetOwnership.tla, two VMs and an
+# adopted machine; .claude/skills/verify-fleet-ownership/SKILL.md). Java and
+# TLC are fetched at their pins, each held to its SHA256, into this checkout's
+# folder outside it (tools/env-run --data); Linux alone, so it runs on a lane
+# or in a container.
+[arg('NAMES', pattern='[A-Za-z0-9-]+', help='Only these properties, of either model (just formal NoStartAcrossSwitch OneParty), or with --breaks only these breaks (just formal --breaks o2-reverted finding-32-reverted)')]
+[arg('BREAKS', long='breaks', value='yes', help='Run the planted breaks instead, each a copy of a model changed as a change to the code would change it: each must fail its property')]
+[doc("Model-check the control VM's update and the fleet's ownership with TLC, each counterexample told in the code's words")]
 [group('develop')]
 [no-exit-message]
 [positional-arguments]
