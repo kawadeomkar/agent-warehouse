@@ -5,9 +5,12 @@ apart."""
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm import text as _module
 
@@ -19,6 +22,64 @@ full_stop = _module.full_stop
 and_list = _module.and_list
 banner = _module.banner
 systemd_arg = _module.systemd_arg
+
+
+# What a VM or a tool may print: plain text and tabs, with the C0 and C1 controls, the escapes' introducers and their
+# ends, and Unicode's format and separator characters among it.
+PRINTED = st.text(
+    alphabet=st.one_of(
+        st.sampled_from("ab \t\n\x1b\x07\x9b\x9c\x9d\x90[]\\;0P^_~\u202e\u200b\u2028\ufeff\u00ad"),
+        st.characters(max_codepoint=0x2070),
+    ),
+    max_size=60,
+)
+# Text that holds nothing a terminal acts on and no escape's start: what is left beside a sequence.
+BESIDE = st.text(alphabet=st.characters(min_codepoint=0x20, max_codepoint=0x7E), max_size=10)
+PAYLOAD = BESIDE
+# A sequence with its payload: a string (OSC, DCS, PM, APC, SOS, in their 7-bit and 8-bit forms) and the three ends it
+# may have, or a control sequence (CSI) with its parameters, intermediates and final byte.
+SEQUENCE = st.one_of(
+    st.tuples(
+        st.sampled_from(["\x1b]", "\x1bP", "\x1bX", "\x1b^", "\x1b_", "\x9d", "\x90", "\x98", "\x9e", "\x9f"]),
+        PAYLOAD,
+        st.sampled_from(["\x07", "\x1b\\", "\x9c"]),
+    ).map("".join),
+    st.tuples(
+        st.sampled_from(["\x1b[", "\x9b"]),
+        st.text(alphabet=st.characters(min_codepoint=0x30, max_codepoint=0x3F), max_size=6),
+        st.text(alphabet=st.characters(min_codepoint=0x20, max_codepoint=0x2F), max_size=2),
+        st.characters(min_codepoint=0x40, max_codepoint=0x7E),
+    ).map("".join),
+)
+
+
+@given(PRINTED, st.integers(min_value=1, max_value=40))
+@example("\x1b]52;c;b3duZWQ=\x07\x1b]0;retitled\x07\x1b[31mError\x1b[0m", 120)
+@example("\x9b31mred\x9b0m", 120)
+@example("\x1b]0;no end\nLogin failed", 120)
+def test_what_is_cleaned_holds_nothing_a_terminal_acts_on_and_is_clean_again_as_it_is(raw, limit):
+    """plain_text leaves no C0 or C1 control but tab and newline; visible_text and one_line no format, line or
+    paragraph separator either, and one_line no newline or tab and no more than its bound; each is its own fixed
+    point."""
+    plain, visible, line = plain_text(raw), visible_text(raw), one_line(raw, limit)
+    assert not [ch for ch in plain if ch not in "\t\n" and (ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F)], repr(plain)
+    assert not [ch for ch in visible if unicodedata.category(ch) in ("Cf", "Zl", "Zp")], repr(visible)
+    assert "\n" not in line and "\t" not in line and len(line) <= limit, repr(line)
+    assert (plain_text(plain), visible_text(visible), one_line(line, limit)) == (plain, visible, line)
+
+
+@given(BESIDE, SEQUENCE, BESIDE)
+@example("", "\x1b]52;c;b3duZWQ=\x07", "Error")
+@example("", "\x9b31m", "red")
+def test_a_sequence_goes_whole_its_payload_with_it(before, sequence, after):
+    """A clipboard write, a title, a colour: the sequence is gone with its payload, and the text beside it stays."""
+    assert plain_text(before + sequence + after) == before + after
+
+
+@given(BESIDE, st.sampled_from(["\x1b]", "\x9d", "\x1bP"]), PAYLOAD, BESIDE)
+@example("", "\x1b]", "0;no end", "Login failed")
+def test_a_string_sequence_left_open_ends_at_its_line_never_taking_the_text_after_it(before, start, payload, after):
+    assert plain_text(f"{before}{start}{payload}\n{after}") == f"{before}\n{after}"
 
 
 @pytest.mark.parametrize(
@@ -45,7 +106,7 @@ systemd_arg = _module.systemd_arg
         (42, "42"),
     ],
 )
-def test_plain_text(raw, plain):
+def test_each_text_the_properties_are_drawn_from_is_cleaned_as_it_was(raw, plain):
     assert plain_text(raw) == plain
 
 

@@ -13,16 +13,22 @@ from __future__ import annotations
 import functools
 import json
 import re
+import string
 import subprocess
 from pathlib import Path
 
 import pytest
 import tomllib
 import yaml
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 REPO = Path(__file__).resolve().parents[2]
 GUARD = REPO / "tests" / "check_no_local_files.sh"
 
+# One path or more for each alternative of each rule of the guard, at every depth Ansible loads from, and the near
+# misses of each exemption, which would come in if one widened: kept as rows, so that a rule narrowed or dropped from
+# the guard fails here whatever the property below draws from the rules as they are.
 MUST_BLOCK = [
     "inventory/hosts.yml",
     "inventory/hosts.yaml",
@@ -178,7 +184,28 @@ MUST_BLOCK = [
     "docs/reference/hosts.yml",
     # The extract of Proxmox's API schema, Proxmox's own (§11.4).
     "tests/unit/pve_schema.json",
+    # An alternative no row above holds alone: a second inventory's .ini, any file of init's, an exact local or secret
+    # name, and a vault file of any suffix outside group_vars/.
+    "inventory/prod/site.ini",
+    ".cache/init/notes.txt",
+    "local.yml",
+    "playbooks/vault-prod.yml",
+    "vars/secret.json",
+    # And one for each alternative within a rule: the other suffixes a hosts file or a vault file outside group_vars/
+    # may have, a secret file in a group_vars tree, a hosts folder in an inventory and a host's folder of host_vars,
+    # a run log in a folder below the top, and a secret beside a template or in the wiki's stylesheets.
+    "vars/secrets.yaml",
+    "inventory/group_vars/all/secret-proxmox",
+    "playbooks/hosts.json",
+    "playbooks/hosts.ini",
+    "hosts.yaml",
+    "inventory/prod/hosts/main.yml",
+    "inventory/host_vars/pve/main.yml",
+    "roles/common/.logs/notes.txt",
+    ".env.example.local",
+    "docs/stylesheets/vault.yml",
 ]
+
 
 MUST_ALLOW = [
     # Committed templates carry no real values.
@@ -234,6 +261,72 @@ MUST_ALLOW = [
     # The script that makes it, beside it.
     "tests/unit/pve_schema.py",
 ]
+
+
+def _guard_list(name: str) -> list[str]:
+    """The regular expressions of the guard's bash array name, as it joins them."""
+    text = GUARD.read_text()
+    start = text.index(f"\n{name}=(\n")
+    body = text[start : text.index("\n)\n", start)]
+    return [line.strip()[1:-1] for line in body.splitlines() if line.strip().startswith("'")]
+
+
+# A relative path of the repository's: no leading or doubled slash, no . or .. part, no folder alone.
+PATH_CHARACTERS = string.ascii_letters + string.digits + "._-/"
+
+
+def _a_path(text: str) -> bool:
+    return (
+        bool(text)
+        and not text.startswith("/")
+        and not text.endswith("/")
+        and "//" not in text
+        and not ({".", ".."} & set(text.split("/")))
+    )
+
+
+ALLOWED = _guard_list("allowed")
+# The folders .gitignore takes back whole (a !folder/ line), where a file the guard refuses may not be ignored:
+# docs/guides/notes.txt, molecule/x/host_vars/a.txt. Each glob as a regular expression of a path's start.
+TAKEN_BACK = [
+    re.escape(line[1:].strip("/")).replace(r"\*", "[^/]*").replace(r"\[!", "[^").replace(r"\]", "]") + "/"
+    for line in (REPO / ".gitignore").read_text().splitlines()
+    if line.startswith("!") and line.endswith("/")
+]
+
+
+def _exempted(path: str) -> bool:
+    """Whether an exemption of the guard's, or a folder .gitignore takes back, lets path in."""
+    return any(re.search(rule, path) for rule in ALLOWED) or any(
+        re.match(folder, path) for folder in TAKEN_BACK
+    )
+
+
+# The paths a rule of the guard names that no exemption and no folder .gitignore takes back lets in: there the guard
+# refuses and git ignores each, so neither is load-bearing alone. Elsewhere the rows above and their two tests hold
+# each side.
+GUARDED = st.one_of(
+    [st.from_regex(rule, alphabet=PATH_CHARACTERS).filter(_a_path) for rule in _guard_list("patterns")]
+).filter(lambda path: not _exempted(path))
+
+
+@given(st.lists(GUARDED, min_size=1, max_size=20, unique=True))
+@settings(max_examples=20)
+def test_each_path_the_guard_refuses_git_ignores_among_the_paths_its_rules_name(paths):
+    """Any path a rule of the guard names, that no exemption takes back, is refused and ignored by .gitignore: each
+    rule has its counterpart there. Twenty examples of 20 paths, each two processes, the guard and git check-ignore."""
+    refused = set(_leaked(*paths))
+    ignored = subprocess.run(
+        ["git", "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", "--stdin"],
+        cwd=REPO,
+        input="\n".join(paths),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ignored.returncode in (0, 1), ignored.stderr
+    assert refused == set(paths), sorted(set(paths) - refused)
+    assert refused <= set(ignored.stdout.splitlines()), sorted(refused - set(ignored.stdout.splitlines()))
 
 
 def run_guard(paths: list[str]) -> subprocess.CompletedProcess:

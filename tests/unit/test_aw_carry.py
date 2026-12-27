@@ -15,6 +15,7 @@ import io
 import json
 import os
 import stat
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +24,8 @@ import pytest
 from aw_machine import SSH_FOLDER
 from fleet_fixture import Template
 from harness import _lines
+from hypothesis import example, given
+from hypothesis import strategies as st
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
@@ -337,30 +340,78 @@ def test_the_note_is_written_and_memory_md_gets_its_line_once(tmp_path):
     assert writer._with_line(b"a", "b") == b"a\nb\n" and writer._with_line(b"a\nb\n", "b") == b"a\nb\n"
 
 
-@pytest.mark.parametrize(
-    "target",
-    [
-        "projects/-home-dev-projects-demo/memory/../../../settings.json",
-        "projects/-home-dev-projects-demo/memory/.hidden",
-        "/etc/passwd",
-        "projects/-home-dev-projects-demo/memory/",
-        "projects/-home-dev-projects-demo/memory/a\nb",
-        "CLAUDE.md",
-    ],
+# A target's path: a scope of the writer's or of another form, then parts plain or not - . and .., a hidden name, an
+# empty one, a line break, an absolute path - and a link put on the way or in the file's place, or none.
+_TARGET_PART = st.one_of(
+    st.sampled_from(["x.md", "sub", "..", ".", "", ".hidden", "a\nb", "/etc/passwd", "settings.json", "synced"]),
+    st.text(max_size=6),
 )
-def test_a_target_outside_its_scope_or_not_a_plain_path_is_never_written(tmp_path, target):
-    mirror, dest, manifest = _world(tmp_path, SOURCES)
-    items = [{"source": "projects/-Users-me-demo/memory/x.md", "target": target}]
-    result, _ = writer.carry(str(dest), str(mirror), str(manifest), [SCOPE], items)
-    assert result["written"] == [] and not dest.exists()
+_SCOPE = st.sampled_from(
+    [SCOPE, "projects/../memory/", "projects/-x/notes/", "", "/", "settings.json", "skills/", "CLAUDE.md"]
+)
+CONTROL = {chr(code) for code in (*range(32), 127)}
+_LINK = st.sampled_from([None, "projects", f"projects/{VM_FOLDER}", SCOPE.rstrip("/"), f"{SCOPE}x.md"])
 
 
-@pytest.mark.parametrize("scope", ["projects/../memory/", "projects/-x/notes/", "", "/", "settings.json"])
-def test_a_scope_of_another_form_manages_nothing(tmp_path, scope):
-    mirror, dest, manifest = _world(tmp_path, SOURCES)
-    items = [{"source": "projects/-Users-me-demo/memory/x.md", "target": f"{scope}x.md"}]
-    result, _ = writer.carry(str(dest), str(mirror), str(manifest), [scope], items)
-    assert result["written"] == []
+# Targets outside the memory's scope or no plain path, and scopes of another form: never written, as they were not.
+REFUSED_TARGETS = (
+    "projects/-home-dev-projects-demo/memory/../../../settings.json",
+    "projects/-home-dev-projects-demo/memory/.hidden",
+    "/etc/passwd",
+    "projects/-home-dev-projects-demo/memory/",
+    "projects/-home-dev-projects-demo/memory/a\nb",
+    "CLAUDE.md",
+)
+OTHER_SCOPES = ("projects/../memory/", "projects/-x/notes/", "", "/", "settings.json")
+
+
+@given(scope=_SCOPE, at=st.one_of(st.none(), _SCOPE), parts=st.lists(_TARGET_PART, max_size=4), link=_LINK)
+@example(scope=SCOPE, at=None, parts=["..", "..", "..", "settings.json"], link=None)
+@example(scope=SCOPE, at=None, parts=[".hidden"], link=None)
+@example(scope=SCOPE, at=None, parts=["x.md"], link=f"projects/{VM_FOLDER}")
+@example(scope=SCOPE, at="", parts=["projects/-home-dev-projects-demo/memory/../../../settings.json"], link=None)
+@example(scope=SCOPE, at="", parts=["projects/-home-dev-projects-demo/memory/.hidden"], link=None)
+@example(scope=SCOPE, at="", parts=["/etc/passwd"], link=None)
+@example(scope=SCOPE, at="", parts=["projects/-home-dev-projects-demo/memory/"], link=None)
+@example(scope=SCOPE, at="", parts=["projects/-home-dev-projects-demo/memory/a\nb"], link=None)
+@example(scope=SCOPE, at="", parts=["CLAUDE.md"], link=None)
+@example(scope="projects/../memory/", at=None, parts=["x.md"], link=None)
+@example(scope="projects/-x/notes/", at=None, parts=["x.md"], link=None)
+@example(scope="", at=None, parts=["x.md"], link=None)
+@example(scope="/", at=None, parts=["x.md"], link=None)
+@example(scope="settings.json", at=None, parts=["x.md"], link=None)
+def test_the_writer_writes_only_inside_its_scope_and_never_through_a_link(scope, at, parts, link) -> None:
+    """Whatever target and scope it is handed, the writer writes only a plain path under a scope of its own forms,
+    inside the VM's folder, through no link and into none: nothing outside is made or changed. A plain name under the
+    memory's scope, with no link, is written. The target is under the scope given where at is None."""
+    at = scope if at is None else at
+    target = at + "/".join(parts)
+    with tempfile.TemporaryDirectory() as folder:
+        mirror, dest, manifest = _world(Path(folder), SOURCES)
+        elsewhere = Path(folder) / "elsewhere"
+        elsewhere.mkdir()
+        if link is not None:
+            (dest / link).parent.mkdir(parents=True, exist_ok=True)
+            (dest / link).symlink_to(elsewhere / Path(link).name, target_is_directory=not link.endswith(".md"))
+            if not link.endswith(".md"):
+                (elsewhere / Path(link).name).mkdir()
+        before = sorted(elsewhere.rglob("*"))
+        items = [{"source": "projects/-Users-me-demo/memory/x.md", "target": target}]
+        result, _ = writer.carry(str(dest), str(mirror), str(manifest), [scope], items)
+        assert sorted(elsewhere.rglob("*")) == before, target
+        for written in result["written"]:
+            path = os.path.realpath(dest / written)
+            assert path.startswith(os.path.realpath(dest) + os.sep) and written.startswith(scope), written
+            unplain = [part for part in written.split("/") if part.startswith(".") or any(c in CONTROL for c in part)]
+            assert not unplain, written
+        made = [path for path in dest.rglob("*") if path.is_file() and not path.is_symlink()]
+        assert sorted(str(path.relative_to(dest)) for path in made) == sorted(result["written"]), target
+        if (scope, at, link) == (SCOPE, SCOPE, None) and parts in (["x.md"], ["sub", "x.md"], ["x.md", "x.md"]):
+            assert result["written"] == [target]
+        if scope in OTHER_SCOPES:
+            assert result["written"] == [], (scope, target)
+        if (scope, link) == (SCOPE, None) and target in REFUSED_TARGETS:
+            assert result["written"] == [] and not dest.exists(), target
 
 
 def test_a_link_on_the_way_or_in_a_file_s_place_is_never_followed(tmp_path):

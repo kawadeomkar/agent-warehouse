@@ -7,11 +7,14 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import shlex
 import socket
 import subprocess
 import sys
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm import desktop as desktop_filters
 
@@ -19,6 +22,33 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 page_opener = desktop_filters.page_opener
 
 URL = "https://github.com/login/device"
+
+
+# A word of a BROWSER command: letters, digits and what a path or an option holds, a space and a quote among them
+# (shlex.join quotes such a word), never the ":" that separates the commands; %s, where the URL goes, inside some.
+# No h, c or p: no shell or command interpreter's name, which opens nothing, can be spelt.
+WORD = st.text(alphabet=st.sampled_from("abz09-_./= '\"%s"), min_size=1, max_size=12).filter(str.strip)
+
+
+@given(
+    st.lists(WORD, min_size=1, max_size=4),
+    st.sampled_from(["", ":", "  :", "::"]),
+    st.sampled_from(["", ":chromium", ":sh -c %s", ":"]),
+    st.text(min_size=1, max_size=30),
+)
+@example(["firefox", "--new-tab", "%s"], "", ":chromium", URL)
+@example(["browser", "--url=%s", "--fresh"], "", "", URL)
+@example(["/Applications/My Browser.app/run", "%s"], "", "", URL)
+@example(["chromium"], ":", "", URL)
+def test_the_first_command_of_browser_opens_the_url_as_one_word_where_its_percent_s_is_or_after_it(
+    argv, empty, rest, url
+):
+    """BROWSER is commands separated by ":": the first that is not empty is split as a shell splits it, the URL put in
+    place of each %s, or after the last word where none holds one, never split itself; the commands after it are never
+    tried."""
+    opened = page_opener(url, empty + shlex.join(argv) + rest, ["/usr/bin/open", "/usr/bin/xdg-open"])
+    wanted = [word.replace("%s", url) for word in argv] if any("%s" in word for word in argv) else [*argv, url]
+    assert opened == wanted
 
 
 @pytest.mark.parametrize(
@@ -40,7 +70,7 @@ URL = "https://github.com/login/device"
         ("  chromium  ", ["chromium", URL]),
     ],
 )
-def test_browser_names_the_command(browser, argv):
+def test_each_browser_the_property_is_drawn_from_names_its_command(browser, argv):
     assert page_opener(URL, browser, ["/usr/bin/open", "/usr/bin/xdg-open"]) == argv
 
 

@@ -418,8 +418,10 @@ pytest over `tests/unit/`, file by file:
   the workflow's own `env:` holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every
   pull request.
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - three
-  shards that between them run every test exactly once, the engine's two halves every one of its tests, and the tests
-  that share a fixture's run in one; every name an `EACH_WORKER` lists a module-scoped fixture of its own module.
+  shards that between them run every test exactly once, and the tests that share a fixture's run in one; the shard
+  function, over any units and count, gives each unit one shard and keeps the loads within a unit's weight; every test
+  of the engine's files, and no other, is marked `engine`; every name an `EACH_WORKER` lists a module-scoped fixture of
+  its own module.
 - **The sign-ins, destroy and code** (`test_aw_signin_claude.py`, `test_aw_login.py`, `test_aw_destroy.py`,
   `test_aw_release.py`, `test_aw_code.py`): each through `aw`; the modules the helper packs, the save's unpack and the
   notes in `test_aw_carry.py`, `test_aw_handoff.py`, `test_aw_export.py` and `test_aw_session_notes.py`.

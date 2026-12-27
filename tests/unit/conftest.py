@@ -503,6 +503,17 @@ def _shared(item) -> set[str] | None:
     return found
 
 
+def shard_owners(weight: dict[str, float], count: int) -> dict[str, int]:
+    """Each unit's shard, 0 to count - 1, by its weight: the heaviest first, each to the shard that holds least so far
+    (the first of those, ties of weight by the unit's name). test_shards.py holds it."""
+    loads, owner = [0.0] * count, {}
+    for key in sorted(weight, key=lambda key: (-weight[key], key)):
+        slot = loads.index(min(loads))
+        loads[slot] += weight[key]
+        owner[key] = slot
+    return owner
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
     """Keep the tests that share a module-scoped fixture on one xdist worker; with --shard, in one shard.
@@ -562,11 +573,7 @@ def pytest_collection_modifyitems(config, items):
     durations = json.loads(DURATIONS.read_text()) if DURATIONS.exists() else {}
     mean = statistics.mean(durations.values()) if durations else 1.0
     weight = {key: sum(durations.get(item.nodeid, mean) for item in members) for key, members in units.items()}
-    loads, owner = [0.0] * count, {}
-    for key in sorted(units, key=lambda key: (-weight[key], key)):
-        slot = loads.index(min(loads))
-        loads[slot] += weight[key]
-        owner[key] = slot
+    owner = shard_owners(weight, count)
     kept = {id(item) for key, members in units.items() if owner[key] == index - 1 for item in members}
     config.hook.pytest_deselected(items=[item for item in items if id(item) not in kept])
     items[:] = [item for item in items if id(item) in kept]

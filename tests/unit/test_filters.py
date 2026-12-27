@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 import pathlib
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm import checks
 from claude_vm import proxmox as proxmox_filters
@@ -76,36 +79,51 @@ class TestGuestIpv4:
         assert guest_ipv4([crafted], LAN_MAC) is None
 
 
-class TestTailnetIpv4:
-    """The tailnet address a VM reports for itself, held to one IPv4 address in Tailscale's range."""
+TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
+# What a VM may report as its tailnet addresses: addresses in and around Tailscale's range, IPv6 ones, an address with
+# text of the VM's own before or after it, and values of other kinds.
+REPORTED = st.one_of(
+    st.ip_addresses(network=TAILNET).map(str),
+    st.ip_addresses(v=4).map(str),
+    st.ip_addresses(v=6).map(str),
+    st.tuples(st.ip_addresses(network=TAILNET).map(str), st.sampled_from([" ", "\n", "\t", "x", "/10"])).map(
+        lambda pair: pair[0] + pair[1]
+    ),
+    st.ip_addresses(network=TAILNET).map(lambda ip: f" {ip}"),
+    st.text(max_size=20),
+    st.integers(),
+    st.none(),
+)
 
-    def test_the_ipv4_address_beside_the_ipv6_one(self):
-        # Self.TailscaleIPs as Phase 0 recorded it, IPv4 first.
-        assert tailnet_ipv4(["100.64.0.2", "fd7a:115c:a1e0::2"]) == "100.64.0.2"
-        assert tailnet_ipv4(["fd7a:115c:a1e0::2", "100.101.102.103"]) == "100.101.102.103"
 
-    @pytest.mark.parametrize(
-        "reported",
-        [
-            [],
-            None,
-            "100.64.0.2",
-            ["fd7a:115c:a1e0::2"],
-            # Outside 100.64.0.0/10: the LAN, and the edges of the range.
-            ["192.0.2.7"],
-            ["100.63.255.255"],
-            ["100.128.0.0"],
-            # The VM's to choose: a newline would carry text of its own into a report.
-            ["100.64.0.2\nProxyCommand x"],
-            [" 100.64.0.2"],
-            [7],
-        ],
-    )
-    def test_anything_else_is_no_address(self, reported):
-        assert tailnet_ipv4(reported) == ""
-
-    def test_a_bad_entry_does_not_hide_a_good_one_after_it(self):
-        assert tailnet_ipv4(["100.64.0.2 x", "100.127.255.254"]) == "100.127.255.254"
+@given(st.one_of(st.lists(REPORTED, max_size=5), REPORTED, st.dictionaries(st.text(max_size=5), REPORTED)))
+@example(["100.64.0.2", "fd7a:115c:a1e0::2"])
+@example(["fd7a:115c:a1e0::2", "100.101.102.103"])
+@example(["100.63.255.255"])
+@example(["100.128.0.0"])
+@example(["100.64.0.2\nProxyCommand x"])
+@example(["100.64.0.2 x", "100.127.255.254"])
+@example([])
+@example(None)
+@example("100.64.0.2")
+@example(["fd7a:115c:a1e0::2"])
+@example(["192.0.2.7"])
+@example([" 100.64.0.2"])
+@example([7])
+def test_the_tailnet_address_is_the_first_entry_that_is_one_ipv4_address_in_tailscale_s_range(reported):
+    """The list is what tailscaled on the VM reports, so the VM chooses it: an entry is taken only where it is one IPv4
+    address in 100.64.0.0/10 and nothing else, the first such; anything else, a value that is no list included, is no
+    address, and nothing raises."""
+    wanted = ""
+    for entry in reported if isinstance(reported, list) else []:
+        try:
+            ip = ipaddress.IPv4Address(entry) if isinstance(entry, str) else None
+        except ValueError:
+            ip = None
+        if ip is not None and ip in TAILNET:
+            wanted = entry
+            break
+    assert tailnet_ipv4(reported) == wanted
 
 
 def uri_result(data=None, status=200, skipped=False):
@@ -257,26 +275,43 @@ class TestBuiltTemplate:
             proxmox_filters.built_template({"name": self.NAME, "template": 1}, self.NAME)
 
 
-class TestProxmoxTags:
-    """A VM's tags as a list, however Proxmox or proxmox_kvm joined them."""
+# A tag as Proxmox makes one (pve-tag: a letter, digit or underscore first, then those and - + .), in either case,
+# as proxmox_kvm may send it.
+PROXMOX_TAG = st.from_regex(r"[A-Za-z0-9_][A-Za-z0-9_+.-]{0,20}", fullmatch=True)
 
-    @pytest.mark.parametrize(
-        ("tags", "listed"),
-        [
-            ("agent-warehouse;agent-warehouse-tailscale", ["agent-warehouse", "agent-warehouse-tailscale"]),
-            # As proxmox_kvm sends them, and some versions echo them back.
-            ("ansible,agent-warehouse", ["ansible", "agent-warehouse"]),
-            (" Agent-Warehouse ; ;staging,", ["Agent-Warehouse", "staging"]),
-            ("", []),
-            (None, []),
-        ],
-    )
-    def test_each_tag_whole_trimmed_and_as_given(self, tags, listed):
-        assert proxmox_filters.proxmox_tags(tags) == listed
 
-    def test_a_tag_is_never_matched_inside_another(self):
-        tags = proxmox_filters.proxmox_tags("agent-warehouse-staging;not-agent-warehouse")
-        assert "agent-warehouse" not in tags
+@given(
+    st.lists(PROXMOX_TAG, max_size=6),
+    st.lists(st.tuples(st.sampled_from([";", ","]), st.sampled_from(["", " ", "  ", " ; ", ",,", "; ;"])), max_size=6),
+    st.sampled_from(["", " ", ";", ", "]),
+)
+@example(["agent-warehouse-staging", "not-agent-warehouse"], [(";", "")], "")
+@example([], [], "")
+def test_each_tag_comes_back_whole_trimmed_and_in_its_order_however_it_is_joined(tags, joins, edge):
+    """A VM's tags as a list, however Proxmox (";") or proxmox_kvm (",") joined them, with spaces and empty entries
+    among them: each tag whole, so that a caller comparing a tag whole never takes agent-warehouse for
+    agent-warehouse-staging."""
+    joined = edge
+    for index, tag in enumerate(tags):
+        separator, padding = joins[index] if index < len(joins) else (";", "")
+        joined += (separator + padding if index else "") + f" {tag} "
+    assert proxmox_filters.proxmox_tags(joined + edge) == tags
+    assert proxmox_filters.proxmox_tags(None) == []
+
+
+@pytest.mark.parametrize(
+    ("tags", "listed"),
+    [
+        ("agent-warehouse;agent-warehouse-tailscale", ["agent-warehouse", "agent-warehouse-tailscale"]),
+        # As proxmox_kvm sends them, and some versions echo them back.
+        ("ansible,agent-warehouse", ["ansible", "agent-warehouse"]),
+        (" Agent-Warehouse ; ;staging,", ["Agent-Warehouse", "staging"]),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_each_joining_the_property_is_drawn_from_lists_its_tags_as_it_did(tags, listed):
+    assert proxmox_filters.proxmox_tags(tags) == listed
 
 
 OWNED = ["agent-warehouse", "claude-on-proxmox"]

@@ -33,6 +33,8 @@ from aw_machine import SSH_FOLDER, Machine, unbounded
 from conftest import run_main
 from fleet_fixture import Template
 from harness import REPO, execed, load_module
+from hypothesis import example, given
+from hypothesis import strategies as st
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
@@ -870,16 +872,17 @@ def lines(data):
 
 
 # ------------------------------------------------------------------------------------------ the filters ---
-@pytest.mark.parametrize(
-    ("path", "folder"),
-    [
-        ("/home/dev/projects/homeserver", "-home-dev-projects-homeserver"),
-        ("/home/dev/projects/my_app.v2", "-home-dev-projects-my-app-v2"),
-        ("/Users/Omkar/agent-warehouse", "-Users-Omkar-agent-warehouse"),
-    ],
-)
-def test_the_folder_name_is_claude_code_s(path, folder):
-    assert filters.claude_project_folder(path) == folder
+@given(path=st.text(max_size=60).map(lambda rest: "/" + rest))
+@example(path="/home/dev/projects/homeserver")
+@example(path="/home/dev/projects/my_app.v2")
+@example(path="/Users/Omkar/agent-warehouse")
+def test_the_folder_name_is_claude_code_s(path):
+    """Claude Code's own name for a project's folder: each ASCII letter and digit of the path in its place, every other
+    character a -."""
+    folder = filters.claude_project_folder(path)
+    assert len(folder) == len(path)
+    kept = [given if given.isascii() and given.isalnum() else "-" for given in path]
+    assert list(folder) == kept
 
 
 def test_a_folder_name_claude_code_would_shorten_is_refused():
@@ -887,20 +890,48 @@ def test_a_folder_name_claude_code_would_shorten_is_refused():
         filters.claude_project_folder("/home/dev/projects/" + "x" * 190)
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://github.com/Octo/Demo.git",
-        "https://github.com/octo/demo",
-        "https://token@github.com/octo/demo/",
-        "git@github.com:octo/demo.git",
-        "ssh://git@github.com/octo/demo.git",
-        "git@github-work:octo/demo",
-        "/srv/git/octo/demo.git",
-    ],
-)
-def test_an_origin_names_owner_and_repository_in_every_form(url):
-    assert filters.git_repository(url) == "octo/demo"
+# An owner's or a repository's name as GitHub gives one, and the hosts a URL may name: GitHub's, by HTTPS and by SSH,
+# and others, an SSH alias of a person's own among them.
+_NAME = st.from_regex(r"[A-Za-z0-9_-]{1,12}", fullmatch=True)
+GITHUB_HOSTS = ("github.com", "GitHub.com")
+OTHER_HOSTS = ("gitlab.com", "github-work", "github.com.example.com", "example.com", "ithub.com")
+
+
+@st.composite
+def _origin(draw, hosts: tuple[str, ...]) -> tuple[str, str, str]:
+    """An origin of owner/repo on one of hosts, in one of git's forms, a .git and a / after it or not: the URL, the
+    owner and the repository."""
+    owner, repo = draw(_NAME), draw(_NAME)
+    host = draw(st.sampled_from(hosts))
+    user = draw(st.sampled_from(["", "git@", "x-access-token@"]))
+    tail = draw(st.sampled_from(["", ".git"]))
+    url = draw(
+        st.sampled_from(
+            [
+                f"https://{user}{host}/{owner}/{repo}{tail}" + draw(st.sampled_from(["", "/"])),
+                f"ssh://{user}{host}/{owner}/{repo}{tail}",
+                f"ssh://{user}ssh.{host}:443/{owner}/{repo}{tail}",
+                f"{user}{host}:{owner}/{repo}{tail}",
+            ]
+        )
+    )
+    return url, owner, repo
+
+
+@given(origin=_origin(GITHUB_HOSTS + OTHER_HOSTS), folders=st.lists(_NAME, max_size=2))
+@example(origin=("https://github.com/Octo/Demo.git", "Octo", "Demo"), folders=["srv", "git"])
+@example(origin=("https://github.com/octo/demo", "octo", "demo"), folders=["srv", "git"])
+@example(origin=("https://token@github.com/octo/demo/", "octo", "demo"), folders=["srv", "git"])
+@example(origin=("git@github.com:octo/demo.git", "octo", "demo"), folders=["srv", "git"])
+@example(origin=("ssh://git@github.com/octo/demo.git", "octo", "demo"), folders=["srv", "git"])
+@example(origin=("git@github-work:octo/demo", "octo", "demo"), folders=["srv", "git"])
+def test_an_origin_names_owner_and_repository_in_every_form(origin, folders):
+    """Here the host is never compared, and a local path names its last two folders: owner/repo, in small letters."""
+    url, owner, repo = origin
+    named = f"{owner}/{repo}".lower()
+    assert filters.git_repository(url) == named
+    assert filters.git_repository("/" + "/".join([*folders, owner, repo]) + ".git") == named
+    assert filters.git_repository(url.rpartition(owner + "/")[0]) == ""
 
 
 @pytest.mark.parametrize("url", ["", "demo", "https://github.com/", "git@github.com:demo"])
@@ -925,36 +956,30 @@ def test_the_dirs_asked_about_are_each_first_directory_and_its_worktree_s_checko
     ]
 
 
-@pytest.mark.parametrize(
-    "url",
-    [
-        "https://github.com/Octo/Demo.git",
-        "https://x-access-token@github.com/octo/demo/",
-        "git@github.com:octo/demo.git",
-        "github.com:octo/demo",
-        "ssh://git@github.com/octo/demo.git",
-        "ssh://git@ssh.github.com:443/octo/demo.git",
-    ],
-)
-def test_on_the_vm_a_github_origin_names_its_repository(url):
-    assert filters.github_repository(url) == "octo/demo"
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "/srv/git/octo/demo.git",  # a local path names folders, not a repository
-        "file:///srv/git/octo/demo.git",
-        "https://gitlab.com/octo/demo.git",  # another host's repository of the same name
-        "git@github-work:octo/demo",  # an SSH alias: the VM's checkouts are aw deploy's, which uses none
-        "https://github.com.example.com/octo/demo",
-        "https://github.com/octo/demo/tree/main",
-        "https://github.com/../demo",
-        "",
-    ],
-)
-def test_on_the_vm_no_other_origin_names_a_repository(url):
-    assert filters.github_repository(url) == ""
+@given(origin=_origin(GITHUB_HOSTS + OTHER_HOSTS), more=st.sampled_from(["", "/tree/main", "/x/"]))
+@example(origin=("https://github.com/Octo/Demo.git", "Octo", "Demo"), more="")
+@example(origin=("https://x-access-token@github.com/octo/demo/", "octo", "demo"), more="")
+@example(origin=("git@github.com:octo/demo.git", "octo", "demo"), more="")
+@example(origin=("github.com:octo/demo", "octo", "demo"), more="")
+@example(origin=("ssh://git@github.com/octo/demo.git", "octo", "demo"), more="")
+@example(origin=("ssh://git@ssh.github.com:443/octo/demo.git", "octo", "demo"), more="")
+@example(origin=("/srv/git/octo/demo.git", "octo", "demo"), more="")
+@example(origin=("file:///srv/git/octo/demo.git", "octo", "demo"), more="")
+@example(origin=("https://gitlab.com/octo/demo.git", "octo", "demo"), more="")
+@example(origin=("git@github-work:octo/demo", "octo", "demo"), more="")
+@example(origin=("https://github.com.example.com/octo/demo", "octo", "demo"), more="")
+@example(origin=("https://github.com/octo/demo", "octo", "demo"), more="/tree/main")
+@example(origin=("https://github.com/../demo", "..", "demo"), more="")
+@example(origin=("", "", ""), more="")
+def test_on_the_vm_only_a_github_origin_names_its_repository(origin, more):
+    """github_repository keeps a VM from claiming a repository: only an origin on GitHub's host, by HTTPS or SSH, with
+    nothing after the repository, names it; another host's of the same name, an SSH alias, a local path, more path
+    after it, or an owner of . or .. names none."""
+    url, owner, repo = origin
+    host = url.split("://")[-1].split("@")[-1].split("/")[0].split(":")[0]
+    github = host.lower() in ("github.com", "ssh.github.com") and owner not in (".", "..")
+    named = f"{owner}/{repo}".lower() if github and not more.strip("/") else ""
+    assert filters.github_repository(url + more) == named
 
 
 def test_a_vm_checkout_names_its_repository_only_by_a_github_origin():

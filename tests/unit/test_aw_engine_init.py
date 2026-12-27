@@ -126,6 +126,7 @@ from test_aw_engine_template import Fleet as Templates
 from vt import VT
 
 from claude_vm import route, trust
+from claude_vm.cli import parse
 from claude_vm.engine import access, certificate
 from claude_vm.engine import init as engine_init
 from claude_vm.fleet import hosts, mark, overrides, paths, record, registry, sealed, vaultkey
@@ -645,18 +646,18 @@ def test_the_secret_given_two_ways_or_not_as_a_secret_is_refused_unsaid_and_noth
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file of mode 000")
-def test_a_secret_file_that_cannot_be_read_is_refused_without_its_path(fake, tmp_path) -> None:
+def test_a_secret_file_that_cannot_be_read_is_refused_without_its_path(tmp_path) -> None:
     """review/code/H39b.md 2: a file that is there but cannot be read is refused, and the path typed is not said, as no
     refusal of --token-secret-file says it: what was typed may be the secret pasted, a file of that name made by
     mistake."""
     unread = tmp_path / PASTED_SECRET
     unread.write_text("not-a-secret-of-the-fake-made-for-a-test\n")
     unread.chmod(0)
-    ran = _init(fake, *_given(fake), "--token-secret-file", PASTED_SECRET, cwd=tmp_path)
-    said = engine_init.UNREADABLE.format(why=os.strerror(errno.EACCES))
-    assert (ran.returncode, ran.stderr) == (1, f"error: {said}\n"), ran
-    assert PASTED_SECRET not in ran.stdout + ran.stderr and str(tmp_path) not in ran.stdout + ran.stderr, ran
-    assert _untouched()
+    with pytest.raises(engine_init.Refused) as refused:
+        engine_init.given({"token_secret_file": PASTED_SECRET}, cwd=str(tmp_path), environ={})
+    said = refused.value.sentence
+    assert said == "error: " + engine_init.UNREADABLE.format(why=os.strerror(errno.EACCES)), said
+    assert PASTED_SECRET not in said and str(tmp_path) not in said
 
 
 def test_a_secret_file_others_can_read_is_said(fake, secret_file) -> None:
@@ -1148,17 +1149,16 @@ def test_the_name_of_a_host_there_with_another_address_is_refused_naming_both(fa
         assert _files() == files
 
 
-def test_a_host_name_with_a_dot_or_a_colon_is_refused_as_any_outside_the_pattern(fake, secret_file) -> None:
-    _first(fake, secret_file)
-    files = _files()
-    outside = _init(fake, "--no-prompt", "--host", "NUC")
-    assert outside.returncode != 0 and "--host" in outside.stderr, outside
+def test_a_host_name_with_a_dot_or_a_colon_is_refused_as_any_outside_the_pattern() -> None:
+    with pytest.raises(parse.Refused) as outside:
+        parse.read(["init", "--no-prompt", "--host", "NUC"])
+    assert "--host" in outside.value.sentence, outside.value
     for named in ("nuc.lan", "192.0.2.20", "nuc:8006"):
-        ran = _init(fake, "--no-prompt", "--host", named)
-        # Never taken for --address: the same refusal as any name outside the pattern, nothing written.
-        assert (ran.returncode, ran.stdout) == (outside.returncode, ""), ran
-        assert ran.stderr.replace(named, "<it>") == outside.stderr.replace("NUC", "<it>"), (ran.stderr, outside.stderr)
-        assert _files() == files
+        # Never taken for --address: the same refusal as any name outside the pattern, before the run.
+        with pytest.raises(parse.Refused) as refused:
+            parse.read(["init", "--no-prompt", "--host", named])
+        said = (refused.value.sentence.replace(named, "<it>"), outside.value.sentence.replace("NUC", "<it>"))
+        assert said[0] == said[1], said
 
 
 def test_the_exported_secret_is_never_taken_for_a_further_host_and_nothing_is_sent(fake, nuc, secret_file) -> None:
@@ -1183,23 +1183,23 @@ def test_the_exported_secret_is_never_taken_for_a_further_host_and_nothing_is_se
         assert _files() == files and len(nuc.calls()) == sent and len(fake.calls()) == first_sent
 
 
-def test_a_further_host_takes_no_value_of_the_fleet_s_own(fake, nuc, secret_file, tmp_path) -> None:
-    fleet = _first(fake, secret_file)
-    _beside(nuc, fleet)
-    files, sent = _files(), len(nuc.calls())
-    for words, flags, verb in (
-        (("--github-user", "octocat"), "--github-user", "sets"),
-        (("--tailscale", "off"), "--tailscale", "sets"),
-        (("--github-user", "octocat", "--tailscale", "on"), "--github-user and --tailscale", "set"),
+def test_a_further_host_takes_no_value_of_the_fleet_s_own(fake, secret_file) -> None:
+    _first(fake, secret_file)
+    files, sent = _files(), len(fake.calls())
+    for values, flags, verb in (
+        ({"github_user": "octocat"}, "--github-user", "sets"),
+        ({"tailscale": "off"}, "--tailscale", "sets"),
+        ({"github_user": "octocat", "tailscale": "on"}, "--github-user and --tailscale", "set"),
     ):
-        ran = _init(fake, *_further(nuc, tmp_path, *words))
-        assert (ran.returncode, ran.stdout) == (1, ""), ran
-        assert ran.stderr == (
+        typed = engine_init.given({"host": FURTHER, "address": "127.0.0.1", **values}, cwd=str(REPO), environ={})
+        with pytest.raises(engine_init.Refused) as refused:
+            _unattended(typed)
+        assert refused.value.sentence == (
             f"error: {flags} {verb} the fleet's own settings, every host's (github_username and vpn, in"
             " fleet/settings.yml), and this init is nuc's, a further host's, which never writes them: nothing was"
-            " written\n"
-        ), ran
-        assert _files() == files and len(nuc.calls()) == sent
+            " written"
+        ), refused.value
+        assert _files() == files and len(fake.calls()) == sent
 
 
 def test_a_further_host_s_pool_carries_the_fleet_s_own_mark(fake, nuc, secret_file, tmp_path) -> None:
@@ -1219,13 +1219,15 @@ def test_a_further_host_s_pool_carries_the_fleet_s_own_mark(fake, nuc, secret_fi
 
 def test_a_further_host_that_is_not_there_yet_needs_its_address(fake, secret_file) -> None:
     _first(fake, secret_file)
-    files = _files()
-    ran = _init(fake, "--no-prompt", "--host", "lab")
-    assert (ran.returncode, ran.stdout) == (1, ""), ran
-    assert ran.stderr.startswith("error: the host lab has no address yet: give it, as aw init ") and (
-        ran.stderr.endswith("; nothing was written\n")
-    ), ran
-    assert _files() == files and not (_home().root / "fleet" / "hosts" / "lab").exists()
+    files, sent = _files(), len(fake.calls())
+    with pytest.raises(engine_init.Refused) as refused:
+        _unattended(engine_init.given({"host": "lab"}, cwd=str(REPO), environ={}))
+    said = refused.value.sentence
+    assert said.startswith("error: the host lab has no address yet: give it, as aw init ") and (
+        said.endswith("; nothing was written")
+    ), said
+    assert _files() == files and len(fake.calls()) == sent
+    assert not (_home().root / "fleet" / "hosts" / "lab").exists()
 
 
 def test_at_a_terminal_a_further_host_is_asked_its_authority_alone(fake, nuc, secret_file, tmp_path) -> None:

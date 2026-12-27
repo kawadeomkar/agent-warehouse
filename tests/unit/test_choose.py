@@ -9,6 +9,7 @@ is erased once answered and leaves the terminal as it found it.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import sys
@@ -67,6 +68,23 @@ def test_each_sequence_is_its_key(sequence, key):
     assert choose.key_of(sequence) == key
 
 
+def _model(texts: list[str], chosen: int, key: str) -> tuple[str, int | str]:
+    """What a key does in a menu of texts, written apart from choose.step: Enter chooses, Esc or Ctrl-D leaves it for
+    later, the arrows, Home and End move within the list, a digit moves to its answer, a letter to the next answer
+    after this one whose text starts with it, round again from the top; anything else stays."""
+    moves = {"up": max(0, chosen - 1), "down": min(len(texts) - 1, chosen + 1), "home": 0, "end": len(texts) - 1}
+    if key in ("\r", "\n"):
+        return "choose", texts[chosen]
+    if key in ("esc", "\x04"):
+        return "later", ""
+    if key in moves:
+        return "move", moves[key]
+    if key in [str(number) for number in range(1, len(texts) + 1)]:
+        return "move", int(key) - 1
+    starting = [(chosen + ahead) % len(texts) for ahead in range(1, len(texts) + 1) if key.isalpha() and len(key) == 1]
+    return next((("move", i) for i in starting if texts[i][0].lower() == key.lower()), ("stay", chosen))
+
+
 @pytest.mark.parametrize(
     ("chosen", "key", "then"),
     [
@@ -86,6 +104,19 @@ def test_each_sequence_is_its_key(sequence, key):
 )
 def test_each_key_moves_or_answers(chosen, key, then):
     assert choose.step(STORAGES, chosen, key) == then
+
+
+def test_each_key_moves_or_answers_in_every_menu_of_one_to_six_answers():
+    """Every key key_of gives - each sequence's, Esc alone, an unknown sequence's "" and characters typed - at every
+    position of every menu of 1 to 6 answers whose texts start with n, N or z, as the model says."""
+    keys = {*choose.SEQUENCES.values(), choose.key_of(b"\x1b"), choose.key_of(b"\x1b[15~")}
+    keys |= {choose.key_of(typed.encode()) for typed in "\r\n\x04 0123456789nNzZq?"}
+    for size in range(1, 7):
+        for initials in itertools.product("nNz", repeat=size):
+            texts = [f"{initial}{index}" for index, initial in enumerate(initials)]
+            menu = {"title": "t", "label": "l", "options": [{"value": t, "text": t, "note": ""} for t in texts]}
+            for chosen, key in itertools.product(range(size), sorted(keys)):
+                assert choose.step(menu, chosen, key) == _model(texts, chosen, key), (texts, chosen, key)
 
 
 # ------------------------------------------------------------------ the frame ---

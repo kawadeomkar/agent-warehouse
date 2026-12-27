@@ -143,7 +143,8 @@ save, `aw init` and `aw status`, and the typed client's reads. `CLAUDE.md`'s gro
   trimmed, so `agent-warehouse` is never `agent-warehouse-staging`, and sends them comma-joined; no tag makes a VM the
   fleet's, and the label `vm_label` names is written beside a person's own tags
   ([Tags decide nothing](../../docs/architecture/failure-modes.md#tags-decide-nothing)). `test_filters.py`'s
-  `TestProxmoxTags` and `test_aw_record.py`'s `test_the_label_written_is_the_setting_vm_label_s_value_beside_a_person_s_tags`.
+  `test_each_tag_comes_back_whole_trimmed_and_in_its_order_however_it_is_joined` and `test_aw_record.py`'s
+  `test_the_label_written_is_the_setting_vm_label_s_value_beside_a_person_s_tags`.
 - **`/cluster/resources` lags a start by up to ten seconds.** It lists the status the cluster last polled, so a VM a
   run has just started still reads "stopped" there, and so does the pool's listing. Never decide from a listing what
   the same run changed: whether a VM runs, and its address, are read from its own endpoint

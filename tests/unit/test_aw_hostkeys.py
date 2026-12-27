@@ -26,12 +26,15 @@ import shutil
 import stat
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 import pytest
 from harness import REPO
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from claude_vm import checks
 from claude_vm.fleet import paths
@@ -118,6 +121,64 @@ def test_a_real_key_is_parsed_and_its_fingerprint_is_the_one_ssh_keygen_shows(tm
 ED = f"ssh-ed25519 {_blob('ssh-ed25519')}"
 
 
+@st.composite
+def _changed_line(draw) -> tuple[str, bool]:
+    """A key's line changed one way, and whether no key may be read from it: a word before its type, a line break or
+    a control character put anywhere, a type of another or of none OpenSSH files, its body cut, padded or a character
+    of it changed, or any text at all."""
+    kind = draw(st.sampled_from(sorted(checks.KNOWN_KEY_TYPES)))
+    body = _blob(kind, draw(st.binary(min_size=1, max_size=40)))
+    line = f"{kind} {body}" + draw(st.sampled_from(["", " root@alpha", "  a comment of words "]))
+    how = draw(st.sampled_from(["a word before", "a control character", "another type", "the body", "any text"]))
+    if how == "a word before":
+        word = draw(st.sampled_from(["no-pty", 'command="true"', IDENTITY, "@cert-authority *", "ssh-dss"]))
+        return f"{word} {line}", True
+    if how == "a control character":
+        at = draw(st.integers(0, len(line)))
+        return line[:at] + draw(st.sampled_from(["\n", "\r", "\x1b]0;a title\x07", "\x00", "\x7f", "\u2028"])) + line[
+            at:
+        ], True
+    if how == "another type":
+        other = draw(st.sampled_from(["ssh-dss", "ssh-ed25519-cert-v01@openssh.com", *sorted(checks.KNOWN_KEY_TYPES)]))
+        return f"{other} {body}", other != kind
+    if how == "the body":
+        at = draw(st.integers(0, len(body) - 1))
+        changed = draw(
+            st.sampled_from(
+                [body[:at], "=" + body, body + "==", body[:at] + "!" + body[at + 1 :], body[:at] + "A" + body[at + 1 :]]
+            )
+        )
+        return f"{kind} {changed}", False
+    return draw(st.text(max_size=40)), False
+
+
+def _named(body: str) -> str:
+    """The type a key blob names in its first field, as OpenSSH writes one, read here: "" where it names none."""
+    blob = base64.b64decode(body + "==")
+    size = struct.unpack(">I", blob[:4])[0] if len(blob) >= 4 else 0
+    return blob[4 : 4 + size].decode("ascii", "replace")
+
+
+@given(changed=_changed_line())
+@example(changed=(f"{ED} \x1b]0;a title\x07", True))
+@example(changed=(f"ssh-rsa {_blob('ssh-ed25519')}", True))
+def test_a_line_that_is_no_public_key_is_refused(changed) -> None:
+    """A line is a key only where it is one printable line of a type OpenSSH files and the base64 of a blob naming
+    that type; a refusal says back no run of 8 characters of the line but a type's name: a machine may have supplied
+    it."""
+    text, refused = changed
+    try:
+        key = hostkeys.parse(text)
+    except hostkeys.Refused as error:
+        said = str(error)
+        echoed = {text[at : at + 8] for at in range(len(text) - 7)} & {said[at : at + 8] for at in range(len(said) - 7)}
+        types = " " + " ".join(sorted(checks.KNOWN_KEY_TYPES)) + " "
+        assert not [run for run in echoed if run not in types], (text, said)
+        return
+    assert not refused, text
+    assert text.isprintable() and key.text == " ".join(text.split()[:2]) and _named(key.body) == key.type, text
+
+
 @pytest.mark.parametrize(
     ("text", "why"),
     [
@@ -142,7 +203,7 @@ ED = f"ssh-ed25519 {_blob('ssh-ed25519')}"
         ("", "its type and its body"),
     ],
 )
-def test_a_line_that_is_no_public_key_is_refused(text, why) -> None:
+def test_each_line_the_property_is_drawn_from_is_refused_with_its_reason(text, why) -> None:
     with pytest.raises(hostkeys.Refused, match=re.escape(why)) as refused:
         hostkeys.parse(text)
     # Nothing of the line is said back: a machine may have supplied it.
@@ -267,38 +328,73 @@ def test_a_key_ssh_filed_under_a_hashed_name_is_found_and_never_filed_twice(tmp_
     assert product.read_bytes() == before
 
 
-@pytest.mark.parametrize(
-    ("name", "names_it"),
-    [
-        (IDENTITY, True),
-        (IDENTITY.upper(), True),
-        (f"{ADDRESS},{IDENTITY}", True),
-        (f"{IDENTITY},{ADDRESS}", True),
-        ("agent-warehouse-*", True),
-        ("agent-warehouse-0f0e0d0?-*", True),
-        ("*", True),
-        (_hashed(IDENTITY), True),
-        (f"!{IDENTITY},agent-warehouse-*", False),
-        (f"agent-warehouse-*,!{IDENTITY}", False),
-        (f"[{IDENTITY}]:22", False),
-        (f"{IDENTITY}x", False),
-        (f"x{IDENTITY}", False),
-        ("agent-warehouse-0f0e0d0?", False),
-        (OTHER, False),
-        (ADDRESS, False),
-        (_hashed(OTHER), False),
-        (_hashed(IDENTITY) + "x", False),
-        (_hashed(IDENTITY, b"\x07" * 19), False),
-        ("|1|!!!!|AAAA", False),
-    ],
+@st.composite
+def _pattern(draw) -> str:
+    """One name of a known-hosts line's list: the identity or another, in capitals, with a character of it a * or a ?,
+    something before or after it, in brackets with a port, an address, a pattern alone, each maybe negated with a !."""
+    at = draw(st.integers(0, len(IDENTITY) - 1))
+    name = draw(
+        st.sampled_from(
+            [
+                IDENTITY,
+                IDENTITY.upper(),
+                OTHER,
+                ADDRESS,
+                "*",
+                "agent-warehouse-*",
+                f"[{IDENTITY}]:22",
+                f"{IDENTITY}x",
+                f"x{IDENTITY}",
+                IDENTITY[:at] + "*" + IDENTITY[at + 1 :],
+                IDENTITY[:at] + "?" + IDENTITY[at + 1 :],
+                IDENTITY[:at] + "*",
+                IDENTITY[:at] + "?",
+            ]
+        )
+    )
+    return draw(st.sampled_from(["", "!"])) + name
+
+
+_HOSTS_NAME = st.one_of(
+    st.lists(_pattern(), min_size=1, max_size=3).map(",".join),
+    st.sampled_from([IDENTITY, OTHER]).flatmap(
+        lambda named: st.binary(min_size=19, max_size=21).map(lambda salt: _hashed(named, salt))
+    ),
+    st.sampled_from([_hashed(IDENTITY) + "x", "|1|!!!!|AAAA", _hashed(IDENTITY)[:-1]]),
 )
-def test_a_name_is_read_as_ssh_reads_it(tmp_path, name, names_it) -> None:
-    product = _product(tmp_path)
-    product.parent.mkdir()
-    product.write_text(f"{name} {ONE.text}\n")
-    assert hostkeys.kept(product, IDENTITY) == ((ONE,) if names_it else ())
-    # And as this machine's own ssh-keygen finds a host's key: the same function of OpenSSH's as ssh's own check.
-    assert (_ssh_keygen("-F", IDENTITY, "-f", product, check=False).returncode == 0) is names_it
+
+
+@given(name=_HOSTS_NAME)
+@example(name=IDENTITY)
+@example(name=IDENTITY.upper())
+@example(name=f"{ADDRESS},{IDENTITY}")
+@example(name=f"{IDENTITY},{ADDRESS}")
+@example(name="agent-warehouse-*")
+@example(name="agent-warehouse-0f0e0d0?-*")
+@example(name="*")
+@example(name=_hashed(IDENTITY))
+@example(name=f"!{IDENTITY},agent-warehouse-*")
+@example(name=f"agent-warehouse-*,!{IDENTITY}")
+@example(name=f"[{IDENTITY}]:22")
+@example(name=f"{IDENTITY}x")
+@example(name=f"x{IDENTITY}")
+@example(name="agent-warehouse-0f0e0d0?")
+@example(name=OTHER)
+@example(name=ADDRESS)
+@example(name=_hashed(OTHER))
+@example(name=_hashed(IDENTITY) + "x")
+@example(name=_hashed(IDENTITY, b"\x07" * 19))
+@example(name="|1|!!!!|AAAA")
+@settings(max_examples=30)
+def test_a_name_is_read_as_ssh_reads_it(name) -> None:
+    """A known-hosts line's names name the identity exactly where this machine's own ssh-keygen -F finds the line by
+    it, the same function of OpenSSH's as ssh's own check."""
+    with tempfile.TemporaryDirectory() as folder:
+        product = _product(Path(folder))
+        product.parent.mkdir()
+        product.write_text(f"{name} {ONE.text}\n")
+        found = _ssh_keygen("-F", IDENTITY, "-f", product, check=False).returncode == 0
+        assert hostkeys.kept(product, IDENTITY) == ((ONE,) if found else ()), name
 
 
 def test_comments_marks_markers_and_lines_of_no_key_are_passed_over(tmp_path) -> None:

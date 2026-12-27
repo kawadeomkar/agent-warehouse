@@ -44,6 +44,8 @@ import pytest
 from aw_kit import aw_at_a_terminal, run_aw
 from fleet_fixture import Template, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, _pve_requests, _pve_vm, fake_fleet
+from hypothesis import assume, example, given
+from hypothesis import strategies as st
 from pki import proxmox_pki
 
 from claude_vm import proxmox
@@ -113,8 +115,19 @@ def test_yes_takes_the_question_as_today(answer) -> None:
     assert destroy.answered(answer, ["alpha"]) is None
 
 
-@pytest.mark.parametrize("answer", ["", "no", "y", "ye", "yes please", "alpha", "1", "oui"])
+@given(st.text())
+@example("").via("nothing")
+@example("no").via("no")
+@example("y").via("a prefix of yes")
+@example("ye").via("a longer prefix of yes")
+@example("yes please").via("yes and more")
+@example("alpha").via("the VM's name, where yes is asked")
+@example("1").via("a number")
+@example("oui").via("yes in another language")
+@example("ye\u0455").via("a letter that only looks like s")
 def test_anything_else_is_no_as_today(answer) -> None:
+    # Yes or true in any case of its ASCII letters, between white space, as the table above holds them.
+    assume(not re.fullmatch(r"[yY][eE][sS]|[tT][rR][uU][eE]", answer.strip()))
     assert destroy.answered(answer, ["alpha"]) == ""
 
 

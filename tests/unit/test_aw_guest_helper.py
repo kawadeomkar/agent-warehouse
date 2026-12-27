@@ -44,6 +44,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import types
 from collections.abc import Iterator
 from pathlib import Path
@@ -52,6 +53,8 @@ import pytest
 import tomllib
 from aw_machine import filed, machine, ssh_stand_in, target, unbounded
 from harness import REPO, _executable, _json_lines
+from hypothesis import example, given
+from hypothesis import strategies as st
 from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
 from claude_vm.fleet import paths
@@ -898,62 +901,56 @@ def _fingerprint(line: str) -> str:
 LISTED, ADDED, BY_HAND = _ed25519(1), _ed25519(2), _ed25519(3)
 
 
-@pytest.mark.parametrize(
-    ("held", "listed", "missing"),
-    [
-        (f"{LISTED} dev@mac\n", [LISTED], []),
-        (f"{LISTED} dev@mac\n", [LISTED, ADDED], [ADDED]),
-        (f"{LISTED} dev@mac\n{ADDED} dev@laptop\n", [LISTED], []),
-        (f"{LISTED} renamed@elsewhere\n", [LISTED], []),
-        (f"{LISTED} dev@mac\n{BY_HAND} by-hand\n", [LISTED, ADDED], [ADDED]),
-        (f'no-pty,command="echo a b" {LISTED} dev@mac\n# {ADDED}\n', [LISTED, ADDED], [ADDED]),
-        (None, [LISTED, ADDED], [LISTED, ADDED]),
-        ("", [], []),
-        # Review 304's finding 7: where sshd lets the key in by no line, it is not held.
-        (f"cert-authority {LISTED} ca\n", [LISTED], [LISTED]),
-        (f'expiry-time="20200101" {LISTED} old\n', [LISTED], [LISTED]),
-        (f'expiry-time="29991231" {LISTED} later\n', [LISTED], []),
-        (f"{BY_HAND} {LISTED}\n", [LISTED], [LISTED]),
-        (f'command="echo {LISTED}",no-pty {ADDED} quoted\n', [LISTED, ADDED], [LISTED]),
-        # Review 308's findings 2 and 3: a line ends at a newline alone, as sshd's getline ends it; a key behind
-        # principals, an option sshd does not read, or an expiry-time in digits other than ASCII's is not let in.
-        (f"{BY_HAND} note\f{LISTED}\n", [LISTED], [LISTED]),
-        (f"{BY_HAND} note\u2028{LISTED}\n", [LISTED], [LISTED]),
-        (f'principals="dev" {LISTED}\n', [LISTED], [LISTED]),
-        (f"no-pty,bogus {LISTED}\n", [LISTED], [LISTED]),
-        ('expiry-time="\u0662\u0660\u0662\u0660\u0660\u0661\u0660\u0661" ' + f"{LISTED}\n", [LISTED], [LISTED]),
-        (f'restrict,pty,no-user-rc,from="*.example.org" {LISTED}\n', [LISTED], []),
-    ],
-    ids=[
-        "same",
-        "key-added",
-        "key-taken-off",
-        "comment-changed",
-        "added-by-hand",
-        "options",
-        "no-file",
-        "none-listed",
-        "cert-authority",
-        "expired",
-        "not-yet-expired",
-        "in-another-key-s-comment",
-        "in-a-quoted-option",
-        "after-a-form-feed",
-        "after-a-line-separator",
-        "principals",
-        "an-unknown-option",
-        "expiry-in-other-digits",
-        "options-sshd-reads",
-    ],
+# The keys a test's authorized_keys is made of, by number, and each way a line may name one: whether sshd lets the key
+# in by it, and the key another (by its second number) it lets in where the line names two.
+KEYS = [_ed25519(fill) for fill in (1, 2, 3, 4)]
+LINES = {
+    "plain": ("{key} dev@mac", True, False),
+    "options sshd reads": ('restrict,pty,no-user-rc,from="*.example.org" {key}', True, False),
+    "a command": ('no-pty,command="echo a b" {key} dev@mac', True, False),
+    "not yet expired": ('expiry-time="29991231" {key} later', True, False),
+    "commented out": ("# {key}", False, False),
+    "cert-authority": ("cert-authority {key} ca", False, False),
+    "expired": ('expiry-time="20200101" {key} old', False, False),
+    "expiry in other digits": ('expiry-time="\u0662\u0660\u0662\u0660\u0660\u0661\u0660\u0661" {key}', False, False),
+    "principals": ('principals="dev" {key}', False, False),
+    "an unknown option": ("no-pty,bogus {key}", False, False),
+    "in another key's comment": ("{other} {key}", False, True),
+    "in a quoted option": ('command="echo {key}",no-pty {other} quoted', False, True),
+    "after a form feed": ("{other} note\f{key}", False, True),
+    "after a line separator": ("{other} note\u2028{key}", False, True),
+}
+_LINE = st.tuples(st.sampled_from(sorted(LINES)), st.integers(0, len(KEYS) - 1), st.integers(0, len(KEYS) - 1))
+
+
+@given(
+    lines=st.one_of(st.none(), st.lists(_LINE, max_size=5)),
+    listed=st.lists(st.integers(0, len(KEYS) - 1), unique=True, max_size=len(KEYS)),
 )
-def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base64(tmp_path, held, listed, missing):
+@example(lines=[("after a form feed", 0, 2)], listed=[0, 2])
+@example(lines=[("after a line separator", 0, 2)], listed=[0])
+@example(lines=[("expiry in other digits", 0, 0)], listed=[0])
+@example(lines=None, listed=[0, 1])
+@example(lines=[], listed=[])
+@example(lines=[("plain", 0, 0), ("plain", 3, 3)], listed=[0, 1])
+def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base64(lines, listed) -> None:
     """Card G50: aw status's read of the VM user's authorized_keys, against vm_ssh_public_keys as status_inputs sends
-    them (`<type> <base64>`): a line commented out holds no key."""
-    if held is not None:
-        (tmp_path / ".ssh").mkdir()
-        (tmp_path / ".ssh" / "authorized_keys").write_text(held, encoding="utf-8")
-    found = _carried_probe().authorized({"listed": listed}, str(tmp_path))
-    assert found["missing"] == [_fingerprint(one) for one in missing]
+    them (`<type> <base64>`): a listed key is lacking unless a line lets it in as sshd reads the line (review 304's
+    finding 7: a commented, cert-authority, expired or principals line, an option sshd does not read, a key in a
+    comment or an option; review 308's: a line ends at a newline alone), and is named by its fingerprint, in the list's
+    order. No file holds none."""
+    held: set[int] = set()
+    with tempfile.TemporaryDirectory() as home:
+        if lines is not None:
+            (Path(home) / ".ssh").mkdir()
+            text = ""
+            for kind, key, other in lines:
+                form, lets_in, lets_other_in = LINES[kind]
+                text += form.format(key=KEYS[key], other=KEYS[other]) + "\n"
+                held |= {key} if lets_in else {other} if lets_other_in else set()
+            (Path(home) / ".ssh" / "authorized_keys").write_text(text, encoding="utf-8")
+        found = _carried_probe().authorized({"listed": [KEYS[one] for one in listed]}, home)
+    assert found["missing"] == [_fingerprint(KEYS[one]) for one in listed if one not in held]
 
 
 def test_the_keys_read_names_each_unlisted_key_line_once_and_counts_those_past_its_most(tmp_path) -> None:
