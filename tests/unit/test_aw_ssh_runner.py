@@ -2165,15 +2165,15 @@ def test_a_module_that_names_ssh_as_a_value_still_does_and_starts_nothing(rel: s
 @pytest.mark.parametrize(
     ("source", "found"),
     [
+        ("await children.start(job, argv, GROUP, env, a, b, c, children.SSH)", True),
+        ('SSH = "ssh"', True),
         ('argv = ["ssh", "-G", host]', True),
         ('program = "/usr/bin/ssh"', True),
         ('line = "ssh -o BatchMode=yes host"', True),
-        ("await children.start(job, argv, GROUP, env, a, b, c, children.SSH)", True),
         ("await start(job, argv, GROUP, env, a, b, c, kind=SSH)", True),
-        ('SSH = "ssh"', True),
+        ('daemon = "sshd"', False),
         ('"""ssh as a child, every option on its line."""', False),
         ('stage = "ssh-config"', False),
-        ('daemon = "sshd"', False),
         ("children.live(job, children.SSH)", False),
     ],
 )

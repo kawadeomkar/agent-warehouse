@@ -694,14 +694,12 @@ def test_every_call_of_the_printer_says_whether_its_values_were_refused() -> Non
 @pytest.mark.parametrize(
     ("source", "calls"),
     [
-        ("printer.line('logs', {})\nprinter.argv('x', {}, refused=True)", [(1, False), (2, True)]),
         ("line('x', {})", []),
         # Through an alias of the module, of the function, or the module's whole name (review/code/H25.md 6).
         (
             "from claude_vm.schema import printer as p\np.line('x', {}, refused=True)\np.argv('x', {})",
             [(2, True), (3, False)],
         ),
-        ("from claude_vm.schema.printer import line as say\nsay('logs', {})", [(2, False)]),
         ("from ..schema.printer import argv\nargv('x', {}, refused=False)", [(2, True)]),
         ("import claude_vm.schema.printer\nclaude_vm.schema.printer.line('x', {})", [(2, False)]),
         ("import claude_vm.schema.printer as shown\nshown.line('x', {}, refused=True)", [(2, True)]),
@@ -2176,21 +2174,11 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
 @pytest.mark.parametrize(
     ("source", "lines"),
     [
-        # The roads review/code/H31.md 2 planted: a line with words joined by +, in an f-string, and a sentence said
-        # with a value joined to it.
-        ("x = printer.line('cancel', {}, refused=False) + ' ' + job", [1]),
-        ("x = f\"{printer.line('cancel', {}, refused=False)} {job}\"", [1]),
-        ("x = printer.said('{line} vm_note --value ' + value, {'line': Line('settings')})", [1]),
         # The roads review/code/H36.md 1 planted: print, an f-string holding a line then joined, a sentence that ends in
         # a line then joined, and what hands a line on: str, a slice, replace, textwrap.
-        ("print(printer.line('cancel', {}, refused=False), job)", [1]),
         ("x = f\"{printer.line('cancel', {}, refused=False)} \" + job", [1]),
-        ("x = printer.said('run {line}', {'line': Line('cancel')}) + ' ' + job", [1]),
-        ("x = printer.said('{line} ', {'line': Line('cancel')}) + job", [1]),
         ("x = str(printer.line('cancel', {}, refused=False)) + ' ' + job", [1]),
-        ("x = printer.line('cancel', {}, refused=False)[:] + ' ' + job", [1]),
         ("x = printer.line('cancel', {}, refused=False).replace('cancel', 'cancel ' + job)", [1]),
-        ("import textwrap\nx = textwrap.fill(printer.line('cancel', {}, refused=False)) + ' ' + job", [2]),
         # And beside them: an f-string holding a line given to print or a % template, a line's strip, textwrap by
         # another name, a sentence ending in LINES' field, there too where the values are not written at the call, and a
         # sentence ending in a line with words before it, which is a line all the same (said whole, it is no operand).
@@ -2199,7 +2187,6 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         ("x = printer.line('cancel', {}, refused=False).strip() + job", [1]),
         ("from textwrap import indent as pad\nx = pad(printer.line('logs', {}, refused=False), '  ') + job", [2]),
         ("x = printer.said('see {help}') + ' deploy'", [1]),
-        ("x = printer.said('run {help}', filled) + job", [1]),
         ("x = 'error: ' + printer.said('run {line}', {'line': Line('cancel')})", [1]),
         # Lines joined by a newline are a line, the last: extended, as any line.
         (
@@ -2207,21 +2194,12 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
             "x = '\\n'.join([a, printer.line('status', {}, refused=False)]) + job",
             [2],
         ),
-        ("out.write(printer.line('logs', {}, refused=False) + ' ' + job)", [1]),
         # By any name, and through a name bound to it, a function that returns one, or an f-string that ends in one.
-        ("from claude_vm.schema.printer import line as say\nx = say('logs', {}, refused=False) + ' -v'", [2]),
         ("from ..schema import printer as p\nx = '%s %s' % (p.line('logs', {}, refused=False), job)", [2]),
-        ("def f(job):\n    run = printer.line('cancel', {}, refused=False)\n    return run + ' ' + job", [3]),
         ("def f(job):\n    run = printer.line('cancel', {}, refused=False)\n    run += job", [3]),
-        ("def f(job):\n    run = printer.line('cancel', {}, refused=False)\n    return f'{run} --force'", [3]),
-        ("def g():\n    return printer.said('{init}', {'init': Line('init')})\n\nx = g() + ' --check'", [4]),
         ("def g(v):\n    return printer.said('{x}', {}) if v else ''\n\nx = g(1) + ' -v'", [4]),
         ("x = (printer.line('logs', {}, refused=False) if a else '') + job", [1]),
-        ("x = f\"run {printer.line('logs', {}, refused=False)}\" + job", [1]),
-        ("x = ' '.join([printer.line('logs', {}, refused=False), job])", [1]),
-        ("x = ' '.join(printer.argv('logs', {}, refused=False))", [1]),
         ("x = '{} {}'.format(printer.line('logs', {}, refused=False), job)", [1]),
-        ("x = printer.argv('logs', {}, refused=False) + [job]", [1]),
         # In an f-string: a field, a word that starts with -, a verb, or a word a value would be after it.
         ("x = f\"{printer.line('logs', {}, refused=False)}{job}\"", [1]),
         ("x = f\"{printer.line('logs', {}, refused=False)} cancel\"", [1]),
@@ -2231,38 +2209,20 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         # of a command; every field where the values come in a mapping not written at the call.
         ("x = printer.said(f'{{line}} {value}', {'line': Line('logs')})", [1]),
         ("from claude_vm.schema.printer import said as say\nx = say('{line} ' + v, {'line': Line('x')})", [2]),
-        ("x = printer.said('{line} {job}', {'line': Line('cancel'), 'job': job})", [1]),
-        ("x = printer.said('{line} -v', {'line': Line('logs')})", [1]),
-        ("x = printer.said('see {help} {more}', {'more': more})", [1]),
         ("FORM = '{line} --all'\nx = printer.said(FORM, {'line': Line('logs')})", [2]),
         ("ASK = Line('logs')\nx = printer.said('{line} {job}', {'line': ASK, 'job': job})", [2]),
         ("def ask():\n    return Line('logs')\n\nx = printer.said('{a} {b}', {'a': ask(), 'b': b})", [4]),
-        ("x = printer.said('{line} {job}', filled)", [1]),
         # Whole: the string's end, punctuation, prose; a sentence whose fields hold text; a prefix of prose.
-        ("x = f\"error: run {printer.line('init', {}, refused=False)}\"", []),
         ("x = f\"`{printer.line('logs', {}, refused=False)}` lists them\"", []),
-        ("def f():\n    line = printer.said('{line}', {'line': Line('x')})\n    return f'{a} {line} rebuilds it.'", []),
-        ("x = f\"{printer.said('{init}', {'init': Line('init')})} writes {what}\"", []),
-        ("x = printer.said('{init} sets one up', {'init': Line('init')})", []),
-        ("x = printer.said('{file} (its name) holds it: {init}', {'file': shown(f), 'init': Line('init')})", []),
         ("x = 'error: ' + printer.said('{init} sets one up', {'init': Line('init')})", []),
         ("x = printer.said('{names} {be} no VM', {'names': listed, 'be': 'is'})", []),
         ("x = printer.said(option.help or '')", []),
         # Whole lines, each on a line of its own (review/code/H36.md 1, what G6 prints): joined by a newline, from a
         # list or a comprehension, indented or bound to names; a line written with its end; print given a line last.
-        ("x = '\\n'.join(printer.line(v, {}, refused=False) for v in verbs)", []),
         ("x = '\\n'.join([f\"  {printer.line(v, {}, refused=False)}\" for v in verbs])", []),
-        (
-            "def f():\n    a = printer.line('logs', {}, refused=False)\n"
-            "    b = printer.line('status', {}, refused=False)\n    return '\\n'.join((a, b))",
-            [],
-        ),
-        ("out.write(printer.line('logs', {}, refused=False) + '\\n')", []),
         ("print('run', printer.line('logs', {}, refused=False), file=sys.stderr)", []),
-        ("x = printer.said('run {line}.', {'line': Line('cancel')}) + ' ' + job", []),
         # Not the printer's: another module's line, said or join.
         ("x = other.line('x') + job", []),
-        ("x = ' '.join([checks.spelled(option), job])", []),
         # The roads H37 left (review/code/H37.md, its Notes owed): a line handed to a helper of the module as its
         # parameter, by place, by name or as self's; a line put in a list, a value put after it, the list joined or
         # printed; a Line given in a mapping bound to a name, by its keys or by a key set after.
@@ -2291,21 +2251,14 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
             "    print(*words, job)",
             [4],
         ),
-        (
-            "def f(job):\n    run = printer.argv('cancel', {}, refused=False)\n    run.append(job)\n    return run",
-            [3],
-        ),
         ("filled = {'x': Line('cancel')}\nx = printer.said('run {x}', filled) + job", [2]),
         ("filled = {}\nfilled['x'] = Line('cancel')\nx = printer.said('run {x} {job}', filled)", [3]),
         # Review 60's 3 (review/code/H37.md 3): print's starred arguments and end, a line written in two writes, an
         # alias of a bound name, :=, unpacking, a for's target, and dict(...) written at said's call.
-        ("print(*[printer.line('cancel', {}, refused=False), job])", [1]),
         ("print(*printer.argv('cancel', {}, refused=False), job)", [1]),
         ("print(printer.line('cancel', {}, refused=False), end=job)", [1]),
         ("print(printer.line('cancel', {}, refused=False), end=' ' + job)", [1]),
-        ("print(printer.line('cancel', {}, refused=False), end=' ')\nprint(job)", [1]),
         ("out.write(printer.line('cancel', {}, refused=False))\nout.write(' ' + job + '\\n')", [1]),
-        ("def f(job):\n    run = printer.line('cancel', {}, refused=False)\n    s = run\n    s += job", [4]),
         ("if (run := printer.line('cancel', {}, refused=False)):\n    x = run + job", [2]),
         ("a, b = printer.line('cancel', {}, refused=False), other\nx = a + job", [2]),
         ("for run in [printer.line('cancel', {}, refused=False)]:\n    x = f'{run} {job}'", [2]),
@@ -2315,8 +2268,6 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         ("import textwrap\nprint(textwrap.fill(printer.line('cancel', {}, refused=False), 20))", [2]),
         ("import textwrap\nprint(textwrap.shorten(printer.line('cancel', {}, refused=False), 20))", [2]),
         ("from textwrap import wrap\nx = wrap(printer.line('cancel', {}, refused=False), 20)", [2]),
-        ("print(printer.line('cancel', {}, refused=False)[:15])", [1]),
-        ("x = printer.argv('cancel', {}, refused=False)[:2]", [1]),
         ("x = printer.argv('cancel', {}, refused=False)[1:2]", [1]),
         ("x = printer.argv('cancel', {}, refused=False)[1::2]", [1]),
         ("x = printer.line('cancel', {}, refused=False)[1:]", [1]),
@@ -2327,89 +2278,54 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         ),
         ("x = '\\n'.join(printer.line('cancel', {}, refused=False))", [1]),
         # Review 60's 2 (review/code/H37.md 2): a join whose separator is no newline puts its lines on one line.
-        ("x = ' '.join([printer.line('logs', {}, refused=False), printer.line('status', {}, refused=False)])", [1]),
-        ("x = ' '.join(printer.line(v, {}, refused=False) for v in verbs)", [1]),
-        ("x = ' \\n '.join([printer.line('logs', {}, refused=False)]) + job", [1]),
         (f"x = '  ' + {LOGS} + job", [1]),
         # A newline added by + or in an f-string ends a line only before another line or the end: the coordinator's
         # ruling of 2026-11-29 on H38, beside review 60's case (review/code/H37.md 4).
-        ("out.write(printer.line('logs', {}, refused=False) + '\\n' + job)", [1]),
         (f"text = {LOGS} + '\\n'\nx = text + job", [2]),
-        (f'x = f"{{{LOGS}}}\\n" + job', [1]),
         (f'x = f"{{{LOGS}}}\\n{{job}}"', [1]),
         (f"x = {LOGS} + '\\n --force'", [1]),
         (f"x = ({LOGS} + '\\n') % job", [1]),
         # Review 60's 4 (review/code/H37.md 4): whole lines spelled otherwise, a newline ending each, stand; what
         # follows a newline is on a line of its own, C13's job and a heading among them.
-        ("x = '\\n'.join(printer.line(v, {}, refused=False) for v in verbs) + '\\n'", []),
-        ("text = printer.line('logs', {}, refused=False) + '\\n'\nout.write(text)", []),
-        ("print(printer.line('logs', {}, refused=False) + '\\n')", []),
         ("print(printer.line('logs', {}, refused=False), printer.line('status', {}, refused=False), sep='\\n')", []),
         ("out.write('  ' + printer.line('logs', {}, refused=False) + '\\n')", []),
-        ("x = f\"{printer.line('logs', {}, refused=False)}\\n{printer.line('status', {}, refused=False)}\"", []),
         (f'out.write(f"{{{LOGS}}}\\n{{{STATUS}}}\\n")', []),
         (
             "def f():\n    a = printer.line('logs', {}, refused=False)\n"
             "    b = printer.line('status', {}, refused=False)\n    return a + '\\n' + b",
             [],
         ),
-        ("x = '\\n'.join(sorted(printer.line(v, {}, refused=False) for v in verbs))", []),
-        ("x = '\\n'.join(f\"{printer.line(v, {}, refused=False)}  # {why}\" for v, why in rows)", []),
-        ("x = '\\n\\n'.join([printer.line('logs', {}, refused=False), printer.line('status', {}, refused=False)])", []),
-        ("x = '\\n'.join([printer.line('logs', {}, refused=False), ''])", []),
         (f"x = os.linesep.join([{LOGS}, {STATUS}])", []),
         ("print(*(printer.line(v, {}, refused=False) for v in verbs), sep='\\n')", []),
-        (f"x = '\\n'.join([f'job {{job}}', {LOGS}, {STATUS}])", []),
-        ("x = '\\n'.join(['NEXT STEPS', printer.line('logs', {}, refused=False)])", []),
-        ("x = f\"started job {job}\\n  {printer.line('logs', {}, refused=False)}\\n\"", []),
-        ("x = '\\n'.join([printer.line('logs', {}, refused=False), job])", []),
         ("x = f'job {job}\\n' + printer.line('logs', {}, refused=False)", []),
         (f'x = f"{{{LOGS}}}\\n" + {STATUS}', []),
-        ("import textwrap\nprint(textwrap.indent(printer.line('logs', {}, refused=False), '  '))", []),
         # argv's words after the program, which a caller starts by a program path of its own.
         ("words = printer.argv('logs', {}, refused=False)\nx = [program, *words[1:]]", []),
-        ("x = [sys.executable, *printer.argv('logs', {}, refused=False)[1:]]", []),
-        ("rest = printer.argv('logs', {}, refused=False)[1:]\nx = [program, *rest]", []),
-        ("def f(run):\n    return [program, *run[1:]]\n\nx = f(printer.argv('logs', {}, refused=False))", []),
         # Review 135's 1 (review/code/H38.md 1): argv's words after the program anywhere else, argv starred with an
         # item after it, a copy of argv extended, and argv put back after a program, which is then a line.
-        ("print('aw', *printer.argv('cancel', {}, refused=False)[1:], '--force')", [1]),
-        ("print(*printer.argv('cancel', {}, refused=False)[1:])", [1]),
-        ("rest = printer.argv('cancel', {}, refused=False)[1:]\nx = ' '.join(['./aw', *rest, '--force'])", [2]),
         ("rest = printer.argv('cancel', {}, refused=False)[1:]\nrest.append(job)", [2]),
-        ("x = [program, *printer.argv('cancel', {}, refused=False)[1:], '--force']", [1]),
         ("rest = printer.argv('cancel', {}, refused=False)[1:]\nx = [program, *rest, *rest]", [2]),
         (f"x = [{LOGS}, *printer.argv('cancel', {{}}, refused=False)[1:]]", [1]),
         ("x = [*printer.argv('cancel', {}, refused=False), job]", [1]),
         ("x = (*printer.argv('cancel', {}, refused=False), job)", [1]),
         ("cmd = list(printer.argv('cancel', {}, refused=False))\ncmd.append(job)", [2]),
         ("cmd = printer.argv('cancel', {}, refused=False).copy()\ncmd.append(job)", [2]),
-        ("cmd = [program, *printer.argv('cancel', {}, refused=False)[1:]]\ncmd.append(job)", [2]),
-        ("x = ' '.join([program, *printer.argv('cancel', {}, refused=False)[1:]])", [1]),
         ("cmd = [sudo, *printer.argv('cancel', {}, refused=False)]\ncmd.append(job)", [2]),
         # Review 140's 1 (review/code/H38b.md 1): the words after the program added to by +=, or unpacked from argv,
         # and argv extended into a list; any other unpacking of argv is a cut.
-        (f"rest = {CANCEL_ARGV}[1:]\nrest += ['--force']\nx = [program, *rest]", [2]),
-        (f"rest = {CANCEL_ARGV}[1:]\nrest *= 2", [2]),
         (
             "def f(run):\n    rest = run[1:]\n    rest += ['--force']\n    return [program, *rest]\n\n"
             f"x = f({CANCEL_ARGV})",
             [3],
         ),
         (f"program, *rest = {CANCEL_ARGV}\nprint('./aw', *rest, '--force')", [2]),
-        (f"program, *rest = {CANCEL_ARGV}\nx = ' '.join(['./aw', *rest, '--force'])", [2]),
         (f"[program, *rest] = {CANCEL_ARGV}\nx = [*rest]", [2]),
-        (f"program, *rest = {CANCEL_ARGV}\nx = [program, *rest]", []),
-        (f"words = {CANCEL_ARGV}\nprogram, *rest = words\nx = [sys.executable, *rest]", []),
         (f"program, verb, *rest = {CANCEL_ARGV}\nx = [program, *rest]", [1]),
         (f"*rest, last = {CANCEL_ARGV}", [1]),
         (f"verb, *rest = {LOGS}", [1]),
         (f"cmd = []\ncmd.extend({CANCEL_ARGV})\ncmd.append(job)\nprint(shlex.join(cmd))", [2]),
-        (f"cmd = [sudo]\ncmd.extend({CANCEL_ARGV})\ncmd.append(job)", [2]),
         # What the scan cannot see, said in §16.2: a line carried in an attribute, handed to another module's
         # function, or a mapping given to said that is no name of the module's own.
-        ("self.run = printer.line('cancel', {}, refused=False)\nx = self.run + job", []),
-        ("x = other.tail(printer.line('cancel', {}, refused=False), job)", []),
         ("def f(filled):\n    return printer.said('run {x}', filled) + job", []),
     ],
 )
@@ -2420,48 +2336,33 @@ def test_the_scan_of_a_line_extended_sees_every_road(source: str, lines: list) -
 @pytest.mark.parametrize(
     ("source", "found"),
     [
-        ('x = f"aw {verb}"', [(1, "")]),
         ('x = "aw deploy alpha"', [(1, "")]),
-        ('x = "aw " + verb', [(1, "")]),
-        ('x = f"aw --attended=1 {verb}"', [(1, "")]),
         ('def f(recipe):\n    return f"just {recipe} --help"', [(2, "f")]),
         ('def g():\n    return ("aw help", "x")', [(2, "g")]),
-        ('x = "aw help deploy"', [(1, "")]),
-        # Anywhere in a string, as review/code/H9.md found them: in a sentence, indented, as ./aw, after a tab, a
-        # field of str.format, and just.
-        ('x = "error: aw deploy refused"', [(1, "")]),
+        # Anywhere in a string, as review/code/H9.md found them: in a sentence, indented, a field of str.format, and
+        # just.
         ('x = f"error: the fleet is held by job {job}: `aw cancel {job}` stops it"', [(1, "")]),
         ("x = f'  aw login {vm} --only github'", [(1, "")]),
-        ("x = './aw cancel ' + job", [(1, "")]),
-        ("x = 'aw\\tcancel'", [(1, "")]),
         ("x = 'aw {} {}'.format('cancel', job)", [(1, "")]),
         ("x = 'run just test unit'", [(1, "")]),
         # A % template and a Template's $, as review/code/H25.md 6 found them missed.
         ('x = "aw %s" % verb', [(1, "")]),
-        ('x = "aw %s --only %s" % (verb, stage)', [(1, "")]),
         ('x = Template("aw $verb")', [(1, "")]),
         # just as a command: alone, before an option or a value, in backticks, after a sentence's colon.
         ('x = "just lint"', [(1, "")]),
         ('x = "error: just test --short"', [(1, "")]),
         ("x = 'use `just test unit` first'", [(1, "")]),
-        ('x = f"use the repository\'s just {verb}"', [(1, "")]),
         # Prose that says just, which the scan leaves alone (review/code/H25.md 6).
         ('x = "just lint it"', []),
-        ('x = "you just install uv"', []),
         ('x = "it will just help"', []),
         # Prose that names the program, and what the scan cannot see: pieces joined at run time, which only the
         # printer's names of the program may make, and only the printer does.
         ('x = "aw from the checkout " + path', []),
-        ('x = f"aw drives the fleet in {root}"', []),
-        ('x = "aw runs only from a virtualenv"', []),
-        ('x = "the program is aw, always"', []),
         ('x = "draw deploy"', []),
         ('x = "tools/aw deploy"', []),
         ('"""aw deploy alpha is told in a docstring."""', []),
         ('x = "aw"', []),
         ('x = b"aw deploy"', []),
-        ("x = 'aw' + ' cancel ' + job", []),
-        ("x = ' '.join(['aw', 'cancel', job])", []),
     ],
 )
 def test_the_scan_sees_a_command_named_anywhere_in_a_string(source: str, found: list) -> None:

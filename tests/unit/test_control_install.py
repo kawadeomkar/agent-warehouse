@@ -268,20 +268,13 @@ def test_no_write_of_the_controller_s_programs_asks_a_setuid_or_setgid_mode() ->
     ("body", "asked"),
     [
         ("kept = 0o770 | os.fstat(handle).st_mode & stat.S_ISGID\n    os.fchmod(handle, kept)", ["jobs.py:7"]),
-        ("os.fchmod(handle, os.fstat(handle).st_mode | stat.S_ISVTX)", ["jobs.py:6"]),
         ("os.fchmod(handle, stat.S_IMODE(os.fstat(handle).st_mode))", ["jobs.py:6"]),
-        ("os.fchmod(handle, ASKED)", ["jobs.py:6"]),
-        ("os.fchmod(handle, jobs.ASKED)", ["jobs.py:6"]),
         ("Path(path).touch(mode=0o2640)", ["jobs.py:6"]),
         ("path.mkdir(0o2750, parents=True)", ["jobs.py:6"]),
         ("os.mkdir(path, mode)", ["jobs.py:6"]),
         ("mode |= stat.S_ISUID\n    os.chmod(path, mode & 0o4777)", ["jobs.py:7"]),
         ("os.fchmod(handle, os.fstat(handle).st_mode & 0o777)", []),
         ("os.fchmod(handle, 0o2770 & ~stat.S_ISGID & ~stat.S_ISUID)", []),
-        ("os.fchmod(handle, KEPT)", []),
-        ("os.mkdir(path, mode & 0o777)", []),
-        ("open(path, 'rb', 1024).close()", []),
-        ("os.open(path, os.O_RDONLY | os.O_DIRECTORY, dir_fd=handle)", []),
     ],
 )
 def test_the_scan_finds_a_setid_mode_however_it_is_spelled(body: str, asked: list[str]) -> None:

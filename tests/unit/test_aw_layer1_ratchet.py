@@ -1896,8 +1896,14 @@ def test_the_walk_follows_a_role_s_include_in_an_included_file_and_ends_where_on
     assert [task["name"] for path, task in found.entries if path.name == "inner.yml"] == ["j", "t"]
 
 
-@pytest.mark.parametrize("road", sorted(UNFOLLOWED_ROADS))
-@pytest.mark.parametrize("scan", SCANS, ids=[scan.__name__ for scan in SCANS])
+# Every scan begins with the walk, where each road is refused: every road through one scan, and one road through each of
+# the others.
+@pytest.mark.parametrize(
+    ("road", "scan"),
+    [(road, commands) for road in sorted(UNFOLLOWED_ROADS)]
+    + [(min(UNFOLLOWED_ROADS), scan) for scan in SCANS if scan is not commands],
+    ids=lambda value: getattr(value, "__name__", value),
+)
 def test_a_road_the_walk_does_not_follow_fails_every_test(tmp_path: Path, road: str, scan) -> None:
     play = _planted(tmp_path, UNFOLLOWED_ROADS[road])
     with pytest.raises(Unfollowed):

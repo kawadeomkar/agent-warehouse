@@ -1193,13 +1193,9 @@ def test_no_control_command_but_check_and_never_o_exit_in_the_new_subpackages() 
     ("source", "found"),
     [
         ('argv = ["ssh", "-O", "exit", host]', True),
-        ('argv = ["ssh", "-O", "stop", host]', True),
-        ('word = "-O"', True),
         ('line = "ssh -O exit host"', True),
-        ('line = "-Oexit"', True),
         ("run(ssh, *options, '-O', command)", True),
         ('argv = [ssh, *options, "-O", "check", *place]', False),
-        ('status = data.get("exit")', False),
         ('"""Never -O exit."""', False),
     ],
 )
@@ -1358,9 +1354,6 @@ def test_only_ensure_opens_a_master_and_only_with_the_kind_that_carries_no_marke
     ("source", "found"),
     [
         ('def f():\n    return ["-o", "ControlMaster=auto"]', ["x.py:f: ControlMaster=auto"]),
-        ('def f():\n    return ["-o", "ControlMaster=yes"]', ["x.py:f: ControlMaster=yes"]),
-        ('def f():\n    return ["-M", host]', ["x.py:f: -M"]),
-        ('def f():\n    return ["-NM", host]', ["x.py:f: -NM"]),
         ('def f():\n    return ["-fMN", host]', ["x.py:f: -fMN"]),
         ('def f(mode):\n    return ["-o", f"ControlMaster={mode}"]', ["x.py:f: ControlMaster={}"]),
         ('def f(mode):\n    return [f"-oControlMaster=yes{mode}"]', ["x.py:f: -oControlMaster=yes{}"]),

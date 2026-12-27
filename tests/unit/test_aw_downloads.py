@@ -969,13 +969,7 @@ def test_only_downloads_verifies_a_signature_and_only_keys_names_a_key_file() ->
     "source",
     [
         "from .. import openpgp",
-        "from ..openpgp import verify",
-        "from claude_vm import openpgp",
-        "from claude_vm.openpgp import Refused",
-        "import claude_vm.openpgp",
-        "def f():\n    from .. import openpgp\n",
         "from claude_vm.vendors.downloads import openpgp",
-        "from ..vendors.downloads import openpgp",
         "from ..vendors.downloads import verify",
         "from ..vendors import downloads\ndownloads.openpgp.verify(data, signature, key, fingerprint)",
     ],

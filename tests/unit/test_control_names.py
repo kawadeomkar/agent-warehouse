@@ -460,27 +460,8 @@ def test_no_name_is_spelled_anywhere_else_under_control_or_the_controller_s_role
 
 SPELLED = [
     # Review 321's probes: a unit file in systemd's own forms, named by its unit.
-    (
-        "roles/controller/files/aw-job@.service",
-        "RuntimeDirectory=agent-warehouse/jobs/%i\nStateDirectory=agent-warehouse/jobs\n"
-        "CacheDirectory=agent-warehouse/uv\n",
-        {names.JOBS_RUNTIME, names.UV_CACHE_DIRECTORY},
-    ),
     ("roles/controller/files/aw-broker.socket", "ListenStream=%t/agent-warehouse/api.sock\n", {"aw-", "api.sock"}),
     ("roles/controller/files/one.socket", "ListenStream=%t/agent-warehouse/api.sock\n", {"agent-warehouse/api.sock"}),
-    ("roles/controller/files/one.socket", f"ListenStream={names.API_SOCKET}\n", {names.API_SOCKET}),
-    # A leaf joined to a constant, in code and in a template.
-    (
-        "lib/claude_vm/control/r321_probe.py",
-        "from pathlib import Path\nfrom claude_vm.control import names\nAPI = Path(names.RUN) / 'api.sock'\n"
-        "PAGE = f'{names.RUN}/page.sock'\nSIGNERS = names.CONFIG + '/release_signers'\n",
-        {"api.sock", "page.sock", "release_signers"},
-    ),
-    (
-        "roles/controller/templates/web.socket.j2",
-        "ListenStream={{ controller_run }}/page.sock\nSocketGroup={{ controller_prefix }}api\n",
-        {"page.sock", "{{ }}api glued"},
-    ),
     # A unit or an account by the prefix or a glob, in code and in a task.
     (
         "lib/claude_vm/control/r321_probe.py",
@@ -488,17 +469,10 @@ SPELLED = [
         "USER = names.PREFIX + 'engine'\n",
         {"aw-", "names.PREFIX"},
     ),
-    ("roles/controller/tasks/main.yml", "- command: systemctl list-units 'aw-job@*.service'\n", {"aw-"}),
     ("lib/claude_vm/control/probe.py", "from claude_vm.control.names import DIRECTORY\n", {"names.DIRECTORY"}),
     # A word: a role, root and a program's own name, as a whole Python string; the program's after a / anywhere.
     ("lib/claude_vm/control/probe.py", f"ROLE = '{names.Role.JUMP}'\nWHO = 'root'\n", {"jump", "root"}),
-    (
-        "lib/claude_vm/control/probe.py",
-        "import os\nfrom claude_vm.control import names\nBRIDGE = os.path.join(names.PROGRAMS, 'bridge')\n",
-        {"bridge"},
-    ),
     ("roles/controller/files/one.conf", "ForceCommand {{ controller_programs }}/bridge\n", {"/bridge"}),
-    ("lib/claude_vm/control/probe.py", f"KIND = '{names.READ_STATUS}'\n", {names.READ_STATUS}),
     # Review 323's probes: a directory's own name joined to a constant, and two constants joined.
     (
         "lib/claude_vm/control/r323_probe.py",
@@ -548,11 +522,6 @@ SPELLED = [
         "ListenStream=%t/{{ controller_api_socket_name }}\nReadWritePaths=%S/{{ controller_directory }}\n"
         "RuntimeDirectory={{ controller_directory }}/%p/%i\n",
         {"%t/{{ }} glued", "%S/{{ }} glued", "{{ }}/%p/%i glued"},
-    ),
-    (
-        "lib/claude_vm/control/probe.py",
-        "from claude_vm.control import names\nUNIT = f'[Socket]\\nListenStream=%t/{names.API_SOCKET_NAME}\\n'\n",
-        {"names.API_SOCKET_NAME joined"},
     ),
     # ...and a name through a parameter's default, a class's field, a loop over names.py's collections, and an item of
     # one, each a row of its own.

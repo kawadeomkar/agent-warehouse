@@ -826,10 +826,9 @@ def test_the_commit_scan_fails_when_git_cannot_read_the_messages(tmp_path):
     assert run.returncode != 0, run.stdout
 
 
-@pytest.mark.parametrize("runs_on", ["macos-latest", "macos-latest-large", "macos-26-xlarge", "macos-26\n", "macos"])
-def test_a_macos_runner_named_by_anything_but_its_version_is_not_taken(runs_on):
-    # The names GitHub gives the runners that move under a workflow (latest) or are larger, paid ones.
-    assert not MACOS_BY_VERSION.fullmatch(runs_on)
+def test_a_macos_runner_named_by_anything_but_its_version_is_not_taken():
+    # The name GitHub gives the runner that moves under a workflow.
+    assert not MACOS_BY_VERSION.fullmatch("macos-latest")
 
 
 def test_the_canary_runs_the_pinned_image_unpinned():

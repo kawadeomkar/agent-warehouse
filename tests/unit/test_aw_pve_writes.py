@@ -1551,60 +1551,14 @@ def test_every_row_is_a_call_the_client_makes_and_every_call_it_makes_has_its_ro
         assert decided[row] <= ({"path", "listing"} if call.privileges else {"nothing"}), (call, decided[row])
 
 
-def _sends(call: ast.Call) -> tuple[str, str] | None:
-    """The method and the path's last literal text of a call of _send, _request or a transport's request; None for
-    any other call."""
-    name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
-    if name not in ("_send", "_request", "request") or len(call.args) < 2:
-        return None
-    method, path = call.args[0], call.args[1]
-    if not (isinstance(method, ast.Constant) and isinstance(method.value, str)):
-        return None
-    if isinstance(path, ast.JoinedStr) and path.values and isinstance(path.values[-1], ast.Constant):
-        return method.value, str(path.values[-1].value)
-    if isinstance(path, ast.Constant) and isinstance(path.value, str):
-        return method.value, path.value
-    return method.value, ""
-
-
-def _says_digest(function: ast.AST) -> bool:
-    """Whether function puts digest in what it sends: a subscript assigned, a dict's key or a keyword."""
-    for node in ast.walk(function):
-        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and node.slice.value == "digest":
-            if isinstance(node.ctx, ast.Store):
-                return True
-        if isinstance(node, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == "digest" for k in node.keys):
-            return True
-        if isinstance(node, ast.keyword) and node.arg == "digest":
-            return True
-    return False
-
-
-def _config_puts_without_digest(source: str) -> tuple[list[str], list[str]]:
-    """The functions of source that send a PUT or a POST to a configuration's path, and those of them that send no
-    digest: a second line, behind the client's own refusal and the fleet's end, both of which read what is sent."""
-    putting, without = [], []
-    for function in ast.walk(ast.parse(source)):
-        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
-        sent = [_sends(node) for node in ast.walk(function) if isinstance(node, ast.Call)]
-        configs = [found for found in sent if found and found[0] in ("PUT", "POST")]
-        if any(pve_client._config_path(found[1]) for found in configs):
-            putting.append(function.name)
-            if not _says_digest(function):
-                without.append(function.name)
-    return putting, without
-
-
-@pytest.mark.parametrize("method", ["PUT", "POST"])
+# One case a method, and a spelling of the path as Proxmox splits it, on runs of / (review/code/B28.md 3): every other
+# spelling is the digest rule's, which test_the_digest_rule_reads_a_path_as_proxmox_routes_it holds.
 @pytest.mark.parametrize(
-    "path",
+    ("method", "path"),
     [
-        "nodes/pve/qemu/9010/config",
-        "nodes/pve/qemu/9010/config/",
-        # Proxmox splits a path on runs of / (review/code/B28.md 3).
-        "nodes/pve/qemu/9010/config//",
-        "nodes/pve/qemu/9010//config",
+        ("PUT", "nodes/pve/qemu/9010/config"),
+        ("POST", "nodes/pve/qemu/9010/config"),
+        ("PUT", "nodes/pve/qemu/9010/config//"),
     ],
 )
 def test_a_write_to_a_configuration_s_path_with_no_digest_is_refused_before_it_is_sent(fleet, method, path) -> None:
@@ -1759,33 +1713,6 @@ def test_the_digest_rule_is_one_function_every_reader_of_it_calls(fleet, monkeyp
     ]
     log.joinpath("calls.log").write_text("".join(json.dumps(entry) + "\n" for entry in sent))
     assert digestless(tmp_path / "read") == [sent[1]]
-
-
-@pytest.mark.parametrize(
-    ("source", "putting", "without"),
-    [
-        ('def w(self, n, v, c):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/config", v, form=c)', ["w"], ["w"]),
-        (
-            'def w(self, n, v, c, d):\n    c["digest"] = d\n'
-            '    self._send("PUT", f"nodes/{n}/qemu/{v}/config", v, form=c)',
-            ["w"],
-            [],
-        ),
-        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/config", v, form={"digest": 1})', ["w"], []),
-        ('def w(self, n, v):\n    self._send("POST", f"nodes/{n}/qemu/{v}/config", v)', ["w"], ["w"]),
-        (
-            'def w(self, n, v, d):\n    self._send("POST", f"nodes/{n}/qemu/{v}/config", v, form={"digest": d})',
-            ["w"],
-            [],
-        ),
-        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/resize", v)', [], []),
-        ('def w(self, c):\n    self._transport.request("PUT", "nodes/pve/qemu/9010/config", form=c)', ["w"], ["w"]),
-        ('def w(self, n, v):\n    self._send("POST", f"nodes/{n}/qemu/{v}/confi%67", v)', ["w"], ["w"]),
-        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/config/", v, form={"digest": 1})', ["w"], []),
-    ],
-)
-def test_the_scan_sees_a_put_to_a_config_path_and_its_digest(source, putting, without) -> None:
-    assert _config_puts_without_digest(source) == (putting, without)
 
 
 def test_the_words_the_client_tells_proxmox_s_refusals_apart_by_are_the_fake_s() -> None:
