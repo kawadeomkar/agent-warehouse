@@ -22,8 +22,8 @@ The model has no tasks, so there is no count, bar, percentage or window of tasks
 the run has more than one. A stage or a step of work that is each machine's is said off a terminal once every machine
 of the run is through it (or the run has ended), so a fleet whose machines reach a stage one after another says it
 once, at its end. Nothing here prints, reads a clock, a file or the terminal: every time is given, and the caller
-prints what it gets (the live view, runs/live.py). It imports runs/model.py and tui/, never the reverse
-(tests/unit/test_aw_run_view.py).
+prints what it gets (the live view, runs/live.py). It imports runs/model.py and tui/, never the reverse, and nothing
+of tui/run.py or run/'s model (pyproject.toml's import contracts, just lint python).
 """
 
 from __future__ import annotations

@@ -1740,16 +1740,6 @@ def test_a_machine_s_lock_is_named_from_its_host_and_its_name_alone() -> None:
     assert named == [], "a machine's lock is its host's and its name's: never an identity, an ID or an address"
 
 
-def test_nothing_of_the_new_engine_asks_whether_a_lock_is_held_with_f_getlk() -> None:
-    # F_GETLK does not see a flock on Linux, but on NFSv3 (experiment 40): a LOCK_NB attempt, /proc/locks or lsof.
-    asking = {
-        path.relative_to(REPO).as_posix()
-        for path in _new_modules()
-        if any(re.fullmatch(r"F_(OFD_)?GETLK(64)?|lockf", word) for _, word in _code_words(path.read_text()))
-    }
-    assert asking == set()
-
-
 def _truncating(source: str) -> list[int]:
     """The lines of source that could truncate a file, in any spelling: a truncate or O_TRUNC named, Path's
     write_text and write_bytes, and every open but os.open (the builtin's and Path's mode "w" truncates)."""

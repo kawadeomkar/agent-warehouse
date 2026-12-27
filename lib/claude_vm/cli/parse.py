@@ -145,7 +145,7 @@ def _spellings(option: Option) -> list[str]:
 
 def _parser(verb: str, options: tuple[Option, ...], takes_words: bool) -> tuple[_Parser, dict[str, Option]]:
     """The parser of one verb's words, or of the words before any verb, with each option argparse names an error by."""
-    parser = _Parser(checks.command(verb))
+    parser = _Parser(checks.command(verb))  # noqa: TID251
     named: dict[str, Option] = {}
     for option in options:
         spellings = _spellings(option)
@@ -167,19 +167,19 @@ def _refusal(verb: str, error: argparse.ArgumentError, named: dict[str, Option])
     """The project's sentence for one of argparse's errors about an option: it never says what was typed with it."""
     option = named.get(error.argument_name or "")
     if option is None:
-        return f"error: {checks.command(verb)} cannot read these words ({checks.help_of(verb)})"
+        return f"error: {checks.command(verb)} cannot read these words ({checks.help_of(verb)})"  # noqa: TID251
     said = checks.spelled(option)
     if error.message == _TWICE:
-        return f"error: {checks.command(verb)} takes {said} once"
+        return f"error: {checks.command(verb)} takes {said} once"  # noqa: TID251
     if error.message.startswith(_EXPLICIT):
-        return f"error: {checks.command(verb)} {said} takes no value"
+        return f"error: {checks.command(verb)} {said} takes no value"  # noqa: TID251
     if error.message.startswith(_LACKS):
         value = placeholder(option)
         return (
-            f"error: {checks.command(verb)} {said} takes a value: {said} {value}, or {said}={value} where the value"
+            f"error: {checks.command(verb)} {said} takes a value: {said} {value}, or {said}={value} where the value"  # noqa: TID251
             " starts with -"
         )
-    return f"error: {checks.command(verb)} cannot read these words ({checks.help_of(verb)})"
+    return f"error: {checks.command(verb)} cannot read these words ({checks.help_of(verb)})"  # noqa: TID251
 
 
 def _parse(verb: str, options: tuple[Option, ...], row: Verb | None, words: list[str]) -> dict[str, object]:
@@ -191,7 +191,7 @@ def _parse(verb: str, options: tuple[Option, ...], row: Verb | None, words: list
     except argparse.ArgumentError as error:
         raise Refused(_refusal(verb, error, named)) from None
     except _Unreadable:
-        raise Refused(f"error: {checks.command(verb)} cannot read these words ({checks.help_of(verb)})") from None
+        raise Refused(f"error: {checks.command(verb)} cannot read these words ({checks.help_of(verb)})") from None  # noqa: TID251
     unknown = [extra for extra in extras if extra.startswith("-") and extra != "-"]
     if unknown:
         name = unknown[0].split("=", 1)[0]
@@ -212,7 +212,7 @@ def _parse(verb: str, options: tuple[Option, ...], row: Verb | None, words: list
 
 def no_end_of_options(verb: str) -> str:
     """The sentence of a -- given anywhere, before the verb (verb "") or after it."""
-    return f"error: {checks.command(verb)} takes no --: a value that starts with - is given as --option=value"
+    return f"error: {checks.command(verb)} takes no --: a value that starts with - is given as --option=value"  # noqa: TID251
 
 
 def _split(words: list[str]) -> tuple[list[str], list[str]]:

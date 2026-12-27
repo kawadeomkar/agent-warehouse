@@ -8,9 +8,13 @@ that rule with its last files. What is left of it:
 - **Each subpackage says what it holds and what it imports.** Its `__init__.py`'s docstring names the subpackages it
   imports, and what it never does (Ansible, which the engine runs only as a child process; pydantic, but in `control/`).
   What the docstring names is a review's to read, and the import cost test (`tests/unit/test_claude_vm.py`) walks every
-  subpackage. Only the files `tests/unit/test_aw_ansible_imports.py` lists import `ansible`.
+  subpackage. Only the modules `pyproject.toml`'s first import contract lets import `ansible` (`just lint python`).
 - **No package 3.0 removed, and no pydantic.** No module of the subpackages, `secret.py` or `tools/aw` imports `proxmoxer` or `requests`, which leave with the 2.x playbooks, or `httpx2`, which only the MCP
-  SDK brings (the test reads those four; `tools/mcp`, the server `aw mcp` registers, is not among them); only `control/` imports pydantic, which the base does not use. `tests/unit/test_aw_guards.py` holds it.
+  SDK brings: ruff's banned names refuse the three in every file of `lib/` and `tools/aw` (`control/`'s own
+  `ruff.toml` among them), and an import contract of `pyproject.toml` holds `control/` to it too; the tests are free
+  of them. Only `control/` imports pydantic, which the base does not use, and an import contract of `pyproject.toml`
+  holds the subpackages and `secret.py` to it (`tools/mcp`, the server `aw mcp` registers, and `mcp/` are not among
+  them; `just lint python` runs both).
   Of the product's own dependencies `certifi` is imported by `vendors/trust.py` alone, and of the standard library
   `urllib.request` by `vendors/proxy.py` alone (16.7).
 

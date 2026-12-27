@@ -249,8 +249,10 @@ def test_status_s_reader_says_behind_s_line_beside_the_mark_s_refusal_in_one_ite
 
 # ---------------------------------------------------------------- the invariant: a read never copies ----
 
-# The names of the copy: mode.py's function, D2's name for it, and init's caller that writes it.
-COPIES = frozenset({"copy_mark", "copy_into", "mark_copied"})
+# The names of the copy: mode.py's function and init's caller that writes it. Which modules may name them is ruff's
+# banned names (pyproject.toml's TID251): what is left here is that each command that changes the mode copies, and that
+# no read writes the record.
+COPIES = frozenset({"copy_mark", "mark_copied"})
 # What reads the pool's comment and writes nothing: today's status, status's entry and its readers, init --check's.
 READS = ("status", "cli/status.py", "cli/status_pool.py", "cli/status_inputs.py", "engine/init_checks.py",
          "engine/init_machines.py")  # fmt: skip
@@ -259,22 +261,6 @@ WRITERS = frozenset({"write", "raised"})
 # The commands that change the fleet's mode or bring a record in, and the adopted machines' hand-over (card L20b),
 # which names the controller in the record by the copy alone: each copies it.
 CHANGES = ("control/adopted.py", "control/retire.py", "engine/init.py", "engine/init_import.py")
-DEFINES = ("fleet/mode.py",)
-
-
-def _copies(source: str) -> set[str]:
-    """Each name of COPIES the source names, but as a definition: a name, an attribute, an import, or a string."""
-    found = set()
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Name):
-            found.add(node.id)
-        elif isinstance(node, ast.Attribute):
-            found.add(node.attr)
-        elif isinstance(node, ast.alias):
-            found.add(node.name.rsplit(".", 1)[-1])
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            found.add(node.value)
-    return found & COPIES
 
 
 def _calls(source: str) -> set[str]:
@@ -317,34 +303,25 @@ def _module(path: Path) -> str:
 
 
 @pytest.mark.parametrize(
-    ("source", "found", "called", "wrote"),
+    ("source", "called", "wrote"),
     [
-        ("mode.copy_mark(held, found)", {"copy_mark"}, {"copy_mark"}, set()),
-        ("from claude_vm.fleet.mode import copy_mark as copied", {"copy_mark"}, set(), set()),
-        ("mark_copied(home, found)", {"mark_copied"}, {"mark_copied"}, set()),
-        ("asyncio.to_thread(init.mark_copied, home, found)", {"mark_copied"}, {"mark_copied"}, set()),
-        ("getattr(mark, 'copy_into')(held, found)", {"copy_into"}, set(), set()),
-        ("record.write(home, copy)", set(), set(), {"write"}),
-        ("from claude_vm.fleet import record as records\nrecords.raised(home)", set(), set(), {"raised"}),
-        ("from claude_vm.fleet.record import write as kept", set(), set(), {"write"}),
-        ("files.write(path, text); record.read(home)", set(), set(), set()),
+        ("mode.copy_mark(held, found)", {"copy_mark"}, set()),
+        ("asyncio.to_thread(init.mark_copied, home, found)", {"mark_copied"}, set()),
+        ("record.write(home, copy)", set(), {"write"}),
+        ("from claude_vm.fleet import record as records\nrecords.raised(home)", set(), {"raised"}),
+        ("from claude_vm.fleet.record import write as kept", set(), {"write"}),
+        ("files.write(path, text); record.read(home)", set(), set()),
     ],
 )
-def test_the_scan_sees_each_way_to_name_the_copy(source: str, found: set[str], called: set[str], wrote: set) -> None:
-    assert (_copies(source), _calls(source), _writes(source)) == (found, called, wrote)
+def test_the_scan_sees_each_way_to_call_the_copy_or_write_the_record(source: str, called: set, wrote: set) -> None:
+    assert (_calls(source), _writes(source)) == (called, wrote)
 
 
-def test_no_read_of_the_comment_names_the_copy_and_each_command_that_changes_the_mode_does() -> None:
-    named = {}
-    for path in sorted(LIB.rglob("*.py")):
-        if _copies(path.read_text()) and _module(path) not in DEFINES:
-            named.setdefault(_module(path), set()).update(_copies(path.read_text()))
+def test_no_read_of_the_comment_writes_the_record_and_each_command_that_changes_the_mode_copies() -> None:
     assert all((LIB / each).exists() for each in READS), READS
-    assert not set(named) & set(READS), named
     reads = [path for path in sorted(LIB.rglob("*.py")) if _module(path) in READS]
     assert {_module(path) for path in reads} == set(READS)
     assert {str(path): _writes(path.read_text()) for path in reads if _writes(path.read_text())} == {}
-    assert sorted(named) == sorted(CHANGES), named
     assert all("mark_copied" in _calls((LIB / each).read_text()) for each in CHANGES), CHANGES
 
 

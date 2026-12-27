@@ -713,20 +713,9 @@ def _trees() -> tuple[tuple[str, ast.AST], ...]:
     return tuple((str(path.relative_to(LIB)), ast.parse(path.read_text(), str(path))) for path in paths)
 
 
-def test_no_module_but_remote_py_sends_a_program_and_the_marker_is_reached_through_its_helper() -> None:
-    senders = {"script", "command", "frame", "entry", "BOOTSTRAP"}
-    found = set()
-    for name, tree in _trees():
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "bundle":
-                if node.attr in senders:
-                    found.add(name)
-            if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("bundle"):
-                if senders & {alias.name for alias in node.names}:
-                    found.add(name)
-    # handoff.py's helper_here runs the helper on this computer's own Python, never a machine's; reader.py's sent is
-    # what the read job's key takes alone, which its line runs: the pinned probe or the installed program's frame (L14).
-    assert found == {"guest/remote.py", "engine/handoff.py", "guest/reader.py"}, found
+def test_the_marker_is_reached_through_its_helper_and_starts_nothing_itself() -> None:
+    # Which modules send a program is ruff's banned names (pyproject.toml's TID251): guest/remote.py,
+    # handoff.py's helper_here on this computer, and reader.py's read job's frame (L14).
     tree = ast.parse((LIB / "guest" / "marker.py").read_text())
     calls = {
         f"{node.func.value.id}.{node.func.attr}"

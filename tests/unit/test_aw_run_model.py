@@ -29,12 +29,10 @@ failed step of the stage it is in, still open, says nothing twice, where a step 
 
 from __future__ import annotations
 
-import ast
 import copy
 import itertools
 
 import pytest
-from aw_kit import imports_of
 from harness import REPO
 
 from claude_vm.fleet import paths
@@ -1071,23 +1069,3 @@ def test_deploys_stages_are_todays_labels() -> None:
 def test_a_declaration_is_held_to_its_form(make) -> None:
     with pytest.raises((TypeError, ValueError)):
         make()
-
-
-def test_the_model_imports_nothing_of_its_drawing_nor_todays_model_and_reads_nothing(home) -> None:
-    # The case of tests/unit/test_claude_vm.py's test_a_model_imports_nothing_of_its_drawing, for the new engine's
-    # model: runs/view.py draws it with tui/, never the reverse.
-    for name in ("model.py", "stages.py"):
-        tree = ast.parse((RUNS / name).read_text())
-        imported = {
-            node.module if isinstance(node, ast.ImportFrom) else alias.name
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.Import, ast.ImportFrom))
-            for alias in node.names
-        }
-        assert not {each for each in imported if each and each.startswith(("claude_vm.tui", "claude_vm.run.model"))}
-        # It reads no clock, file, process or terminal: every time is given to it.
-        assert imported.isdisjoint({"time", "os", "sys", "io", "pathlib", "termios", "subprocess", "asyncio"}), name
-    loaded = imports_of(module="claude_vm.runs.model", home=home)
-    assert not {name for name in loaded if name.startswith("claude_vm.tui")}
-    assert loaded.isdisjoint({"claude_vm.run.model", "claude_vm.run.recipes", "claude_vm.ansible"})
-    assert "claude_vm.run.next_steps" in loaded

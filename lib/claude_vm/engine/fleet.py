@@ -588,9 +588,9 @@ def _member(
     """The target a pool's member is, from its configuration where it was read (config), else from the listing alone,
     unread saying why; twins, the VMIDs of the other members that carry its UUID, which _members read beside it. It
     carries the Member the one rule judges: pve/ownership.py's Member.read of the configuration with those twins, the
-    typed record's refusal passed to it as its own (the one call of Member.read in lib/, which a scan of
-    tests/unit/test_aw_ownership.py holds), and for a member whose configuration was not read, one that says why, which
-    the rule refuses."""
+    typed record's refusal passed to it as its own (the one call of Member.read in lib/, which ruff's banned names
+    hold: TID251, its line marked), and for a member whose configuration was not read, one that says why, which the
+    rule refuses."""
     if config is None:
         target = Target(
             kind=KIND,
@@ -641,7 +641,7 @@ def _member(
         maxdisk=entry.maxdisk,
         state_unread=state_unread,
     )
-    object.__setattr__(target, "member", ownership.Member.read(config, unread=unread, twins=twins))
+    object.__setattr__(target, "member", ownership.Member.read(config, unread=unread, twins=twins))  # noqa: TID251
     return target
 
 

@@ -260,11 +260,10 @@ string; and for `just` where it reads as a command, not as prose (`just lint it`
 an option, after `run`, a backtick or a quote, or with no word of prose before it and a recipe that ends the string or
 that a value, an option or a closing mark follows. Its one exception is `cli/dispatch.py`'s `not_built`, which
 names a verb no card has built yet. Only the printer names the program, as started or as its
-constant (`program`, `_program`, `PROGRAM`), by any name a module binds to the printer or imports from it; only the
-printer and the check name a sentence's field `program`; the check's `command`, the program and a verb, is used only by
-the modules that refuse (the check, the printer, `cli/parse.py` and `cli/dispatch.py`) and by help, for its usage lines
-and the program its closing paragraph names, each named with why (`COMMAND_USERS`), by any name a module binds to the
-check, its package or the function; every use of `line` or `argv`, through any name or a `functools.partial`, says
+constant (`program`, `_program`, `PROGRAM`); only the printer and the check name a sentence's field `program`; the
+check's `command`, the program and a verb, is used only by the modules that refuse (the check, the printer,
+`cli/parse.py` and `cli/dispatch.py`) and by help, for its usage lines and the program its closing paragraph names:
+ruff's banned names (`pyproject.toml`) refuse each on any line but its owners' marked ones; every use of `line` or `argv`, through any name or a `functools.partial`, says
 `refused`; and a printer's line is never extended, cut or edited. A line is a call of `line` or `argv`, of `said` whose
 sentence is one field (`"{line}"`) or ends, but for spaces, in a field a `Line` fills (one of `LINES`', or one given in
 a mapping written at the call, `dict(...)` among them, or bound to a name of the function's own, by its keys or a key

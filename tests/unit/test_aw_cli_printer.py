@@ -570,7 +570,6 @@ def test_a_line_from_values_no_run_took_never_says_a_value_of_free_text_back() -
 
 # The printer's module and the check's, by their dotted names.
 PRINTER_MODULE = "claude_vm.schema.printer"
-CHECK_MODULE = "claude_vm.schema.check"
 
 
 def _bindings(tree: ast.AST, module: str = PRINTER_MODULE) -> tuple[set[str], set[str], dict[str, str]]:
@@ -1336,10 +1335,6 @@ NAMED_IN_A_SENTENCE = {
     ("lib/claude_vm/cli/main.py", "version"): "aw --version's line, the program, the release that runs and its folder "
     "(aw v3.0.0, installed in <folder>), names a version, not a command: no line to run, so none the printer writes",
 }
-# The printer's names of the program: as it was started (program, _program) and its constant (PROGRAM). Only the
-# printer names them: help says the program through the check's command, and main.py hands it on by started_as.
-PROGRAM_NAMES = ("program", "_program", "PROGRAM")
-PROGRAMS = {PRINTER}
 # A sentence's field the printer fills with the program, and the modules whose strings may name it: the printer, and
 # the check, whose command names the program alone.
 PROGRAM_FIELD = "{" + printer.PROGRAM_FIELD + "}"
@@ -1410,19 +1405,6 @@ def _program_fields(source: str) -> list[int]:
     return [line for line, _, text in _strings(source) if PROGRAM_FIELD in text]
 
 
-def _names_program(source: str) -> bool:
-    """Whether source names the printer's program, as started or as its constant: an attribute of the printer's module
-    under any name, or a name imported from it."""
-    tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (
-            (node.module or "") == "printer" or (node.module or "").endswith(".printer")
-        ):
-            if any(alias.name in PROGRAM_NAMES for alias in node.names):
-                return True
-    return bool(_references(tree, PROGRAM_NAMES, own=False))
-
-
 def _new_modules() -> list[Path]:
     return sorted(path for sub in NEW for path in (REPO / "lib" / "claude_vm" / sub).rglob("*.py"))
 
@@ -1444,33 +1426,6 @@ def test_no_module_of_the_new_engine_builds_a_command_outside_the_printer() -> N
     assert (REPO / PRINTER).is_file()
 
 
-def test_only_the_printer_names_the_program() -> None:
-    # review/code/H25.md 1: the program as it was started is reachable by printer.program() and printer._program, not
-    # only by the constant, and a line made from either is a command outside the printer.
-    naming = {path.relative_to(REPO).as_posix() for path in _new_modules() if _names_program(path.read_text())}
-    assert naming <= PROGRAMS, sorted(naming - PROGRAMS)
-
-
-@pytest.mark.parametrize(
-    ("source", "names"),
-    [
-        ('x = f"{printer.program()} cancel {job}"', True),
-        ("x = printer._program", True),
-        ("x = printer.PROGRAM", True),
-        ("from claude_vm.schema.printer import program", True),
-        ("from ..schema.printer import PROGRAM as AW", True),
-        ("from claude_vm.schema import printer as p\nx = p.program()", True),
-        ("import claude_vm.schema.printer\nx = claude_vm.schema.printer._program", True),
-        ("x = program()", False),
-        ("x = printer.line('status', {}, refused=False)", False),
-        ("printer.started_as('./aw')", False),
-        ("x = checks.command('')", False),
-    ],
-)
-def test_the_scan_sees_the_program_named_by_any_road(source: str, names: bool) -> None:
-    assert _names_program(source) is names
-
-
 def test_only_the_printer_and_the_check_name_a_sentence_s_program_field() -> None:
     # review/code/H25.md 1: said("{program} cancel {job}", ...) is a command by hand, through the sanctioned said.
     found = {
@@ -1486,7 +1441,8 @@ def test_only_the_printer_and_the_check_name_a_sentence_s_program_field() -> Non
     assert _program_fields('"""{program} in a docstring is said by nothing."""') == []
 
 
-# The module review/code/H25.md planted, with the three roads it took to a command outside the printer.
+# The module review/code/H25.md planted, with the three roads it took to a command outside the printer. The program
+# named, its fourth, is ruff's banned name (pyproject.toml's TID251).
 PLANTED = """
 from claude_vm.schema import printer
 from claude_vm.schema.printer import line as say
@@ -1511,7 +1467,6 @@ def by_an_alias():
 
 
 def test_the_module_the_review_planted_fails_every_guard() -> None:
-    assert _names_program(PLANTED)
     assert _program_fields(PLANTED) == [12]
     assert _commands_built(PLANTED) == [(16, "by_a_template")]
     assert _printer_calls(PLANTED) == [(20, False)]
@@ -1520,77 +1475,12 @@ def test_the_module_the_review_planted_fails_every_guard() -> None:
 # ---------------------------------------------------------------- the check's command, by any road ----
 
 CHECK = "lib/claude_vm/schema/check.py"
-# The modules that may use the check's command, the program and a verb as the printer writes them, each with why: each
-# refuses, and help writes its usage lines and its closing paragraph's program with it. Anywhere else, words of a
-# module's own joined after it make a command line no other scan sees, its values unquoted, unmasked and held by no
-# check (review/code/H27.md 1): a line to run is the printer's line, and a sentence names a command as a Line, said.
-COMMAND_USERS = {
-    CHECK: "the one check's refusals, each naming the command it refuses and where its options are listed",
-    PRINTER: "the printer's refusals of a line it will not write, raised as Unwritten, each naming the verb's command",
-    "lib/claude_vm/cli/parse.py": "the parser's refusals, argparse's errors said in the project's own sentences, and "
-    "the parser's prog, which nothing prints: every error of argparse's is said by those sentences",
-    "lib/claude_vm/cli/dispatch.py": "not_built's refusal of a verb no card has built yet",
-    "lib/claude_vm/cli/help.py": "aw help's usage lines, the program and the verb before the words in brackets "
-    "(aw deploy [<name>...]), a form no line of the printer's writes, and the program alone its closing paragraph "
-    "names",
-}
-
-
-def _command_uses(source: str, own: bool = False) -> list[int]:
-    """The line of each use of the check's command in source: an attribute of the check's module by any name a module
-    binds to it or its package, or the dotted name, a name imported from it under any alias, and in the check's own
-    source (own) the name itself; a call, or any other use, a name bound to it among them."""
-    return sorted(node.lineno for node in _references(ast.parse(source), ("command",), own, CHECK_MODULE))
-
-
-def test_only_the_modules_that_refuse_and_help_use_the_check_s_command() -> None:
-    # review/code/H27.md 1, the third road H25.md 1 named: f"{checks.command('cancel')} {job}" is a command written by
-    # hand, the program quoted and the rest not, and passes every scan of strings above.
-    using = {}
-    for path in _new_modules():
-        where = path.relative_to(REPO).as_posix()
-        if lines := _command_uses(path.read_text(), own=where == CHECK):
-            using[where] = lines
-    outside = {where: lines for where, lines in using.items() if where not in COMMAND_USERS}
-    assert outside == {}, "print the line with the printer's line, or name it in a sentence as a Line said through said"
-    assert set(using) == set(COMMAND_USERS), "a module named that uses the check's command no more: take it out"
-    assert all(why.strip() for why in COMMAND_USERS.values())
-
-
-@pytest.mark.parametrize(
-    ("source", "lines"),
-    [
-        # The roads review/code/H27.md 1 planted, through every binding: the module by an alias, as schema/'s own name
-        # it, relatively, by its package and by its whole dotted name; the function imported under any alias; a name
-        # bound to it, which a later call reaches.
-        ("from claude_vm.schema import check as checks\nx = f\"{checks.command('login')} {vm} --only github\"", [2]),
-        ("from claude_vm.schema import check\nx = f\"{check.command('')} cancel {job}\"", [2]),
-        ("from ..schema import check as c\nx = c.command('cancel') + ' ' + job", [2]),
-        ("from claude_vm import schema\nx = schema.check.command('x')", [2]),
-        ("import claude_vm.schema as s\nx = s.check.command('x')", [2]),
-        ("import claude_vm.schema.check\nx = claude_vm.schema.check.command('x')", [2]),
-        ("import claude_vm.schema.check as c\nx = c.command('x')", [2]),
-        ("from claude_vm.schema.check import command as said_as\nx = said_as('cancel')", [2]),
-        ("from .check import command\nx = command('cancel')", [2]),
-        ("from claude_vm.schema import check as checks\nnamed = checks.command\nx = named('x')", [2]),
-        # Not the check's: today's claude_vm.checks, a command of the module's own, another of the check's names.
-        ("from claude_vm import checks\nx = checks.command('x')", []),
-        ("x = command('x')", []),
-        ("from claude_vm.schema import check as checks\nx = checks.help_of('x')", []),
-    ],
-)
-def test_the_scan_of_the_check_s_command_follows_every_name(source: str, lines: list) -> None:
-    assert _command_uses(source) == lines
-
-
-def test_the_check_s_own_command_is_read_by_its_name() -> None:
-    assert _command_uses("def command(verb):\n    return verb\n\nx = command('x')", own=True) == [4]
-
 
 # The module review/code/H27.md 1 planted, by its four plain roads: the check's command, and the program alone, with
 # words of the module's own after it; and a line and a sentence the printer made, with words of the module's own joined
-# to them. The first two fail the guard above; the last two pass it and every scan of strings, and fail the scan of a
-# printer's line extended (review/code/H31.md 2, below).
+# to them. The first two fail ruff's ban of the check's command (pyproject.toml's TID251, review/code/H27.md 1); the
+# last two pass it and every scan of strings, and fail the scan of a printer's line extended (review/code/H31.md 2,
+# below).
 PLANTED_COMMAND = """
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
@@ -1614,16 +1504,14 @@ def by_a_sentence_and_words(value):
 """
 
 
-def test_the_module_h27_s_review_planted_fails_the_guard_of_the_check_s_command() -> None:
-    assert _command_uses(PLANTED_COMMAND) == [8, 12]
+def test_the_module_h27_s_review_planted_passes_the_scans_of_strings_and_fails_the_scan_of_a_line_extended() -> None:
     # The printer's own output with words joined to it: no scan of strings sees it; the scan of a line extended does.
     seen = (
-        _names_program(PLANTED_COMMAND),
         _program_fields(PLANTED_COMMAND),
         _commands_built(PLANTED_COMMAND),
         [said_it for _, said_it in _printer_calls(PLANTED_COMMAND)],
     )
-    assert seen == (False, [], [], [True])
+    assert seen == ([], [], [True])
     assert _extended(PLANTED_COMMAND) == [16, 20]
 
 
@@ -1647,7 +1535,7 @@ ITERATED = ("sorted", "reversed", "list", "tuple", "set")
 _PUNCTUATION = re.compile(r"\s*[^\w\s{-]")
 _PROSE = re.compile(r"\s+([A-Za-z]+(?:'[a-z]+)?)(?=[\s,.;:)!?`'\"]|\Z)")
 # The modules whose own function of a command is no line: the check's command and help_of name the command a refusal is
-# about, the option it refuses after it, held to COMMAND_USERS by the guard of the check's command.
+# about, the option it refuses after it, held to its users by ruff's ban of the check's command.
 NOT_LINES = {CHECK: "command and help_of name the command a refusal is about, with the option refused after it"}
 
 
@@ -2247,7 +2135,7 @@ def test_no_module_of_the_new_engine_extends_a_printer_s_line() -> None:
         if lines := _extended(path.read_text(), own=where in PRINTERS, functions=where not in NOT_LINES):
             extended[where] = lines
     assert extended == {}, "say the line whole, or name the command as a Line said through said"
-    assert all(why.strip() for why in NOT_LINES.values()) and set(NOT_LINES) <= set(COMMAND_USERS)
+    assert all(why.strip() for why in NOT_LINES.values()) and set(NOT_LINES) == {CHECK}
     # The check's own command, read as a line, is followed by the option a refusal names: what NOT_LINES is for.
     assert _extended((REPO / CHECK).read_text())
 
@@ -2622,14 +2510,6 @@ def test_each_module_of_schema_imports_alone_and_first_and_nothing_outside_schem
 def test_the_printer_is_a_module_of_schema_beside_the_check_and_the_rules() -> None:
     assert {MODULE, "claude_vm.schema.check", "claude_vm.schema.rules", "claude_vm.schema.words"} <= set(SCHEMA)
     assert not (REPO / "lib" / "claude_vm" / "cli" / "inverse.py").exists()
-
-
-@pytest.mark.parametrize("module", ["claude_vm.pve.client", "claude_vm.vendors.trust"])
-def test_pve_and_vendors_import_the_printer_when_they_are_imported_and_nothing_of_cli(home, module) -> None:
-    # review/code/H25.md 2: the printer is schema/'s, which they import plainly; no import waits for a sentence.
-    loaded = imports_of(module=module, home=home)
-    assert {module, MODULE} <= loaded
-    assert sorted(name for name in loaded if name.startswith("claude_vm.cli")) == []
 
 
 def test_no_module_of_the_new_engine_imports_the_printer_inside_a_function() -> None:

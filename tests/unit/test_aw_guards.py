@@ -73,8 +73,7 @@ from conftest import ENGINE_FILES
 from harness import PASSED_ON, REPO, repo_files, repo_texts
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
-from test_aw_packages import NEW, _is_python, _package
-from test_aw_transport import _imports
+from test_aw_packages import NEW
 
 from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths, vault_verb, vaultkey
@@ -2222,74 +2221,9 @@ def test_the_scan_for_reveal_sees_each_way(source, reads) -> None:
     assert bool(_reveals(source)) is reads
 
 
-# What no module of the new engine imports, each with the folders that may: proxmoxer and requests left with K25,
-# httpx2 comes only with the MCP SDK, and pydantic is the add-on's (docs/architecture/engine/1-the-two-engines.md).
-LEAVING = {"proxmoxer": (), "requests": (), "httpx2": (), "pydantic": ("lib/claude_vm/control/",)}
 # The two dependencies K25 removed; every other the engine needs, each by its top-level module.
 CUTOVER = ("proxmoxer", "requests")
 TOP_LEVEL = {"ansible-core": "ansible"}
-
-
-def _engine_python() -> list[Path]:
-    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py and tools/aw."""
-    kept = []
-    for listed in repo_files("lib/claude_vm", "tools/aw", untracked=True):
-        parts = listed.relative_to(REPO).parts
-        if parts[0] == "tools" or parts == ("lib", "claude_vm", "secret.py"):
-            kept.append(listed)
-        elif listed.suffix == ".py" and len(parts) > 3 and parts[2] in NEW:
-            kept.append(listed)
-    return kept
-
-
-def _imported(source: str, packages: Iterable[str], package: str | None = None) -> set[str]:
-    """Those of packages, each a dotted name, that source imports at the top or in a function, by import or
-    import_module; a relative import resolved from package, the file's own, where it is given."""
-    tree = ast.parse(source)
-    names = _imports(tree)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level and package:
-            parts = package.split(".")
-            base = ".".join([*parts[: len(parts) - node.level + 1], *([node.module] if node.module else [])])
-            names |= {base, *(f"{base}.{alias.name}" for alias in node.names)}
-    return {wanted for wanted in packages if any(name == wanted or name.startswith(f"{wanted}.") for name in names)}
-
-
-def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
-    files = _engine_python()
-    assert {AW, REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
-    found = [
-        (str(path.relative_to(REPO)), package)
-        for path in files
-        for package in sorted(_imported(path.read_text(), LEAVING, _package(path)))
-        if not str(path.relative_to(REPO)).startswith(LEAVING[package])
-    ]
-    assert found == []
-
-
-@pytest.mark.parametrize(
-    ("source", "found"),
-    [
-        ("import requests", {"requests"}),
-        ("import requests.adapters as adapters", {"requests"}),
-        ("from proxmoxer import ProxmoxAPI", {"proxmoxer"}),
-        ("from httpx2 import Client", {"httpx2"}),
-        ("def model():\n    from pydantic import BaseModel", {"pydantic"}),
-        ("importlib.import_module('pydantic.fields')", {"pydantic"}),
-        ("import requests_toolbelt\nfrom pydantic_core import core_schema", set()),
-        ("from .requests import send", set()),
-        ("name = 'requests'", set()),
-        ("importlib.import_module(name='pydantic')", {"pydantic"}),
-        ("from importlib import import_module as load\nload('fido2')", {"fido2"}),
-        ("from claude_vm import control", {"claude_vm.control"}),
-        ("from ..control import names", {"claude_vm.control"}),
-        ("from .. import control", {"claude_vm.control"}),
-        ("from . import control", set()),
-        ("import claude_vm.controls", set()),
-    ],
-)
-def test_the_scan_for_an_imported_package_sees_each_way(source, found) -> None:
-    assert _imported(source, (*LEAVING, "fido2", "claude_vm.control"), "claude_vm.cli") == found
 
 
 def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_removed_are_gone() -> None:
@@ -2303,14 +2237,6 @@ def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_re
 
 # ---------------------------------------------------------------- the add-on's group ----
 
-CONTROL = "lib/claude_vm/control/"
-# The add-on's own tests, which may import its packages: tests/unit/test_control_*.py, the job's, controller's and
-# control --on's scenarios (L13, L17, L20i), and the controller's role's lookup, which reads the install from control/
-# (L17).
-CONTROL_TESTS = re.compile(
-    r"tests/unit/test_control_\w+\.py|tests/browser/\w+\.py|molecule/(?:job|controller|on)/\w+\.py"
-    r"|roles/controller/lookup_plugins/\w+\.py"
-)
 # The add-on's packages of today: the group grows with the add-on, and a package whose import name is not its
 # distribution's goes into TOP_LEVEL.
 ADD_ON = {"fido2", "segno", "starlette", "uvicorn"}
@@ -2395,26 +2321,30 @@ def _new_modules_but_control() -> list[str]:
     return sorted(modules)
 
 
-def test_no_module_outside_control_imports_it_or_a_package_of_the_add_on_s_group() -> None:
-    """fido2 and segno come only with the group `control`, which no release's install brings (Starlette and
-    uvicorn come with mcp too, so this scan alone holds them). A module that imported one, or control itself, a road
-    to them when a function runs that the child's imports never take, would need what the base lacks: every Python
-    file of the checkout is read but control/'s and the add-on's own tests (CONTROL_TESTS), a relative import too."""
+def test_each_package_of_the_add_on_s_group_and_control_itself_is_a_name_ruff_bans() -> None:
+    """fido2 and segno come only with the group `control`, which no release's install brings, and Starlette and uvicorn
+    are the add-on's service: ruff's banned names (pyproject.toml's, and tests/ruff.toml's for the tests) refuse an
+    import of each, and of control itself, outside control/, the add-on's own tests, scenarios and role's lookup."""
     assert ADD_ON <= _control_packages()
-    scanned = {*_control_packages(), "claude_vm.control"}
-    files = []
-    for path, text in repo_texts(untracked=True):
-        relative = str(path.relative_to(REPO))
-        if _is_python(path, text) and not relative.startswith(CONTROL) and not CONTROL_TESTS.fullmatch(relative):
-            files.append((path, relative, text))
-    read = {relative for _, relative, _ in files}
-    assert {"tools/aw", "lib/claude_vm/cli/main.py", "lib/claude_vm/route.py", "tests/unit/harness.py"} <= read
-    found = [
-        (relative, package)
-        for path, relative, text in files
-        for package in sorted(_imported(text, scanned, _package(path)))
-    ]
-    assert found == []
+    tests = tomllib.loads((REPO / "tests" / "ruff.toml").read_text())
+    for config in (_pyproject()["tool"]["ruff"]["lint"], tests["lint"]):
+        assert {*_control_packages(), "claude_vm.control"} <= set(config["flake8-tidy-imports"]["banned-api"])
+    assert "TID251" in _pyproject()["tool"]["ruff"]["lint"]["select"]
+
+
+def test_control_s_ruff_bans_every_name_the_repository_bans_but_its_own_group_s_and_no_file_is_exempt_whole() -> None:
+    """control/'s ruff.toml takes the place of pyproject.toml's banned names in control/: it lifts only the add-on's
+    group and control itself. An owner reaches a banned name on a line marked for it, which RUF100 refuses once the
+    line reaches it no more, so no per-file ignore lifts TID251 from a file of the product."""
+    lint = _pyproject()["tool"]["ruff"]["lint"]
+    control = tomllib.loads((REPO / "lib" / "claude_vm" / "control" / "ruff.toml").read_text())
+    banned = set(lint["flake8-tidy-imports"]["banned-api"])
+    assert set(control["lint"]["flake8-tidy-imports"]["banned-api"]) == banned - {
+        *_control_packages(),
+        "claude_vm.control",
+    }
+    assert "RUF100" in lint["select"]
+    assert [path for path, rules in lint.get("per-file-ignores", {}).items() if "TID251" in rules] == []
 
 
 def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the_add_on_s_group() -> None:

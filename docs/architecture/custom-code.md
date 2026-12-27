@@ -869,7 +869,7 @@ a module, so `claude-start.sh` keeps a copy of the shared test of a running `cla
 [§16.1](engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)'s: each subpackage says in its docstring what
 it imports, and the engine imports Ansible only as a child.
 
-- **Only the files `tests/unit/test_aw_ansible_imports.py` lists import `ansible`**: the system layer's plugins
+- **Only the modules `pyproject.toml`'s first import contract lets import `ansible`**: the system layer's plugins
   under `claude_vm/guest/ansible/`, which run in its child, and `run/parts.py`, `tools/live`'s driver, which draws
   through Ansible's display; the engine runs Ansible only as a child. No module imports `yaml`, `subprocess` or `asyncio` when it is
   imported, only inside the function that needs one - but `proc.py`, the process table, whose every user runs

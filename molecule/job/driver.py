@@ -29,9 +29,9 @@ sys.path.insert(0, str(HERE))
 import service
 import work
 
-from claude_vm.control import names
-from claude_vm.control.job import opening, units
-from claude_vm.control.service import jobs, starter
+from claude_vm.control import names  # noqa: TID251
+from claude_vm.control.job import opening, units  # noqa: TID251
+from claude_vm.control.service import jobs, starter  # noqa: TID251
 from claude_vm.runs import job as runs
 
 OPT = "/opt/agent-warehouse-job"

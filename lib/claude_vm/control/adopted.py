@@ -576,7 +576,7 @@ async def handed(
             await pool()
         whence = init.POOL_S if pool is not None else WHENCE
         try:
-            said += await asyncio.to_thread(init.mark_copied, home, marks.Mark(plan.fleet, plan.controller), whence)
+            said += await asyncio.to_thread(init.mark_copied, home, marks.Mark(plan.fleet, plan.controller), whence)  # noqa: TID251
         except (records.Refused, ValueError) as refusal:
             said.append(one_line(str(refusal), None))
             statuses.append(EXITS["failed"])

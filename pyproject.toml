@@ -74,7 +74,8 @@ mcp = [
 # The add-on's own (lib/claude_vm/control/): fido2 for approvals and the page's login, segno for the QR code, and
 # Starlette and uvicorn for its service, at the versions the MCP SDK, which brings them to every install with mcp, has.
 # Not one of default-groups: just install names it, a release's aw install never; no module outside control/
-# imports one of them, and every other subpackage imports without fido2 and segno (tests/unit/test_aw_guards.py).
+# imports one of them (ruff's banned names, below), and every other subpackage imports without fido2 and segno
+# (tests/unit/test_aw_guards.py).
 # fido2 2.3.0 holds the lock's cryptography below 54. Dependabot groups the four.
 control = [
     "fido2==2.3.0",
@@ -206,7 +207,7 @@ extend-include = [
 [tool.ruff.lint]
 # And the comment rule's four (docs/development/comments.md): no code left commented out (ERA001), a
 # type: ignore or noqa only with its code (PGH003, PGH004), and no noqa that suppresses nothing (RUF100).
-select = ["E", "F", "W", "I", "B", "UP", "ERA001", "PGH003", "PGH004", "RUF100"]
+select = ["E", "F", "W", "I", "B", "UP", "ERA001", "PGH003", "PGH004", "RUF100", "TID251"]
 # Ansible modules must keep the module-level DOCUMENTATION/EXAMPLES/RETURN strings
 # and import AnsibleModule after them.
 ignore = ["E402"]
@@ -214,8 +215,147 @@ ignore = ["E402"]
 # starts with _ for one, and two _recording helpers of a test file went unsaid (tests/unit/test_justfile.py holds it).
 dummy-variable-rgx = "^_+$"
 
+# TID251: the names only their owners may reach, each with why. An owner reaches one on its own line, marked
+# `# noqa: TID251`, and RUF100 refuses the mark once the line reaches it no more: no file is exempt whole. A road the
+# ban misses (getattr, a module bound by a name of a test's own) is closed by narrowing the API, never by a scan
+# (.claude/rules/tests.md). tests/ruff.toml holds the tests to the add-on's bans alone, and lib/claude_vm/control/
+# ruff.toml the add-on to every other. What may import what inside lib/ is [tool.importlinter]'s, below.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"importlib.import_module".msg = "a module is imported by its name, where the import rules see it: only the package's lazy names (claude_vm/__init__.py) and the dispatch's handlers load one by a string"
+"fido2".msg = "fido2 comes only with the group control, which no release installs: only control/ and the add-on's tests import it"
+"segno".msg = "segno comes only with the group control, which no release installs: only control/ and the add-on's tests import it"
+"starlette".msg = "the add-on's service is control/'s alone"
+"uvicorn".msg = "the add-on's service is control/'s alone"
+"claude_vm.control".msg = "the add-on is control/'s and its own tests', which the base never imports"
+"proxmoxer".msg = "left with K25: the engine's Proxmox client is pve/client.py"
+"requests".msg = "left with K25: the engine's one HTTPS transport is pve/transport.py's and vendors/'"
+"httpx2".msg = "comes only with the MCP SDK: the engine's one HTTPS transport is pve/transport.py's and vendors/'"
+"claude_vm.schema.printer.program".msg = "only the printer names the program: a command is the printer's line, or a Line said through said (review/code/H25.md 1)"
+"claude_vm.schema.printer._program".msg = "only the printer names the program: a command is the printer's line, or a Line said through said (review/code/H25.md 1)"
+"claude_vm.schema.printer.PROGRAM".msg = "only the printer names the program: a command is the printer's line, or a Line said through said (review/code/H25.md 1)"
+"claude_vm.schema.check.command".msg = "only the modules that refuse and help write the check's command: a line to run is the printer's line (review/code/H27.md 1)"
+"claude_vm.pve.ownership.Member.read".msg = "only the readers of the pool read a member, with the twins they read beside it (review 51b's M-A)"
+"claude_vm.guest.bundle.script".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.command".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.frame".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.entry".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.guest.bundle.BOOTSTRAP".msg = "only guest/remote.py sends a program to a machine; the marker is reached through its helper"
+"claude_vm.fleet.mode.copy_mark".msg = "a read never copies the pool's mark: only the commands that change the mode or bring a record in copy it, through init's mark_copied"
+"claude_vm.engine.init.mark_copied".msg = "a read never copies the pool's mark: only the commands that change the mode or bring a record in copy it, through init's mark_copied"
+"fcntl.F_GETLK".msg = "F_GETLK does not see a flock on Linux, but on NFSv3 (experiment 40): a LOCK_NB attempt asks"
+"fcntl.F_GETLK64".msg = "F_GETLK does not see a flock on Linux, but on NFSv3 (experiment 40): a LOCK_NB attempt asks"
+"fcntl.F_OFD_GETLK".msg = "F_GETLK does not see a flock on Linux, but on NFSv3 (experiment 40): a LOCK_NB attempt asks"
+"fcntl.lockf".msg = "a run's locks are flocks, taken by runs/locks.py and the job alone"
+"os.lockf".msg = "a run's locks are flocks, taken by runs/locks.py and the job alone"
+
 [tool.ruff.lint.per-file-ignores]
 # The helper runs on a machine's own python3, Python 3.10 at the least, but lib/** is linted at py313, and ruff takes
 # no narrower target for a folder under it: so the rules that would write past 3.10 there are kept off (UP017 makes
 # datetime.timezone.utc datetime.UTC, from 3.11; B905 asks zip for strict=). tests/unit/test_aw_guest_helper.py holds it.
 "lib/claude_vm/guest/helper/**" = ["UP017", "B905"]
+
+
+# just lint python: what may import what inside lib/claude_vm, read from the source as written, an import inside a
+# function among them (grimp's graph; lint-imports runs with lib/ on the path). Layer 1's plugin folders, which Ansible
+# alone loads, are no package of the graph. Each contract with why.
+[tool.importlinter]
+root_package = "claude_vm"
+include_external_packages = true
+
+# The controller's package reads no setting through Ansible and runs no play with Ansible's own engine: what imports it
+# is what Ansible loads in layer 1's child (the callback and lookup, outside the graph), the helper's modules, which
+# import ansible.module_utils as the helper's script defines it on a machine, and tools/live's run in parts, which draws
+# ansible-lint's and Molecule's output with Ansible's display (card K27).
+[[tool.importlinter.contracts]]
+name = "Only the helper's modules and run/parts.py import Ansible"
+type = "forbidden"
+source_modules = ["claude_vm"]
+forbidden_modules = ["ansible"]
+allow_indirect_imports = "True"
+ignored_imports = [
+    "claude_vm.guest.helper.account -> ansible",
+    "claude_vm.guest.helper.claude_config_carry -> ansible",
+    "claude_vm.guest.helper.claude_config_info -> ansible",
+    "claude_vm.guest.helper.claude_sessions_copy -> ansible",
+    "claude_vm.guest.helper.claude_sessions_info -> ansible",
+    "claude_vm.guest.helper.git_checkouts -> ansible",
+    "claude_vm.guest.helper.git_checkouts_info -> ansible",
+    "claude_vm.guest.helper.git_sync -> ansible",
+    "claude_vm.guest.helper.git_sync_apply -> ansible",
+    "claude_vm.guest.helper.git_sync_info -> ansible",
+    "claude_vm.guest.helper.keylines -> ansible",
+    "claude_vm.guest.helper.marker -> ansible",
+    "claude_vm.guest.helper.runlock -> ansible",
+    "claude_vm.guest.helper.status_probe -> ansible",
+    "claude_vm.run.parts -> ansible",
+]
+
+# proxmoxer and requests left with K25, httpx2 comes only with the MCP SDK, and pydantic is the add-on's: the new
+# engine's subpackages import none (docs/architecture/engine/1-the-two-engines.md).
+[[tool.importlinter.contracts]]
+name = "The new engine imports no package the cutover removed, and pydantic only in control/"
+type = "forbidden"
+source_modules = [
+    "claude_vm.schema",
+    "claude_vm.cli",
+    "claude_vm.engine",
+    "claude_vm.pve",
+    "claude_vm.ssh",
+    "claude_vm.vendors",
+    "claude_vm.runs",
+    "claude_vm.fleet",
+    "claude_vm.guest",
+    "claude_vm.secret",
+]
+forbidden_modules = ["proxmoxer", "requests", "httpx2", "pydantic"]
+allow_indirect_imports = "True"
+
+# control/ imports pydantic, the add-on's, but no package the cutover removed either.
+[[tool.importlinter.contracts]]
+name = "control/ imports no package the cutover removed"
+type = "forbidden"
+source_modules = ["claude_vm.control"]
+forbidden_modules = ["proxmoxer", "requests", "httpx2"]
+allow_indirect_imports = "True"
+
+# fido2 and segno come only with the group control, which no release installs, Starlette and uvicorn are the add-on's
+# service: no module outside control/ imports one, nor control/ itself, a road to them once a function runs.
+[[tool.importlinter.contracts]]
+name = "Only control/ imports the add-on's packages, and nothing outside it imports control/"
+type = "forbidden"
+source_modules = ["claude_vm"]
+forbidden_modules = ["fido2", "segno", "starlette", "uvicorn", "claude_vm.control"]
+allow_indirect_imports = "True"
+ignored_imports = ["claude_vm.control.** -> fido2", "claude_vm.control.** -> segno", "claude_vm.control.** -> starlette", "claude_vm.control.** -> uvicorn"]
+
+# The printer is schema/'s, which pve/ and vendors/ import plainly; nothing of cli/ comes with them (review/code/H25.md 2).
+[[tool.importlinter.contracts]]
+name = "pve/ and vendors/ import nothing of cli/"
+type = "forbidden"
+source_modules = ["claude_vm.pve", "claude_vm.vendors"]
+forbidden_modules = ["claude_vm.cli"]
+
+# The new engine's model of a run imports nothing of its drawing nor of 2.x's model, as it is imported or later: runs/
+# view.py draws it with tui/screen.py, never the reverse. The job's short lock, which job.py imports in the one function
+# that takes it, is the run's, never the model's.
+[[tool.importlinter.contracts]]
+name = "The run's model and stages import nothing of the drawing or of 2.x's model"
+type = "forbidden"
+source_modules = ["claude_vm.runs.model", "claude_vm.runs.stages"]
+forbidden_modules = ["claude_vm.tui", "claude_vm.run.model", "claude_vm.run.recipes"]
+ignored_imports = ["claude_vm.runs.job -> claude_vm.runs.locks"]
+
+# And they read no clock, file, process or terminal themselves: every time is given to them.
+[[tool.importlinter.contracts]]
+name = "The run's model and stages read no clock, file, process or terminal"
+type = "forbidden"
+source_modules = ["claude_vm.runs.model", "claude_vm.runs.stages"]
+forbidden_modules = ["time", "os", "sys", "io", "pathlib", "termios", "subprocess", "asyncio"]
+allow_indirect_imports = "True"
+
+# The view draws with tui/screen.py alone: neither 2.x's drawing of a run (tui/run.py) nor its model comes with it.
+[[tool.importlinter.contracts]]
+name = "The run's view imports nothing of 2.x's drawing of a run or its model"
+type = "forbidden"
+source_modules = ["claude_vm.runs.view"]
+forbidden_modules = ["claude_vm.tui.run", "claude_vm.run.model", "claude_vm.run.recipes"]

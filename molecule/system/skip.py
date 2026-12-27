@@ -32,9 +32,9 @@ GONE = "jq"
 
 def _read(container: str, ask: desired.Ask, *, due: bool) -> desired.Found | None:
     """What the helper's present found on the container, as the engine's read gives it: None where it did not answer."""
-    script = bundle.script(["present"], desired.asked(ask, converge.ACCOUNT, due=due))
+    script = bundle.script(["present"], desired.asked(ask, converge.ACCOUNT, due=due))  # noqa: TID251
     done = subprocess.run(
-        ["docker", "exec", "-i", container, *bundle.command()],
+        ["docker", "exec", "-i", container, *bundle.command()],  # noqa: TID251
         input=script,
         capture_output=True,
         text=True,

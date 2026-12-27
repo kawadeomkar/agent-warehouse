@@ -491,7 +491,7 @@ class Pool:
             entry = readable[vmid]
             if entry.get("template") or config.template:
                 continue
-            member = ownership.Member.read(config, twins=twins.get(vmid, ()))
+            member = ownership.Member.read(config, twins=twins.get(vmid, ()))  # noqa: TID251
             if ownership.image_vm(member):
                 continue
             why = ownership.refusal(member)

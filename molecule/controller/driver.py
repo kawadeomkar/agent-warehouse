@@ -45,14 +45,14 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "lib"))
 
-from claude_vm.control import bootstrap, install, names
-from claude_vm.control.client import jump as client_jump
-from claude_vm.control.client import state as client_state
-from claude_vm.control.job import units as job_units
-from claude_vm.control.keys.service import STATUS
-from claude_vm.control.service import api, jobs, keyfiles, push
-from claude_vm.control.service import store as service_store
-from claude_vm.control.updater import updater
+from claude_vm.control import bootstrap, install, names  # noqa: TID251
+from claude_vm.control.client import jump as client_jump  # noqa: TID251
+from claude_vm.control.client import state as client_state  # noqa: TID251
+from claude_vm.control.job import units as job_units  # noqa: TID251
+from claude_vm.control.keys.service import STATUS  # noqa: TID251
+from claude_vm.control.service import api, jobs, keyfiles, push  # noqa: TID251
+from claude_vm.control.service import store as service_store  # noqa: TID251
+from claude_vm.control.updater import updater  # noqa: TID251
 from claude_vm.engine import init_api
 from claude_vm.runs import job as runs
 
@@ -1382,7 +1382,7 @@ def _step(
     """One step of the hand-over sent over the bootstrap account's SSH as bootstrap.handed sends it, from the computer's
     state folder installs made, over the LAN at address, or with at from the computer's network namespace over the
     tailnet at that address, as control's steps after the tailnet's go: its answer, else what ssh said and its exit."""
-    from claude_vm.control import handover, rebuilt
+    from claude_vm.control import handover, rebuilt  # noqa: TID251
 
     remote = shlex.join([*bootstrap.HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
     asked = ["docker", "exec", "-i", "-u", "root", container, *(["ip", "netns", "exec", COMPUTER_NS] if at else [])]
@@ -1396,7 +1396,7 @@ def _step(
 
 def _stored(fleet: dict[str, Any]) -> dict[str, object]:
     """The store's request as control sends it: STORE_PASSPHRASE, no machine slot, and the host's two tokens."""
-    from claude_vm.control.keys import store as keys_store
+    from claude_vm.control.keys import store as keys_store  # noqa: TID251
     from claude_vm.fleet.secrets import entry
 
     secrets = {entry("token", host=HOST): fleet["secret"], f"{keys_store.AUDIT_TOKEN}@{HOST}": fleet["audit"]}
@@ -1407,7 +1407,7 @@ def _opening(container: str, address: str, request: dict[str, object], at: str |
     """The store's step sent until the key holder takes a passphrase again: it takes none for a second after one that
     failed (handover.WAITS), and none it is too busy to try (handover.BUSY, a loaded lane), so a step so answered is
     sent again after a short pause, five times at most."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
 
     said: dict[str, Any] = {}
     for tried in range(5):
@@ -1424,7 +1424,7 @@ def stores(container: str, address: str, fleet: dict[str, Any], failed: list[str
     Stopped part way by a token the key holder refuses, the store made and that token not kept; then refused a
     passphrase that does not open it (UNOPENED, which only a store made answers), nothing changed; then run again,
     opened by its own and given both tokens, and again."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
     from claude_vm.fleet.secrets import entry
 
     request = _stored(fleet)
@@ -1456,7 +1456,7 @@ def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed
     staging left there, which the run again sweeps); after control's run again of the store, the export's own
     imported, the fleet's files in the service's state folder, the service's, the staging gone, its record naming the
     control VM and that ID kept beside it (L66); run again, held already."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
     from claude_vm.fleet import paths, record
 
     data = fleet["export"]
@@ -1717,7 +1717,7 @@ def _reader_made(container: str, seen: dict[str, Any], publics: object, failed: 
     and sudo read it, its one key line, each the product's word for word); then, MADE's sshd and sudo reading files of
     their own (MADE_KEYS, MADE_ROOT's sudoers.d), the same line and rule there and the installed helper beside them, as
     configure's system layer installs it, so that the controller's status read after the deploy reads inside it."""
-    from claude_vm.control.keys import store as keys_store
+    from claude_vm.control.keys import store as keys_store  # noqa: TID251
     from claude_vm.guest import account, bundle, keys, reader, remote
 
     given = publics.get(keys_store.PROBE_KEY) if isinstance(publics, dict) else None
@@ -1728,8 +1728,8 @@ def _reader_made(container: str, seen: dict[str, Any], publics: object, failed: 
         return {}
     folder, public = f"/home/{person}/projects", f"{probe.type} {probe.data}"
     asked = {"key": public, "account": person, "folder": folder}
-    script = bundle.script([account.READER_MAKE], asked).encode()
-    ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,
+    script = bundle.script([account.READER_MAKE], asked).encode()  # noqa: TID251
+    ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,  # noqa: TID251
                          timeout=120, check=False)  # fmt: skip
     lines = ran.stdout.decode(errors="replace").splitlines()
     answered = remote.Answer(ran.returncode, tuple(json.loads(line) for line in lines[1:]), "")
@@ -1762,8 +1762,8 @@ def _reader_dropped(container: str, failed: list[str]) -> dict[str, object]:
 
     said: dict[str, object] = {}
     for run in ("dropped", "again"):
-        script = bundle.script([account.READER_DROP], {}).encode()
-        ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,
+        script = bundle.script([account.READER_DROP], {}).encode()  # noqa: TID251
+        ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,  # noqa: TID251
                              timeout=120, check=False)  # fmt: skip
         lines = ran.stdout.decode(errors="replace").splitlines()
         answered = remote.Answer(ran.returncode, tuple(json.loads(line) for line in lines[1:]), "")
@@ -1781,7 +1781,7 @@ def _made(container: str, base: str, seen: dict[str, Any], failed: list[str]) ->
     and keyed, no console password in its configuration, and its host key filed in the key holder's known-hosts file
     under its identity, the key its sshd holds."""
     from claude_vm import proxmox
-    from claude_vm.control.keys import relay
+    from claude_vm.control.keys import relay  # noqa: TID251
     from claude_vm.pve import record as block
 
     vmid, node = seen.get("vmid"), seen.get("node")
@@ -1868,7 +1868,7 @@ def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> d
     read, which the deploy's end made due (card L88): that read is waited for, LISTED_SECONDS at most, nothing of the
     store written; then the read made due again (DUE) and the next one, started after _reader_made, reads inside the
     VM (card L93)."""
-    from claude_vm.control.keys import relay
+    from claude_vm.control.keys import relay  # noqa: TID251
     from claude_vm.engine import aliases
 
     read = _asked(container, "status", MADE)
@@ -1937,7 +1937,7 @@ def deploys(
     in the product's form (the scenario's fleet has no person's key and no console password), its first use's host key
     filed with the key holder and its login made with the fleet key through the relay (_made); then its destroy
     (_destroyed)."""
-    from claude_vm.control.keys import store as keys_store
+    from claude_vm.control.keys import store as keys_store  # noqa: TID251
     from claude_vm.guest import keylines, keys
 
     base = f"https://{address}:{PVE_PORT}"
@@ -2042,7 +2042,7 @@ def tailnet(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     Tailscale refuses said, nothing joined; a key joining tagged with Serve refused, the step stopped there (joined, the
     page not served) and said; run again with no key, the page served; run again, nothing done twice. Its answer names
     the control VM's full name, node and tailnet address."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
 
     request: dict[str, object] = {"key": None, "hostname": TAILNET_HOST, "https": True}
     said = {"unkeyed": _step(container, address, handover.TAILNET, request)}
@@ -2074,7 +2074,7 @@ def computer(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     """Step 7's computer: over the LAN the connection's address is no tailnet node, refused with no device written;
     over the tailnet from the computer's node, stopped by the service not reached (its API socket and unit stopped),
     nothing written; then root's device.first writes the computer's row; run again, the same."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
 
     key = " ".join(docker(container, "cat", f"{COMPUTER_KEY}.pub").split()[:2])
     request = {"device": COMPUTER, "key": key}
@@ -2106,7 +2106,7 @@ def named(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     """Step 7's name over the tailnet: a name not of a full name's form refused, nothing done; stopped part way by a
     task of the release's role failing once (polkit's rule's file a folder, which the role cannot write over); the
     release installed again under the tailnet's full name, polkit's rule written; run again, nothing changed."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
 
     request = {"name": FULL, "agents": BRIDGE, "address": address}
     said = {"refused": _step(container, address, handover.NAME, {**request, "name": "Not A Name"}, at=TAILNET_IP)}
@@ -2134,7 +2134,7 @@ def passkeys(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     wait before it, none signing; the guard refusing the link at another host; the computer's passkey enrolled by it,
     the code the step said; the wait stopped with one approver; a phone added on the page, approved by the computer's
     passkey, joining by its link from its own node and enrolling its passkey; run again, signed, and the wait done."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
 
     wait = {"device": COMPUTER, "approvers": 2, "seconds": 0}
     first = {"device": COMPUTER, "node": COMPUTER_NODE}
@@ -2178,8 +2178,8 @@ def saves(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     """Step 10 over the tailnet, the computer's device given as control gives it: a computer's key out of its form
     refused; the computer's alone not kept, the recovery key asked; then kept with the recovery key's (and the key
     holder's computer.keep of the computer's recipient and device); run again, kept and nothing changed."""
-    from claude_vm.control import handover
-    from claude_vm.control.client import saves as client_saves
+    from claude_vm.control import handover  # noqa: TID251
+    from claude_vm.control.client import saves as client_saves  # noqa: TID251
 
     request = {"computer": client_saves.minted()[1], "recovery": None, "device": COMPUTER}
     said = {"refused": _step(container, address, handover.SAVES, {**request, "computer": "age1"}, at=TAILNET_IP)}
@@ -2202,7 +2202,7 @@ def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
     the expired account is taken by sshd and the session ended by PAM's account step, ssh's exit 255 with no
     "Permission denied" and the step not run; the updater's next start removes it. The LAN's port 22 answering before
     and not after, the tailnet's after: the connection moved to the tailnet."""
-    from claude_vm.control import handover
+    from claude_vm.control import handover  # noqa: TID251
 
     account = names.BOOTSTRAP
     keys = f"/home/{account}/.ssh/authorized_keys"
@@ -2657,9 +2657,9 @@ def _export(folder: Path, fleet: dict[str, bytes]) -> tuple[bytes, str]:
     to a key made here; and that key."""
     import asyncio
 
-    from claude_vm.control.job import backup as exporting
-    from claude_vm.control.keys import store as keys_store
-    from claude_vm.control.service import audit, saves
+    from claude_vm.control.job import backup as exporting  # noqa: TID251
+    from claude_vm.control.keys import store as keys_store  # noqa: TID251
+    from claude_vm.control.service import audit, saves  # noqa: TID251
     from claude_vm.fleet import export, sealed
     from claude_vm.secret import Secret
 
@@ -2687,7 +2687,7 @@ def restore_asked(found: Any, controller: str, computer: str) -> tuple[dict[str,
     """The restore's request for the export found and the bytes after its line, as control sends it (bootstrap's
     restored): the scenario's rebuilder its device, the control VM's own ID controller (card L72), and computer the
     recipient of the key that opened the export (card L73)."""
-    from claude_vm.control import rebuilt
+    from claude_vm.control import rebuilt  # noqa: TID251
 
     request = {"passphrase": REBUILD_PASSPHRASE, "machine": False, "secrets": {}, "device": REBUILDER}
     return rebuilt.framed({**request, "controller": controller, "computer": computer}, found)
@@ -2703,8 +2703,8 @@ def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
     import base64
     import tempfile
 
-    from claude_vm.control import rebuilt, restore
-    from claude_vm.control.keys import service as keys_service
+    from claude_vm.control import rebuilt, restore  # noqa: TID251
+    from claude_vm.control.keys import service as keys_service  # noqa: TID251
     from claude_vm.fleet import record, sealed
     from claude_vm.secret import Secret
 

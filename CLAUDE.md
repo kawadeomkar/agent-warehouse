@@ -62,7 +62,7 @@ The repository's own tasks, `just` (a developer's; a person who only runs `aw` n
 
 ```
 just install                         # aw install, then the Galaxy collections Molecule and lint's Ansible parts load; --lock is aw install --lock
-just lint                            # uv lock --check, yamllint --strict, ansible-lint (production), ruff, pyrefly (types), tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
+just lint                            # uv lock --check, yamllint --strict, ansible-lint (production), ruff and import-linter, pyrefly (types), tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
 just lint syntax                     # some of them: lock, yaml, ansible, python, types, comments, just, syntax, hooks
 just test                            # lint, then every test: unit and every Molecule scenario — the CI gate
 just test unit                       # pytest over tests/unit/, a worker per CPU (pytest-xdist loadgroup)

@@ -138,12 +138,12 @@ def lacking(needs: tuple[str, ...] = NEEDS) -> list[str]:
 def _load(handler: str) -> Callable[..., int | None]:
     """The function a row names as module:function under claude_vm, imported now."""
     module, function = handler.split(":")
-    return getattr(importlib.import_module(f"claude_vm.{module}"), function)
+    return getattr(importlib.import_module(f"claude_vm.{module}"), function)  # noqa: TID251
 
 
 def not_built(verb: Verb) -> str:
     """The sentence of a verb no card has built yet, which says none of the words given."""
-    return f"error: {checks.command(verb.name)} is not built yet (card {verb.card} builds it)"
+    return f"error: {checks.command(verb.name)} is not built yet (card {verb.card} builds it)"  # noqa: TID251
 
 
 # The program's path as main was handed it (started_from), which a run --detach starts again.

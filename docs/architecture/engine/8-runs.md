@@ -1110,7 +1110,7 @@ report's first sentence and a summary's head and parts (`MARKS`, `report_lines`,
 `cut_head`, `flow`), which `tui/run.py` draws those runs with from there too. `tui/run.py` draws `run/`'s model of
 Ansible's tasks, whose counts, bars and windows of tasks the new model has not, so no base class is shared, and an
 import of `view.py` loads neither it nor `run/`'s model (`run/model.py`, `run/recipes.py`):
-`tests/unit/test_aw_run_view.py` holds it in a fresh interpreter. It gives `frame(now, cols, rows, glyph, color)`: the header (the run's title,
+an import contract of `pyproject.toml` holds it (`just lint python`). It gives `frame(now, cols, rows, glyph, color)`: the header (the run's title,
 its host beside a second, the clock it started, a dry run), every stage drawn but a quiet one where nothing failed, each
 row its mark, its label and its time at the right edge and, where the run has two machines or more and the work is each
 machine's, each machine's mark (`alpha ✓ · beta ⠴ · gamma ○`, or their count where they do not fit; a machine that has
