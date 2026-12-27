@@ -1031,7 +1031,7 @@ def _stand_in_gh(tmp_path: Path) -> Path:
         '  "api --paginate") if [ -n "$GH_JOBS" ]; then cat "$GH_JOBS"; fi ;;\n'
         '  "api -X") if [ "$3" = GET ]; then printf "%s\\n" "$GH_NEWEST";\n'
         '    elif [ -n "$GH_POST_FAILS" ]; then exit 1; fi ;;\n'
-        'esac\n'
+        "esac\n"
     )
     (bin_dir / "gh").chmod(0o755)
     return bin_dir
