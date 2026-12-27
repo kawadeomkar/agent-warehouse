@@ -1,0 +1,79 @@
+# The controller's page
+
+The control VM's web page, served to a person's devices over the tailnet by Tailscale Serve: the fleet's view, a new
+device's sign-in by its one-time link and a passkey, approvals of what an agent or another device asked, the runs and
+the setup. It is being redesigned (the UI plan's cards B2 to B7): the journeys below drive today's page and hold a
+place for each of the redesign's, which turns from pending to driven when its control appears.
+
+## Sub-features
+
+- The fleet's view, `/`: the heading Fleet, each host's machines, a link per VM, the links New VM, Runs, Controller,
+  All operations; at a phone's width (390) and a desktop's (1280).
+- A device's sign-in by its link: `aw control`'s one-time link opened on the new device, its code compared with the
+  computer's ("Same code: create a passkey"), the passkey made (resident, for the control VM's name), the session's
+  cookie set (secure, httpOnly, SameSite Strict); then a sign-in by that passkey ("Sign in with passkey").
+- An approval approved: phone1's delete of alpha, approved by phone2's passkey ("Approve with passkey"), the job
+  started ("Approved: job <id> runs.").
+- An approval refused: today by the browser, the authenticator unable to verify the user ("The passkey was not used:
+  NotAllowedError."), nothing approved. The redesign's Refuse button (B2, screen S7) is pending.
+- The redesign's, pending until each lands: a new VM with repositories to clone (B7, screen S3), the sign-ins waiting
+  in the Inbox (B3, screens S4 and S6), notifications set per device (B4, `/setup`).
+
+## How to get to it (user POV)
+
+A person who runs a control VM opens its tailnet name on their phone or computer. A new device is added by the link
+`aw control` prints on the computer: the person opens it on the device, sees that the codes match, and makes a
+passkey. When an agent asks for a destroy, the person gets an approval's page and approves it with the passkey. Its
+pages are [The control VM](../../../docs/guides/control-vm.md) and
+[Testing](../../../docs/development/testing.md) ("The browser job").
+
+## Driving it with verify_page.py
+
+```
+tools/env-run python -I tests/browser/verify_page.py journey page
+tools/env-run python -I tests/browser/verify_page.py journey page --only fleet
+```
+
+The world is `tests/browser/served.py`'s `served()`, as the browser job starts it: the service's parts over a scratch
+store with its stand-in fleet, uvicorn over TLS on loopback for `control.stand-in.ts.net`, a stand-in for Tailscale
+Serve that says which tailnet node each request came from (phone1 at `100.64.0.7`, phone2 at `100.64.0.11`, the
+browser job's stand-in tailnet addresses, which nothing dials), and a proxy that refuses every other address. Chromium is launched trusting the
+service's certificate alone (`--ignore-certificate-errors-spki-list`) through that proxy, and WebAuthn is Chromium's
+virtual authenticator over DevTools. Every control is found by its ARIA role and accessible name, never coordinates. The
+steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.png`, `console.txt` and `store.json`:
+
+1. `fleet-390`, `fleet-1280`: phone1's session, `/`. Checks: 200, heading Fleet, a link named alpha, a link New VM,
+   nothing broken (no console error, no policy violation).
+2. `sign-in-link`, `sign-in-saved`, `sign-in-again`: phone2's link opened, the code checked against the computer's, the
+   address stripped of the link's secret (`/enrol`), button "Same code: create a passkey", text "Passkey saved", the
+   cookie's flags, one resident passkey for the control VM's name, one row in the store's `passkeys`; then cookies
+   cleared, `/signin`, button "Sign in with passkey", the fleet.
+3. `approval-asked`, `approval-approved`: a new approval of phone1's delete of alpha; button "Approve with passkey";
+   `#done` says "Approved: job <16 hex> runs.".
+4. `approval-refused-by-browser`: the authenticator set to not verify the user, a new approval; the alert says "The
+   passkey was not used: NotAllowedError." and nothing is approved. Then a Refuse button is looked for by its role
+   and name: pending (B2) while the page draws none.
+5. `new-vm`, `inbox`: the redesign's places, each pending while its control is not on the page (a group named
+   `Repositor...` holding checkboxes on `/new`; `/inbox` answering).
+6. `setup`, `setup-not-now`: phone1 answers "Not now" in `details#notifications` at `/setup` (radio "Not now", button
+   Save). Today the answer is the fleet's, kept as `setup.notifications`, and the check is pending (B4, decision
+   D3). Once B4 keeps it as `setup.notifications.<device id>`, `setup-phone2` opens `/setup` as phone2, whose task
+   must still say "Not started"; with no phone2 (the sign-in entry not run) that is a failure, said.
+
+## Gotchas
+
+- **Launch needs the browser group and Chromium in the lane's checkout**, which a lane's first install does not give:
+  `UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')" tools/env-run uv sync --locked
+  --inexact --group control --group browser`, then `tools/env-run playwright install --only-shell chromium`. Never
+  `--with-deps`: Chromium's system libraries are the lane's, installed by the owner on the VM lanes, and a lane without
+  them is no lane for the page (`doctor` says whether Chromium is there; a launch that fails names the library).
+- Today's page has no Refuse: the only refusal is the browser's, an unverified passkey. The redesign's B2 adds
+  `approval.refuse` and a Refuse button; the journey's Refuse check then drives it, and its pending line becomes a
+  check that holds or fails.
+- A pending check is neither a pass nor a finding; a check that fails on a control the page does draw is a finding.
+- Some controls have ids and no distinct name (`#done`, `#code`): the journey reads them by id where the page gives no
+  role and name, as the browser job does.
+- The page's script is checked against its policy: `console.txt` keeps every violation the page's document saw.
+- Unproved here, for a live run: a real Tailscale Serve and tailnet identity, a real phone's browser and passkey
+  (iCloud Keychain, Android's), push notifications to a real device, the control VM's own key holder and updater, and
+  the jobs an approval starts actually running.

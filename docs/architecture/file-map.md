@@ -84,6 +84,8 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
 .claude/skills/                   the project's skills, each a folder holding its SKILL.md alone, which Claude Code
                                   offers by its description
+  verify-aw/                      the product driven as a person drives it, on a lane, against the fakes, its evidence
+                                  kept: the aw command line, the controller's page, the system play (tests/verify/)
   verify-control-grants/          the controller's authorization checked whole against a spec written by hand
                                   (tests/unit/test_control_grants.py, §16.11): when a change touches it, the one
                                   command, how to read a failure, the bounds and the commit it was last held to
@@ -420,7 +422,14 @@ tests/
                                   holds the quotes to the code), which tools/formal.py checks (§16.11)
   browser/                        the browser job (docs/development/testing.md): the controller's page in a real Chromium
                                   at a phone's widths, served in-process by served.py; axe.min.js, axe-core vendored
-                                  whole, its SHA-256 held by tests/unit/test_control_phone.py
+                                  whole, its SHA-256 held by tests/unit/test_control_phone.py; verify_page.py, the
+                                  verify-aw skill's page journeys over served.py, run on a lane, their evidence kept
+  verify/                         the verify-aw skill's helpers (.claude/skills/verify-aw/SKILL.md): drive.py, run on a
+                                  lane, aw's journeys through tools/aw against the fake PVE API with the kit's
+                                  stand-ins first on PATH, its doctor, cleanup and evidence; fetch, run here, the
+                                  evidence brought back from a lane and read for addresses before it is kept
+  verify/features/                the skill's feature map: README.md, its index; init.md, deploy.md, status.md,
+                                  destroy.md and page.md, one a feature, each its journey's steps and gotchas
   molecule/                       shared fakes (§11.4): fake_pve_api.py, the PVE API and its guest agent;
                                   fake_qm.sh, fake_virt_customize.sh and fake_virt_cat.sh, the template's tools; fake_pve_cli.py,
                                   the host's commands the access script runs; fake_github_api.py and

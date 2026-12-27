@@ -1203,6 +1203,8 @@ FILE_MAP_FOLDERS = {
     "playbooks/tasks",
     "tests",
     "tests/molecule",
+    "tests/verify",
+    "tests/verify/features",
     "tools",
     "tools/templates",
 }

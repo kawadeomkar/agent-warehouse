@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""The controller's page driven as a person drives it, in Playwright's Chromium, through the browser job's own service
+(tests/browser/served.py: the service's parts over a scratch store, uvicorn over TLS on loopback, a stand-in for
+Tailscale Serve and a proxy that refuses every other address), its evidence kept: the verify-aw skill's helper for its
+second surface (.claude/skills/verify-aw/SKILL.md; tests/verify/features/page.md).
+
+Run on a lane whose checkout environment has the browser group and Chromium (page.md, Launch), from the checkout's top:
+
+    tools/env-run python -I tests/browser/verify_page.py journey page
+    tools/env-run python -I tests/browser/verify_page.py journey page --only sign-in,approval
+
+The entries, in order: fleet (the fleet's view at a phone's width and a desktop's), sign-in (phone2's first passkey by
+its one-time link, then a sign-in by it), approval (phone1's delete of alpha approved by phone2's passkey, then one the
+browser refuses, its authenticator unable to verify the user, nothing approved) and redesign (the controls of the
+redesign's journeys: Refuse on an approval, a new VM's repositories, the sign-ins waiting, notifications per device).
+Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
+screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
+the scratch store and its count of rows). A redesign control not on the page yet is a pending check, never a pass;
+once its card lands, the same check drives it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import platform
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[2]
+for _folder in (REPO / "tests" / "verify", REPO / "tests" / "browser", REPO / "tests" / "unit", REPO / "lib"):
+    if str(_folder) not in sys.path:
+        sys.path.insert(0, str(_folder))
+
+from drive import EVIDENCE, Evidence, network, shown, stamp
+
+PHONE_PX, DESKTOP_PX = 390, 1280
+ENTRIES = ("fleet", "sign-in", "approval", "redesign")
+# The browser job's own watch of the page's policy (tests/browser/test_page_on_a_phone.py's WATCHED).
+WATCHED = """
+window.__aw_violations = [];
+document.addEventListener("securitypolicyviolation", (event) => {
+  window.__aw_violations.push(`${event.violatedDirective} ${event.blockedURI}`);
+});
+"""
+
+
+@dataclasses.dataclass
+class Driven:
+    """One journey's service (served.py's Served), Chromium, and the evidence."""
+
+    served: Any
+    chromium: Any
+    evidence: Evidence
+    feature: str = "page"
+
+    def context(self, width: int, signed_in: bool = True, device: str = "phone1", node: str = "nPHONE1") -> Any:
+        """A context at width, a phone's below 768 px, watched, with a session of device's (on node) where signed_in,
+        as the browser job's _context makes one."""
+        from served import ORIGIN
+
+        from claude_vm.control.service.page import session
+
+        phone = width < 768
+        context = self.chromium.new_context(viewport={"width": width, "height": 800}, is_mobile=phone, has_touch=phone)
+        if signed_in:
+            cookie = {"name": session.COOKIE, "value": self.served.session(device, node), "url": ORIGIN}
+            context.add_cookies([{**cookie, "secure": True, "httpOnly": True, "sameSite": "Strict"}])
+        context.add_init_script(WATCHED)
+        errors: list[str] = []
+        context.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+        context.on("weberror", lambda error: errors.append(str(error.error)))
+        context.aw_errors = errors
+        return context
+
+    def keep(self, entry: str, page: Any, width: int) -> list[str]:
+        """The page as it stands kept in a folder of the evidence: its address, its main region's ARIA snapshot, a
+        screenshot, what broke (console errors, the policy's violations; then cleared) and the store's counts. Returns
+        what broke."""
+        folder = self.evidence.folder(self.feature, f"{entry}-{width}")
+        (folder / "url.txt").write_text(page.url + "\n")
+        main = page.locator("main")
+        (folder / "aria.yml").write_text((main if main.count() == 1 else page.locator("body")).aria_snapshot() + "\n")
+        page.screenshot(path=str(folder / "screenshot.png"), full_page=True)
+        violations = page.evaluate("window.__aw_violations ? window.__aw_violations.splice(0) : []")
+        broken = [*page.context.aw_errors, *violations]
+        page.context.aw_errors.clear()
+        (folder / "console.txt").write_text("".join(f"{said}\n" for said in broken))
+        tables = [row[0] for row in self.served.rows("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        counts = {table: self.served.rows(f'SELECT count(*) FROM "{table}"')[0][0] for table in sorted(tables)}
+        (folder / "store.json").write_text(json.dumps(counts, indent=1))
+        where = str(folder.relative_to(self.evidence.root))
+        self.evidence.steps.append({"folder": where, "command": f"page {entry}", "exit": "-", "seconds": "-"})
+        self.evidence.write()
+        return broken
+
+    def check(self, entry: str, what: str, held: object, observed: object = "") -> bool:
+        return self.evidence.check(self.feature, entry, what, held, observed)
+
+
+def authenticator(page: Any, verified: bool) -> tuple[Any, str]:
+    """Chromium's virtual authenticator on page, as the browser job adds one: CTAP2, internal, resident keys."""
+    devtools = page.context.new_cdp_session(page)
+    devtools.send("WebAuthn.enable", {"enableUI": False})
+    options = {"protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True}
+    options |= {"isUserVerified": verified, "automaticPresenceSimulation": True}
+    return devtools, devtools.send("WebAuthn.addVirtualAuthenticator", {"options": options})["authenticatorId"]
+
+
+def fleet(d: Driven) -> None:
+    """The fleet's view, as a signed-in device opens the page, at a phone's width and a desktop's."""
+    from served import ORIGIN
+
+    for width in (PHONE_PX, DESKTOP_PX):
+        entry = f"fleet-{width}"
+        context = d.context(width)
+        page = context.new_page()
+        answer = page.goto(f"{ORIGIN}/")
+        d.check(entry, "/ answers 200", answer is not None and answer.status == 200, answer and answer.status)
+        d.check(entry, "the heading Fleet", page.get_by_role("heading", name="Fleet").count() == 1)
+        d.check(entry, "alpha is listed, a link to its page", page.get_by_role("link", name="alpha").count() >= 1)
+        d.check(entry, "New VM is a link", page.get_by_role("link", name="New VM").count() == 1)
+        broken = d.keep("fleet", page, width)
+        d.check(entry, "nothing broke: no console error, no policy violation", broken == [], broken)
+        context.close()
+
+
+def sign_in(d: Driven) -> Any:
+    """phone2's first passkey by its one-time link: the code compared, the passkey made by the virtual authenticator,
+    the session's cookie set; then, cookies cleared, a sign-in by that passkey. Returns the context, signed in."""
+    from served import NAME, ORIGIN, PHONE2
+
+    from claude_vm.control.service.page import session
+
+    d.served.forwarding.address = PHONE2
+    context = d.context(PHONE_PX, signed_in=False)
+    page = context.new_page()
+    devtools, made_by = authenticator(page, verified=True)
+    link = d.served.link("phone2", "nPHONE2")
+    page.goto(str(link["link"]))
+    page.get_by_role("heading", name="Add this device").first.wait_for()
+    shown = page.locator("#code").text_content()
+    d.check("sign-in", "the link's page shows the code the computer shows", shown == link["code"], shown)
+    d.check("sign-in", "the link's secret is dropped from the address", page.url == f"{ORIGIN}/enrol", page.url)
+    d.keep("sign-in-link", page, PHONE_PX)
+    page.get_by_role("button", name="Same code: create a passkey").click()
+    page.get_by_text("Passkey saved").wait_for()
+    cookie = [one for one in context.cookies() if one["name"] == session.COOKIE]
+    kept = [(one["secure"], one["httpOnly"], one["sameSite"]) for one in cookie]
+    d.check("sign-in", "a session's cookie: secure, httpOnly, SameSite Strict", kept == [(True, True, "Strict")], kept)
+    credentials = devtools.send("WebAuthn.getCredentials", {"authenticatorId": made_by})["credentials"]
+    rp = [(one["rpId"], one["isResidentCredential"]) for one in credentials]
+    d.check("sign-in", "one resident passkey for the control VM's name", rp == [(NAME, True)], rp)
+    d.check("sign-in", "the store holds one passkey", d.served.rows("SELECT count(*) FROM passkeys") == [(1,)])
+    d.check("sign-in", "nothing broke", d.keep("sign-in-saved", page, PHONE_PX) == [])
+    context.clear_cookies()
+    page.goto(f"{ORIGIN}/signin")
+    page.get_by_role("button", name="Sign in with passkey").click()
+    page.wait_for_url(f"{ORIGIN}/")
+    d.check("sign-in", "a sign-in by the passkey opens the fleet", page.url == f"{ORIGIN}/", page.url)
+    d.check("sign-in", "nothing broke", d.keep("sign-in-again", page, PHONE_PX) == [])
+    context.aw_webauthn = (devtools, made_by)
+    return context
+
+
+def approval(d: Driven, context: Any) -> None:
+    """phone1's delete of alpha approved by phone2's passkey; then one the browser refuses, its authenticator unable
+    to verify the user, which approves nothing; then the redesign's Refuse, pending until its card lands."""
+    from served import ORIGIN, PHONE
+
+    (page,) = context.pages
+    page.goto(f"{ORIGIN}{d.served.approval()}")
+    main = str(page.locator("main").text_content())
+    d.check("approval", "the approval names alpha and its host", "alpha" in main and "pve" in main, main[:300])
+    d.keep("approval-asked", page, PHONE_PX)
+    page.get_by_role("button", name="Approve with passkey").click()
+    done = page.locator("#done")
+    done.wait_for()
+    said = str(done.text_content())
+    d.check("approval", "approved: the job runs", re.fullmatch(r"Approved: job [0-9a-f]{16} runs\.", said), said)
+    d.check("approval", "nothing broke", d.keep("approval-approved", page, PHONE_PX) == [])
+    devtools, made_by = context.aw_webauthn
+    devtools.send("WebAuthn.setUserVerified", {"authenticatorId": made_by, "isUserVerified": False})
+    page.goto(f"{ORIGIN}{d.served.approval()}")
+    page.get_by_role("button", name="Approve with passkey").click()
+    alert = page.get_by_role("alert")
+    alert.wait_for()
+    told = str(alert.text_content())
+    refused = told == "The passkey was not used: NotAllowedError."
+    d.check("approval-refused", "the browser refuses the unverified passkey", refused, told)
+    d.check("approval-refused", "and nothing is approved", page.locator("#done").is_hidden())
+    d.keep("approval-refused-by-browser", page, PHONE_PX)
+    devtools.send("WebAuthn.setUserVerified", {"authenticatorId": made_by, "isUserVerified": True})
+    page.goto(f"{ORIGIN}{d.served.approval()}")
+    refuse = page.get_by_role("button", name="Refuse")
+    if refuse.count() == 0:
+        d.evidence.pending(d.feature, "approval-refuse", "Refuse on an approval refuses it", "UI plan B2, screen S7")
+    else:
+        refuse.click()
+        d.check("approval-refuse", "a refused approval runs nothing", page.locator("#done").is_hidden())
+        d.keep("approval-refused", page, PHONE_PX)
+    d.served.forwarding.address = PHONE
+    context.close()
+
+
+def redesign(d: Driven) -> None:
+    """The redesign's journeys, each driven where its control is on the page and pending where it is not yet: a new
+    VM with repositories (S3, B7), the sign-ins waiting (S4, S6: the Inbox, B3) and notifications per device (B4)."""
+    from served import ORIGIN, PHONE
+
+    d.served.forwarding.address = PHONE
+    context = d.context(PHONE_PX)
+    page = context.new_page()
+    page.goto(f"{ORIGIN}/new")
+    repositories = page.get_by_role("group", name=re.compile("Repositor"))
+    if repositories.count() == 0:
+        d.evidence.pending(d.feature, "new-vm-repos", "New VM offers repositories to clone", "UI plan B7, screen S3")
+    else:
+        d.check("new-vm-repos", "each repository is a checkbox", repositories.get_by_role("checkbox").count() >= 1)
+    d.keep("new-vm", page, PHONE_PX)
+    answer = page.goto(f"{ORIGIN}/inbox")
+    if answer is None or answer.status == 404:
+        d.evidence.pending(d.feature, "signins-waiting", "the Inbox lists the sign-ins waiting", "UI plan B3, S4, S6")
+    else:
+        d.check("signins-waiting", "/inbox answers 200", answer.status == 200, answer.status)
+        d.keep("inbox", page, PHONE_PX)
+    page.goto(f"{ORIGIN}/setup")
+    d.keep("setup", page, PHONE_PX)
+    notifications(d, page)
+    context.close()
+
+
+def notifications(d: Driven, page: Any) -> None:
+    """Notifications per device (B4, decision D3): phone1 answers "Not now" at /setup, and phone2's /setup still
+    offers them. Pending while the answer is kept as the fleet's (today's setup.notifications), not as phone1's own."""
+    from served import ORIGIN, PHONE, PHONE2
+
+    task = page.locator("details#notifications")
+    if task.locator("form").count() == 0:
+        d.check("notifications", "the setup page offers notifications", False, "no form in #notifications")
+        return
+    task.locator("summary").click()
+    task.get_by_role("radio", name=re.compile(r"^Not now")).check()
+    task.get_by_role("button", name=re.compile(r"^(Save|Change)$")).click()
+    page.wait_for_load_state()
+    d.keep("setup-not-now", page, PHONE_PX)
+    kept = [name for (name,) in d.served.rows("SELECT name FROM settings WHERE name LIKE 'setup.notifications%'")]
+    if not any(name.startswith("setup.notifications.") for name in kept):
+        said = f"UI plan B4, decision D3; today phone1's Not now is kept as the fleet's: {kept}"
+        d.evidence.pending(d.feature, "notifications", "Not now silences only the device that said it", said)
+        return
+    if d.served.rows("SELECT count(*) FROM devices WHERE name = 'phone2'") != [(1,)]:
+        d.check("notifications", "a second device to look from", False, "no phone2: run the sign-in entry first")
+        return
+    d.served.forwarding.address = PHONE2
+    other = d.context(PHONE_PX, device="phone2", node="nPHONE2")
+    seen = other.new_page()
+    seen.goto(f"{ORIGIN}/setup")
+    pill = seen.locator("details#notifications summary .pill").text_content()
+    d.check("notifications", "Not now silences only the device that said it", pill == "Not started", pill)
+    d.keep("setup-phone2", seen, PHONE_PX)
+    other.close()
+    d.served.forwarding.address = PHONE
+
+
+def journey(only: list[str], evidence: Path) -> int:
+    from playwright.sync_api import sync_playwright
+    from served import served
+
+    ev = Evidence(evidence, network())
+    print(f"evidence: {shown(evidence)}")
+    with served() as running, sync_playwright() as playwright:
+        chromium = playwright.chromium.launch(
+            args=[f"--ignore-certificate-errors-spki-list={running.spki}"], proxy={"server": running.proxy}
+        )
+        d = Driven(running, chromium, ev)
+        try:
+            if "fleet" in only:
+                fleet(d)
+            if "sign-in" in only or "approval" in only:
+                signed = sign_in(d)
+                if "approval" in only:
+                    approval(d, signed)
+                else:
+                    signed.close()
+            if "redesign" in only:
+                redesign(d)
+        except BaseException as error:
+            ev.failed_world("page", error)
+            if isinstance(error, KeyboardInterrupt):
+                raise
+        finally:
+            chromium.close()
+            reached = list(running.keys.reached)
+            ev.check("page", "world-end", "nothing reached a socket outside the scratch folder", reached == [], reached)
+    return ev.end(evidence)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="tests/browser/verify_page.py", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("journey")
+    run.add_argument("feature", choices=["page"])
+    run.add_argument("--only", default=",".join(ENTRIES), help=f"some of {', '.join(ENTRIES)}")
+    run.add_argument("--evidence", type=Path, default=None, help="default: ~/verify-evidence/<stamp>")
+    args = parser.parse_args(argv)
+    if platform.system() == "Darwin":
+        print("verify_page.py: never on a Mac: run it on a lane (tests/verify/features/page.md)", file=sys.stderr)
+        return 3
+    only = [part for part in args.only.split(",") if part]
+    unknown = sorted(set(only) - set(ENTRIES))
+    if unknown:
+        parser.error(f"--only takes {', '.join(ENTRIES)}: not {', '.join(unknown)}")
+    return journey(only, args.evidence or EVIDENCE / stamp())
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
