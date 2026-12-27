@@ -30,6 +30,7 @@ from claude_vm.schema.words import BEFORE, VERBS, Option, Words, placeholder
 
 # Spans left as they are: Markdown code, an HTML code element, a Markdown link's target (tools/docs.py's CODE).
 CODE = re.compile(r"(`+)(?:.+?)\1|<code>.*?</code>|\]\([^)]*\)")
+SPAN = re.compile(r"(`+)(.+?)\1")
 # How a verb's options and words sit under it in its table: an em space in (tools/docs.py's INDENT_CELL).
 INDENT_CELL = "&emsp;"
 # The group of a verb that names none, as tools/docs.py names a recipe's; and the verb the page lists no row for.
@@ -56,8 +57,10 @@ def escape(text: str) -> str:
 
 
 def cell(text: str) -> str:
-    """A table cell's text (tools/docs.py's cell)."""
-    return escape(text).replace("|", "\\|").strip()
+    """A table cell's text (tools/docs.py's cell): a code span with a | in it written as code writes one, since \\|
+    inside a code span shows its backslash on the site; every other | escaped."""
+    spans = SPAN.sub(lambda m: code(m.group(2)) if "|" in m.group(2) else m.group(0), text)
+    return escape(spans).replace("|", "\\|").strip()
 
 
 def code(text: str) -> str:

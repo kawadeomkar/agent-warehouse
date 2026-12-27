@@ -68,14 +68,14 @@ def test_text_from_the_list_is_escaped_as_today(docs) -> None:
         id="probe",
         path="`~/<a>` | b",
         what="a <name> | b & c",
-        writer="`<code>` and <code>x|y</code>",
+        writer="`<code> | x` and <code>x|y</code>",
         when="[a link](<y>)",
         removed_by=" padded ",
         setting="a_setting",
     )
     made, source = docs.controller_writes_from([row], [])
     assert source == "lib/claude_vm/engine/controller_writes.py"
-    texts = ["~/<a> | b (a_setting)", "a <name> | b & c", "<code> and x|y", "a link", "padded"]
+    texts = ["~/<a> | b (a_setting)", "a <name> | b & c", "<code> | x and x|y", "a link", "padded"]
     assert _rendered(made) == {"github": texts, "site": texts}
 
 

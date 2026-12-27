@@ -721,7 +721,8 @@ def test_a_pattern_in_the_reference_neither_splits_its_cell_nor_shows_a_backslas
 
 def test_the_reference_escapes_a_cell_as_tools_docs_does() -> None:
     docs = harness.load_module("tools/docs.py", "docs_generator", register=False)
-    assert (reference.CODE.pattern, reference.INDENT_CELL) == (docs.CODE.pattern, docs.INDENT_CELL)
+    assert (reference.CODE.pattern, reference.SPAN.pattern) == (docs.CODE.pattern, docs.SPAN.pattern)
+    assert (reference.INDENT_CELL, reference.IN_CODE) == (docs.INDENT_CELL, docs.IN_CODE)
     texts = [verb.doc for verb in VERBS.values()] + [verb.words.help for verb in VERBS.values() if verb.words]
     texts += [option.help or "" for verb in VERBS.values() for option in (*verb.options, *BEFORE)]
     texts += ["<name> & a | b", "`<code> | x` <y>", "<code>a|b</code> [x](<y>) `` ` ``", " padded "]
