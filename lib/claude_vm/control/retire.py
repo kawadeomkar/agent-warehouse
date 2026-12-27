@@ -18,7 +18,7 @@ from ..fleet import mode
 from ..fleet import record as records
 from ..guest import keys as ssh_keys
 from ..schema import printer
-from ..schema.words import EXITS, Line
+from ..schema.words import EXITS, PLACEHOLDER, Line
 from ..text import one_line
 from .client import state
 
@@ -49,6 +49,9 @@ MINE: Final = mode.MINE
 PASSED: Final = "passed"
 WORD: Final = "untold"
 RETIRE: Final = mode.RETIRE
+REKEY_LINE: Final = Line("control", {"word": "rekey"}, host_flag="")
+GIVE_UP_LINE: Final = Line("control", {"retire": True, "give_up": True}, host_flag="")
+LIFT_LINE: Final = Line("control", {"lift": PLACEHOLDER}, host_flag="")
 UNRECORDED: Final = "error: {file} is not there: there is no fleet's record here, so no controller to retire"
 HANDING: Final = (
     "error: {file} is handing the fleet over to the controller {controller}: control run again finishes the hand-over"
@@ -145,8 +148,15 @@ GIVEN_UP: Final = (
 )
 GIVEN_UP_OWED: Final = (
     "The retire of the controller {controller} is given up, but its hand-back released every secret of its store to"
-    " this computer: the controller stays held, starting no job but its export and taking no secret, until its store"
-    " is re-keyed at a person's approval."
+    " this computer: the controller stays held, starting no job but its export and taking no secret, until {rekey}"
+    " re-keys its store at a person's approval."
+)
+REKEY_OWED: Final = (
+    "error: the controller {controller} is held for the re-key a retire's hand-back owes ({why}), which refuses the"
+    " retire: nothing of the record or the pool's mark was changed, and {retire} run again is refused the same until"
+    " that hold is lifted: {rekey} re-keys the store at a person's approval at the computer the re-key is held for,"
+    " or, where that computer was revoked, at another of the fleet's, followed there by {lift}; and for a controller"
+    " rebuilt after the release, re-keyed already, {give_up} at that computer lifts it"
 )
 PAST: Final = (
     "error: {file} names no controller now: the retire of {controller} is past its record, so it is finished, not given"
@@ -598,7 +608,7 @@ async def given_up(home: Home, held: Held, *, say: Callable[[str], None]) -> End
     except OSError as error:
         why = one_line(error.strerror or str(error), 300)
         return Ended(EXITS["failed"], (printer.said(UNWRITTEN, {"file": _file(home), "why": why, "retire": RETIRE}),))
-    line = (GIVEN_UP_OWED if owed else GIVEN_UP).format(controller=controller)
+    line = printer.said(GIVEN_UP_OWED if owed else GIVEN_UP, {"controller": controller, "rekey": REKEY_LINE})
     say(line)
     return Ended(EXITS["done"], (line,))
 

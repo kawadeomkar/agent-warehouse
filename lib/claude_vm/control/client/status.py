@@ -112,7 +112,9 @@ def asked(
         print(transport.unreachable(controller, lost.why), file=err)
         return STATUS_EXITS["failed"]
     session.close()
-    return drawn(answer, values, controller.controller, out, err, _untaken(controller.folder))
+    from claude_vm.control.client import taken
+
+    return drawn(answer, values, controller.controller, out, err, taken.owed(controller.folder))
 
 
 def drawn(
@@ -418,18 +420,6 @@ def _unnamed(reports: Mapping[str, dict[str, Any]], names: Sequence[str]) -> Non
             way = printer.said(LISTS, {"command": Line("status", host_flag="")})
             item = {"level": "unread", "vm": name, "source": "status", "subject": name, "text": said, "command": way}
             first["attention"].append(item)
-
-
-def _untaken(folder: Path) -> tuple[str, ...]:
-    """The VMs this computer's bootstrap record in folder keeps handed and not taken (client/taken.py's untaken); none
-    where that record is not control's, which control's own runs refuse."""
-    from claude_vm.control import bootstrap
-    from claude_vm.control.client import taken
-
-    try:
-        return taken.untaken(folder)
-    except bootstrap.Refused:
-        return ()
 
 
 def _untaken_todo(reports: Mapping[str, dict[str, Any]], untaken: Sequence[str]) -> None:

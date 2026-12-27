@@ -119,8 +119,8 @@ def still(session: Session, controller: str) -> None:
 
 def _asked(session: Session, method: str, controller: str, again: Callable[[], Session] | None) -> Mapping[str, object]:
     """method's answer over session; else retire.Refused saying whether the controller holds: UNHELD where another
-    holds it, it holds none or this computer is not admitted, STANDS where it says the hold stands, else what
-    retire.drained over again's new session reads once (MAYBE where nothing can be read)."""
+    holds it, it holds none or this computer is not admitted, STANDS where it says the hold stands, retire.REKEY_OWED
+    where it is held for a re-key, else what retire.drained over again's new session reads once (MAYBE: none read)."""
     from claude_vm.control.client import transport
 
     try:
@@ -129,6 +129,8 @@ def _asked(session: Session, method: str, controller: str, again: Callable[[], S
         why = f"{answered.code}: {answered.message}"
         if answered.code in UNDIGESTED:
             raise _said(STANDS, controller, why) from None
+        if answered.code == api.REKEYING:
+            raise _said(retire.REKEY_OWED, controller, why) from None
         if answered.code in NOT_HOLDING:
             raise _said(UNHELD, controller, why) from None
         raise _read_again(again, controller, why) from None
@@ -159,7 +161,9 @@ def _read_again(again: Callable[[], Session] | None, controller: str, why: str) 
 
 def _said(words: str, controller: str, why: str) -> retire.Refused:
     said = one_line(why, 400).removeprefix("error: ").rstrip(".")
-    return retire.Refused(printer.said(words, {"controller": controller, "why": said, "retire": retire.RETIRE}))
+    lines = {"rekey": retire.REKEY_LINE, "give_up": retire.GIVE_UP_LINE, "lift": retire.LIFT_LINE}
+    filled = {"controller": controller, "why": said, "retire": retire.RETIRE, **lines}
+    return retire.Refused(printer.said(words, filled))
 
 
 def _formed(answer: object) -> bool:

@@ -520,7 +520,9 @@ OWNERSHIP_KNOWN: dict[tuple[str, bool], Known] = {
         " (remote.client); and a take stopped while this computer's retire holds the controller, or a take or a"
         " retire stopped while a give-up left a re-key owed, is not finished by running it again: jobs._admit"
         " refuses the take while held (_held_admits) and every job but the export while a re-key is owed, the"
-        " retire's hand-back among them, until aw control rekey or a give-up lifts it",
+        " retire's hand-back among them, until aw control rekey or a give-up lifts it; by design, each refusal and"
+        " stop now names the command that finishes the run (control.UNFINISHED_TAKE, taken.HELD_LIFTS and"
+        " REKEY_LIFTS, retire.REKEY_OWED)",
         ("record_named", "stop_control"),
         (
             (

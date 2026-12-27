@@ -39,6 +39,11 @@ APP: Final = "app"
 TAKE: Final = "take"
 REKEY: Final = "rekey"
 WORDS: Final = (UNLOCK, SYNC, REVIEWED, APP, TAKE, REKEY)
+UNFINISHED_TAKE: Final = (
+    "error: the hand-over to the controller {controller} stopped in its take, after the fleet's record named it, so"
+    " control run again does not go on with it: {names} still keep the person's key, and this computer the fleet's"
+    " vault, until {take} finishes it: nothing was asked"
+)
 TAKE_HERE: Final = "error: take runs at the computer that handed the fleet over to the controller {controller}"
 REKEY_HERE: Final = "error: rekey runs at the computer whose retire of the controller {controller} owes it"
 ENDED_REVIEW: Final = "devices.reviewed"
@@ -313,7 +318,8 @@ def asked(
 ) -> int:
     """control's word in values asked of controller, each line said on out or err: its exit status, an approval's page
     opened by browse. The bootstrap's options (control/bootstrap.py's, MAKING) are refused here, the fleet's controller
-    being made already; listed, the adopted machines the record still hands over, which reviewed names (card L99a)."""
+    being made already, and none naming the take where the hand-over stopped in it (UNFINISHED_TAKE); listed, the
+    adopted machines the record still hands over, which reviewed names (card L99a)."""
     out, err = out or sys.stdout, err or sys.stderr
     named = {"controller": controller.controller}
     if any(values.get(name) not in (None, False, "") for name in MAKING):
@@ -326,7 +332,11 @@ def asked(
         return EXITS["refused"]
     given = [name for name in FIELDS if values.get(name) not in (None, False, "")]
     if len(given) != 1:
-        print(ONE.format(**named), file=err)
+        from claude_vm.control.client import taken
+
+        left = () if given else taken.owed(controller.folder)
+        lines = {**named, "names": ", ".join(left), "take": taken.TAKE_LINE}
+        print(printer.said(UNFINISHED_TAKE, lines) if left else ONE.format(**named), file=err)
         return EXITS["refused"]
     if values.get(APPROVE) and values.get(ADD_DEVICE) != "agent":
         print(UNAPPROVED, file=err)
@@ -413,11 +423,12 @@ def _synced(controller: state.Controller, control_dir: Path, err: IO[str]) -> in
 
 
 class Ended(Exception):
-    """An act that ended unanswered, its end said: the exit status it ends the run with."""
+    """An act that ended unanswered, its end said: the exit status it ends the run with, and the code the controller
+    refused it with, "" where it did not."""
 
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, code: str = "") -> None:
         super().__init__(status)
-        self.status = status
+        self.status, self.code = status, code
 
 
 def acted(acting: _Acting, method: str, params: Mapping[str, object]) -> object:
@@ -444,7 +455,7 @@ def acted(acting: _Acting, method: str, params: Mapping[str, object]) -> object:
         print(LOST.format(why=lost.why, **named), file=err)
         raise Ended(EXITS["failed"]) from None
     except transport.Answered as answered:
-        raise Ended(_refused(answered, named, err)) from None
+        raise Ended(_refused(answered, named, err), answered.code) from None
 
 
 def computer(run: object, **values: object) -> int:

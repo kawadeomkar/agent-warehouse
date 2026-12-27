@@ -2416,10 +2416,15 @@ matched, and TLC failed the model brought in step by hand. It found three in the
   record. The retire now holds and drains again after each such import (above); `finding-1-reverted` holds it.
 - Fixed: `retire_machines.finished` left on an adopted machine the gh login a controller's job delivered (round 9's
   gap); it now takes it out by the VMs' rule (above); `finding-2-reverted` holds it.
-- Kept in the runner's `known` with the steps its counterexample takes: a hand-over stopped in its take is finished
-  by `aw control take`, which `aw status` names, not by `aw control` again, which goes to the controller once the
-  record names it; and a take stopped while this computer's retire holds the controller, or a take or a retire
-  stopped while a give-up left a re-key owed, is refused until `aw control rekey` or a give-up lifts it.
+- Kept, by design, in the runner's `known` with the steps its counterexample takes: a hand-over stopped in its take
+  is finished by `aw control take`, which `aw status` names, not by `aw control` again, which goes to the controller
+  once the record names it; and a take stopped while this computer's retire holds the controller, or a take or a
+  retire stopped while a give-up left a re-key owed, is refused until `aw control rekey` or a give-up lifts it. Each
+  says so: `aw control` with no word, its take owed, refuses naming `aw control take` (`control.UNFINISHED_TAKE`); a
+  take refused under the hold names `aw control --retire --give-up`, `aw control rekey` and
+  `aw control --lift <computer>` (`taken.HELD_LIFTS`) or, a re-key owed, `aw control rekey` (`REKEY_LIFTS`); a
+  retire's hand-back or hold refused for the re-key names what lifts that hold for each of its causes
+  (`retire.REKEY_OWED`), and the give-up that owes the re-key names `aw control rekey` (`GIVEN_UP_OWED`).
 
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token

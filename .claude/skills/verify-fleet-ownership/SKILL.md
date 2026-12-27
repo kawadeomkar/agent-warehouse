@@ -74,7 +74,7 @@ Four properties are read when a run ends: `UntakenFailsByName`, `TakeOverFailsWh
   - A7: steps that change none of this state are left out: the hand-over's `HAND`, the bootstrap key forgotten, the
     saves, the tailnet.
   - A8: this computer runs one command at a time: `aw control` and `aw init` take the fleet's lock. The one lift comes
-    from another of the controller's devices (`aw control --lift` there, a person approving).
+    from another of the controller's devices (`aw control --lift <computer>` there, a person approving).
 
 ## Covered code
 
@@ -215,18 +215,19 @@ first two are fixed (`fix/retire-ownership`), and each fix reverted is a planted
 2. **Fixed: round 9's gap** (`NoCredentialLeftOnMachine`). `retire_machines.finished` (`_taken`) now takes the gh
    login a controller delivered off the adopted machine by the VMs' rule (`machines.gh_dropped`, finding 35's), after
    the key's line and `aw-reader` (`UnkeyedAdopted`). Its break: `finding-2-reverted`.
-3. **A stopped run the same command does not finish** (`CrashResumes`), by two paths:
-   - The hand-over stopped after its record, in its take. `aw control` run again goes to the controller
-     (`remote.client`: the record names it and lists no adopted machine). What finishes the take is `aw control take`,
-     which `aw status` names (`UNTAKEN_TODO`). Its steps: `record_named`, `stop_control`.
+3. **A stopped run the same command does not finish** (`CrashResumes`), by two paths, kept by design (the owner,
+   2026-12-27), its messages now naming the command that finishes it:
+   - The hand-over stopped after its record, in its take. `aw control` run again would go to the controller
+     (`remote.client`: the record names it and lists no adopted machine). What finishes the take is
+     `aw control take`, which `aw status` names (`UNTAKEN_TODO`), and `aw control` with no word now refuses, naming
+     it (`control.UNFINISHED_TAKE`). Its steps: `record_named`, `stop_control`.
    - An `aw control take` stopped while this computer's retire holds the controller, or a take or an
      `aw control --retire` stopped while a give-up left a re-key owed. `jobs._admit` refuses the take while held
      (`_held_admits`), and every job but the export while a re-key is owed, the retire's hand-back among them, until
-     `aw control rekey` or a give-up lifts it. So running the same command again never finishes it, and
-     `taken.goes_on` says to run the take again without naming the hold. Its steps (the entry's `also`): `stop_take`,
-     `take_refused`; or `stop_retire`, then `handback_refused` or `hold_refused`. This path may be by design, its gap
-     the wording: the hold and the re-key refuse on purpose, and the give-up says to re-key. It is reported for the
-     owner to decide.
+     `aw control rekey` or a give-up lifts it. The take's refusal now names those (`taken.HELD_LIFTS`,
+     `REKEY_LIFTS`), and the retire's hand-back and hold, refused for the re-key, name `aw control rekey`
+     (`retire.REKEY_OWED`), as the give-up does (`GIVEN_UP_OWED`). Its steps (the entry's `also`): `stop_take`,
+     `take_refused`; or `stop_retire`, then `handback_refused` or `hold_refused`.
 
 A finding the code is known to fail is kept in `OWNERSHIP_KNOWN` in `tools/formal.py` with the steps its
 counterexample takes (`marks`, the `last` tags in their order, or those of another of its paths in `also`), so the run
