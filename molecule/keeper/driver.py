@@ -75,10 +75,10 @@ def sh(container: str, command: str, *, user: str = "root") -> str:
 
 def verb(container: str, name: str, asked: dict[str, object]) -> subprocess.Popen[bytes]:
     """The helper's script for name, asked, started as root on container: the process, its input already given."""
-    argv = ["docker", "exec", "-i", "-u", "root", container, *bundle.command()]
+    argv = ["docker", "exec", "-i", "-u", "root", container, *bundle.command()]  # noqa: TID251
     process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert process.stdin is not None
-    process.stdin.write(bundle.script([name], asked).encode())
+    process.stdin.write(bundle.script([name], asked).encode())  # noqa: TID251
     process.stdin.close()
     return process
 

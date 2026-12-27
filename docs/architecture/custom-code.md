@@ -58,9 +58,9 @@ unreadable. Passing a default turns that into a skip, which is what a caller swe
 wants: one odd VM (NIC removed in the UI, `net1` but no `net0`) should not abort discovery for
 everyone else. The sentinel object distinguishes "no default given" from "default is `''`".
 
-**`guest_ipv4(interfaces, mac=None)`** — reads `network-get-interfaces` output. With a MAC, only the
-matching interface is considered, which is what keeps bridges the guest grew later (`docker0`,
-`podman`, `virbr0`) from being picked up on a re-run. Loopback and link-local are never returned,
+**`guest_ipv4(interfaces, mac)`** — reads `network-get-interfaces` output. Only the interface whose
+MAC is `mac` is considered, which is what keeps bridges the guest grew later (`docker0`, `podman`,
+`virbr0`) from being picked up on a re-run. Loopback and link-local are never returned,
 nor an address no NIC answers at: `0.0.0.0`, which as a destination is the controller itself,
 multicast, and the reserved `240.0.0.0/4` with the broadcast address in it.
 Returns `None` when nothing is available yet, so a `until:` loop can poll on it. The agent runs in
@@ -238,12 +238,9 @@ command's line or a test's name. Uncut, `one_line(none)`, it is how the playbook
 a VM or a tool printed - a failed module's message, a logout's stderr - in a message of their own.
 Covered by `tests/unit/test_status.py`, over a corpus of hostile values, and by `tests/unit/test_text_filter.py`.
 
-**`full_stop(text)`, `retry_line(text, command)`, `and_list(items)`** — the words those messages are built
-with, each written once. `full_stop` ends a quoted reason's sentence: as it is when it ends in `.`, `!` or
-`?`, else with a `.`, since a module's message often has none of its own ("One or more items failed") and
-one that has must not get a second. `retry_line` is that sentence, then `Retry it with: <command>`, the
-command ending the line with nothing after it, which would be pasted along with it; a sign-in's failure that
-already names its command is said as it is, which the sign-in playbooks decide before they call it.
+**`full_stop(text)`, `and_list(items)`** — the words those messages are built with, each written once.
+`full_stop` ends a quoted reason's sentence: as it is when it ends in `.`, `!` or `?`, else with a `.`, since a
+module's message often has none of its own ("One or more items failed") and one that has must not get a second.
 `and_list` says a list as words do: `alpha`, `alpha and beta`, `Claude, GitHub and Tailscale`, `""` for
 none, in `aw deploy`'s opening message, `aw init`'s report and `aw status`'s items. Covered by
 `tests/unit/test_text_filter.py`, and the messages by the sign-in tests, which pin them.
@@ -869,7 +866,7 @@ a module, so `claude-start.sh` keeps a copy of the shared test of a running `cla
 [§16.1](engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)'s: each subpackage says in its docstring what
 it imports, and the engine imports Ansible only as a child.
 
-- **Only the files `tests/unit/test_aw_ansible_imports.py` lists import `ansible`**: the system layer's plugins
+- **Only the modules `pyproject.toml`'s first import contract lets import `ansible`**: the system layer's plugins
   under `claude_vm/guest/ansible/`, which run in its child, and `run/parts.py`, `tools/live`'s driver, which draws
   through Ansible's display; the engine runs Ansible only as a child. No module imports `yaml`, `subprocess` or `asyncio` when it is
   imported, only inside the function that needs one - but `proc.py`, the process table, whose every user runs
@@ -1059,8 +1056,6 @@ certificate as an anchor. No probe here sends the token: each that asks whether 
 Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, which made the certificate's step of
 `aw init` take nine.
 
-- **`proxmox_trust_holds(pem, url)`** asks whether what checking uses now verifies: the trust file's text, or the
-  trust store for none.
 - **`proxmox_trust_pick(candidates, url)`** tries each candidate as Ansible's `uri` and urllib3 (requests, every
   `community.proxmox` module) do, through `ssl.create_default_context` with the candidate as its only CA data - this
   machine's trust store first, as both clients have it (the standard library's store and certifi's, or the bundle
@@ -1162,9 +1157,9 @@ that takes, and runs nothing of Ansible's.
   shared connection that works stops no run, and is never read as the VM's silence. What `VERBOSE` adds is taken out
   of the words (`VERBOSE_ONLY`), so they read as at `INFO`. `hop_unanswered` reads ssh's words for a VM reached
   through the hop - the connection ended before the VM's sshd spoke - for `aw status` and `aw destroy` alike.
-- **The words.** `login_said`, `forward_said`, `vm_unanswered`, `vm_kept_said` and `vm_gone_said` put the route's
-  login and forward and a VM's reach through it into words, what ssh said through
-  `one_line`, its last lines and never a banner. `vm_kept_said` is `aw destroy`'s rule too: a VM unreachable through
+- **The words.** `forward_said`, `vm_unanswered`, `vm_kept_said` and `vm_gone_said` put the route's forward and a
+  VM's reach through it into words, what ssh said through `one_line`, its last lines and never a banner (`ssh_said`,
+  which the engine's sentence of the hop's login reads too, beside `hop_login_line`). `vm_kept_said` is `aw destroy`'s rule too: a VM unreachable through
   the hop is kept only where the road is still what fails - the forward `prohibited`, `failed` or `stalled`, or
   `answered` and then the connection not made again, or the reach after it ended before the VM's sshd spoke.
 
@@ -1196,7 +1191,7 @@ Which files git does not track may go, in order:
    identity (`AGE-SECRET-KEY-`, in any case, also after an indent, a byte-order mark or `NAME=`) in its first 4 KiB,
    past age-keygen's comment lines.
    Applied to every repository: a fork or a copy of this project is covered without being recognised. A wholly
-   ignored, or wholly new, folder that holds one anywhere inside is left whole. `tests/unit/test_repo_sync.py`
+   ignored, or wholly new, folder that holds one anywhere inside is left whole. `tests/unit/repo_sync_cases.py`
    holds the list to the guard over the same names, and counts the guard's patterns.
 2. **Structure**: a repository inside the repository (git lists it as one name and never looks inside), an
    ignored link, and a name with a control character or that is not UTF-8, since macOS's rsync has no `--from0`.
@@ -1326,9 +1321,9 @@ Both modules take a path option as `str`, never as Ansible's `path`, which would
 text.
 
 `git_sync_info` runs every git command as `git --no-optional-locks`, takes its path as written, and changes nothing.
-Covered by `tests/unit/test_repo_sync.py` (the core on made-up inputs, the module against scratch repositories with
-git's config of the developer's off) and `tests/unit/test_aw_repo_sync.py` (aw code's reads, which write
-nothing on the VM).
+Covered by `tests/unit/repo_sync_cases.py` (the core on made-up inputs, the module against scratch repositories with
+git's config of the developer's off), which `tests/unit/test_aw_repo_sync.py` runs on the modules the helper packs,
+beside aw code's reads, which write nothing on the VM.
 
 ## 7.19 `lib/claude_vm/schema/` — the command line as data
 
@@ -1409,10 +1404,9 @@ The live run's model draws the repository's own tasks, `tools/live`'s run (§7.8
 
 ### 7.5 The live run's model
 
-`tools/live` draws the repository's own `just lint` and `just test` (§7.8, Open point 10), and reads a run as 2.x's
-live engine did: `run/model.py` a run as stages, steps and tasks, its facts and its summary; `run/recipes.py` the two
-tasks' declarations (`Recipe`, `Stage`, `Step`, `Outcome`, `Causes`, `Info`), which say what a run is made of, never
-how it is drawn; `tui/run.py` its frame, a line per step, the summary. The stdout callback, the Ansible live engine
-that drew a playbook run, and the declarations of 2.x's deploy, login, destroy, code and init went with K27 (the
-labels of 2.x's deploy are kept as data where the engine's stage table is held to them,
-`tests/unit/test_run_view.py`'s `PLAYBOOK_RUNS`).
+`tools/live` draws the repository's own `just lint` and `just test` (§7.8, Open point 10): `run/model.py` a run as
+stages, steps and tasks, fed its parts and their events by `run/parts.py`; `run/recipes.py` the two tasks'
+declarations (`Recipe`, `Stage`, `Step`), which say what a run is made of, never how it is drawn; `tui/run.py` its
+frame, a line per step, the summary. The stdout callback, the Ansible live engine that drew a playbook run, and the
+declarations of 2.x's deploy, login, destroy, code and init went with K27, and the model's plays, serial batches,
+includes counted up front and each VM's marks with them.

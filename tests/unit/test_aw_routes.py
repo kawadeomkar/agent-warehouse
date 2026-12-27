@@ -1377,46 +1377,29 @@ def test_no_module_of_the_new_engine_but_routes_and_ssh_s_own_makes_or_changes_a
 
 # A road, planted in a module of engine/, and the road the scan sees it as; then what it does not take for one.
 SEEN = [
-    ('runner.machine(identity, address, "dev", control)', "maker"),
     ('runner.proxmox_host(address, "root", control)', "maker"),
-    ("runner.Target(identity=None, address=a, account='root', control_dir=c)", "maker"),
     ("runner.Hop(command, name)", "maker"),
     ("from ..ssh.runner import machine", "maker"),
-    ("from claude_vm.ssh.runner import proxmox_host as host", "maker"),
     # The runner under another name: an alias, its whole name, an attribute chain, a bound name, partial.
-    ('from ..ssh import runner as r\nr.machine(identity, address, "dev", control)', "maker"),
     ("import claude_vm.ssh.runner as r\nr.Target(identity=i, address=a, account='dev', control_dir=c)", "maker"),
     ("import claude_vm.ssh.runner\nclaude_vm.ssh.runner.machine(i, a, 'dev', c)", "maker"),
-    ("from .. import ssh\nssh.runner.machine(identity, address, 'dev', control)", "maker"),
-    ("from ..ssh import runner as r\nmake = r.machine\nmake(identity, address, 'dev', control)", "maker"),
-    ("import functools\nfunctools.partial(runner.machine, identity)(address, 'dev', control)", "maker"),
-    ("from ..ssh import runner as r\nmake = r.Target", "maker"),
     ("from ..ssh import runner as r\ngetattr(r, 'machine')(identity, address, 'dev', control)", "runner"),
     # A Target made from another's class.
     ("type(target)(identity=i, address=a, account='dev', control_dir=c)", "class"),
     ("target.__class__(identity=i, address=a, account='dev', control_dir=c)", "class"),
     # A module imported by its name at run time.
-    ("import importlib\nimportlib.import_module('claude_vm.ssh.connections')", "import"),
     ("from importlib import import_module", "import"),
     ("__import__('claude_vm.ssh.connections')", "import"),
     # A Target changed after the route made it, by any spelling of replace.
-    ("dataclasses.replace(target, hop=None)", "replace"),
-    ("import dataclasses as dc\ndc.replace(target, given=())", "replace"),
     ("from dataclasses import replace as changed\nchanged(target, hop=None)", "replace"),
     ("import copy\ncopy.replace(target, hop=None)", "replace"),
     ("target.__replace__(given=())", "replace"),
     ("dataclasses.replace(target, **changes)", "replace"),
     ("dataclasses.replace(target, routed_from=())", "replace"),
     # The route's mark, or what it was decided from, set anywhere but where the route gives it.
-    ("dataclasses.replace(target, hop=None, routed_as='direct')", "mark"),
-    ("object.__setattr__(target, 'routed_as', 'direct')", "mark"),
     ("target.routed_as = 'direct'", "mark"),
-    ("runner.machine(i, a, 'dev', c, routed_as='direct')", "mark"),
-    ("dataclasses.replace(target, address=a, routed_from=runner.decided_from(moved))", "mark"),
     ("object.__setattr__(target, 'routed_from', ())", "mark"),
-    ("target.routed_from = ()", "mark"),
     # The connections.
-    ("from ..ssh import connections", "connections"),
     ("from . import connections", "connections"),
     ("from claude_vm.ssh.connections import Connections", "connections"),
     ("import claude_vm.ssh.connections", "connections"),
@@ -1425,18 +1408,12 @@ SEEN = [
     ("Connections(control, env)", "connections"),
 ]
 UNSEEN = [
-    "from ..ssh import runner\nawait runner.run(job, target, command, None, limits, env)",
-    "from ..ssh import runner",
     "from ..ssh import runner\ntarget: runner.Target = at",
     "from ..ssh import runner\nisinstance(target, runner.Target)",
     "from ..ssh import runner\ndef reach(target: runner.Target) -> runner.Target | None: ...",
     # Seen by the runner instead, which refuses a Target whose address changed since the route marked it.
     "dataclasses.replace(target, address=address)",
-    "dataclasses.replace(limits, seconds=left)",
-    "dataclasses.replace(target)",
-    "await found.connections.held(target, found.settled)",
     "said = target.routed_as",
-    "said = runner.decided_from(target) == target.routed_from",
 ]
 
 

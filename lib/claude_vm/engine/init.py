@@ -2890,7 +2890,7 @@ def mark_copied(home: paths.Home, marked: mark.Mark, whence: str = POOL_S) -> li
     where it changes the record: what was written, the controller said as whence's. Nothing where there is no
     fleet.json yet; mode.Refused as copy_mark says it, record's refusals as it raises them (§16.9)."""
     held = record.read(home)
-    copy = None if held is None else mode.copy_mark(held, marked)
+    copy = None if held is None else mode.copy_mark(held, marked)  # noqa: TID251
     if copy is None or copy == held:
         return []
     record.write(home, copy)

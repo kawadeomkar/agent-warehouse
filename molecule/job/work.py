@@ -19,9 +19,9 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-from claude_vm.control import names
-from claude_vm.control.job import main
-from claude_vm.control.service.jobs import EVENTS
+from claude_vm.control import names  # noqa: TID251
+from claude_vm.control.job import main  # noqa: TID251
+from claude_vm.control.service.jobs import EVENTS  # noqa: TID251
 from claude_vm.runs import job as runs
 
 HOLD = 60

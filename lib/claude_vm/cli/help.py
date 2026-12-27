@@ -20,8 +20,8 @@ Every command help prints is the program as it was started, quoted, as the print
 begin with the check's `command` (the program and the verb) and whose words and options' spellings are help's own and
 the command reference's tables are written from (reference.py), the program the closing paragraph names, and every
 whole command line, for a person to paste, which the printer writes, the table's sentences' among them (printer.py's
-`said`). Help names no part of the program itself. It is one of the few modules that may use the check's `command`
-(tests/unit/test_aw_cli_printer.py's COMMAND_USERS): a usage line is a form in brackets no line of the printer's
+`said`). Help names no part of the program itself. It is one of the few modules that may use the check's `command`,
+on lines marked for ruff's ban of it (pyproject.toml): a usage line is a form in brackets no line of the printer's
 writes, and the closing paragraph names the program alone; neither is a line to run.
 
 Every row is wrapped at one width for the whole of help, the terminal's columns, at most WIDTH and at least NARROWEST,
@@ -114,7 +114,7 @@ def usage(verb: Verb) -> str:
     """A verb's usage line, as the command reference writes it: the program as it was started and the verb,
     as the printer writes them (the check's command), and the words it takes, its options in the rows below it
     (aw deploy [<name>...])."""
-    return " ".join([checks.command(verb.name), *_taken(verb)])
+    return " ".join([checks.command(verb.name), *_taken(verb)])  # noqa: TID251
 
 
 def shown(option: Option) -> str:
@@ -184,7 +184,7 @@ def closing(width: int | None = None) -> list[str]:
     width = columns() if width is None else width
     whole = {
         "set": shown(SET),
-        "aw": checks.command(""),
+        "aw": checks.command(""),  # noqa: TID251
         "example": printer.line(*EXAMPLE, host_flag="", refused=False),
         "hosts": printer.line("host", {}, refused=False),
     }

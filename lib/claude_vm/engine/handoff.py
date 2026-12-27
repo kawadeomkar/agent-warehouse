@@ -168,10 +168,9 @@ class Handoff:
         job, env = self.opening.ctx.job, dict(self.opening.host.environ)
         pipe = asyncio.subprocess.PIPE
         try:
-            script = bundle.script([verb], dict(asked)).encode()
-            process = await children.start(
-                job, bundle.command(sys.executable), children.GROUP, env, pipe, pipe, pipe, children.PROGRAM
-            )
+            script = bundle.script([verb], dict(asked)).encode()  # noqa: TID251
+            command = bundle.command(sys.executable)  # noqa: TID251
+            process = await children.start(job, command, children.GROUP, env, pipe, pipe, pipe, children.PROGRAM)
         except (OSError, ValueError) as error:
             raise Stopped(f"This computer's Claude Code could not be read: {error}.", refused=False) from None
         try:

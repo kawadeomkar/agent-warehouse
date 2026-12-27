@@ -1215,17 +1215,6 @@ def _direct_tail(settled: Fact) -> str:
     )
 
 
-def login_said(settled: Fact, said: object) -> str:
-    """Why the hop's login failed, and the ways out."""
-    hop = settled["hop"]
-    return (
-        f"VMs are reached through {hop['label']} (vm_ssh_route: {settled.get('setting', 'auto')}), and ssh could not"
-        f" log in there: {_plain(said)}. Its key may be missing from the agent and from this computer's settings"
-        " (ssh_identity_file), the host's key may have changed, or the login may be refused:"
-        f" `{hop_login_line(hop)}` here shows which.{_direct_tail(settled)}"
-    )
-
-
 def hop_login_line(hop: Fact) -> str:
     """The ssh a person runs to try the hop's own login: its port and key, as the hop's ssh has them."""
     return shlex.join(["ssh", *_place(hop), _destination(hop)])

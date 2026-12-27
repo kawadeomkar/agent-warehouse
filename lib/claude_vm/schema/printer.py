@@ -185,7 +185,7 @@ def _option(verb: str, option: Option, value: object, masked: bool) -> list[tupl
             words += [(spelled, False), (placeholder(option), False)]
         elif not isinstance(item, str):
             held = checks.formed(verb, {option.field: value})
-            raise Unwritten(held or f"error: {checks.command(verb)} {checks.spelled(option)} takes no such value")
+            raise Unwritten(held or f"error: {checks.command(verb)} {checks.spelled(option)} takes no such value")  # noqa: TID251
         elif item == "" or item.startswith("-"):
             words.append((f"{spelled}={item}", True))
         else:
@@ -201,7 +201,7 @@ def _host_flag(row: Verb, given: Mapping[str, object], host_flag: str | None) ->
     if host_flag is None:
         if shared and HOST not in given:
             raise Unwritten(
-                f"error: a line of {checks.command(row.name)} names the host it reaches: host_flag is a host's name, or"
+                f"error: a line of {checks.command(row.name)} names the host it reaches: host_flag is a host's name, or"  # noqa: TID251
                 ' "" with one host'
             )
         return []
@@ -209,11 +209,11 @@ def _host_flag(row: Verb, given: Mapping[str, object], host_flag: str | None) ->
         return []
     option = next((option for option in row.options if option.long == HOST), None)
     if option is None or option.pattern is None or not (shared or row.name in HOSTS_OWN):
-        raise Unwritten(f"error: {checks.command(row.name)} takes no --{HOST} that runs it against a host")
+        raise Unwritten(f"error: {checks.command(row.name)} takes no --{HOST} that runs it against a host")  # noqa: TID251
     if HOST in given:
-        raise Unwritten(f"error: {checks.command(row.name)} takes --{HOST} once: in its values or as host_flag")
+        raise Unwritten(f"error: {checks.command(row.name)} takes --{HOST} once: in its values or as host_flag")  # noqa: TID251
     if not full(option.pattern, host_flag):
-        raise Unwritten(f"error: host_flag is a host's name, or empty, for {checks.command(row.name)}")
+        raise Unwritten(f"error: host_flag is a host's name, or empty, for {checks.command(row.name)}")  # noqa: TID251
     return [(f"--{HOST}", False), (host_flag, True)]
 
 
@@ -258,7 +258,7 @@ def _words(
     for option in checks.options_of(row):
         if option.field in given:
             if option.field in placeheld and option.kind not in ("value", "repeatable"):
-                raise Unwritten(f"error: {checks.command(verb)} {checks.spelled(option)} has no value to name")
+                raise Unwritten(f"error: {checks.command(verb)} {checks.spelled(option)} has no value to name")  # noqa: TID251
             masked = refused and option.field in FREE_TEXT
             shown = _option(verb, option, given[option.field], masked)
             (last if masked or option.field in placeheld else words).extend(shown)
@@ -283,7 +283,7 @@ def _leaves_no_command(verb: str, words: Words, real: Mapping[str, object]) -> N
     refuses those. Asked without a sentence said, since a rule's sentence names forms this printer writes."""
     if checks.takes(verb, real):
         raise Unwritten(
-            f"error: a form of {checks.command(verb)} whose one placeholder is its {words.name}s would leave a command"
+            f"error: a form of {checks.command(verb)} whose one placeholder is its {words.name}s would leave a command"  # noqa: TID251
             " the one check takes, where a shell reads it: give it a value the rules refuse there, or another"
             " placeholder"
         )
@@ -297,7 +297,7 @@ def _verb_words(verb: str, row: Verb, typed: object) -> list[tuple[str, bool]]:
         return [(f"{placeholder(words)}..." if words.plural else placeholder(words), False)]
     given = [typed] if isinstance(typed, str) else list(typed) if isinstance(typed, list) else []
     if any(word.startswith("-") for word in given):
-        raise Unwritten(f"error: {checks.command(verb)} takes no {words.name} that starts with -")
+        raise Unwritten(f"error: {checks.command(verb)} takes no {words.name} that starts with -")  # noqa: TID251
     return [(word, True) for word in given]
 
 

@@ -24,7 +24,7 @@ TypeError: one made by hand, or changed after its read, holds whatever its maker
 the rule, so writing a field would be writing the verdict. A Member made by hand still reads as refusal() judges it, for
 a sentence. The mark says a configuration was read, not that the pool was, so in lib/ only the reader of the pool calls
 Member.read, engine/fleet.py's (and status's, card G16): a workflow owns a VM again through that reader, never through
-Member.read of one configuration (tests/unit/test_aw_ownership.py's scan).
+Member.read of one configuration (ruff's banned names, pyproject.toml, on any line but those two readers' marked ones).
 
 `owned(member)` returns an `Owned`, which nothing else makes but the three roads below beside it (cards E18, E16 and
 E17), each marking its own (`Owned.road`): the VM a change may be made on, by its node and VMID, with its name, its

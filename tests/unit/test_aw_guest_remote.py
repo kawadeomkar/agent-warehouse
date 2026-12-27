@@ -57,6 +57,8 @@ import pytest
 from aw_kit import environment, searched_for
 from aw_machine import Machine, filed, known_hosts, left, machine, ssh_stand_in, target, unbounded
 from harness import REPO, _executable, _text
+from hypothesis import example, given
+from hypothesis import strategies as st
 from test_status_vms import CASES, EDITORS
 
 from claude_vm import text
@@ -373,13 +375,49 @@ def test_a_key_too_is_made_one_plain_line(tmp_path, engine_guard, job) -> None:
     assert answer == remote.Answer(0, ({"a b": ["cd", {"e f": "g h"}]},), ""), answer
 
 
-@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e999", '"x" ]', "[" * 70 + "]" * 70])
-def test_nan_infinity_and_what_is_no_json_are_refused_whole(tmp_path, engine_guard, job, value) -> None:
+def test_nan_infinity_and_what_is_no_json_are_refused_whole(tmp_path, engine_guard, job) -> None:
     alpha = _reached(tmp_path, engine_guard)
-    _python3(alpha, f"printf '%s\\n' '{STARTED}' '{{\"fine\": 1}}' '{{\"load\": {value}}}'\n")
+    _python3(alpha, f"printf '%s\\n' '{STARTED}' '{{\"fine\": 1}}' '{{\"load\": NaN}}'\n")
     answer = _helper(job, alpha)
     assert isinstance(answer, remote.NotAnswered) and answer.reached and answer.lines == (), answer
     assert answer.why.startswith(("it sent a line that is not JSON", "it nests deeper than 64 levels")), answer.why
+
+
+# A verb's answer line: JSON of plain text and finite numbers; and what no answer is, put in the place of one of its
+# values - a number JSON has no spelling for or Python's parser makes infinite, a document with more after it, or one
+# that nests past DEPTH_MOST.
+_PLAIN = st.text(st.characters(exclude_categories=["Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"]), max_size=6).filter(
+    lambda word: word == text.one_line(word, None)
+)
+_DOCUMENT = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False, allow_infinity=False) | _PLAIN,
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(_PLAIN, inner, max_size=3),
+    max_leaves=8,
+)
+_NO_ANSWER = st.one_of(
+    st.sampled_from(["NaN", "Infinity", "-Infinity", "1e999", "-1e400", '"x" ]', "1 2", "{}{}", "", "'x'"]),
+    st.integers(remote.DEPTH_MOST + 1, 3 * remote.DEPTH_MOST).map(lambda depth: "[" * depth + "]" * depth),
+)
+
+
+@given(lines=st.lists(_DOCUMENT, max_size=3), at=st.integers(0, 3), bad=_NO_ANSWER, status=st.integers(0, 2))
+@example(lines=[{"fine": 1}], at=1, bad="NaN", status=0)
+@example(lines=[{"fine": 1}], at=1, bad="Infinity", status=0)
+@example(lines=[{"fine": 1}], at=1, bad="-Infinity", status=0)
+@example(lines=[{"fine": 1}], at=1, bad="1e999", status=0)
+@example(lines=[{"fine": 1}], at=1, bad='"x" ]', status=0)
+@example(lines=[{"fine": 1}], at=1, bad="[" * 70 + "]" * 70, status=0)
+def test_an_answer_with_a_line_that_is_no_json_or_nests_too_deep_is_refused_whole(lines, at, bad, status) -> None:
+    """What a verb sent, after the bootstrap's line: each line JSON, parsed as it was sent; one that is not, or nests
+    past DEPTH_MOST, refuses the answer whole, none of its lines kept."""
+    sent = [json.dumps(line) for line in lines]
+    done = runner.Done(status, (STARTED, *sent), "")
+    assert remote._outcome(done, runner.LIMITS, True, time.monotonic() + 60) == remote.Answer(status, tuple(lines), "")
+    sent.insert(min(at, len(sent)), '{"load": ' + bad + "}")
+    done = runner.Done(status, (STARTED, *sent), "")
+    outcome = remote._outcome(done, runner.LIMITS, True, time.monotonic() + 60)
+    assert isinstance(outcome, remote.NotAnswered) and outcome.reached and outcome.lines == (), outcome
+    assert outcome.why.startswith(("it sent a line that is not JSON", "it nests deeper than 64 levels")), outcome.why
 
 
 def test_loads_refuses_what_today_s_status_refuses() -> None:
@@ -505,6 +543,50 @@ exec(sys.argv[1])
 """
 
 
+# What a script may send for its version: three whole numbers, around the floor and past the bound on each, or of
+# another count, type or form.
+_PART = st.one_of(
+    st.integers(-2, remote.PART_MOST + 1), st.integers(), st.booleans(), st.floats(allow_nan=False), _PLAIN
+)
+_SENT_VERSION = st.one_of(
+    st.tuples(st.integers(0, 4), st.integers(0, 12), st.integers(-1, remote.PART_MOST)).map(list),
+    st.lists(_PART, max_size=4),
+    _PLAIN,
+)
+_SENT = st.one_of(
+    _SENT_VERSION.map(lambda version: [{bundle.BELOW_KEY: version}]),
+    st.tuples(_SENT_VERSION, st.integers()).map(lambda pair: [{bundle.BELOW_KEY: pair[0], "more": pair[1]}]),
+    _SENT_VERSION.map(lambda version: [{bundle.BELOW_KEY: version}] * 2),
+    _SENT_VERSION.map(lambda version: [version]),
+    st.just([]),
+)
+
+
+@given(status=st.sampled_from([bundle.BELOW, 0, 2]), sent=_SENT)
+@example(status=bundle.BELOW, sent=[{"python": [3, 9, 6]}])
+@example(status=bundle.BELOW, sent=[{"python": [3, 9, True]}])
+@example(status=bundle.BELOW, sent=[{"python": [3, 10, 0]}])
+@example(status=bundle.BELOW, sent=[{"python": [3, 9, 1000]}])
+def test_the_floor_s_refusal_is_not_run_naming_the_floor_and_a_version_of_whole_numbers_alone(status, sent):
+    """The script's refusal of an older Python - its status, and its one document of the version alone - is NotRun,
+    naming the version where it is three whole numbers, each under PART_MOST, below the floor, else the floor alone;
+    any other answer is the answer it is."""
+    result = runner.Done(status, (STARTED, *(json.dumps(line) for line in sent)), "")
+    outcome = remote._outcome(result, runner.LIMITS, True, time.monotonic() + 60)
+    floor = len(sent) == 1 and isinstance(sent[0], dict) and set(sent[0]) == {bundle.BELOW_KEY}
+    if status != bundle.BELOW or not floor:
+        assert outcome == remote.Answer(status, tuple(sent), ""), outcome
+        return
+    version = sent[0][bundle.BELOW_KEY]
+    whole = isinstance(version, list) and len(version) == 3
+    whole = whole and all(type(part) is int and 0 <= part < remote.PART_MOST for part in version)
+    if whole and tuple(version) < bundle.FLOOR:
+        said = f"its Python is {'.'.join(map(str, version))}, older than the helper's floor, Python 3.10"
+    else:
+        said = FLOOR_ALONE
+    assert outcome == remote.NotRun(said, sudo=False), (sent, outcome)
+
+
 @pytest.mark.parametrize(
     ("status", "sent", "said"),
     [
@@ -529,7 +611,7 @@ exec(sys.argv[1])
         (3, [], None),
     ],
 )
-def test_the_floor_s_refusal_is_not_run_naming_the_floor_and_a_version_of_whole_numbers_alone(status, sent, said):
+def test_each_version_the_property_is_drawn_from_is_said_as_it_was(status, sent, said) -> None:
     result = runner.Done(status, (STARTED, *(json.dumps(line) for line in sent)), "")
     outcome = remote._outcome(result, runner.LIMITS, True, time.monotonic() + 60)
     assert outcome == (remote.Answer(status, tuple(sent), "") if said is None else remote.NotRun(said, sudo=False))
@@ -667,9 +749,9 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
 
 def test_a_secret_never_follows_the_helper_as_its_input(tmp_path, engine_guard, job) -> None:
     alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
-    for given in (Secret("never-sent"), "text", [b"a", b"b"]):
+    for handed in (Secret("never-sent"), "text", [b"a", b"b"]):
         with pytest.raises(runner.Refused, match=r"\Aa verb's standard input is bytes, never a Secret"):
-            _helper(job, alpha, stdin=given)
+            _helper(job, alpha, stdin=handed)
     assert alpha.calls() == []
     # A password is a Secret: a plain string given for one is refused once sudo -n has asked for it, and never sent.
     plain: object = RIGHT
@@ -950,6 +1032,43 @@ def test_the_password_a_machine_says_back_is_in_no_field_of_the_outcome(tmp_path
     assert cut == remote.NotRun(f"{'x' * (CUT - 5)}{MARK} - {remote.NOT_TAKEN}", sudo=True), cut
 
 
+def _echoed(canary: str) -> list[str]:
+    """canary as a machine may say it back: as typed, made plain, JSON's escapes (ASCII and not) and a C string's."""
+    c = "".join(f"\\{character}" if character in '"\\' else character for character in canary)
+    return [canary, text.plain_text(canary), json.dumps(canary)[1:-1], json.dumps(canary, ensure_ascii=False)[1:-1], c]
+
+
+@given(
+    canary=st.text(min_size=4, max_size=12).map(lambda rest: "canary-" + rest),
+    how=st.sampled_from(["answers", "refuses", "unreachable", "cut"]),
+    near=st.booleans(),
+)
+@example(canary=CANARIES[0], how="answers", near=False)
+@example(canary=CANARIES[3], how="cut", near=True)
+@example(canary=CANARIES[2], how="refuses", near=False)
+@example(canary=CANARIES[1], how="answers", near=False)
+@example(canary=CANARIES[4], how="refuses", near=True)
+def test_the_password_a_machine_says_back_is_in_no_field_of_an_outcome_in_any_form(canary, how, near) -> None:
+    """Wherever a machine says the password back - on its standard error, in each form it may write it, an end of it
+    cut where the bound fell, in an answer's line as a value, an escaped value and a key - no form of it is in any field
+    of the outcome."""
+    echoed = _echoed(canary)
+    said = " ".join(f"sudo: {form}" for form in echoed)
+    if near:
+        said = "x" * (CUT - len(said) - 5) + said + " " + canary[:5]
+    lines = (STARTED, *(json.dumps({"value": form, form: 1}) for form in echoed))
+    result = {
+        "answers": runner.Done(0, lines, said),
+        "refuses": runner.Done(1, (), said),
+        "unreachable": runner.Unreachable(said),
+        "cut": runner.Cut("it said more than its bound", lines[:2], said),
+    }[how]
+    forms = remote.forms_of(Secret(canary))
+    outcome = remote._outcome(result, runner.Limits(said=CUT), True, time.monotonic() + 60, forms)
+    forms = {form.strip() for form in echoed if form.strip()} | ({canary[:5]} if near else set())
+    assert [field for field in _strings(outcome) if any(form in field for form in forms)] == [], outcome
+
+
 def test_an_end_a_cut_left_partway_through_the_password_is_struck_and_no_other_end() -> None:
     secrets = (Secret("canary-pw"), Secret("xab"), Secret("ab"))
     assert struck_end("x" * 10 + "cana", secrets) == "x" * 10 + MARK
@@ -991,8 +1110,8 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
     assert answer == remote.NotAnswered(f"it took longer than 6 s - {remote.NOT_TAKEN}", reached=True), answer
     assert hanging.refused and took < 6 + 2.5, took
     # Each sent once in the run: the next calls take sudo -n's refusal and send nothing.
-    for given in (password, password, hanging, hanging):
-        again = _helper(job, alpha, asked={}, as_root=True, password=given, limits=limits)
+    for handed in (password, password, hanging, hanging):
+        again = _helper(job, alpha, asked={}, as_root=True, password=handed, limits=limits)
         assert again == remote.NotRun("sudo: a password is required", sudo=True, asked=True), again
     sent = [call for call in alpha.calls() if " -S " in unbounded(call["argv"][-1])]
     assert len(sent) == 2, alpha.calls()

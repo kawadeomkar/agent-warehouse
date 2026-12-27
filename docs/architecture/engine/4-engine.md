@@ -2084,7 +2084,7 @@ gone and only while it is still the sync's. What it did is said under
 the report's `repository` matter by `repo_sync_said`, NEXT STEPS' line `repo_sync_next`'s by the apply's `reason`, `aw`
 its program. What either step meets - a helper that cannot run, a directory for the sync's records that is not one
 plain path or is a link, a send-pack or an rsync that fails (its last words), a write the apply refuses, a file it
-left or could not write, an answer it cannot read - is said and the window opens. `tests/unit/test_aw_repo_sync.py` holds it: `tests/unit/test_repo_sync.py`'s cases
+left or could not write, an answer it cannot read - is said and the window opens. `tests/unit/test_aw_repo_sync.py` holds it: `tests/unit/repo_sync_cases.py`'s cases
 that run no `git_sync_apply`, and the apply's of the branches, the tags and the ignored files, run again on the
 modules as the helper's scripts define them; each refusal and each thing left said on checkouts of the test's own,
 with rsync to a folder, an ignored file's every road (made, edited or tracked there, a link on its way, gone here,

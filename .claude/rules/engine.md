@@ -29,7 +29,8 @@ paths:
   - "lib/claude_vm/{guest/layer1,status/reach,control/updater/updater}.py"
   - "lib/claude_vm/pve/{client,pin}.py"
   - "tests/unit/test_aw_{transport,vendor_trust,pve_reads,aliases,code,carry,handoff}.py"
-  - "tests/unit/test_{aw_repo_sync,repo_sync,aw_fleet_overrides}.py"
+  - "tests/unit/test_{aw_repo_sync,aw_fleet_overrides}.py"
+  - "tests/unit/repo_sync_cases.py"
 ---
 
 The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks, its record and its
@@ -117,7 +118,7 @@ managed SSH config, `aw code` and the repository sync. `CLAUDE.md`'s groups hold
   first. The source is `cli/started.py`'s folder, only with `--project` or `aw code --session`: one repository by
   origin, not by its name, nothing written here. Each ref is named in full and held (`_REF_NAME`, a full-hex commit) and
   goes by `git send-pack`, never `git push`, to a VM folder of one plain absolute path, into
-  `refs/agent-warehouse/sent/`; there `git_sync_apply` alone writes, by fixed verbs (`test_repo_sync.py`): a branch
+  `refs/agent-warehouse/sent/`; there `git_sync_apply` alone writes, by fixed verbs (`repo_sync_cases.py`): a branch
   moves only where the VM added nothing, uncommitted changes go all or none, an ignored file only where the VM has none
   or the sync's own, no tier 0, no link followed. Nothing it meets fails the run; it is said (`test_aw_repo_sync.py`).
 - **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and

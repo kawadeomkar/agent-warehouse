@@ -72,7 +72,7 @@ that ends failed only because of a failure already said, such as a step's of the
 nor does a run that fails only because its machines did, with nothing left open.
 
 Reused as it stands: run/next_steps.py's ordering. Not reused: run/model.py, whose input is Ansible's plays and which
-stays tools/live's. It imports nothing of tui/ (tests/unit/test_aw_run_model.py).
+stays tools/live's. It imports nothing of tui/ (pyproject.toml's import contracts, just lint python).
 """
 
 from __future__ import annotations

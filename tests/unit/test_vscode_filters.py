@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm.editors import vscode as vscode_filters
 
@@ -12,64 +16,70 @@ vscode_setting = vscode_filters.vscode_setting
 KEY = "task.allowAutomaticTasks"
 
 
-class TestJsoncLoads:
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            pytest.param('{"a": 1, "b": [1, 2]}', {"a": 1, "b": [1, 2]}, id="plain-json"),
-            pytest.param(
-                """{
-          // a line comment
-          "a": 1, /* a block
-          comment */ "b": 2 // trailing
-        }""",
-                {"a": 1, "b": 2},
-                id="line-and-block-comments",
-            ),
-            pytest.param(
-                '{"a": [1, 2,], "b": {"c": 3,},}',
-                {"a": [1, 2], "b": {"c": 3}},
-                id="trailing-commas-in-objects-and-arrays",
-            ),
-            pytest.param('{"a": 1, // last\n}', {"a": 1}, id="trailing-comma-before-a-line-comment"),
-            pytest.param('{"a": 1, /* last */ }', {"a": 1}, id="trailing-comma-before-a-block-comment"),
-            pytest.param(
-                '{"url": "https://example.com/a//b", "glob": "/*.js", "odd": ",}"}',
-                {"url": "https://example.com/a//b", "glob": "/*.js", "odd": ",}"},
-                id="comment-markers-inside-strings-are-text",
-            ),
-            pytest.param(
-                '{\n  // set "x" to "y", or leave it\n  "a": 1 /* "b": 2 */\n}',
-                {"a": 1},
-                id="quotes-inside-comments-do-not-start-strings",
-            ),
-            # One escaped quote before the "//", so a scanner that took it for the end of the string would read a
-            # comment from there.
-            pytest.param(
-                r'{"a": "say \"hi // not a comment\""}',
-                {"a": 'say "hi // not a comment"'},
-                id="escaped-quotes-stay-inside-their-string",
-            ),
-            pytest.param(
-                r'{"a": "x\"", "url": "http://x//y"}',
-                {"a": 'x"', "url": "http://x//y"},
-                id="an-escaped-quote-does-not-end-the-string",
-            ),
-            pytest.param(
-                r'{"a": "x\\", "url": "http://x//y"}',
-                {"a": "x\\", "url": "http://x//y"},
-                id="an-escaped-backslash-before-the-closing-quote",
-            ),
-            pytest.param(
-                r'{"a": "x\"", "b": "y\\", "c": ["p", "q"], "url": "http://x//y",}',
-                {"a": 'x"', "b": "y\\", "c": ["p", "q"], "url": "http://x//y"},
-                id="escapes-and-string-arrays-in-one-file",
-            ),
-            pytest.param('\ufeff{"a": 1}', {"a": 1}, id="a-byte-order-mark-is-ignored"),
-        ],
+# A JSON value of a settings file: what json.dumps writes and json.loads gives back the same.
+VALUES = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.text(alphabet=st.sampled_from('ab/*,"\\}] \u00e9'), max_size=8),
+    lambda inner: (
+        st.lists(inner, max_size=4) | st.dictionaries(st.text(alphabet="ab/*,", max_size=4), inner, max_size=4)
+    ),
+    max_leaves=12,
+)
+# What may stand between two tokens: blanks, a line comment and a block comment, each holding a quote, a comma, a
+# bracket and the other comment's markers.
+FILLERS = st.sampled_from(["", " ", "\n", "\t", '// a "quote", a ] and /* \n', '/* "x": 1, } // */', "/**/", "// }\n"])
+
+
+@st.composite
+def jsonc_documents(draw) -> tuple[str, object]:
+    """A JSON value, and the text of it as VS Code may write it: comments and blanks between its tokens, never inside a
+    string, a trailing comma after the last member of an object or an array, and a byte order mark."""
+    value = draw(VALUES)
+
+    def gap() -> str:
+        return draw(FILLERS)
+
+    def written(node: object) -> str:
+        if isinstance(node, list | dict):
+            opening, closing = "[]" if isinstance(node, list) else "{}"
+            members = [
+                written(item)
+                if isinstance(node, list)
+                else f"{json.dumps(item, ensure_ascii=draw(st.booleans()))}{gap()}:{gap()}{written(node[item])}"
+                for item in node
+            ]
+            trailing = "," if members and draw(st.booleans()) else ""
+            return opening + gap() + f"{gap()},{gap()}".join(members) + gap() + trailing + gap() + closing
+        return json.dumps(node, ensure_ascii=draw(st.booleans()))
+
+    return draw(st.sampled_from(["", "\ufeff"])) + gap() + written(value) + gap(), value
+
+
+@given(jsonc_documents())
+@example(('{"a": 1, "b": [1, 2]}', {"a": 1, "b": [1, 2]}))
+@example(('{\n  // a line comment\n  "a": 1, /* a block\n  comment */ "b": 2 // trailing\n}', {"a": 1, "b": 2}))
+@example(('{"a": [1, 2,], "b": {"c": 3,},}', {"a": [1, 2], "b": {"c": 3}}))
+@example(('{"a": 1, // last\n}', {"a": 1}))
+@example(('{"a": 1, /* last */ }', {"a": 1}))
+@example(
+    (
+        '{"url": "https://example.com/a//b", "glob": "/*.js", "odd": ",}"}',
+        {"url": "https://example.com/a//b", "glob": "/*.js", "odd": ",}"},
     )
-    def test_reads(self, text, expected):
-        assert jsonc_loads(text) == expected
+)
+@example(('{\n  // set "x" to "y", or leave it\n  "a": 1 /* "b": 2 */\n}', {"a": 1}))
+@example(('\ufeff{"a": 1}', {"a": 1}))
+@example((r'{"a": "say \"hi // not a comment\""}', {"a": 'say "hi // not a comment"'}))
+@example((r'{"a": "x\"", "url": "http://x//y"}', {"a": 'x"', "url": "http://x//y"}))
+@example((r'{"a": "x\\", "url": "http://x//y"}', {"a": "x\\", "url": "http://x//y"}))
+@example(
+    (
+        r'{"a": "x\"", "b": "y\\", "c": ["p", "q"], "url": "http://x//y",}',
+        {"a": 'x"', "b": "y\\", "c": ["p", "q"], "url": "http://x//y"},
+    )
+)
+def test_jsonc_reads_what_json_writes_with_comments_trailing_commas_and_a_byte_order_mark(document):
+    text, value = document
+    assert jsonc_loads(text) == value
 
 
 class TestVscodeSetting:

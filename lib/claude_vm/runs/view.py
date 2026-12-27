@@ -8,8 +8,9 @@ that is no terminal (`ended_lines`), what is said above the region (`above`: eac
 each failure with where and why, the run's own among them, and where a region is drawn each wait for you as it opens,
 its page on a line of its own), the summary at the end (`summary`), and the terminal's title (`title_text`). Lines are
 built with tui/screen.py alone, with the marks, a report's and a failure's lines, a report's first sentence and a
-summary's head and parts (MARKS, report_lines, failure_lines, first_sentence, cut_head, flow) that tui/run.py draws
-with there too, so they cut, pad, colour and wrap as every live output does, and no module of run/'s model is loaded;
+summary's head and parts (MARKS, report_lines, failure_lines, first_sentence, cut_head, flow), the marks and the
+summary's head and parts drawn so by tui/run.py too, so they cut, pad, colour and wrap as every live output does,
+and no module of run/'s model is loaded;
 no line of a frame or a summary is wider than the screen.
 
 A machine is said by the name a person chose (the model's `name`), never by its identity, the key its events carry.
@@ -22,8 +23,8 @@ The model has no tasks, so there is no count, bar, percentage or window of tasks
 the run has more than one. A stage or a step of work that is each machine's is said off a terminal once every machine
 of the run is through it (or the run has ended), so a fleet whose machines reach a stage one after another says it
 once, at its end. Nothing here prints, reads a clock, a file or the terminal: every time is given, and the caller
-prints what it gets (the live view, runs/live.py). It imports runs/model.py and tui/, never the reverse
-(tests/unit/test_aw_run_view.py).
+prints what it gets (the live view, runs/live.py). It imports runs/model.py and tui/, never the reverse, and nothing
+of tui/run.py or run/'s model (pyproject.toml's import contracts, just lint python).
 """
 
 from __future__ import annotations

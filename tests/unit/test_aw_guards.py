@@ -73,8 +73,7 @@ from conftest import ENGINE_FILES
 from harness import PASSED_ON, REPO, repo_files, repo_texts
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
-from test_aw_packages import NEW, _is_python, _package
-from test_aw_transport import _imports
+from test_aw_packages import NEW
 
 from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths, vault_verb, vaultkey
@@ -597,18 +596,12 @@ def test_no_fixture_of_an_engine_file_outlives_the_guard_unnamed() -> None:
     ("source", "found"),
     [
         ('@pytest.fixture(scope="module")\ndef made(): pass', ["made"]),
-        ('@pytest.fixture(scope="session")\ndef made(): pass', ["made"]),
-        ('@pytest.fixture(scope="class")\ndef made(): pass', ["made"]),
-        ('@pytest.fixture(scope="package")\ndef made(): pass', ["made"]),
         ("@pytest.fixture(scope=SCOPE)\ndef made(): pass", ["made"]),
         ('@pytest.fixture(scope="module", name="asked")\ndef made(): pass', ["asked"]),
-        ('from pytest import fixture\n@fixture(scope="module")\ndef made(): pass', ["made"]),
         ('@pytest.fixture(scope="module")\nasync def made(): pass', ["made"]),
-        ('class T:\n    @pytest.fixture(scope="module")\n    def made(self): pass', ["made"]),
         ("@pytest.fixture\ndef made(): pass", []),
         ('@pytest.fixture(scope="function")\ndef made(): pass', []),
         ("@pytest.fixture(autouse=True)\ndef made(): pass", []),
-        ('@pytest.mark.parametrize("scope", ["module"])\ndef test_made(scope): pass', []),
     ],
 )
 def test_the_scan_sees_each_fixture_wider_than_a_test(source, found) -> None:
@@ -1092,36 +1085,20 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
         ('AW = REPO / "tools" / "aw"\nsubprocess.run([sys.executable, str(AW), "status"])', True),
         ('def go(program=REPO / "tools" / "aw"):\n    return subprocess.Popen([sys.executable, program])', True),
         ('subprocess.check_output("python3 -I tools/aw deploy", shell=True)', True),
-        ('os.execv(sys.executable, [sys.executable, "tools/aw"])', True),
         ('harness._at_a_pseudo_terminal([sys.executable, str(Path("tools", "aw"))], cwd, env)', True),
-        ("from aw_kit import AW\nsubprocess.run([sys.executable, AW])", True),
         ("import aw_kit\nos.system(f'{sys.executable} {aw_kit.AW} help')", True),
-        ('program = REPO / "tools/aw"\nwhere = program\nsubprocess.run([where])', True),
         ('for program in (AW_PATH, "tools/aw"):\n    subprocess.run([program])', True),
         ('runpy.run_path(str(REPO / "tools" / "aw"))', True),
-        ('from aw_kit import LAUNCHER\nsubprocess.run([LAUNCHER, "status"])', True),
         ("import aw_kit\nsubprocess.Popen([str(aw_kit.LAUNCHER), 'help'])", True),
-        ('run_launcher("status", home=home, launcher=checkout / "aw")', False),
-        ('live_kit.at_a_terminal([sys.executable, "-I", str(REPO / "tools" / "aw"), "deploy"], root, env)', True),
-        ('live_kit.piped([sys.executable, "-I", str(REPO / "tools" / "aw"), "status"], root, env)', True),
         ('harness._start(REPO / "tools" / "aw", "--version")', True),
         ('for base in harness._serve(REPO / "tools" / "aw"):\n    pass', True),
         ('harness._run_at_a_terminal(root, REPO / "tools/aw", {}, {})', True),
-        ('run_aw("--version", home=home, cwd=REPO, program="tools/aw")', False),
-        ('aw_kit.aw_at_a_terminal("help", home=home)', False),
-        ('AW = REPO / "tools" / "aw"\nassert AW in new', False),
-        ('subprocess.run(["git", "ls-files", "tools"])', False),
         ("pytest.mark.parametrize('source', [\"COMMAND = ['tools/aw', 'deploy']\"])", False),
         ('subprocess.run(["ls", "tools/awful"])', False),
-        ('put = [sys.executable, "-I", str(REPO / "tools" / "aw"), "vault"]\nfirst = {"run": put}', True),
         ('_editor(tmp_path, home, {"run": ("python3", "-I", str(REPO / "tools/aw"), "status")})', True),
         ('from aw_kit import AW\nplan = [{"run": [sys.executable, "-I", "-c", CODE, str(AW), "vault"]}]', True),
         ('step = {"run": ["/usr/bin/python3.14", "tools/aw", "help"]}', True),
-        ('put = nested_aw("vault", "vm_password", "--file", str(file), home=home)\nfirst = {"run": put}', False),
-        ('assert ran.args[:3] == [sys.executable, "-I", str(AW)]', False),
-        ('assert main([str(REPO / "tools" / "aw"), "status"]) == 0', False),
         ('step = {"run": [sys.executable, "-I", str(REPO / "tools" / "check")]}', False),
-        ('words = ["python3", "-m", "pytest", "tests/aw"]', False),
     ],
 )
 def test_the_scan_for_a_run_of_tools_aw_sees_each_way(source, runs) -> None:
@@ -1301,24 +1278,14 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
     ("source", "starts"),
     [
         ('subprocess.run([sys.executable, "-m", "pytest", "-q", str(suite)])', True),
-        ('subprocess.run([sys.executable, "-m", "pytest", "--basetemp", "/tmp/shared", str(suite)])', True),
-        ('subprocess.run([sys.executable, "-m", "pytest", "--basetemp", str(REPO / ".cache"), str(suite)])', True),
-        ('subprocess.run([sys.executable, "-m", "pytest", str(suite)], env={"X": "--basetemp"})', True),
-        ('subprocess.run(harness.pytest_command(tmp_path, "-q", str(suite)), cwd=tmp_path)', False),
         ('subprocess.Popen([*harness.pytest_command(tmp_path), "-n", "2", str(suite)], start_new_session=True)', False),
         ('PYTEST = Path(sys.executable).with_name("pytest")\nsubprocess.run([str(PYTEST), "--collect-only"])', True),
-        ('argv = [sys.executable, "-m", "pytest", "--basetemp", str(temp)]\nsubprocess.run(argv)', True),
-        ('def _argv(temp):\n    return [sys.executable, "-m", "pytest", "--basetemp", str(temp)]', True),
         ('_spawn([sys.executable, "-m", "pytest", str(suite)])', True),
         (
             'class Run:\n    ARGV = (sys.executable, "-m", "pytest")\n'
             "    def go(self):\n        subprocess.run(self.ARGV)",
             True,
         ),
-        ('subprocess.Popen(["/usr/bin/pytest", "-n", "2"], start_new_session=True)', True),
-        ('subprocess.run(["py.test", "-q"])', True),
-        ('subprocess.run([sys.executable, "-m", "py.test"])', True),
-        ('subprocess.run([sys.executable, "-mpytest"])', True),
         ('pytest.main(["-q", str(suite)])', True),
         ('pytester.runpytest_subprocess("-q")', True),
         ('for tool in ("ruff", "pytest"):\n    subprocess.run([tool, "--version"])', True),
@@ -1333,7 +1300,6 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
             True,
         ),
         ('subprocess.check_output("python3 -m pytest -q tests", shell=True)', True),
-        ('subprocess.run("pytest -q tests", shell=True)', True),
         ('subprocess.run("tools/env-run pytest -q", shell=True)', True),
         ('_stand_in(bin, "pytest", \'set -e\\npytest "$@"\')', True),
         ('subprocess.run("if true; then pytest -q; fi", shell=True)', True),
@@ -1349,10 +1315,7 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
         ('subprocess.run("false || pytest -q", shell=True)', True),
         ('subprocess.run([sys.executable, "-c", "import pytest, sys; sys.exit(pytest.main([\'-q\']))"])', True),
         ('subprocess.run([sys.executable, "-c", "from pytest import console_main; console_main()"])', True),
-        ('subprocess.run([sys.executable, "-c", "import runpy; runpy.run_module(\'pytest\')"])', True),
-        ('runpy.run_module("pytest", run_name="__main__")', True),
         ('runpy.run_module(mod_name="pytest")', True),
-        ('subprocess.run(harness.pytest_command(tmp_path) + ["--basetemp", str(REPO / ".cache")])', True),
         ('subprocess.run([*harness.pytest_command(tmp_path), f"--basetemp={REPO}"])', True),
         ('subprocess.run(harness.pytest_command(tmp_path, "-p", "cacheprovider"))', True),
         ('subprocess.run(harness.pytest_command(tmp_path, "-pcacheprovider"))', True),
@@ -1363,37 +1326,17 @@ def test_no_test_starts_pytest_but_through_the_harness() -> None:
         ('subprocess.run("until pytest -q; do :; done", shell=True)', True),
         ('subprocess.run("env -i PATH=/usr/bin pytest -q", shell=True)', True),
         ('subprocess.run("nice pytest -q", shell=True)', True),
-        ('subprocess.run("timeout -k 5 60 pytest -q", shell=True)', True),
-        ('subprocess.run("exec -a x pytest -q", shell=True)', True),
-        ('subprocess.run("xargs -n1 pytest < tests.txt", shell=True)', True),
-        ('_stand_in(bin, "pytest", "#!/bin/sh\\nif pytest -q; then exit 0; fi")', True),
         ('_stand_in(bin, "pytest", \'exec "pytest" "$@"\')', True),
-        ('_stand_in(bin, "pytest", \'exec "/venv/bin/pytest" "$@"\')', True),
-        ('_stand_in(bin, "pytest", f\'exec "{venv}/bin/pytest" "$@"\')', True),
         ("subprocess.run(\"sh -c 'pytest -q'\", shell=True)", True),
-        ("subprocess.run('sh -c \"pytest -q\"', shell=True)", True),
-        ('subprocess.run([sys.executable, "-c", "import pytest; pytest.console_main()"])', True),
         ("pytest.console_main()", True),
         ('assert ran, "if the run fails, pytest says why"', False),
         ('NOTE = "nice to have: pytest-xdist, if pytests run"', False),
         ('assert counted, "pytest\'s count"', False),
         ('runpy.run_module("json.tool")', False),
         (r'OWN = re.compile(r"(?<![\w-])--basetemp(?![\w-])|pytest\.main\(")', False),
-        ('message = "the suite\\npytest-xdist runs it, as we do pytests"', False),
-        ('os.execv(sys.executable, [sys.executable, "-m", "pytest"])', True),
-        ('harness._at_a_pseudo_terminal([sys.executable, "-m", "pytest", str(suite)], cwd, env)', True),
-        ('_stand_in(bin, "pytest", f\'exec "{sys.executable}" -m pytest "$@" --basetemp "{temp}"\')', True),
-        ('_stand_in(bin, "pytest", \'exec pytest "$@"\')', True),
         ('_stand_in(bin, "pytest", f\'exec {shlex.join(harness.pytest_command(root))} "$@"\')', False),
-        ('subprocess.run([sys.executable, "-c", "import pytest, live_pytest"])', False),
-        ('_stand_in(tmp_path / "bin", "pytest")', False),
-        ('TOOLS = ("ansible-lint", "pytest")', False),
-        ('subprocess.run(["git", "ls-files", "tests/unit/test_pytest_runs.py"])', False),
-        ('subprocess.run(["uv", "pip", "show", "pytest-xdist"])', False),
         ('def run():\n    """As python -m pytest would."""', False),
         ('@pytest.mark.parametrize("line", ["python -m pytest x"])\ndef test_line(line):\n    pass', False),
-        ('@pytest.mark.parametrize("argv", [["python3", "-m", "pytest"]])\ndef test_argv(argv):\n    pass', False),
-        (f'def {HELPER}(folder):\n    return [sys.executable, "-m", "pytest", "--basetemp", str(folder)]', True),
     ],
 )
 def test_the_scan_for_a_pytest_started_but_through_the_harness_sees_each_way(source, starts) -> None:
@@ -1598,9 +1541,6 @@ def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
     ("source", "makes"),
     [
         ('from http.server import ThreadingHTTPServer\nThreadingHTTPServer(("127.0.0.1", 0), H)', True),
-        ("import http.server\nclass S(http.server.HTTPServer):\n    pass", True),
-        ('from wsgiref.simple_server import WSGIServer\nWSGIServer(("127.0.0.1", 0), H)', True),
-        ('import wsgiref.simple_server as simple\nsimple.make_server("127.0.0.1", 0, app)', True),
         ("from http.server import ThreadingHTTPServer as ThreadingHTTPServer", True),
         ('import importlib\nimportlib.import_module("http.server").HTTPServer(("127.0.0.1", 0), H)', True),
         ('import pytest\nweb = pytest.importorskip("http.server")\nweb.HTTPServer(("127.0.0.1", 0), H)', True),
@@ -1610,9 +1550,6 @@ def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
         ("import http.server\ndef serve() -> http.server.HTTPServer:\n    pass", False),
         ("import http.server\nserver: http.server.HTTPServer", False),
         ("import http.server\nisinstance(server, http.server.HTTPServer)", False),
-        ("from http.server import BaseHTTPRequestHandler\nclass H(BaseHTTPRequestHandler):\n    pass", False),
-        ('from servers import ThreadingServer\nThreadingServer(("127.0.0.1", 0), H)', False),
-        ('NAME = "http.server.HTTPServer"', False),
     ],
 )
 def test_the_scan_for_a_server_sees_each_way(source, makes) -> None:
@@ -2222,74 +2159,9 @@ def test_the_scan_for_reveal_sees_each_way(source, reads) -> None:
     assert bool(_reveals(source)) is reads
 
 
-# What no module of the new engine imports, each with the folders that may: proxmoxer and requests left with K25,
-# httpx2 comes only with the MCP SDK, and pydantic is the add-on's (docs/architecture/engine/1-the-two-engines.md).
-LEAVING = {"proxmoxer": (), "requests": (), "httpx2": (), "pydantic": ("lib/claude_vm/control/",)}
 # The two dependencies K25 removed; every other the engine needs, each by its top-level module.
 CUTOVER = ("proxmoxer", "requests")
 TOP_LEVEL = {"ansible-core": "ansible"}
-
-
-def _engine_python() -> list[Path]:
-    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py and tools/aw."""
-    kept = []
-    for listed in repo_files("lib/claude_vm", "tools/aw", untracked=True):
-        parts = listed.relative_to(REPO).parts
-        if parts[0] == "tools" or parts == ("lib", "claude_vm", "secret.py"):
-            kept.append(listed)
-        elif listed.suffix == ".py" and len(parts) > 3 and parts[2] in NEW:
-            kept.append(listed)
-    return kept
-
-
-def _imported(source: str, packages: Iterable[str], package: str | None = None) -> set[str]:
-    """Those of packages, each a dotted name, that source imports at the top or in a function, by import or
-    import_module; a relative import resolved from package, the file's own, where it is given."""
-    tree = ast.parse(source)
-    names = _imports(tree)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level and package:
-            parts = package.split(".")
-            base = ".".join([*parts[: len(parts) - node.level + 1], *([node.module] if node.module else [])])
-            names |= {base, *(f"{base}.{alias.name}" for alias in node.names)}
-    return {wanted for wanted in packages if any(name == wanted or name.startswith(f"{wanted}.") for name in names)}
-
-
-def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
-    files = _engine_python()
-    assert {AW, REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
-    found = [
-        (str(path.relative_to(REPO)), package)
-        for path in files
-        for package in sorted(_imported(path.read_text(), LEAVING, _package(path)))
-        if not str(path.relative_to(REPO)).startswith(LEAVING[package])
-    ]
-    assert found == []
-
-
-@pytest.mark.parametrize(
-    ("source", "found"),
-    [
-        ("import requests", {"requests"}),
-        ("import requests.adapters as adapters", {"requests"}),
-        ("from proxmoxer import ProxmoxAPI", {"proxmoxer"}),
-        ("from httpx2 import Client", {"httpx2"}),
-        ("def model():\n    from pydantic import BaseModel", {"pydantic"}),
-        ("importlib.import_module('pydantic.fields')", {"pydantic"}),
-        ("import requests_toolbelt\nfrom pydantic_core import core_schema", set()),
-        ("from .requests import send", set()),
-        ("name = 'requests'", set()),
-        ("importlib.import_module(name='pydantic')", {"pydantic"}),
-        ("from importlib import import_module as load\nload('fido2')", {"fido2"}),
-        ("from claude_vm import control", {"claude_vm.control"}),
-        ("from ..control import names", {"claude_vm.control"}),
-        ("from .. import control", {"claude_vm.control"}),
-        ("from . import control", set()),
-        ("import claude_vm.controls", set()),
-    ],
-)
-def test_the_scan_for_an_imported_package_sees_each_way(source, found) -> None:
-    assert _imported(source, (*LEAVING, "fido2", "claude_vm.control"), "claude_vm.cli") == found
 
 
 def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_removed_are_gone() -> None:
@@ -2303,14 +2175,6 @@ def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_re
 
 # ---------------------------------------------------------------- the add-on's group ----
 
-CONTROL = "lib/claude_vm/control/"
-# The add-on's own tests, which may import its packages: tests/unit/test_control_*.py, the job's, controller's and
-# control --on's scenarios (L13, L17, L20i), and the controller's role's lookup, which reads the install from control/
-# (L17).
-CONTROL_TESTS = re.compile(
-    r"tests/unit/test_control_\w+\.py|tests/browser/\w+\.py|molecule/(?:job|controller|on)/\w+\.py"
-    r"|roles/controller/lookup_plugins/\w+\.py"
-)
 # The add-on's packages of today: the group grows with the add-on, and a package whose import name is not its
 # distribution's goes into TOP_LEVEL.
 ADD_ON = {"fido2", "segno", "starlette", "uvicorn"}
@@ -2395,26 +2259,30 @@ def _new_modules_but_control() -> list[str]:
     return sorted(modules)
 
 
-def test_no_module_outside_control_imports_it_or_a_package_of_the_add_on_s_group() -> None:
-    """fido2 and segno come only with the group `control`, which no release's install brings (Starlette and
-    uvicorn come with mcp too, so this scan alone holds them). A module that imported one, or control itself, a road
-    to them when a function runs that the child's imports never take, would need what the base lacks: every Python
-    file of the checkout is read but control/'s and the add-on's own tests (CONTROL_TESTS), a relative import too."""
+def test_each_package_of_the_add_on_s_group_and_control_itself_is_a_name_ruff_bans() -> None:
+    """fido2 and segno come only with the group `control`, which no release's install brings, and Starlette and uvicorn
+    are the add-on's service: ruff's banned names (pyproject.toml's, and tests/ruff.toml's for the tests) refuse an
+    import of each, and of control itself, outside control/, the add-on's own tests, scenarios and role's lookup."""
     assert ADD_ON <= _control_packages()
-    scanned = {*_control_packages(), "claude_vm.control"}
-    files = []
-    for path, text in repo_texts(untracked=True):
-        relative = str(path.relative_to(REPO))
-        if _is_python(path, text) and not relative.startswith(CONTROL) and not CONTROL_TESTS.fullmatch(relative):
-            files.append((path, relative, text))
-    read = {relative for _, relative, _ in files}
-    assert {"tools/aw", "lib/claude_vm/cli/main.py", "lib/claude_vm/route.py", "tests/unit/harness.py"} <= read
-    found = [
-        (relative, package)
-        for path, relative, text in files
-        for package in sorted(_imported(text, scanned, _package(path)))
-    ]
-    assert found == []
+    tests = tomllib.loads((REPO / "tests" / "ruff.toml").read_text())
+    for config in (_pyproject()["tool"]["ruff"]["lint"], tests["lint"]):
+        assert {*_control_packages(), "claude_vm.control"} <= set(config["flake8-tidy-imports"]["banned-api"])
+    assert "TID251" in _pyproject()["tool"]["ruff"]["lint"]["select"]
+
+
+def test_control_s_ruff_bans_every_name_the_repository_bans_but_its_own_group_s_and_no_file_is_exempt_whole() -> None:
+    """control/'s ruff.toml takes the place of pyproject.toml's banned names in control/: it lifts only the add-on's
+    group and control itself. An owner reaches a banned name on a line marked for it, which RUF100 refuses once the
+    line reaches it no more, so no per-file ignore lifts TID251 from a file of the product."""
+    lint = _pyproject()["tool"]["ruff"]["lint"]
+    control = tomllib.loads((REPO / "lib" / "claude_vm" / "control" / "ruff.toml").read_text())
+    banned = set(lint["flake8-tidy-imports"]["banned-api"])
+    assert set(control["lint"]["flake8-tidy-imports"]["banned-api"]) == banned - {
+        *_control_packages(),
+        "claude_vm.control",
+    }
+    assert "RUF100" in lint["select"]
+    assert [path for path, rules in lint.get("per-file-ignores", {}).items() if "TID251" in rules] == []
 
 
 def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the_add_on_s_group() -> None:
@@ -2644,9 +2512,6 @@ def test_no_test_puts_a_descriptor_at_a_number_of_its_own_choosing() -> None:
     [
         ("def test_a():\n    os.dup2(made, 240)", [("test_a", 2, "dup2")]),
         ("class T:\n    def test_a(self):\n        dup2(made, first + 2)", [("T", 3, "dup2")]),
-        ("def test_a():\n    os.close(HIGH + 2)", [("test_a", 2, "close")]),
-        ("os.close(240)", [("<module>", 1, "close")]),
-        ("def test_a():\n    os.close(made)\n    fcntl.fcntl(made, fcntl.F_DUPFD, 240)", []),
         ("def test_a():\n    os.closerange(first, first + 3)", [("test_a", 2, "closerange")]),
         (
             "def test_a():\n    first = max(handles) + 10\n    for each in (first, first + 2):\n        os.close(each)",

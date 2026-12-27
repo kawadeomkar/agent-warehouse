@@ -22,13 +22,14 @@ import ast
 import re
 import time
 import unicodedata
+from collections.abc import Callable
 
 import pytest
 from harness import REPO
-from test_claude_vm import _python
+from hypothesis import example, given
+from hypothesis import strategies as st
 from vt import VT
 
-from claude_vm.run import model as todays_model
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model
 from claude_vm.runs.stages import DEPLOY, Declared, Stage, Step
@@ -436,16 +437,63 @@ MOMENTS = [
 ]
 
 
-@pytest.mark.parametrize("cols", [30, 40, 51, 52, 63, 64, 79, 80, 100, 200])
-@pytest.mark.parametrize("rows", [6, 10, 14, 16, 24, 50])
-def test_no_line_of_a_frame_is_wider_than_the_terminal_and_a_frame_folds_to_its_height(cols, rows) -> None:
-    # Deploy draws seven stages, and the editor's ten steps under its row: folded, every moment fits 16 rows, where
-    # today's five stages fit 14; below that the region cuts the frame to the screen (tui/live_region.py).
-    for events, machines, now in MOMENTS:
-        lines = _plain(_fed(events, machines).frame(now, cols, rows, "⠋", color=True))
-        assert all(len(line) <= cols - 1 for line in lines), [line for line in lines if len(line) > cols - 1]
-        if rows >= 16:
-            assert len(lines) <= rows - 1, "\n".join(lines)
+# Every canned run of a deploy, but the run's own end: a frame is drawn while a run goes on.
+DRAWN = [
+    (ONE, ("alpha",)),
+    (ONE_IN_THE_EDITOR, ("alpha",)),
+    (THREE, ("alpha", "beta", "gamma")),
+    (THREE_WAITING_ON_A_SECTION, ("alpha", "beta", "gamma")),
+    (FAILING_IN_A_FLEET, ("alpha", "beta")),
+    (TO_THE_SIGN_IN, ("alpha",)),
+]
+# The widths and heights where a frame's columns and folds turn, each drawn for every canned run: one column either side
+# of 52, 64 and 80, and a frame's 14 and 16 rows.
+FRAME_COLS = (30, 40, 51, 52, 63, 64, 79, 80, 100, 200)
+FRAME_ROWS = (6, 10, 14, 16, 24, 50)
+SUMMARY_COLS = (30, 40, 52, 64, 80, 100, 200)
+
+
+def _at(rows: list[dict]) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Each of rows as an explicit example of a property."""
+
+    def examples(test: Callable[..., None]) -> Callable[..., None]:
+        for row in reversed(rows):
+            test = example(**row)(test)
+        return test
+
+    return examples
+
+
+@_at(
+    [
+        {"run": run, "cut": 99, "late": 0.0, "cols": cols, "rows": rows}
+        for cols in FRAME_COLS
+        for rows in FRAME_ROWS
+        for run in range(len(DRAWN))
+    ]
+)
+@example(run=1, cut=99, late=0.0, cols=30, rows=6)
+@example(run=1, cut=99, late=0.0, cols=80, rows=16)
+@example(run=3, cut=99, late=0.0, cols=52, rows=16)
+@given(
+    run=st.integers(0, len(DRAWN) - 1),
+    cut=st.integers(1, 99),
+    late=st.floats(0, 600),
+    cols=st.integers(20, 300),
+    rows=st.integers(6, 60),
+)
+def test_no_line_of_a_frame_is_wider_than_the_terminal_and_a_frame_folds_to_its_height(
+    run: int, cut: int, late: float, cols: int, rows: int
+) -> None:
+    # Any first part of a canned run, drawn a while after its last event. Deploy draws seven stages, and the editor's
+    # ten steps under its row: folded, every moment fits 16 rows, where today's five stages fit 14; below that the
+    # region cuts the frame to the screen (tui/live_region.py).
+    events, machines = DRAWN[run]
+    events = [event for event in events if event[1][:2] != ("end", None)][:cut]
+    lines = _plain(_fed(events, machines).frame(events[-1][0] + late, cols, rows, "⠋", color=True))
+    assert [line for line in lines if len(line) > cols - 1] == []
+    if rows >= 16:
+        assert len(lines) <= rows - 1, "\n".join(lines)
 
 
 def test_a_folded_frame_says_what_is_to_come_on_one_line_as_todays() -> None:
@@ -764,18 +812,38 @@ def test_the_summary_of_a_fleet_marks_each_machine_and_leaves_out_the_host_s_wor
     assert ours[-1] == f"3 machines · 0 failed · log {LOG}"
 
 
-@pytest.mark.parametrize("cols", [30, 40, 52, 64, 80, 100, 200])
-def test_no_line_of_a_summary_is_wider_than_the_terminal_and_the_head_loses_its_clock_first(cols) -> None:
-    for events, machines in (
-        (ONE, ("alpha",)),
-        (THREE, ("alpha", "beta", "gamma")),
-        (FAILING_IN_A_FLEET, ("alpha", "beta")),
-        (CANCELLED, ("alpha",)),
-    ):
-        lines = _fed(events, machines).summary(200.0, cols, color=True)
-        assert all(len(line) <= cols - 1 for line in _plain(lines)), _plain(lines)
-    head = _plain(_fed(ONE).summary(141.0, 56, color=True))[0]
-    assert head == "agent-warehouse  deploy alpha · done in 2 min 21 s"
+# The canned runs that end.
+ENDED = [
+    (ONE, ("alpha",)),
+    (THREE, ("alpha", "beta", "gamma")),
+    (FAILING_IN_A_FLEET, ("alpha", "beta")),
+    (CANCELLED, ("alpha",)),
+]
+CLOCK = re.compile(r" · \d\d:\d\d\Z")
+
+
+@_at([{"run": run, "late": 0.0, "cols": cols} for cols in SUMMARY_COLS for run in range(len(ENDED))])
+@example(run=0, late=0.0, cols=56)
+@given(run=st.integers(0, len(ENDED) - 1), late=st.floats(0, 600), cols=st.integers(20, 300))
+def test_no_line_of_a_summary_is_wider_than_the_terminal_and_the_head_loses_its_clock_first(
+    run: int, late: float, cols: int
+) -> None:
+    events, machines = ENDED[run]
+    view = _fed(events, machines)
+    now = events[-1][0] + late
+    lines = _plain(view.summary(now, cols, color=True))
+    assert [line for line in lines if len(line) > cols - 1] == []
+    # The head whole where it fits, else without the clock it ended at where that fits, else cut, never into its start.
+    whole = _plain(view.summary(now, 1000, color=True))[0]
+    clockless = CLOCK.sub("", whole)
+    if len(whole) <= cols - 1:
+        assert lines[0] == whole
+    elif len(clockless) <= cols - 1:
+        assert lines[0] == clockless
+    else:
+        assert lines[0].endswith("…") and clockless.startswith(lines[0][:-1]), (lines[0], clockless)
+    if (run, late, cols) == (0, 0.0, 56):
+        assert lines[0] == "agent-warehouse  deploy alpha · done in 2 min 21 s"
 
 
 # ---------------------------------------------------------------- review 32's rules ----
@@ -1010,29 +1078,13 @@ def test_nothing_in_the_view_prints_reads_a_clock_a_file_or_the_terminal_and_tui
         assert not {name for name in found if name and "runs" in name.split(".")}, path
 
 
-def test_the_view_loads_nothing_of_today_s_run_model() -> None:
-    # The view draws with tui/screen.py alone: an import of it in a fresh interpreter loads neither today's drawing of
-    # a run (tui/run.py) nor today's model under it (run/model.py, run/recipes.py). Of run/, only next_steps, which
-    # runs/model.py reuses for NEXT STEPS.
-    loaded = _python(
-        f"import sys; sys.path.insert(0, {str(REPO / 'lib')!r}); import claude_vm.runs.view; "
-        "print('\\n'.join(sorted(sys.modules)))"
-    ).split()
-    assert "claude_vm.runs.view" in loaded and "claude_vm.tui.screen" in loaded, loaded
-    assert "claude_vm.tui.run" not in loaded
-    assert {name for name in loaded if name.split(".")[:2] == ["claude_vm", "run"]} == {
-        "claude_vm.run",
-        "claude_vm.run.next_steps",
-    }
-
-
-def test_a_failure_draws_twice_the_lines_today_s_run_keeps_of_what_it_said() -> None:
-    # tui/screen.py imports no model, so the lines a failure draws are its own number, held here to today's.
-    assert screen.FAILURE_SAID == 2 * todays_model.FAILURE_LINES
+def test_a_failure_draws_the_first_lines_of_what_it_said_and_no_more() -> None:
     said = [f"line {number}" for number in range(screen.FAILURE_SAID + 5)]
-    failure = {"where": "common", "who": "alpha", "task": "Write the motd", "seconds": None, "how": "failed"}
-    drawn_lines = [line for _, line in screen.failure_lines({**failure, "said": said, "log": ""}, 100, False)]
-    assert [line.strip() for line in drawn_lines if line.strip().startswith("line ")] == said[: screen.FAILURE_SAID]
+    broke = _event("end", None, "\n".join(["Write the motd", *said]), outcome="failed", exit=1)
+    view = _fed([(1.0, _event("stage", None, "configure")), (4.0, broke)])
+    drawn = [line.strip() for _, line in view.above(100, color=False)]
+    assert "✗ configure · alpha: Write the motd (4.0 s)" in drawn
+    assert [line for line in drawn if line.startswith("line ")] == said[: screen.FAILURE_SAID]
 
 
 def test_a_view_draws_a_runs_model_and_nothing_else() -> None:

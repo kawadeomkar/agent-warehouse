@@ -3,9 +3,10 @@
 A line is a list of segments, (text, style): a style is one of PALETTE's keys, or "" for plain. `aw status`'s
 report (tui/status.py) and every live run (tui/run.py's and runs/view.py's) are built as lines and
 rendered here, so they cut, pad, colour and measure alike; live_region.py puts them on the screen. PENDING in a
-segment's text marks where the spinner's glyph goes, for a value still being read. A run's marks (MARKS), a
-summary's head cut and parts flowed (cut_head, flow), and a report's and a failure's lines said above the region
-(report_lines, failure_lines) are here too, so both runs draw them one way, from no model of either.
+segment's text marks where the spinner's glyph goes, for a value still being read. A run's marks (MARKS) and a
+summary's head cut and parts flowed (cut_head, flow) are here too, so both runs draw them one way, from no model of
+either; a report's and a failure's lines said above the region (report_lines, failure_lines, first_sentence) are
+here for runs/view.py, which says them.
 
 A line is measured in characters: one each, which East Asian ambiguous-width characters (█ ● ○ – · …) are not in a
 terminal set to draw them double (docs/architecture/custom-code.md §7.8).
@@ -178,8 +179,7 @@ MARKS = {
     "stopped": ("■", "y"),
 }
 
-# How many lines of what a failed task said its failure draws: twice what a run keeps of them, run/model.py's
-# FAILURE_LINES, which tests/unit/test_aw_run_view.py holds this to.
+# How many lines of what a failed task said its failure draws, the first of them.
 FAILURE_SAID = 40
 
 

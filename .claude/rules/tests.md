@@ -14,13 +14,17 @@ that behaviour breaks, and passes through a rename, a restructure, a reorder or 
 ([§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit)). These rules bind every file of `tests/`, the
 engine's and the rest, and a reviewer holds a change to them.
 
-- **A static rule is configuration, not a test.** What may import, call or start what is ruff's settings (and
-  import-linter's, once it is a pin) or Pyrefly's types in `pyproject.toml`; what a test's process may write, start or
-  bind is `engine_guard`'s (`tests/unit/aw_kit.py`), an audit hook once it installs one. Until those land, the scanners
-  that stand in for them stay, and no new one is written. A road a reviewer finds is closed by narrowing the API - an
-  argument made keyword-only, one chokepoint - never by a new row in a scan. A checker holds only the roads it is
-  seen to fail on: Pyrefly passes a required keyword once a default is added to it or the call carries it through
-  `**`, so a scan that holds such a rule stays, with a planted case of each road the checker misses.
+- **A static rule is configuration, not a test.** What may import, call or start what is `pyproject.toml`'s: ruff's
+  banned names (`TID251`, an owner's line marked `# noqa: TID251` so that RUF100 refuses the mark it no longer needs,
+  never a file exempt whole; `tests/ruff.toml` for the tests, `lib/claude_vm/control/ruff.toml` for the add-on),
+  import-linter's contracts between the modules of
+  `lib/claude_vm` (`[tool.importlinter]`), both run by `just lint python`, or Pyrefly's types; what a test's process
+  may write, start or bind is `engine_guard`'s (`tests/unit/aw_kit.py`), an audit hook once it installs one. Until that
+  lands, the scanners that stand in for it stay, and no new one is written. A road a reviewer finds is closed by
+  narrowing the API - an argument made keyword-only, one chokepoint - never by a new row in a scan. A checker holds
+  only the roads it is seen to fail on: Pyrefly passes a required keyword once a default is added to it or the call
+  carries it through `**`, so a scan that holds such a rule stays, with a planted case of each road the checker
+  misses. A name reached by `getattr` and a string, which ruff's banned names pass, is no road: code is read.
 - **A scanner that must stay keeps one planted case of each road it walks, and no list of spellings beyond them.**
   Each word or form it is written to catch is a road of its own: a pattern that loses one alternative passes every
   row but that one's.

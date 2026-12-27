@@ -27,6 +27,7 @@ import ast
 import asyncio
 import copy
 import dataclasses
+import ipaddress
 import json
 import logging
 import ssl
@@ -34,6 +35,7 @@ import threading
 import time
 from pathlib import Path
 
+import hypothesis
 import pytest
 from harness import (
     ENGINE_POOL,
@@ -48,6 +50,8 @@ from harness import (
     engine_token,
     fake_fleet,
 )
+from hypothesis import example
+from hypothesis import strategies as st
 from pki import proxmox_pki
 from test_aw_transport import _Handler, _said, _Server, answer
 
@@ -351,57 +355,98 @@ def test_a_poll_that_ran_out_of_time_keeps_what_an_earlier_poll_met(fleet, befor
 
 # -------------------------------------------------------------------------------------- what an agent says ----
 
-REFUSED = {
-    "0.0.0.0": ["0.0.0.0"],
-    "a multicast address": ["224.0.0.251"],
-    "broadcast": ["255.255.255.255"],
-    "two addresses in one": ["192.0.2.7 192.0.2.8"],
-    "two addresses with a comma": ["192.0.2.7,192.0.2.8"],
-    "an address with a newline and a ProxyCommand": ["192.0.2.7\n    ProxyCommand sh -c 'touch /tmp/owned'"],
-    "an address and an option": ["192.0.2.7 -oProxyCommand=x"],
-    "loopback and link-local": ["127.0.0.1", "169.254.1.1"],
-    "IPv6 alone": [("2001:db8::7", "ipv6")],
-    "an IPv4 address called IPv6": [("192.0.2.7", "ipv6")],
-}
+# The VM's own card, and what an agent may say anywhere in its answer: every part of it is the VM's to choose.
+OWN_MAC = "bc:24:11:00:23:32"
+ANY = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats() | st.text(max_size=8),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=8), inner, max_size=3),
+    max_leaves=8,
+)
+GOOD = st.ip_addresses(v=4, network="192.0.2.0/24").map(str)
+SAID_ADDRESS = st.one_of(GOOD, st.ip_addresses(v=4).map(str), st.ip_addresses(v=6).map(str), st.text(max_size=20), ANY)
+ENTRY = st.fixed_dictionaries({"ip-address": SAID_ADDRESS, "ip-address-type": st.sampled_from(["ipv4", "ipv6"]) | ANY})
+CARD = st.fixed_dictionaries(
+    {
+        "hardware-address": st.sampled_from([OWN_MAC, OWN_MAC.upper(), OTHER_MAC]) | ANY,
+        "ip-addresses": st.lists(ENTRY | ANY, max_size=3) | ANY,
+    },
+    optional={"name": st.sampled_from(["eth0", "lo", "docker0"])},
+)
 
 
-@pytest.mark.parametrize("reported", REFUSED.values(), ids=REFUSED.keys())
-def test_an_answer_that_holds_no_one_address_a_card_answers_at_is_no_address(fleet, reported) -> None:
-    mac = fleet.mac(9010)
-    fleet.plant(9010, [_card(OTHER_MAC, "192.0.2.99", name="docker0"), _card(mac, *reported)])
-    with pytest.raises(NoAddress) as none:
-        _wait(fleet, 9010, mac, deadline=0.3)
-    assert "its agent answered, with no IPv4 address on that card" in str(none.value)
+def _on_own_card(answer: object) -> list[dict]:
+    """The address entries of answer on the cards whose MAC is the VM's own, in any case."""
+    cards = [card for card in answer if isinstance(card, dict)] if isinstance(answer, list) else []
+    own = [card for card in cards if str(card.get("hardware-address")).lower() == OWN_MAC]
+    listed = [card["ip-addresses"] for card in own if isinstance(card.get("ip-addresses"), list)]
+    return [entry for entries in listed for entry in entries if isinstance(entry, dict)]
+
+
+def _taken(answer: object) -> str | None:
+    """The address agent.address takes from answer, as the client hands it the agent's answer, and the same of answer
+    as a list of cards where it is one."""
+    taken = address(answers.interfaces({"result": answer}, "pve", 9010), OWN_MAC)
+    if isinstance(answer, list):
+        assert address(answer, OWN_MAC) == taken, answer
+    return taken
+
+
+@hypothesis.given(answer=st.lists(CARD, max_size=3) | ANY)
+@example(answer=[_card(OWN_MAC, "192.0.2.7\n    ProxyCommand sh -c 'touch /tmp/owned'")]).via("a ProxyCommand")
+@example(answer=[_card(OWN_MAC, "192.0.2.7 -oProxyCommand=x")]).via("an address and an option")
+@example(answer=[_card(OWN_MAC, "192.0.2.7 192.0.2.8"), _card(OWN_MAC, "192.0.2.7,192.0.2.8")]).via("two in one value")
+@example(answer=[_card(OWN_MAC, ("192.0.2.7", "ipv6"))]).via("an IPv4 address called IPv6")
+@example(answer=[_card(OWN_MAC, "0.0.0.0", "224.0.0.251", "255.255.255.255", "240.0.0.1")]).via("no NIC answers at")
+@example(answer=[_card(OWN_MAC, "127.0.0.1", "169.254.1.1")]).via("loopback and link-local")
+@example(answer=[_card(OTHER_MAC, "192.0.2.99"), _card(OWN_MAC.upper(), "192.0.2.7")]).via("the MAC in capitals")
+@example(answer=[_card(OWN_MAC, "192.0.2.7 192.0.2.8")]).via("two addresses in one")
+@example(answer=[_card(OWN_MAC, "192.0.2.7,192.0.2.8")]).via("two addresses with a comma")
+@example(answer=[_card(OWN_MAC, ("2001:db8::7", "ipv6"))]).via("IPv6 alone")
+@example(answer="eth0").via("no list")
+@example(answer={"eth0": ["192.0.2.7"]}).via("a mapping")
+@example(answer=[]).via("no cards")
+@example(answer=["eth0", 7, None]).via("a card that is no mapping")
+@example(answer=[{"hardware-address": 7, "ip-addresses": []}]).via("a MAC that is no text")
+@example(answer=[{"hardware-address": OWN_MAC, "ip-addresses": "192.0.2.7"}]).via("addresses that are no list")
+@example(answer=[{"hardware-address": OWN_MAC, "ip-addresses": ["192.0.2.7", 7]}]).via("an address that is no mapping")
+@example(answer=[{"hardware-address": OWN_MAC, "ip-addresses": [{"ip-address": ["192.0.2.7"]}]}]).via(
+    "an address that is a list"
+)
+@example(answer=[{"hardware-address": OWN_MAC, "ip-addresses": [{"ip-address": "192.0.2.7"}]}]).via(
+    "an address with no type"
+)
+def test_an_address_is_one_ipv4_address_a_nic_of_the_vm_s_own_card_answers_at_and_no_answer_raises(answer) -> None:
+    """Whatever the agent answers, nothing raises; an address taken is one the VM's own card holds, as IPv4 and whole,
+    one a network card can answer at (no loopback, link-local, unspecified, multicast or reserved one); and where that
+    card holds one such, one is taken."""
+    taken = _taken(answer)
+    entries = _on_own_card(answer)
+    held = [entry["ip-address"] for entry in entries if entry.get("ip-address-type") == "ipv4"]
+    good = [each for each in held if isinstance(each, str) and _answers_at(each)]
+    if taken is None:
+        assert not good, (answer, good)
+    else:
+        assert taken in good and str(ipaddress.IPv4Address(taken)) == taken, (answer, taken)
+
+
+def _answers_at(text: str) -> bool:
+    """Whether text is one IPv4 address, whole, that a network card can answer at."""
+    try:
+        ip = ipaddress.IPv4Address(text)
+    except ValueError:
+        return False
+    nowhere = ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved
+    return str(ip) == text and not nowhere
 
 
 def test_an_address_on_another_mac_is_ignored_and_the_vm_s_own_after_it_is_taken(fleet) -> None:
     mac = fleet.mac(9010)
     fleet.plant(9010, [_card(OTHER_MAC, "192.0.2.99"), _card(mac, ("fe80::1", "ipv6"))])
-    with pytest.raises(NoAddress):
+    with pytest.raises(NoAddress) as none:
         _wait(fleet, 9010, mac, deadline=0.3)
+    assert "its agent answered, with no IPv4 address on that card" in str(none.value)
     fleet.plant(9010, [_card(OTHER_MAC, "192.0.2.99"), _card(mac.upper(), "0.0.0.0", ALPHA)])
     assert _wait(fleet, 9010, mac) == ALPHA
-
-
-SHAPES = {
-    "no list": "eth0",
-    "a mapping": {"eth0": ["192.0.2.7"]},
-    "no cards": [],
-    "a card that is no mapping": ["eth0", 7, None],
-    "a MAC that is no text": [{"hardware-address": 7, "ip-addresses": []}],
-    "addresses that are no list": [{"hardware-address": "{mac}", "ip-addresses": "192.0.2.7"}],
-    "an address that is no mapping": [{"hardware-address": "{mac}", "ip-addresses": ["192.0.2.7", 7]}],
-    "an address that is a list": [{"hardware-address": "{mac}", "ip-addresses": [{"ip-address": ["192.0.2.7"]}]}],
-    "an address with no type": [{"hardware-address": "{mac}", "ip-addresses": [{"ip-address": "192.0.2.7"}]}],
-}
-
-
-@pytest.mark.parametrize("result", SHAPES.values(), ids=SHAPES.keys())
-def test_no_shape_of_an_agent_s_answer_raises_and_none_is_an_address(fleet, result) -> None:
-    mac = fleet.mac(9010)
-    fleet.plant(9010, json.loads(json.dumps(result).replace("{mac}", mac)))
-    with pytest.raises(NoAddress):
-        _wait(fleet, 9010, mac, deadline=0.3)
 
 
 def test_of_two_good_addresses_on_the_vm_s_card_the_first_is_taken_as_today() -> None:

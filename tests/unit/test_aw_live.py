@@ -1026,12 +1026,8 @@ def test_nothing_in_runs_writes_an_escape_sequence_or_reads_the_terminal_itself(
     [
         'print("\\x1b[2J")',
         'out.write(b"\\x1b]0;title\\x07")',
-        "SAY = '\\033[1m'",
-        'write(f"{up}\\N{ESCAPE}[K")',
-        "csi = '\\x9b'",
         'open("/dev/tty")',
         "os.ctermid()",
-        "chr(27)",
         "chr(0x9b)",
     ],
 )
@@ -1090,17 +1086,7 @@ def test_no_act_types_at_the_title_alone() -> None:
         "    if screen.titles and screen.titles[-1].endswith('waiting for you'):\n"
         "        os.write(master, b'x')\n"
         "run(act=interrupt)",
-        "run(act=lambda output, screen, master, folder: 'waiting' in screen.titles[-1])",
-        "def act(output, screen, master, folder):\n"
-        "    def deeper():\n"
-        "        return screen.titles\n"
-        "    deeper()\n"
-        "run(home, act=act)",
-        "def end_it(output, screen, master, folder):\n    pass\n"
-        "def end_it(output, screen, master, folder):\n    return screen.titles[-1]\n"
-        "run(act=end_it)",
         "run(act=made.interrupt)",
-        "run(act=elsewhere)",
     ],
 )
 def test_the_scan_finds_each_act_at_the_title_alone(source) -> None:

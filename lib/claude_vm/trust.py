@@ -58,14 +58,6 @@ class Picked(TypedDict):
     refusals: list[Tried]
 
 
-class Holds(TypedDict):
-    """proxmox_trust_holds' answer."""
-
-    verified: bool
-    why: str
-    fingerprint: str
-
-
 class Shown(TypedDict):
     """proxmox_trust_shown's answer."""
 
@@ -231,16 +223,6 @@ def proxmox_trust_pick(candidates: Iterable[Candidate] | None, url: object, time
             }
         refusals.append({"name": candidate.get("name", ""), "why": why})
     return {"name": "", "pem": "", "fingerprint": "", "refusals": refusals}
-
-
-def proxmox_trust_holds(pem: object, url: object, timeout: float | str = 10) -> Holds:
-    """Whether the API at ``url`` verifies against what checking uses now: ``pem``, the trust file's text, or this
-    machine's trust store for "" - {"verified", "why", "fingerprint"}, the last the kept file's own."""
-    pem = pem_certificates(pem) if pem else None
-    if pem == "":
-        return {"verified": False, "why": "the trust file holds no certificate", "fingerprint": ""}
-    why = _probe(str(url), pem, float(timeout))
-    return {"verified": not why, "why": why, "fingerprint": pem_fingerprint(pem) if pem else ""}
 
 
 def _presented(url: str, timeout: float) -> bytes:

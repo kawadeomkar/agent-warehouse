@@ -20,6 +20,8 @@ from types import SimpleNamespace
 
 import pytest
 from aw_signins import CLAUDE_RELEASE, CLIENT, FOREIGN_PAGE, FULL_PAGE, NOT_WHOLE, REFUSED, SCOPE, SHORT_PAGE
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm.guest import remote
 from claude_vm.guest.helper import signin as helper
@@ -342,29 +344,60 @@ def test_sudo_s_refusal_is_said_in_its_words_and_names_the_vault_only_where_sudo
 CALLBACK = f"http://localhost:{PORT}/callback?code=abc&state={STATE}"
 
 
-@pytest.mark.parametrize(
-    ("address", "kept"),
-    [
-        (CALLBACK, True),
-        (CALLBACK.replace(str(PORT), str(PORT + 1)), False),
-        (CALLBACK.replace("localhost", "127.0.0.1"), False),
-        (CALLBACK.replace("/callback", "/"), False),
-        (CALLBACK.replace(STATE, "t" * 43), False),
-        (CALLBACK.replace("code=abc", "code="), False),
-        (CALLBACK + "&more=1", False),
-        (CALLBACK + "#frag", False),
-        (CALLBACK.replace("http:", "https:"), False),
-        (CALLBACK + " ", False),
-        (CALLBACK.replace("localhost", "[localhost"), False),
-        (CALLBACK.replace(str(PORT), "99999"), False),
-    ],
-)
-def test_only_the_attempt_s_own_callback_is_sent_to_its_port_and_its_code_never_said(address: str, kept: bool) -> None:
+_CODE = st.from_regex(r"[A-Za-z0-9_-]{1,12}", fullmatch=True)
+
+
+# Each part of the attempt's own callback, and what it may be changed to.
+CHANGES = {
+    "scheme": ["https", "ftp"],
+    "host": ["127.0.0.1", "[localhost", "localhost.", "[::1]", "LOCALHOST"],
+    "port": [str(PORT + 1), "99999", ""],
+    "path": ["/", "/callback/", "/Callback", "/callback/x"],
+    "code": [""],
+    "state": ["t" * 43, STATE[:-1], ""],
+    "more": [[("more", "1")], [("code", "x")], [("state", STATE)]],
+    "after": ["#frag", " ", "\n"],
+}
+
+
+@st.composite
+def _returned(draw) -> tuple[str, str, bool]:
+    """Where a browser may come back to: the attempt's own callback, its parameters in either order, with one part
+    changed or none - its address, its code, and whether it is the attempt's own."""
+    parts: dict = {"scheme": "http", "host": "localhost", "port": str(PORT), "path": "/callback", "code": draw(_CODE)}
+    parts |= {"state": STATE, "more": [], "after": ""}
+    changed = draw(st.one_of(st.none(), st.sampled_from(sorted(CHANGES))))
+    if changed is not None:
+        parts[changed] = draw(st.sampled_from(CHANGES[changed]))
+    pairs = draw(st.permutations([("code", parts["code"]), ("state", parts["state"]), *parts["more"]]))
+    port = f":{parts['port']}" if parts["port"] else ""
+    query = "&".join(f"{key}={value}" for key, value in pairs)
+    address = f"{parts['scheme']}://{parts['host']}{port}{parts['path']}?{query}{parts['after']}"
+    return address, parts["code"], changed is None
+
+
+@given(returned=_returned())
+@example(returned=(CALLBACK, "abc", True))
+@example(returned=(CALLBACK.replace(str(PORT), str(PORT + 1)), "abc", False))
+@example(returned=(CALLBACK.replace("localhost", "127.0.0.1"), "abc", False))
+@example(returned=(CALLBACK.replace("/callback", "/"), "abc", False))
+@example(returned=(CALLBACK.replace(STATE, "t" * 43), "abc", False))
+@example(returned=(CALLBACK.replace("code=abc", "code="), "", False))
+@example(returned=(CALLBACK + "&more=1", "abc", False))
+@example(returned=(CALLBACK + "#frag", "abc", False))
+@example(returned=(CALLBACK.replace("http:", "https:"), "abc", False))
+@example(returned=(CALLBACK + " ", "abc", False))
+@example(returned=(CALLBACK.replace("localhost", "[localhost"), "abc", False))
+@example(returned=(CALLBACK.replace(str(PORT), "99999"), "abc", False))
+def test_only_the_attempt_s_own_callback_is_sent_to_its_port_and_its_code_never_said(returned) -> None:
+    """Only the attempt's exact callback is kept - localhost at its port, /callback, its code and its full page's
+    state, nothing else - and the code is in no repr: not the address kept, not the sign-in's."""
+    address, code, own = returned
     given = Secret(address)
-    returned = keeper.callback(_held(), given)
-    assert returned is (given if kept else None)
-    assert "code=abc" not in repr(returned) and "code=abc" not in repr(_held())
+    kept = keeper.callback(_held(), given)
+    assert kept is (given if own else None), address
     assert keeper.callback(_held(), address) is None
+    assert not code or f"code={code}" not in repr(kept) + repr(_held())
 
 
 def _writer(shown: dict[str, str], kept: object) -> dict[str, object]:

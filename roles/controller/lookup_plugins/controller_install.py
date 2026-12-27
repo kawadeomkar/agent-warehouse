@@ -27,7 +27,7 @@ class LookupModule(LookupBase):
             claude_vm.own(_LIB)
         except ImportError as other:
             raise AnsibleLookupError(f"controller_install: {other}") from None
-        from claude_vm.control import install
+        from claude_vm.control import install  # noqa: TID251
 
         try:
             return [install.plan(**kwargs)]

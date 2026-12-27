@@ -165,7 +165,7 @@ def sent(found: Mapping[str, object], gate: bool) -> str:
     """What a read sends on standard input: to a gate, the pinned script framed by its length and found after it; to a
     VM's installed helper, its frame (bundle.entry) of no words and found."""
     if not gate:
-        return bundle.entry([], dict(found))
+        return bundle.entry([], dict(found))  # noqa: TID251
     script = bundle.pinned()
     return f"{len(script.encode('utf-8'))}\n{script}{json.dumps(dict(found), separators=(',', ':'))}"
 

@@ -29,6 +29,8 @@ from types import SimpleNamespace
 import pytest
 from aw_machine import also_takes, filed, machine, offered, planted, ssh_stand_in
 from harness import REPO
+from hypothesis import example, given
+from hypothesis import strategies as st
 from test_aw_destroy import ALPHA, BETA, _fleet, _record
 from test_aw_status_pool import FLEET as STATUS_FLEET
 from test_aw_status_pool import _given as _status_given
@@ -87,27 +89,62 @@ def _retiring(*names: str) -> records.FleetRecord:
 # ---------------------------------------------------------------- the mark, the copy and the gate ----
 
 
-@pytest.mark.parametrize(
-    ("comment", "after"),
-    [
-        (
-            f"ours agent-warehouse fleet={FLEET} controller={CONTROLLER}\nkept",
-            f"ours {mark.Mark(FLEET, 'none').line}\nkept",
-        ),
-        (mark.Mark(FLEET, mark.NONE).line, mark.Mark(FLEET, mark.NONE).line),
-        ("no mark here", "carries no mark of a fleet"),
-        (mark.Mark(OTHER, CONTROLLER).line, f"names another fleet, {OTHER}"),
-        (mark.Mark(FLEET, SECOND).line, f"this fleet has a control VM ({SECOND})"),
-        ("agent-warehouse fleet=x controller=none", "does not read as one"),
-    ],
-)
-def test_the_mark_is_rewritten_to_none_from_the_retired_control_vm_alone(comment: str, after: str) -> None:
-    """unnamed writes the retire's mark, the rest of the comment byte for byte, as it is where it says none, and
-    refuses a comment with no mark, another fleet's, another control VM's or one it cannot read."""
-    try:
-        assert mark.unnamed(mark.Mark(FLEET, CONTROLLER), comment) == after
-    except mark.Refused as refused:
-        assert after in str(refused)
+TEXT = st.text(alphabet=" \nab=x-", max_size=8)
+UUIDS = st.uuids(version=4).map(str)
+UNREADABLE = "does not read as one"
+
+
+def _marked(fleet: str, controller: str) -> str:
+    return f"agent-warehouse fleet={fleet} controller={controller}"
+
+
+@st.composite
+def _comments(draw: st.DrawFn) -> tuple[str, tuple[str, ...]]:
+    """A pool's comment, drawn text either side of a mark (this fleet's or another's, naming the retired control VM,
+    none or another; one that does not read as one, or two; or none at all) set apart by white space, and what unnamed
+    gives: ("=", the comment it returns) or ("!", the words one of which its refusal says)."""
+    before, after = draw(TEXT), draw(TEXT)
+    before += " " if before and not before[-1].isspace() else ""
+    after = (" " if after and not after[0].isspace() else "") + after
+    fleet = draw(st.just(FLEET) | UUIDS)
+    controller = draw(st.sampled_from([CONTROLLER, "none"]) | UUIDS)
+    line = _marked(fleet, controller)
+    how = draw(st.sampled_from(["mark", "mark", "none", "upper", "unreadable", "twice"]))
+    marked = {"mark": line, "none": "", "upper": line.upper(), "unreadable": _marked("x", "none"), "twice": line + line}
+    comment = before + marked[how] + after
+    if how == "twice":
+        return comment, ("!", "holds the fleet's mark more than once")
+    if how in ("upper", "unreadable"):
+        return comment, ("!", UNREADABLE, "carries no mark of a fleet")
+    if how == "none":
+        return comment, ("!", "carries no mark of a fleet")
+    if fleet != FLEET:
+        return comment, ("!", f"names another fleet, {fleet}")
+    if controller == "none":
+        return comment, ("=", comment)
+    if controller != CONTROLLER:
+        return comment, ("!", f"this fleet has a control VM ({controller})")
+    return comment, ("=", before + _marked(FLEET, "none") + after)
+
+
+@given(drawn=_comments())
+@example(drawn=(f"ours {_marked(FLEET, CONTROLLER)}\nkept", ("=", f"ours {_marked(FLEET, 'none')}\nkept")))
+@example(drawn=(_marked(FLEET, "none"), ("=", _marked(FLEET, "none"))))
+@example(drawn=("no mark here", ("!", "carries no mark of a fleet")))
+@example(drawn=(_marked(OTHER, CONTROLLER), ("!", f"names another fleet, {OTHER}")))
+@example(drawn=(_marked(FLEET, SECOND), ("!", f"this fleet has a control VM ({SECOND})")))
+@example(drawn=(_marked("x", "none"), ("!", UNREADABLE)))
+def test_the_mark_is_rewritten_to_none_from_the_retired_control_vm_alone(drawn: tuple[str, tuple[str, ...]]) -> None:
+    """P10: unnamed rewrites this fleet's mark naming the retired control VM to name none, the rest of the comment byte
+    for byte; leaves one naming none as it is; and refuses a comment with no mark, another fleet's, another control
+    VM's or one it cannot read, saying which."""
+    comment, (kind, *wanted) = drawn
+    if kind == "=":
+        assert mark.unnamed(mark.Mark(FLEET, CONTROLLER), comment) == wanted[0]
+        return
+    with pytest.raises(mark.Refused) as refused:
+        mark.unnamed(mark.Mark(FLEET, CONTROLLER), comment)
+    assert any(words in str(refused.value) for words in wanted), str(refused.value)
 
 
 def test_a_retire_between_its_record_and_its_mark_is_said_refused_and_left_alone_by_the_copy() -> None:

@@ -1,4 +1,4 @@
-"""aw init's answers: what an answer must look like, and writing one into a settings file's text.
+"""aw init's answers: what an answer must look like.
 
 Each question aw init asks has a kind, and an answer of that
 kind is accepted in one normal form or refused. A value typed at a prompt and
@@ -108,89 +108,6 @@ def init_answer_rule(kind: str) -> str:
     if kind not in RULES:
         raise ValueError(f"init_answer_rule: no kind {kind!r}; one of {', '.join(RULES)}")
     return RULES[kind]
-
-
-def init_pick_question(candidates: Iterable[object] | None) -> dict[str, str]:
-    """How init asks for one of ``candidates``: ``{"kind", "label"}``, ``yes_no`` for the only one there is
-    and ``choice``, a number, for several, which the question's text lists."""
-    items = list(candidates or [])
-    if len(items) == 1:
-        return {"kind": "yes_no", "label": f"Use {items[0]}? y or n, Enter to decide later"}
-    return {"kind": "choice", "label": "Number, Enter to decide later"}
-
-
-def init_pick(answer: object, candidates: Iterable[str] | None) -> str:
-    """What an answer to init_pick_question's question picks among ``candidates``, ``""`` for none: ``y`` the first
-    (the only one, asked about), ``n`` or Enter nothing, and anything else - the item a number named, as
-    init_answer took it - itself."""
-    text = "" if answer is None else str(answer)
-    if text == "y":
-        items = list(candidates or [])
-        return items[0] if items else ""
-    return "" if text in ("", "n") else text
-
-
-def init_ask_menu(
-    kind: str,
-    choices: Iterable[object] | None = None,
-    label: object = "",
-    title: object = "",
-    notes: Iterable[object] | None = None,
-) -> dict[str, object]:
-    """The menu a question of ``kind`` is asked as at a terminal that can draw (lib/claude_vm/tui/choose.py), ``{}``
-    for one typed: yes or no for ``yes_no``, each item of ``choices`` for ``choice``, with the note of ``notes`` in its
-    place beside it. Each answer's value is what the typed answer would be, so init_answer takes both alike. The title
-    its collapsed line says: ``title`` where given, else the label up to its typed answers ("Use Tailscale on the VMs?
-    y or n" is "Use Tailscale on the VMs?")."""
-    label = str(label or "")
-    shown = str(title or "") or re.sub(r"\s+(y or n|Number)\b.*$", "", label).rstrip(",") or label
-    if kind == "yes_no":
-        options = [{"value": "y", "text": "yes", "note": ""}, {"value": "n", "text": "no", "note": ""}]
-    elif kind == "choice" and choices:
-        said = [str(note) for note in notes or ()]
-        options = [
-            {"value": str(item), "text": str(item), "note": said[index] if index < len(said) else ""}
-            for index, item in enumerate(choices)
-        ]
-    else:
-        return {}
-    return {"title": shown, "label": label, "options": options, "chosen": 0}
-
-
-def with_setting(text: str, key: str, value: object, placeholder: object = "") -> str:
-    """Return YAML ``text`` with top-level ``key`` set to ``value``, written as JSON.
-
-    Only a line that leaves the key empty or holds ``placeholder`` - the value
-    the example file ships with - is replaced, in place, trailing comment and
-    all; a text without the key gets the line at its end. A key set to
-    anything else raises: init writes only what is not set yet, and the
-    caller has already said so.
-    """
-    import yaml
-
-    pattern = re.compile(rf"^{re.escape(key)}:(?P<rest>.*)$", re.MULTILINE)
-    line = f"{key}: {json.dumps(value)}"
-    written = None
-    for match in pattern.finditer(text):
-        try:
-            current = yaml.safe_load(match.group("rest") or "")
-        except yaml.YAMLError:
-            current = object()
-        if current not in (None, "", placeholder):
-            raise ValueError(f"with_setting: {key} is already set; init writes only a value not set yet")
-        written = text[: match.start()] + line + text[match.end() :]
-        break
-    if written is None:
-        written = text + ("" if not text or text.endswith("\n") else "\n") + line + "\n"
-    # A value the line did not hold whole - a block scalar's first line, say -
-    # leaves text that no longer parses, or reads back otherwise: never written.
-    try:
-        parsed = yaml.safe_load(written)
-    except yaml.YAMLError:
-        parsed = None
-    if not isinstance(parsed, dict) or parsed.get(key) != value:
-        raise ValueError(f"with_setting: {key} cannot be written into this file in place: use aw vault")
-    return written
 
 
 def _size(value: Json) -> str:

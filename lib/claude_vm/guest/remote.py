@@ -437,7 +437,7 @@ def command(
     """The command line that runs the helper's script on a machine: python given the bootstrap, or the program
     installed at installed given verb, as root through become_exe in the C locale where it is given - -n, or with
     password -S -p '' after the shell's line that names sudo's process (NAMED) - and nothing else."""
-    run = bundle.command(python, installed, verb)
+    run = bundle.command(python, installed, verb)  # noqa: TID251
     if become_exe is None:
         return run
     if password:
@@ -848,7 +848,7 @@ async def helper(
     if limits.lines is None:
         limits = dataclasses.replace(limits, lines=LINES)
     try:
-        script = bundle.script([verb, *words], {} if asked is None else asked).encode("utf-8")
+        script = bundle.script([verb, *words], {} if asked is None else asked).encode("utf-8")  # noqa: TID251
     except ValueError as error:
         raise runner.Refused(str(error)) from None
     become = become_exe if as_root else None
@@ -857,7 +857,7 @@ async def helper(
     if installed is not None and verb in bundle.VERBS:
         if await installed.usable(job, target, env, python, limits, started):
             path = installed.path
-            script = bundle.entry(words, {} if asked is None else asked).encode("utf-8")
+            script = bundle.entry(words, {} if asked is None else asked).encode("utf-8")  # noqa: TID251
         if (left := until - time.monotonic()) <= 0:
             return NotAnswered(f"it took longer than {limits.seconds:g} s", reached=True)
         given = dataclasses.replace(limits, seconds=left)
@@ -910,7 +910,7 @@ async def held(
     helper's _admitted, sudo ended where it asks again. The Outcome where it never ran. Refused (runner's) where asked
     is not JSON. Each session ended wherever none is returned, cancelled too."""
     try:
-        script = bundle.script([verb], asked).encode("utf-8")
+        script = bundle.script([verb], asked).encode("utf-8")  # noqa: TID251
     except ValueError as error:
         raise runner.Refused(str(error)) from None
     limits = runner.Limits(seconds=seconds, silent=None, lines=LINES)

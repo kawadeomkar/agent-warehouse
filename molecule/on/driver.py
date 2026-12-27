@@ -44,8 +44,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "lib"))
 
-from claude_vm.control import adopted, bootstrap, names
-from claude_vm.control.client import taken
+from claude_vm.control import adopted, bootstrap, names  # noqa: TID251
+from claude_vm.control.client import taken  # noqa: TID251
 from claude_vm.engine import init
 from claude_vm.guest import keylines, marker, reader
 
@@ -486,7 +486,7 @@ def _paged(state: Path, plain: str, said: dict[str, Any]) -> str:
 
 def _questions(state: Path, said: dict[str, Any]) -> list[Asked]:
     """Every question a first run of control --on asks, with the person's answers."""
-    from claude_vm.control import on
+    from claude_vm.control import on  # noqa: TID251
 
     noun, line = on.spoken(MACHINE, {"on": MACHINE})
     return [
@@ -561,7 +561,7 @@ def _controller_cases(told: dict[str, Any], when: str, failed: list[str]) -> Non
     folders, files, unit texts and inputs install.plan names, every unit it starts active, systemd holding each text
     as written; and the machine still the person's, their login to it as before and sshd's password lines for it as
     prepare found them."""
-    from claude_vm.control import install
+    from claude_vm.control import install  # noqa: TID251
 
     lost = len(failed)
     controller.accounts(CONTROLLER, failed)
@@ -702,7 +702,7 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
         failed.append("control --on installed a machine-wide firewall or unattended-upgrades on the person's machine")
     if (page := first.get("page", {})).get("code said") != page.get("computer", {}).get("code"):
         failed.append(f"the passkey's page showed another code than the run said: {page}")
-    from claude_vm.control import on
+    from claude_vm.control import on  # noqa: TID251
 
     noun, line = on.spoken(MACHINE, {"on": MACHINE})
     left = ", ".join(over)

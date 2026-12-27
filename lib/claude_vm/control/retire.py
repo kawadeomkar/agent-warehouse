@@ -651,7 +651,7 @@ async def unmarked(
         filled = {"why": why, "file": _file(home), "controller": plan.controller, "retire": again}
         raise Refused(printer.said(MARK_LEFT, filled)) from None
     told(line)
-    copied = await asyncio.to_thread(init.mark_copied, home, written, "retire's")
+    copied = await asyncio.to_thread(init.mark_copied, home, written, "retire's")  # noqa: TID251
     await asyncio.to_thread(_keep, home, plan.controller, **{MARKED: True})
     return copied
 

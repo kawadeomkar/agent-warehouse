@@ -306,7 +306,7 @@ The step automates everything around the login and stops at it:
    journal and stop without registering. Enabling `claude_code_remote_control` is the person's answer to it. Claude
    Code owns the file and rewrites it, so the whole document is never written back.
 5. **The service's unit** is installed, rendered from `roles/claude_code/templates/claude-remote-control.service.j2`
-   with jinja2 alone and held byte for byte to Ansible's template module by a test, since a unit whose text changed is
+   with jinja2 alone and held byte for byte by a test to the text 2.5 shipped, since a unit whose text changed is
    restarted. With `spawn: worktree`, an eligible VM needs a git repository in the directory.
 6. **The path unit** is removed where it is not wanted ([The path unit](#the-path-unit)).
 7. **Started, and held to have stayed up.** Eligible, the service is enabled and started, restarted where its unit

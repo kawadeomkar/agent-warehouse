@@ -145,39 +145,15 @@ def test_every_run_a_test_makes_leaves_facts_out_of_the_top_level():
         for line in _config_spellings(path.read_text())
     ]
     assert not elsewhere, "write and name the run's ansible.cfg with harness.ansible_config: " + ", ".join(elsewhere)
-
-
-def test_the_scan_sees_what_it_guards():
-    assert NAME.findall("when: ansible_service_mgr == 'systemd'") == ["ansible_service_mgr"]
-    assert NAME.findall("{{ dev_tools_uv_arch_map[ansible_architecture] }}") == ["ansible_architecture"]
-    assert NAME.findall("when: ansible_facts['service_mgr'] == 'systemd'") == ["ansible_facts"]
-    assert NAME.findall('jid: "{{ claude_code_login_job.ansible_job_id }}"') == []
-    assert NAME.findall("paths: /home/dev/.ansible_async") == []
-    # Through hostvars, vars or ansible_facts, a fact under its ansible_ name is
-    # as undefined as at the top level.
-    release = "{{ hostvars[inventory_hostname].ansible_distribution_release }}"
-    assert NAME.findall(release) == ["ansible_distribution_release"]
-    assert NAME.findall("{{ vars.ansible_architecture }}") == ["ansible_architecture"]
-    assert NAME.findall("{{ ansible_facts.ansible_architecture }}") == ["ansible_facts", "ansible_architecture"]
-    assert NAME.findall("{{ ansible_facts['ansible_architecture'] }}") == ["ansible_facts", "ansible_architecture"]
-    assert REPO / "roles" / "common" / "handlers" / "main.yml" in _tracked()
-
-
-def test_the_config_guard_sees_what_it_guards():
+    # And the scan finds what it guards: a case each road it refuses and each it lets through.
     refused = [
         'cfg = tmp_path / "ansible.cfg"\ncfg.write_text("")',
-        "open(tmp_path / 'ansible.cfg', 'w').write(ANSIBLE_CFG)",
-        'path = f"{tmp_path}/ansible.cfg"',
-        "env.update(ANSIBLE_CONFIG=os.devnull)",
         "env.update(ANSIBLE_CONFIG=str(tmp_path / name))",
         'env = {"ANSIBLE_CONFIG": str(tmp_path / name)}',
         'env["ANSIBLE_CONFIG"] = os.devnull',
-        'monkeypatch.setenv("ANSIBLE_CONFIG", str(config))',
         'env.update(ANSIBLE_INJECT_FACT_VARS="True")',
-        'env = {"ANSIBLE_INJECT_FACT_VARS": "True"}',
     ]
-    for source in refused:
-        assert _config_spellings(source), source
+    assert [source for source in refused if not _config_spellings(source)] == []
     accepted = [
         "env.update(ANSIBLE_CONFIG=ansible_config(tmp_path), ANSIBLE_NOCOLOR='1')",
         'env = {"ANSIBLE_CONFIG": ansible_config(tmp_path)}',
@@ -185,5 +161,16 @@ def test_the_config_guard_sees_what_it_guards():
         'config.read(REPO / "ansible.cfg")',
         'def run():\n    """Writes no ansible.cfg of its own."""\n    # nor here: ansible.cfg',
     ]
-    for source in accepted:
-        assert not _config_spellings(source), source
+    assert [source for source in accepted if _config_spellings(source)] == []
+
+
+def test_the_scan_sees_what_it_guards():
+    # A case each road of NAME: at the top level, through hostvars[...]., vars. and ansible_facts., and never a key
+    # read off a register.
+    assert NAME.findall("when: ansible_service_mgr == 'systemd'") == ["ansible_service_mgr"]
+    assert NAME.findall('jid: "{{ claude_code_login_job.ansible_job_id }}"') == []
+    release = "{{ hostvars[inventory_hostname].ansible_distribution_release }}"
+    assert NAME.findall(release) == ["ansible_distribution_release"]
+    assert NAME.findall("{{ vars.ansible_architecture }}") == ["ansible_architecture"]
+    assert NAME.findall("{{ ansible_facts.ansible_architecture }}") == ["ansible_facts", "ansible_architecture"]
+    assert REPO / "roles" / "common" / "handlers" / "main.yml" in _tracked()

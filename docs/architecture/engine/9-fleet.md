@@ -499,10 +499,9 @@ the retire run again: review 537's M1), `behind` reads the retired one's mark as
 line `status` says of a retire with machines still to finish, naming each, or those of one host's pool. It is pure, the standard
 library with `mark.py` and `record.py`, and not under `engine/`, so that status calls it inside G15's import boundary.
 In the base no command writes a mark that names a control VM, so every copy there is equal and the line is said only of
-a comment changed by hand; the add-on's `control` writes one at its last step. `tests/unit/test_aw_mixed_mark.py` holds it, with a scan that nothing reads the comment and
-writes the record: no module of `status/`, status's entry or `init --check`'s names `copy_mark`, D2's `copy_into` or
-`mark_copied`, or calls `record.write` or `record.raised`, and the commands that change the mode each call
-`mark_copied`.
+a comment changed by hand; the add-on's `control` writes one at its last step. `tests/unit/test_aw_mixed_mark.py` holds it,
+and that no read of the comment writes the record and each command that changes the mode calls `mark_copied`; ruff's
+banned names (`pyproject.toml`) refuse `copy_mark` and `mark_copied` on any line but their owners' marked ones.
 
 **The vault: `secrets.py` and `sealed.py`.** The fleet's secrets and its machines' SSH host keys are one file,
 `fleet/vault.age`: one JSON document,

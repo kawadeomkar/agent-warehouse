@@ -33,6 +33,8 @@ from pathlib import Path
 import pytest
 import yaml
 from harness import REPO
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm.control import bootstrap, names, on
 from claude_vm.control.client import state
@@ -64,21 +66,86 @@ def home() -> paths.Home:
     ("given", "sentence"),
     [
         ("localhost", on.HERE.format(machine="localhost")),
-        ("127.0.0.2", on.HERE.format(machine="127.0.0.2")),
         ("127.1", on.HERE.format(machine="127.1")),
-        ("0.0.0.0", on.HERE.format(machine="0.0.0.0")),
-        ("LocalHost.LocalDomain.", on.HERE.format(machine="LocalHost.LocalDomain.")),
-        (socket.gethostname(), on.HERE.format(machine=socket.gethostname())),
         ("PI", on.MEMBER.format(machine="PI", how="the name of", name="pi")),
-        ("build.example.net.", on.MEMBER.format(machine="build.example.net.", how="the address of", name="build-box")),
-        ("nuc", on.HOST.format(machine="nuc", how="the name of", host="nuc")),
-        ("Pve-Lab.example.net", on.HOST.format(machine="Pve-Lab.example.net", how="the address of", host="nuc")),
-        ("ctl.example.net", ""),
         ("pi.example.net", ""),
     ],
 )
 def test_a_controller_never_goes_on_this_computer_a_fleet_member_or_its_proxmox_host_by_name(home, given, sentence):
     assert on.refusal(home, given) == sentence
+
+
+# This computer's host name in the property below, a dotted one, so its first label is a name of its own.
+OWN = "box.example.lan"
+# What names this computer, written out here: loopback's names, the host name whole and its first label.
+HERE_NAMES = ("localhost", "localhost.localdomain", OWN, "box")
+# What the fleet the home fixture writes names: its host's folder and address, each listed machine's name and address.
+HOSTED = {"nuc": "the name of", HOST_ADDRESS: "the address of"}
+LISTED_NAMES = {
+    "pi": ("the name of", "pi"),
+    "192.0.2.40": ("the address of", "pi"),
+    "build-box": ("the name of", "build-box"),
+    "build.example.net": ("the address of", "build-box"),
+}
+LOOPBACK_FORMS = ("127.0.0.1", "127.1", "127.255.0.9", "0x7f.1", "0177.0.0.1", "2130706433", "0", "0.0.0.0", "0x0")
+BASES = st.sampled_from([*HERE_NAMES, *HOSTED, *LISTED_NAMES, *LOOPBACK_FORMS, "box.other", "lan"]) | st.one_of(
+    st.ip_addresses(v=4).map(str),
+    st.from_regex(r"[a-z0-9-]{1,12}(\.[a-z0-9-]{1,12}){0,3}", fullmatch=True),
+    st.sampled_from([*HOSTED, *LISTED_NAMES]).map(lambda name: f"{name}.example.net"),
+)
+
+
+@st.composite
+def _given_names(draw: st.DrawFn) -> str:
+    """A name control --on may be given: the fleet's, this computer's, a loopback form or another, in a drawn case and
+    with or without a trailing dot."""
+    base = draw(BASES)
+    upper = draw(st.lists(st.booleans(), min_size=len(base), max_size=len(base)))
+    cased = "".join(character.upper() if up else character for character, up in zip(base, upper, strict=True))
+    return cased + draw(st.sampled_from(["", "."]))
+
+
+def _sentence(given: str) -> str:
+    """The refusal of given, worked out from the names above: HERE for this computer, a loopback or unspecified IPv4
+    form inet_aton takes; HOST for the host's folder or address; MEMBER for a listed machine's; "" for any other."""
+    bare = given.casefold().removesuffix(".")
+    try:
+        packed = socket.inet_aton(bare)
+    except OSError:
+        packed = b""
+    if bare in HERE_NAMES or packed[:1] == b"\x7f" or packed == bytes(4):
+        return on.HERE.format(machine=given)
+    if bare in HOSTED:
+        return on.HOST.format(machine=given, how=HOSTED[bare], host="nuc")
+    if bare in LISTED_NAMES:
+        how, name = LISTED_NAMES[bare]
+        return on.MEMBER.format(machine=given, how=how, name=name)
+    return ""
+
+
+def test_a_name_is_refused_exactly_when_it_is_this_computer_a_fleet_member_or_its_proxmox_host(
+    home, monkeypatch
+) -> None:
+    """on.refusal(home, given) is _sentence(given), at a computer whose host name has a dot: HERE where given,
+    case-folded and without a trailing dot, is a loopback or unspecified form, the host name or its first label; HOST
+    or MEMBER where it names the host or a listed machine; "" for any other."""
+    monkeypatch.setattr(socket, "gethostname", lambda: OWN)
+
+    @given(name=_given_names())
+    @example(name="127.0.0.2")
+    @example(name="0.0.0.0")
+    @example(name="LocalHost.LocalDomain.")
+    @example(name="Box.Example.Lan")
+    @example(name="BOX.")
+    @example(name="box.other")
+    @example(name="build.example.net.")
+    @example(name="nuc")
+    @example(name="Pve-Lab.example.net")
+    @example(name="ctl.example.net")
+    def refused(name: str) -> None:
+        assert on.refusal(home, name) == _sentence(name), name
+
+    refused()
 
 
 def test_control_on_is_refused_before_anything_and_says_why_first(home, capsys) -> None:

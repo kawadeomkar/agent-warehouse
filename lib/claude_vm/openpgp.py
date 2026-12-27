@@ -306,13 +306,3 @@ def verify(data: bytes, signature: str | bytes, keys: str | bytes, fpr: str, now
     expected = b"\x00\x01" + b"\xff" * padding + b"\x00" + prefix + digest
     if not hmac.compare_digest(pow(value, e, n).to_bytes(size, "big"), expected):
         raise Refused("the data is not what was signed")
-
-
-def openpgp_verified(data: str, signature: str, keys: str, fpr: str) -> str:
-    """``data`` once ``signature`` verifies it as the key ``fpr`` of ``keys`` signed it: the filter. ``data`` and
-    ``signature`` are the text the target fetched (uri's content), ``keys`` the vendored armored key file. A signature
-    that does not verify is a ValueError naming why, which fails the task."""
-    if not isinstance(data, str) or not isinstance(signature, str):
-        raise Refused("the data and the signature are each a text, as uri returns one")
-    verify(data.encode("utf-8"), signature, keys, fpr)
-    return data

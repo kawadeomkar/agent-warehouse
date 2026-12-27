@@ -114,11 +114,11 @@ def verb(
     """name run with asked by the helper's script on container: as root by docker exec, or through via, (key, user),
     a login of the container's own ssh with the options how, under sudo -n there; under, a command it runs under;
     its outcome as remote.py gives one."""
-    command = [*shlex.split(under), *bundle.command()]
+    command = [*shlex.split(under), *bundle.command()]  # noqa: TID251
     started = " ".join(shlex.quote(word) for word in command)
     argv = ["docker", "exec", "-i", container]
     argv += ["sh", "-c", f"{login(*via, extra=how)} {shlex.quote('sudo -n ' + started)}"] if via else command
-    script = bundle.script([name], asked).encode()
+    script = bundle.script([name], asked).encode()  # noqa: TID251
     done = subprocess.run(argv, input=script, capture_output=True, timeout=120, check=False)
     lines = done.stdout.decode().splitlines()
     if lines[:1] != [bundle.STARTED]:
@@ -130,10 +130,10 @@ def behind(container: str, name: str, asked: object, key: str, how: str) -> acco
     """name run with asked under sudo -n by what a login of key's, with the options how, left behind (setsid -f), its
     ssh gone by then: its outcome, read from the files it wrote once it ended."""
     files = "/run/aw-behind"
-    started = " ".join(shlex.quote(word) for word in bundle.command())
+    started = " ".join(shlex.quote(word) for word in bundle.command())  # noqa: TID251
     inner = f"{started} < {files}.in > {files}.out 2> {files}.err; echo $? > {files}.rc"
     put = ["docker", "exec", "-i", container, "sh", "-c", f"rm -f {files}.*; cat > {files}.in"]
-    subprocess.run(put, input=bundle.script([name], asked).encode(), capture_output=True, timeout=60, check=True)
+    subprocess.run(put, input=bundle.script([name], asked).encode(), capture_output=True, timeout=60, check=True)  # noqa: TID251
     left = shlex.quote(f"sudo -n setsid -f sh -c {shlex.quote(inner)} >/dev/null 2>&1 </dev/null")
     sh(container, f"{login(key, extra=how)} {left}")
     if not waited(lambda: ok(container, f"test -s {files}.rc")):

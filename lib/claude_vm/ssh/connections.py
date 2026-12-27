@@ -147,8 +147,8 @@ def _owned(directory: Path) -> None:
 
 
 def _login_said(settled: Mapping[str, object], said: str) -> str:
-    """Why the hop's login failed, and the ways out, in the new engine's names: route.login_said's sentence, with this
-    computer's ssh_identity_file where route.py names an inventory's variable."""
+    """Why the hop's login failed, and the ways out, in the new engine's names: ssh's last lines (route.ssh_said), the
+    hop's own ssh line to try (route.hop_login_line), and this computer's ssh_identity_file."""
     hop = settled["hop"]
     assert isinstance(hop, Mapping)
     if route.unsigned(said):
@@ -372,7 +372,7 @@ class Connections:
     async def ensure_hop(self, settled: Mapping[str, object]) -> Master | None:
         """The hop's shared connection made sure of, route.hop_held as it stands, its ssh in a process group of its own
         and off the loop: `-O check` first, a dead socket file removed, the open of its master or nothing. Unusable,
-        with route.login_said's sentence in the new engine's names, where it cannot be made: the run stops, and nothing
+        with _login_said's sentence, where it cannot be made: the run stops, and nothing
         dials a machine. None where the route is direct: no master is used, and none is made sure of. The one place
         a run opens the hop's master, only where the route goes through the host: a machine's ProxyCommand opens none
         (route.hop_argv). route.py starts the hop's ssh with this process's own environment, which carries no job's

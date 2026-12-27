@@ -14,7 +14,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import shard_owners
 from harness import pytest_command
+from hypothesis import given
+from hypothesis import strategies as st
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -56,12 +59,26 @@ def test_the_shards_run_every_test_exactly_once(everything, count, tmp_path) -> 
     assert sorted(ran) == sorted(everything)
 
 
-def test_the_engine_s_halves_run_every_one_of_its_tests_exactly_once(everything, tmp_path) -> None:
-    # As CI's engine job runs them: just test engine --shard 1/2, and 2/2.
-    halves = [_collected(tmp_path, "-m", "engine", "--shard", f"{index}/2") for index in (1, 2)]
-    assert all(halves), [len(half) for half in halves]
-    engine = [test for test in everything if test.startswith(("tests/unit/test_aw_", "tests/unit/test_control_"))]
-    assert sorted(test for half in halves for test in half) == sorted(engine)
+@given(
+    st.dictionaries(st.text(min_size=1, max_size=8), st.floats(min_value=0, max_value=1000), max_size=40),
+    st.integers(min_value=1, max_value=8),
+)
+def test_every_unit_has_exactly_one_shard_and_no_shard_holds_a_unit_s_weight_more_than_another(weight, count) -> None:
+    """conftest's shard function, as --shard I/N splits the units: each unit one owner among the N, and the shards'
+    loads, balanced, within the heaviest unit's weight of each other, so that no shard is left a minute's work alone."""
+    owner = shard_owners(weight, count)
+    assert set(owner) == set(weight) and set(owner.values()) <= set(range(count))
+    loads = [sum(weight[key] for key in owner if owner[key] == slot) for slot in range(count)]
+    assert max(loads) - min(loads) <= max(weight.values(), default=0.0) + 1e-6, loads
+
+
+def test_every_test_of_the_engine_s_files_is_marked_engine_and_no_other(everything, tmp_path) -> None:
+    # As just test engine and CI's engine job select them, -m engine: tests/unit/test_aw_*.py and test_control_*.py.
+    # A collection of the whole suite of its own, so that a run of one shard or one file holds it whole all the same.
+    engine = _collected(tmp_path, "-m", "engine")
+    assert engine and sorted(engine) == sorted(
+        test for test in everything if test.startswith(("tests/unit/test_aw_", "tests/unit/test_control_"))
+    )
 
 
 def _taking(module: str, fixture: str) -> set[str]:

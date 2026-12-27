@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import functools
 import inspect
@@ -21,8 +22,20 @@ import interrupts
 import pytest
 from ansible.module_utils import basic
 from ansible.module_utils.testing import patch_module_args
+from hypothesis import settings
+from hypothesis.configuration import set_hypothesis_home_dir
 
 from claude_vm.fleet import paths
+
+# Every property draws the same examples on every run, a developer's and CI's, keeps none between runs, and has no
+# deadline, which a loaded worker would miss (.claude/rules/tests.md). What Hypothesis writes whatever the database
+# (its cache of a module's constants, with their paths, and its charmap) goes in a folder of this process's, removed
+# when it ends: never .hypothesis/ in the checkout.
+settings.register_profile("aw", derandomize=True, database=None, deadline=None)
+settings.load_profile("aw")
+HYPOTHESIS_HOME = tempfile.mkdtemp(prefix="aw-hypothesis-")
+set_hypothesis_home_dir(HYPOTHESIS_HOME)
+atexit.register(shutil.rmtree, HYPOTHESIS_HOME, ignore_errors=True)
 
 ROOT = Path(__file__).resolve().parents[2]
 # The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py), and the oracle that
@@ -490,6 +503,17 @@ def _shared(item) -> set[str] | None:
     return found
 
 
+def shard_owners(weight: dict[str, float], count: int) -> dict[str, int]:
+    """Each unit's shard, 0 to count - 1, by its weight: the heaviest first, each to the shard that holds least so far
+    (the first of those, ties of weight by the unit's name). test_shards.py holds it."""
+    loads, owner = [0.0] * count, {}
+    for key in sorted(weight, key=lambda key: (-weight[key], key)):
+        slot = loads.index(min(loads))
+        loads[slot] += weight[key]
+        owner[key] = slot
+    return owner
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
     """Keep the tests that share a module-scoped fixture on one xdist worker; with --shard, in one shard.
@@ -549,11 +573,7 @@ def pytest_collection_modifyitems(config, items):
     durations = json.loads(DURATIONS.read_text()) if DURATIONS.exists() else {}
     mean = statistics.mean(durations.values()) if durations else 1.0
     weight = {key: sum(durations.get(item.nodeid, mean) for item in members) for key, members in units.items()}
-    loads, owner = [0.0] * count, {}
-    for key in sorted(units, key=lambda key: (-weight[key], key)):
-        slot = loads.index(min(loads))
-        loads[slot] += weight[key]
-        owner[key] = slot
+    owner = shard_owners(weight, count)
     kept = {id(item) for key, members in units.items() if owner[key] == index - 1 for item in members}
     config.hook.pytest_deselected(items=[item for item in items if id(item) not in kept])
     items[:] = [item for item in items if id(item) in kept]

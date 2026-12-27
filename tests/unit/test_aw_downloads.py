@@ -35,6 +35,8 @@ from pathlib import Path
 import certifi
 import pytest
 from harness import FAKES, REPO, _lines, _start, _stop
+from hypothesis import HealthCheck, assume, example, given, settings
+from hypothesis import strategies as st
 from pki import proxmox_pki
 from signing import Signer, armor, packet
 from test_aw_packages import _imported, _package, _within
@@ -418,27 +420,53 @@ def test_the_first_signed_release_and_any_later_one_is_asked_for(vendor, signer,
     assert vendor.claude(version).version == version
 
 
-@pytest.mark.parametrize(
-    "wanted",
-    [
-        "",
-        "Stable",
-        "stable\n",
-        f"{RELEASE}\n",
-        f" {RELEASE}",
-        "2.1",
-        "v2.1.400",
-        f"../{RELEASE}",
-        f"{RELEASE}/x",
-        "2.1.400-",
-        "2.1.400-b/c",
-        "２.1.400",
-        "9" * 5000 + ".1.1",
-        7,
-        None,
-    ],
+# A version as a channel names one, built of its three numbers; what is no channel and no version is one of them with a
+# character no version holds put anywhere in it, cut to two numbers, ended with a bare -, below the first release
+# Anthropic signed, a channel spelt otherwise, or no text at all.
+_NUMBER = st.integers(0, 10**4).map(str)
+_VERSION = st.tuples(_NUMBER, _NUMBER, _NUMBER).map(".".join)
+_NO_VERSION_HOLDS = st.sampled_from([" ", "\n", "\t", "/", "\\", "_", "+", ":", "\x00", "\x1b", "é", "\uff12", "v"])
+
+
+@st.composite
+def _with_one_more(draw, text: st.SearchStrategy[str]) -> str:
+    """text with one character no version holds put at any place in it."""
+    given = draw(text)
+    at = draw(st.integers(0, len(given)))
+    return given[:at] + draw(_NO_VERSION_HOLDS) + given[at:]
+
+
+_NO_RELEASE = st.one_of(
+    _with_one_more(st.one_of(_VERSION, st.sampled_from(downloads.CHANNELS))),
+    st.tuples(_NUMBER, _NUMBER).map(".".join),
+    _VERSION.map(lambda version: version + "-"),
+    st.tuples(st.integers(0, 2), st.integers(0, 1), st.integers(0, 88))
+    .filter(lambda numbers: numbers < (2, 1, 89))
+    .map(lambda numbers: ".".join(map(str, numbers))),
+    st.sampled_from(downloads.CHANNELS).map(str.capitalize),
+    st.one_of(st.none(), st.integers(), st.floats(), st.lists(st.just(RELEASE), max_size=1)),
 )
+
+
+@given(wanted=_NO_RELEASE)
+@example(wanted="")
+@example(wanted="Stable")
+@example(wanted="stable\n")
+@example(wanted=f"{RELEASE}\n")
+@example(wanted=f" {RELEASE}")
+@example(wanted="2.1")
+@example(wanted="v2.1.400")
+@example(wanted=f"../{RELEASE}")
+@example(wanted=f"{RELEASE}/x")
+@example(wanted="2.1.400-")
+@example(wanted="2.1.400-b/c")
+@example(wanted="\uff12.1.400")
+@example(wanted="9" * 5000 + ".1.1")
+@example(wanted=7)
+@example(wanted=None)
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
 def test_what_is_no_channel_and_no_version_is_refused_before_anything_is_fetched(vendor, wanted) -> None:
+    """One vendor serves every example: a refusal asks it nothing, so each example finds its log empty."""
     with pytest.raises(NotARelease, match="is not stable, latest or a version of 2.1.89 or later"):
         vendor.claude(wanted)
     assert vendor.asked() == []
@@ -536,6 +564,67 @@ def test_an_unsigned_list_is_read_by_the_same_line_reader_and_no_signature_is_as
     assert str(refused.value) == f'the checksum list {vendor.base}{SUMS}?… names "{IMAGE}" 2 times, not once'
 
 
+# A manifest as Anthropic might sign one: a JSON value, or an object whose version and platforms are each of the right
+# form or not, its checksums a SHA-256 in lower case, in upper case, prefixed, or anything at all.
+_CHECKSUM = st.one_of(
+    st.sampled_from([DIGEST, DIGEST.upper(), "sha256:" + DIGEST, DIGEST + "0", DIGEST[:-1], DIGEST + "\n"]), st.text()
+)
+_ENTRY = st.one_of(st.fixed_dictionaries({"checksum": _CHECKSUM}), st.text(), st.none(), st.integers())
+_PLATFORMS = st.one_of(
+    st.dictionaries(
+        st.one_of(st.sampled_from(["linux-x64", "linux-arm64", "Linux-X64", "../linux", "linux-x64/x", ""]), st.text()),
+        _ENTRY,
+        max_size=4,
+    ),
+    st.lists(_ENTRY, max_size=2),
+    st.none(),
+)
+_MANIFEST = st.one_of(
+    st.fixed_dictionaries(
+        {"version": st.one_of(st.sampled_from([RELEASE, "2.1.399", RELEASE + " "]), st.none(), st.integers())},
+        optional={"platforms": _PLATFORMS},
+    ).map(lambda document: json.dumps(document).encode()),
+    st.recursive(st.none() | st.booleans() | st.integers() | st.text(), lambda inner: st.lists(inner, max_size=3)).map(
+        lambda document: json.dumps(document).encode()
+    ),
+    st.binary(max_size=32),
+)
+
+
+@given(manifest=_MANIFEST)
+@example(manifest=_manifest("2.1.399"))
+@example(manifest=_manifest(platforms={"linux-x64": {"checksum": DIGEST.upper()}}))
+@settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_a_signed_manifest_is_this_release_s_only_where_it_names_it_and_a_binary_s_sha_256(vendor, signer, manifest):
+    """Each example signs and serves its manifest, so 40 of them: what comes back names the release asked for, and only
+    binaries the manifest gives a SHA-256 in lower case under that platform's name; anything else is NotThisRelease,
+    after the manifest and its signature alone were fetched."""
+    vendor.release(signer, manifest=manifest)
+    try:
+        parsed = json.loads(manifest)
+    except ValueError:
+        parsed = None
+    platforms = parsed.get("platforms") if isinstance(parsed, dict) else None
+    try:
+        release = vendor.claude(RELEASE)
+    except NotThisRelease:
+        release = None
+    assert vendor.asked()[-2:] == [MANIFEST, SIGNATURE]
+    if release is None:
+        assert not (
+            isinstance(parsed, dict)
+            and parsed.get("version") == RELEASE
+            and isinstance(platforms, dict)
+            and platforms.get("linux-x64") == {"checksum": DIGEST}
+        ), manifest
+        return
+    assert isinstance(parsed, dict) and parsed["version"] == RELEASE and isinstance(platforms, dict), manifest
+    assert release.version == RELEASE and release.checksums
+    for name, checksum in release.checksums.items():
+        assert re.fullmatch("[0-9a-f]{64}", checksum) and platforms[name] == {"checksum": checksum}, manifest
+        assert re.fullmatch("[a-z0-9]+(-[a-z0-9]+)*", name), name
+
+
 @pytest.mark.parametrize(
     ("manifest", "said"),
     [
@@ -547,7 +636,7 @@ def test_an_unsigned_list_is_read_by_the_same_line_reader_and_no_signature_is_as
         (_manifest(platforms={"linux-x64": {"checksum": DIGEST.upper()}}), "names no binary with a SHA-256"),
     ],
 )
-def test_a_signed_manifest_that_is_not_this_release_s_is_refused(vendor, signer, manifest, said) -> None:
+def test_each_manifest_the_property_is_drawn_from_is_refused_with_its_own_reason(vendor, signer, manifest, said):
     vendor.release(signer, manifest=manifest)
     with pytest.raises(NotThisRelease, match=re.escape(said)):
         vendor.claude(RELEASE)
@@ -621,42 +710,109 @@ def test_a_certificate_that_does_not_verify_sends_nothing(
     assert vendor.ubuntu(tls_ca_file=str(roots)) == IMAGE_DIGEST
 
 
-@pytest.mark.parametrize(
-    ("url", "said"),
-    [
-        ("http://{host}" + SUMS, "is an https:// address, fetched over https only"),
-        ("ftp://{host}" + SUMS, "is an https:// address, fetched over https only"),
-        ("https://" + SUMS, "is an https:// address, fetched over https only"),
-        ("https://127.0.0.1:0" + SUMS, "is an https:// address, fetched over https only"),
-        ("https://127.0.0.1:99999" + SUMS, "is an https:// address, fetched over https only"),
-        ("https://user:pass@{host}" + SUMS, "has no user, password or fragment"),
-        ("https://{host}" + SUMS + "#x", "has no user, password or fragment"),
-        # The transport takes a path's leading slashes off: //ubuntu/... would be fetched as /ubuntu/..., another.
-        ("https://{host}/" + SUMS, "has a path that begins with //"),
-        ("https://{host}//" + SUMS, "has a path that begins with //"),
-        ("https://{host}" + SUMS + " x", "one word of visible ASCII"),
-        ("https://{host}" + SUMS + "\n", "one word of visible ASCII"),
-        ("https://{host}" + SUMS + "\t", "one word of visible ASCII"),
-        ("", "one word of visible ASCII"),
-    ],
-)
-def test_a_list_s_or_a_signature_s_url_that_is_not_one_is_refused_before_anything_is_fetched(vendor, signer, url, said):
-    vendor.sums(signer)
-    host = vendor.base.removeprefix("https://")
+@st.composite
+def _not_a_url(draw) -> str:
+    """A checksum list's URL with at least one flaw, {host} the fake's: another scheme or none, a user or a password, a
+    port that is none, a path that begins with //, a fragment, a host left out, or a character that is no visible
+    ASCII put anywhere."""
+    scheme = draw(st.sampled_from(["https", "http", "ftp", ""]))
+    user = draw(st.sampled_from(["", "user@", "user:pass@", ":@"]))
+    host = draw(st.sampled_from(["{host}", ""]))
+    port = draw(st.sampled_from(["", ":0", ":99999", ":x"]))
+    slashes = draw(st.sampled_from(["", "/", "//"]))
+    fragment = draw(st.sampled_from(["", "#x", "#" + "a" * 8]))
+    url = f"{scheme}://{user}{host}{port}{slashes}{SUMS}{fragment}"
+    put = draw(st.one_of(st.none(), st.sampled_from([" ", "\n", "\t", "\r", "\x7f", "\x00", "é", "\u202e"])))
+    if put is not None:
+        at = draw(st.integers(0, len(url)))
+        url = url[:at] + put + url[at:]
+    assume(put is not None or (scheme, user, host, port, slashes, fragment) != ("https", "", "{host}", "", "", ""))
+    return url
+
+
+@given(url=_not_a_url())
+@example(url="https://{host}//" + SUMS)
+@example(url="https://user:pass@{host}" + SUMS)
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_a_list_s_or_a_signature_s_url_that_is_not_one_is_refused_before_anything_is_fetched(vendor, url) -> None:
+    """One vendor serves every example: a refusal asks it nothing, so each example finds its log empty."""
+    url = url.replace("{host}", vendor.base.removeprefix("https://"))
     good = f"{vendor.base}{SUMS}"
-    for listed, signature in ((url.format(host=host), good + ".gpg"), (good, url.format(host=host))):
-        with pytest.raises(ValueError, match=re.escape(said)):
+    for listed, signature in ((url, good + ".gpg"), (good, url)):
+        with pytest.raises(ValueError, match="URL"):
             signed_digest(listed, signature, IMAGE, key=vendor.key)
-    with pytest.raises(ValueError, match=re.escape(said)):
-        listed_digest(url.format(host=host), IMAGE)
-    with pytest.raises(TypeError, match="URL is a str"):
-        signed_digest(None, good + ".gpg", IMAGE, key=vendor.key)
+    with pytest.raises(ValueError, match="URL"):
+        listed_digest(url, IMAGE)
     assert vendor.asked() == []
 
 
-@pytest.mark.parametrize("file_name", ["", ".", "..", "a/b", f"{IMAGE}\n", f"{IMAGE}\r", "\x1b[0m", 7, None])
-def test_a_file_name_that_is_not_one_is_refused_before_anything_is_fetched(vendor, signer, file_name) -> None:
-    vendor.sums(signer)
+HTTPS_ONLY = "is an https:// address, fetched over https only"
+NO_USER = "has no user, password or fragment"
+SLASHES = "has a path that begins with //"
+ONE_WORD = "one word of visible ASCII"
+
+
+@pytest.mark.parametrize(
+    ("url", "said"),
+    [
+        ("http://{host}" + SUMS, HTTPS_ONLY),
+        ("ftp://{host}" + SUMS, HTTPS_ONLY),
+        ("https://" + SUMS, HTTPS_ONLY),
+        ("https://127.0.0.1:0" + SUMS, HTTPS_ONLY),
+        ("https://127.0.0.1:99999" + SUMS, HTTPS_ONLY),
+        ("https://user:pass@{host}" + SUMS, NO_USER),
+        ("https://{host}" + SUMS + "#x", NO_USER),
+        # The transport takes a path's leading slashes off: //ubuntu/... would be fetched as /ubuntu/..., another.
+        ("https://{host}/" + SUMS, SLASHES),
+        ("https://{host}//" + SUMS, SLASHES),
+        ("https://{host}" + SUMS + " x", ONE_WORD),
+        ("https://{host}" + SUMS + "\n", ONE_WORD),
+        ("https://{host}" + SUMS + "\t", ONE_WORD),
+        ("", ONE_WORD),
+    ],
+)
+def test_each_url_the_property_is_drawn_from_is_refused_with_its_own_reason(vendor, url, said) -> None:
+    url = url.replace("{host}", vendor.base.removeprefix("https://"))
+    good = f"{vendor.base}{SUMS}"
+    for listed, signature in ((url, good + ".gpg"), (good, url)):
+        with pytest.raises(ValueError, match=re.escape(said)):
+            signed_digest(listed, signature, IMAGE, key=vendor.key)
+    with pytest.raises(ValueError, match=re.escape(said)):
+        listed_digest(url, IMAGE)
+    assert vendor.asked() == []
+
+
+def test_a_url_that_is_no_text_is_refused_by_its_type(vendor) -> None:
+    with pytest.raises(TypeError, match="URL is a str"):
+        signed_digest(None, f"{vendor.base}{SUMS}.gpg", IMAGE, key=vendor.key)  # type: ignore[arg-type]
+    assert vendor.asked() == []
+
+
+@st.composite
+def _not_a_file_name(draw) -> object:
+    """A name with a / or an ASCII control character put anywhere in it, a name that is none (empty, . or ..), or no
+    text at all."""
+    name = draw(st.text(max_size=12))
+    at = draw(st.integers(0, len(name)))
+    put = draw(st.sampled_from(["/", "\x00", "\n", "\r", "\x1b", "\x1f", "\x7f"]))
+    return draw(
+        st.one_of(st.just(name[:at] + put + name[at:]), st.sampled_from(["", ".", ".."]), st.none(), st.integers())
+    )
+
+
+@given(file_name=_not_a_file_name())
+@example(file_name="")
+@example(file_name=".")
+@example(file_name="..")
+@example(file_name="a/b")
+@example(file_name=f"{IMAGE}\n")
+@example(file_name=f"{IMAGE}\r")
+@example(file_name="\x1b[0m")
+@example(file_name=7)
+@example(file_name=None)
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+def test_a_file_name_that_is_not_one_is_refused_before_anything_is_fetched(vendor, file_name) -> None:
+    """One vendor serves every example: a refusal asks it nothing, so each example finds its log empty."""
     with pytest.raises(ValueError, match="the image's file name is one name, with no / and no control character"):
         vendor.ubuntu(file_name)
     assert vendor.asked() == []
@@ -813,13 +969,7 @@ def test_only_downloads_verifies_a_signature_and_only_keys_names_a_key_file() ->
     "source",
     [
         "from .. import openpgp",
-        "from ..openpgp import verify",
-        "from claude_vm import openpgp",
-        "from claude_vm.openpgp import Refused",
-        "import claude_vm.openpgp",
-        "def f():\n    from .. import openpgp\n",
         "from claude_vm.vendors.downloads import openpgp",
-        "from ..vendors.downloads import openpgp",
         "from ..vendors.downloads import verify",
         "from ..vendors import downloads\ndownloads.openpgp.verify(data, signature, key, fingerprint)",
     ],

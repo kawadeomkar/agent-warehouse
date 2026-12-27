@@ -51,6 +51,7 @@ import shutil
 import signal
 import socket
 import stat
+import string
 import struct
 import subprocess
 import sys
@@ -66,6 +67,8 @@ from types import ModuleType
 import pytest
 import tomllib
 from harness import GIT_ENV, REPO, load_module
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from claude_vm.cli import install
 from claude_vm.control import handover, names
@@ -830,22 +833,7 @@ def _plan(purelib: str = "{environment}/lib/python3.14/site-packages", **changed
     [
         _plan(units=[_unit("../../tmp/aw-x.service")]),
         _plan(units=[_unit("ssh.service")]),
-        _plan(units=[_unit(names.SERVICE_UNIT, 1)]),
-        _plan(units=[_unit(1)], restarted=[]),
-        _plan(tree=[{"path": f"{names.TREE}/claude_vm/../../etc/passwd.py"}]),
-        _plan(tree=[{"path": "/etc/passwd.py"}]),
-        _plan(tree=[TREE[0]]),
-        _plan(restarted=[names.KEYS_UNIT]),
-        _plan(units=[_unit(names.JOB_UNIT)], restarted=[names.JOB_UNIT]),
         _plan(purelib="/usr/lib/python3/dist-packages"),
-        _plan(purelib="{environment}/../lib"),
-        _plan(units={names.SERVICE_UNIT: ""}),
-        _plan(units=[[names.SERVICE_UNIT, ""]], restarted=[]),
-        _plan(units=[{"path": names.SERVICE_UNIT, "content": ""}]),
-        json.dumps({"whole": [["units", []]], "purelib": ""}),
-        json.dumps({"purelib": ""}),
-        "[]",
-        "not JSON",
     ],
 )
 def test_a_plan_out_of_its_form_is_refused_before_anything_is_installed(tmp_path: Path, said: str) -> None:
@@ -858,6 +846,104 @@ def test_a_plan_out_of_its_form_is_refused_before_anything_is_installed(tmp_path
     assert (good.units, good.tree, good.restarted) == ({names.SERVICE_UNIT: ""}, (TREE[0],), (names.SERVICE_UNIT,))
     with pytest.raises(updater.Refused, match="v1.0.0's plan"):
         updater.plan_of(said.replace("{environment}", str(environment)), tmp_path, "v1.0.0")
+
+
+UNIT_TYPES = ("service", "socket", "timer", "slice")
+# A unit, a tree path and a purelib of their form, and each drawn out of it.
+PLAN_UNITS = st.builds(
+    lambda word, at, kind: f"{names.PREFIX}{word}{at}.{kind}",
+    st.from_regex(r"[a-z0-9]{1,4}(-[a-z0-9]{1,4}){0,2}", fullmatch=True),
+    st.sampled_from(["", "@"]),
+    st.sampled_from(UNIT_TYPES),
+)
+# The forms a plan's unit and tree file are of, written out here.
+UNIT_FORM = rf"{re.escape(names.PREFIX)}[a-z0-9]+(-[a-z0-9]+)*@?\.(service|socket|timer|slice)"
+TREE_FORM = r"claude_vm(/[a-z0-9_]+)+\.py"
+OFF_UNITS = st.builds(
+    lambda head, word, at, kind: f"{head}{word}{at}{kind}",
+    st.sampled_from([names.PREFIX, "", "../", "../../tmp/aw-", f"x/{names.PREFIX}", "ssh"]),
+    st.text(alphabet="az09-./", min_size=1, max_size=10),
+    st.sampled_from(["", "@"]),
+    st.sampled_from([f".{kind}" for kind in UNIT_TYPES] + [".conf", "", ".service/x"]),
+).filter(lambda unit: not re.fullmatch(UNIT_FORM, unit))
+TREE_PATHS = st.lists(st.from_regex(r"[a-z_]{1,6}", fullmatch=True), min_size=1, max_size=3).map(
+    lambda parts: "/".join(["claude_vm", *parts]) + ".py"
+)
+OFF_TREE_PATHS = st.builds(
+    lambda head, parts, kind: "/".join([head, *parts]) + kind,
+    st.sampled_from(["claude_vm", "", "/etc", "..", "lib"]),
+    st.lists(st.sampled_from(["control", "x_1", "..", ".", "", "Up"]), min_size=1, max_size=3),
+    st.sampled_from([".py", ".pyc", ""]),
+).filter(lambda path: not re.fullmatch(TREE_FORM, path))
+PURELIBS = st.sampled_from(["{environment}/lib/python3.14/site-packages", "{environment}/lib"])
+OFF_PURELIBS = st.sampled_from(
+    ["{environment}", "{environment}x/lib", "{environment}/../lib", "{environment}/./lib/../..",
+     "/usr/lib/python3/dist-packages", "lib"]
+)  # fmt: skip
+
+
+@st.composite
+def _plans(draw: st.DrawFn, part: str | None) -> str:
+    """A whole plan as install.plan answers it, of its form but for part: a unit, a tree file, a restart or the
+    purelib drawn out of its form, a restart a template or a unit the plan does not write."""
+    units = draw(st.lists(PLAN_UNITS, min_size=1, max_size=3, unique=True))
+    tree = draw(st.lists(TREE_PATHS, max_size=3))
+    restarted = [each for each in draw(st.lists(st.sampled_from(units), max_size=2, unique=True)) if "@." not in each]
+    purelib = draw(OFF_PURELIBS if part == "purelib" else PURELIBS)
+    if part == "units":
+        units.insert(draw(st.integers(0, len(units))), draw(OFF_UNITS))
+    elif part == "tree":
+        tree.insert(draw(st.integers(0, len(tree))), draw(OFF_TREE_PATHS))
+    elif part == "restarted":
+        templates = [each for each in units if "@." in each]
+        unwritten = st.sampled_from([names.KEYS_UNIT, names.JOB_UNIT]).filter(lambda unit: unit not in units)
+        restarted.append(draw(st.sampled_from(templates) | unwritten if templates else unwritten))
+    files = [{"src": "/x/lib/a.py", "path": f"{names.TREE}/{path}", "mode": "0644"} for path in tree]
+    whole = {"units": [_unit(name) for name in units], "tree": files, "restarted": restarted, "files": []}
+    return json.dumps({"whole": whole, "purelib": purelib})
+
+
+PARTS = st.sampled_from([None, "units", "tree", "restarted", "purelib"])
+
+
+@settings(max_examples=500)
+@given(drawn=PARTS.flatmap(lambda part: _plans(part).map(lambda said: (part, said))))
+@example(drawn=("row", _plan(units=[_unit(names.SERVICE_UNIT, 1)])))
+@example(drawn=("row", _plan(units=[_unit(1)], restarted=[])))
+@example(drawn=("row", _plan(tree=[{"path": f"{names.TREE}/claude_vm/../../etc/passwd.py"}])))
+@example(drawn=("row", _plan(tree=[{"path": "/etc/passwd.py"}])))
+@example(drawn=("row", _plan(tree=[TREE[0]])))
+@example(drawn=("row", _plan(restarted=[names.KEYS_UNIT])))
+@example(drawn=("row", _plan(units=[_unit(names.JOB_UNIT)], restarted=[names.JOB_UNIT])))
+@example(drawn=("row", _plan(purelib="{environment}/../lib")))
+@example(drawn=("row", _plan(units={names.SERVICE_UNIT: ""})))
+@example(drawn=("row", _plan(units=[[names.SERVICE_UNIT, ""]], restarted=[])))
+@example(drawn=("row", _plan(units=[{"path": names.SERVICE_UNIT, "content": ""}])))
+@example(drawn=("row", json.dumps({"whole": [["units", []]], "purelib": ""})))
+@example(drawn=("row", json.dumps({"purelib": ""})))
+@example(drawn=("row", "[]"))
+@example(drawn=("row", "not JSON"))
+@example(drawn=(None, _plan()))
+def test_a_plan_writes_as_root_only_the_product_s_units_files_under_claude_vm_and_the_environment_s_pth(
+    drawn: tuple[str | None, str],
+) -> None:
+    """P10: the updater writes as root where the plan says, so a plan it reads names each unit a file of the units'
+    folder of the product's prefix and a unit's type, each tree file a .py under claude_vm/, a restart of a unit the
+    plan writes and no template, and a purelib inside the release's environment: a plan of that form is taken, and
+    one with a part (or a row) out of it refused. Five hundred examples: a hundred for each part, as each part's
+    drawing needs."""
+    part, said = drawn
+    with tempfile.TemporaryDirectory() as folder:
+        environment = os.path.realpath(Path(folder) / updater.ENVIRONMENT)
+        if part is not None:
+            with pytest.raises(updater.Refused, match="v1.0.0's plan"):
+                updater.plan_of(said.replace("{environment}", environment), Path(folder), "v1.0.0")
+            return
+        plan = updater.plan_of(said.replace("{environment}", environment), Path(folder), "v1.0.0")
+        assert all(re.fullmatch(UNIT_FORM, unit) for unit in plan.units), plan.units
+        assert all(re.fullmatch(TREE_FORM, path) for path in plan.tree), plan.tree
+        assert all(unit in plan.units and "@." not in unit for unit in plan.restarted), plan.restarted
+        assert os.path.realpath(plan.purelib).startswith(environment + os.sep), plan.purelib
 
 
 def _crashed_after_the_switch(forge: Forge, monkeypatch: pytest.MonkeyPatch) -> Host:
@@ -2049,22 +2135,8 @@ LONGEST = _line(request="keyfiles", files={BRIDGE: ["9" * updater.KEYS_LINE], JU
     ("line", "said"),
     [
         (b"hunter2\n", ONE_FORM),
-        (b"\xff\n", ONE_FORM),
-        (b'{"request": "report", "request": "reboot"}\n', ONE_FORM),
-        (b'["hunter2"]\n', NAMES_ONE),
         (b'{"request": "hunter2"}\n', NAMES_ONE),
-        (b'{"request": "report", "wait": true}\n', "report takes nothing more."),
-        (b'{"request": "update", "version": "v1.0.0", "hunter2": 1}\n', "update takes version and wait."),
-        (b'{"request": "reboot", "wait": "hunter2"}\n', "wait is true or false."),
         (b'{"request": "update", "version": "hunter2"}\n', NAMED),
-        (b'{"request": "update", "version": "v1.0.0\\n"}\n', NAMED),
-        pytest.param(LONG, "A request is one line of 4096 bytes at most.", id="a-line-past-4096-bytes"),
-        (b'{"request": "keyfiles"}\n', KEYS_FORM),
-        (_line(request="keyfiles", files={BRIDGE: [], JUMP: [], "hunter2": []}), KEYS_FORM),
-        (_line(request="keyfiles", files={BRIDGE: [5], JUMP: []}), KEYS_FORM),
-        (_line(request="keyfiles", files={BRIDGE: [], JUMP: "hunter2"}), KEYS_FORM),
-        (_line(request="keyfiles", files={BRIDGE: [], JUMP: []}, wait=True), "keyfiles takes files."),
-        pytest.param(LONGEST, "A request is one line of 1048576 bytes at most.", id="a-keys-line-past-a-mebibyte"),
     ],
 )
 def test_a_request_is_held_to_its_one_form_and_never_said_back(line: bytes, said: str) -> None:
@@ -2072,6 +2144,85 @@ def test_a_request_is_held_to_its_one_form_and_never_said_back(line: bytes, said
         updater.decode(line)
     assert str(refused.value) == said
     assert "hunter2" not in said
+
+
+# Capitals alone: no refusal of the updater's holds eight in a row, so eight of them in one are copied.
+DRAWN_SECRET = st.text(alphabet=string.ascii_uppercase, min_size=8, max_size=24)
+
+
+@st.composite
+def _malformed(draw: st.DrawFn) -> tuple[str, bytes, str | None]:
+    """A drawn secret, a request line and what decode says of it: a line of the one form, taken (""), or one out of
+    it that holds the secret (None: refused in any words): no JSON, no object, an unknown request, a member more, wait
+    or version or files out of form, a member twice, or a line past its most."""
+    secret = draw(DRAWN_SECRET)
+    files = {BRIDGE: [], JUMP: []}
+    how = draw(
+        st.sampled_from(["taken", "text", "list", "request", "more", "wait", "version", "files", "twice", "long"])
+    )
+    if how == "taken":
+        wait = draw(st.none() | st.booleans())
+        version = draw(st.from_regex(r"v?[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", fullmatch=True))
+        lines = st.lists(st.text(max_size=20), max_size=3)
+        taken = draw(st.sampled_from([
+            {"request": "update", "version": version}, {"request": "reboot"}, {"request": "restart"},
+            {"request": "report"}, {"request": "keyfiles", "files": {BRIDGE: draw(lines), JUMP: draw(lines)}},
+        ]))  # fmt: skip
+        if wait is not None and taken["request"] in ("update", "reboot", "restart"):
+            taken["wait"] = wait
+        return "", json.dumps(taken).encode() + b"\n", ""
+    request = draw(st.sampled_from(["update", "reboot", "restart", "report", "keyfiles"]))
+    given = {"update": {"version": "v1.0.0"}, "keyfiles": {"files": files}}.get(request, {})
+    if how == "text":
+        return secret, draw(st.binary(max_size=4)) + secret.encode() + b"\n", None
+    if how == "twice":
+        return secret, f'{{"request": "report", "request": "{secret}"}}\n'.encode(), None
+    held = draw(st.sampled_from(["{}", "v1.0.0-{}", "{}\n", "1.2.{}"])).format(secret)
+    changed: object = {
+        "list": [secret],
+        "request": {"request": held},
+        "more": {"request": request, **given, secret: draw(st.sampled_from([1, held, None]))},
+        "wait": {"request": "update", "version": "v1.0.0", "wait": held},
+        "version": {"request": "update", "version": held},
+        "files": {"request": "keyfiles", "files": draw(st.sampled_from([
+            {**files, secret: []}, {BRIDGE: [], JUMP: held}, {BRIDGE: [held, 5], JUMP: []}, held,
+        ]))},
+        "long": {"request": "update", "version": "9" * updater.LINE + held},
+    }[how]  # fmt: skip
+    return secret, json.dumps(changed).encode() + b"\n", None
+
+
+@given(drawn=_malformed())
+@example(drawn=("", b"\xff\n", ONE_FORM))
+@example(drawn=("", b'{"request": "report", "request": "reboot"}\n', ONE_FORM))
+@example(drawn=("hunter2", b'["hunter2"]\n', NAMES_ONE))
+@example(drawn=("", b'{"request": "report", "wait": true}\n', "report takes nothing more."))
+@example(drawn=("hunter2", _line(request="update", version="v1.0.0", hunter2=1), "update takes version and wait."))
+@example(drawn=("hunter2", b'{"request": "reboot", "wait": "hunter2"}\n', "wait is true or false."))
+@example(drawn=("", b'{"request": "update", "version": "v1.0.0\\n"}\n', NAMED))
+@example(drawn=("", LONG, "A request is one line of 4096 bytes at most."))
+@example(drawn=("", b'{"request": "keyfiles"}\n', KEYS_FORM))
+@example(drawn=("hunter2", _line(request="keyfiles", files={BRIDGE: [], JUMP: [], "hunter2": []}), KEYS_FORM))
+@example(drawn=("", _line(request="keyfiles", files={BRIDGE: [5], JUMP: []}), KEYS_FORM))
+@example(drawn=("hunter2", _line(request="keyfiles", files={BRIDGE: [], JUMP: "hunter2"}), KEYS_FORM))
+@example(drawn=("", _line(request="keyfiles", files={BRIDGE: [], JUMP: []}, wait=True), "keyfiles takes files."))
+@example(drawn=("", LONGEST, "A request is one line of 1048576 bytes at most."))
+@example(drawn=("", _line(request="update", version="v1.0.0", wait=False), ""))
+def test_every_request_out_of_its_one_form_is_refused_in_words_that_never_say_it_back(
+    drawn: tuple[str, bytes, str | None],
+) -> None:
+    """P10: the updater's request line of its one form is taken; one out of it is refused (in said's words where they
+    are given), and the refusal holds neither the secret the line was given nor eight bytes in a row of it."""
+    secret, line, said = drawn
+    if said == "":
+        assert updater.decode(line) == json.loads(line)
+        return
+    with pytest.raises(updater.Refused) as refused:
+        updater.decode(line)
+    told = str(refused.value)
+    assert said is None or told == said, told
+    assert not secret or secret not in told, told
+    assert not [secret[at : at + 8] for at in range(len(secret) - 7) if secret[at : at + 8] in told], told
 
 
 def _refused_peer() -> str:

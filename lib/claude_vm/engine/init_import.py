@@ -236,7 +236,7 @@ def _staged(
                 return _refused(marks)
 
             async def body(running: Any) -> int:
-                from claude_vm.engine.init import mark_copied
+                from claude_vm.engine.init import mark_copied  # noqa: TID251
 
                 checked = await _checked(where, each, environ, running.job)
                 try:

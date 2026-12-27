@@ -63,6 +63,10 @@ ROLE_TEMPLATE = ROOT / "tools" / "templates" / "role.md.j2"
 
 # Spans left as they are: Markdown code, an HTML code element, a Markdown link's target.
 CODE = re.compile(r"(`+)(?:.+?)\1|<code>.*?</code>|\]\([^)]*\)")
+# A Markdown code span and what it holds.
+SPAN = re.compile(r"(`+)(.+?)\1")
+# What Markdown would read inside an HTML code element, as character references (cli/reference.py's IN_CODE).
+IN_CODE = str.maketrans({"|": "&#124;", "\\": "&#92;", "*": "&#42;", "_": "&#95;", "`": "&#96;"})
 # What the role template writes where argument_specs gives no default; filled from defaults/main.yml.
 NO_DEFAULT = "@@no-default@@"
 # Where the role template puts the role's internal values, which docsible cannot show in full.
@@ -83,8 +87,16 @@ def escape(text: str) -> str:
     return "".join(out + [html.escape(text[last:], quote=False)])
 
 
+def code(text: str) -> str:
+    """text as an HTML code element, what Markdown would read there written as character references (IN_CODE)."""
+    return f"<code>{html.escape(text, quote=False).translate(IN_CODE)}</code>"
+
+
 def cell(text: str) -> str:
-    return escape(text).replace("|", "\\|").strip()
+    """A table cell's text: a code span with a | in it an HTML code element, since \\| inside a code span shows its
+    backslash on the site; every other | escaped."""
+    spans = SPAN.sub(lambda m: code(m.group(2)) if "|" in m.group(2) else m.group(0), text)
+    return escape(spans).replace("|", "\\|").strip()
 
 
 def inject(page: Path, text: str, name: str, body: str, source: str) -> str:

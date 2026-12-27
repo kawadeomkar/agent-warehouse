@@ -45,6 +45,8 @@ import pytest
 from aw_kit import searched_for
 from aw_machine import Machine, layer1_host, machine, target
 from harness import REPO
+from hypothesis import assume, example, given
+from hypothesis import strategies as st
 from test_aw_layer1 import _alpha, _filed, _play, _still
 
 from claude_vm import proc
@@ -54,6 +56,7 @@ from claude_vm.runs import children, rundir, textlog
 from claude_vm.runs import job as jobs
 from claude_vm.secret import MARK, Secret, struck_all
 from claude_vm.ssh import runner
+from claude_vm.text import plain_text
 
 CALLBACK_FILE = layer1.CALLBACKS / f"{layer1.CALLBACK}.py"
 # The canned values of these tests: one of the run's redaction list, one a no_log task fails with, and one a task
@@ -1012,44 +1015,108 @@ def test_what_ansible_holds_secret_is_masked_on_the_pipe_as_the_child_wrote_it(m
     assert not [secret for secret in (HELD, TAKEN, BECOME) if secret in printed]
 
 
-@pytest.mark.parametrize(
-    "value",
-    [QUOTED_HELD, 'f47-"in\\side\\', 'f47-"line\nbreak', "f47-'\"\x1b\x7f", 'f47-"\u200b\\\U000e0001'],
-    ids=["both quotes", "a last backslash", "a line break", "a control character", "past the first plane"],
+# A secret as the property draws one: what ansible-core registers is stripped of these at its ends, and the two marks'
+# own characters are left out, so that what is left beside a mark is never read as part of one.
+SAID = st.text(st.characters(codec="utf-8", exclude_characters="*$"), min_size=1, max_size=12).filter(
+    lambda value: value == value.strip(" \t\r\n")
 )
-def test_a_line_that_quotes_a_secret_as_repr_does_is_the_mask_and_the_others_stay(value) -> None:
+# The words beside a secret, an escape of no secret's in them, and the same words as a reader of escapes takes them.
+BESIDE = f"Action failed on {['f47 plain', chr(92), chr(39) + chr(34)]}."
+BESIDE_READ = BESIDE.encode().decode("unicode_escape")
+
+
+def _quoted_forms(secret: str) -> set[str]:
+    """Each form a text quotes secret in: itself, JSON's escape of it with and without ASCII's, and repr's of it and of
+    its bytes."""
+    return {*_forms(secret), repr(secret)[1:-1], repr(secret.encode())[2:-1]}
+
+
+def _said(text: str, mark: str, secrets: list[str]) -> list[str]:
+    """Each form of secrets that text still holds outside its marks."""
+    left = text.replace(mark, "\0")
+    return [form for secret in secrets for form in _quoted_forms(secret) if form in left]
+
+
+def test_a_secret_is_never_said_and_the_words_beside_it_stay(made) -> None:
     """mask_secrets() knows a secret as it is and as JSON escapes it alone, and an exception's text quotes a message
-    that is a list through repr, bytes too. The lines beside it, an escape of no secret's in them, are as they were."""
+    that is a list through repr, bytes too: the callback masks a line that quotes one whole, and the engine strikes each
+    form, the longer of two whole, whichever comes first (review 296). Of the text, a secret of several lines in it, no
+    line is left to set beside it; else the lines that hold none are as they were."""
+    from ansible.module_utils._internal._secrets import SecretMasker
+
+    @given(inner=SAID, around=st.tuples(SAID, st.text(max_size=4)), inner_first=st.booleans())
+    @example(inner=QUOTED_HELD, around=("f47-", ""), inner_first=True).via("both quotes")
+    @example(inner='f47-"in\\side\\', around=("x", "y"), inner_first=False).via("a last backslash")
+    @example(inner='f47-"line\nbreak', around=("x", ""), inner_first=True).via("a line break")
+    @example(inner="f47-'\"\x1b\x7f", around=("x", ""), inner_first=True).via("a control character")
+    @example(inner='f47-"\u200b\\\U000e0001', around=("x", ""), inner_first=True).via("past the first plane")
+    @example(inner="f47-inner", around=("f47-a\"b'", "\\tail99"), inner_first=True).via("review 296")
+    @example(inner="f47-one\nf47-two", around=("f47-a\"b'", "\\tail99"), inner_first=False).via("a secret of lines")
+    @example(inner="E", around=("says ", ""), inner_first=True).via("a letter of the mask's own")
+    @example(inner="f5-nested-value", around=("", "-and-its-tail"), inner_first=False).via("the longer one second")
+    def never_said(inner: str, around: tuple[str, str], inner_first: bool) -> None:
+        outer = around[0] + inner + around[1]
+        secrets = [inner, outer] if inner_first else [outer, inner]
+        assume(outer != inner and not any(each in BESIDE or each in BESIDE_READ for each in secrets))
+        callback = _callback_module()
+        masker = SecretMasker()
+        masker.register_secret_texts(secrets)
+        callback.mask_secrets = masker.mask_string
+        lines = [BESIDE, repr([outer]), str(outer.encode()), f"says {inner} \\\\", json.dumps({"k": inner}), BESIDE]
+        said = callback.masked("\n".join(lines))
+        assert not _said(said, callback.MASK, secrets) and callback._UNMASKED == [], said
+        if not any("\n" in each for each in secrets):
+            assert said.startswith(BESIDE + "\n") and said.endswith("\n" + BESIDE), said
+        held = [Secret(each) for each in secrets]
+        struck = struck_all("\n".join(lines[:2] + lines[3:]), held)
+        assert not _said(struck, MARK, secrets), struck
+        assert struck.startswith(BESIDE + "\n") and struck.endswith("\n" + BESIDE), struck
+        # Of two where one holds the other, the longer is struck whole, whichever comes first.
+        assert (callback.masked(outer), struck_all(outer, held)) == (callback.MASK, MARK)
+        reader = events.Heard(made, IDENTITY, "alpha", held)
+        assert reader.clean(outer) == MARK and not _said(reader.clean(f"says {outer} and {inner}"), MARK, secrets)
+        assert not _said(reader.rendered({"k": [outer, inner]}), MARK, secrets)
+        if len(inner) > 1 and plain_text(inner) == inner:
+            # A secret a terminal's escape splits is struck once the text is plain.
+            assert not _said(reader.clean(f"{inner[0]}\x1b[1m{inner[1:]}"), MARK, secrets)
+
+    never_said()
+    with pytest.raises(TypeError):
+        struck_all("f5-nested-value", ["f5-nested-value"])
+
+
+def test_the_rows_the_property_is_drawn_from_come_out_whole_as_they_did(made, monkeypatch) -> None:
+    """The property's rows, each text as it comes out whole: a line that quotes a secret as repr does is the mask and
+    nothing is masked before it is registered; of a secret inside another the longer is masked whole; a secret of
+    several lines leaves no line; a letter of the mask's own leaves the words beside it; and of two secrets one inside
+    the other the longer is struck whole whichever comes first."""
     from ansible.module_utils import secrets as ansible_secrets
 
     callback = _callback_module()
-    beside = f"Action failed on {['f47 plain', chr(92), chr(39) + chr(34)]}."
-    said = f"{beside}\n{[value]}\n{value.encode()}\n{beside}"
-    assert callback.masked(said) == said
-    ansible_secrets.register_secret(value)
-    assert callback.masked(said) == f"{beside}\n{callback.MASK}\n{callback.MASK}\n{beside}"
-
-
-def test_a_secret_inside_another_never_leaves_the_rest_of_the_longer_one_where_repr_quotes_it() -> None:
-    """Review 296: the shorter one masked first broke the longer one up, and its other parts stayed readable. A secret
-    of several lines, masked, leaves no line to set beside the text's: the text is the mask whole."""
-    from ansible.module_utils import secrets as ansible_secrets
-
-    callback = _callback_module()
+    mask = callback.MASK
+    for value in (QUOTED_HELD, 'f47-"in\\side\\', 'f47-"line\nbreak', "f47-'\"\x1b\x7f", 'f47-"\u200b\\\U000e0001'):
+        said = f"{BESIDE}\n{[value]}\n{value.encode()}\n{BESIDE}"
+        assert callback.masked(said) == said, value
+        ansible_secrets.register_secret(value)
+        assert callback.masked(said) == f"{BESIDE}\n{mask}\n{mask}\n{BESIDE}", value
     inner, outer, lines = "f47-inner", "f47-a\"b'f47-inner\\tail99", "f47-one\nf47-two"
     ansible_secrets.register_secrets([inner, outer, lines])
-    assert callback.masked(f"beside\n{[outer]}") == f"beside\n{callback.MASK}"
-    assert callback.masked(f"{lines}\n{[outer]}") == callback.MASK
-    assert callback.masked(f"{lines}\nsays {inner} \\\\") == f"{callback.MASK}\nsays {callback.MASK} \\\\"
+    assert callback.masked(f"beside\n{[outer]}") == f"beside\n{mask}"
+    assert callback.masked(f"{lines}\n{[outer]}") == mask
+    assert callback.masked(f"{lines}\nsays {inner} \\\\") == f"{mask}\nsays {mask} \\\\"
     assert callback._UNMASKED == []
-
-
-def test_a_secret_that_is_a_letter_of_the_mask_s_own_leaves_the_words_beside_it(monkeypatch) -> None:
-    callback = _callback_module()
+    lettered = _callback_module()
     monkeypatch.setattr(
-        callback, "mask_secrets", lambda text, mask_placeholder="-": text.replace("E", mask_placeholder)
+        lettered, "mask_secrets", lambda text, mask_placeholder="-": text.replace("E", mask_placeholder)
     )
-    assert callback.masked("says E \\\\") == f"says {callback.MASK} \\\\"
+    assert lettered.masked("says E \\\\") == f"says {mask} \\\\"
+    inner, outer = "f5-nested-value", "f5-nested-value-and-its-tail"
+    for order in ((inner, outer), (outer, inner)):
+        secrets = [Secret(secret) for secret in order]
+        assert struck_all(f"x {outer} y {inner} z", secrets) == f"x {MARK} y {MARK} z"
+        reader = events.Heard(made, IDENTITY, "alpha", secrets)
+        assert reader.clean(f"says {outer}") == f"says {MARK}"
+        assert reader.rendered({"k": [outer, inner]}) == f'{{"k": ["{MARK}", "{MARK}"]}}'
 
 
 def _callback_module():
@@ -1497,18 +1564,6 @@ def test_a_secret_is_struck_before_and_after_the_text_is_made_plain_and_before_i
     assert REDACTED[-4:] not in tail and MARK in tail and tail.startswith("…") and len(tail) == events.OUTPUT_MOST
     # A code point no UTF-8 holds is replaced, never handed on.
     assert reader.clean("a\udcffb") == "a?b"
-
-
-def test_of_two_secrets_one_inside_the_other_the_longer_is_struck_whole_whichever_comes_first(made) -> None:
-    inner, outer = "f5-nested-value", "f5-nested-value-and-its-tail"
-    for order in ((inner, outer), (outer, inner)):
-        secrets = [Secret(secret) for secret in order]
-        assert struck_all(f"x {outer} y {inner} z", secrets) == f"x {MARK} y {MARK} z"
-        reader = events.Heard(made, IDENTITY, "alpha", secrets)
-        assert reader.clean(f"says {outer}") == f"says {MARK}"
-        assert reader.rendered({"k": [outer, inner]}) == f'{{"k": ["{MARK}", "{MARK}"]}}'
-    with pytest.raises(TypeError):
-        struck_all(outer, [outer])
 
 
 @pytest.mark.parametrize("redacted", [[REDACTED], "one", [Secret(REDACTED), b"two"], Secret(REDACTED)])

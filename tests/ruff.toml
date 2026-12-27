@@ -1,0 +1,15 @@
+# The tests' own TID251, in place of pyproject.toml's: they reach the product's names freely, and only the add-on's
+# packages and the add-on stay its own tests' (pyproject.toml's banned-api says why). Every other setting is the
+# repository's.
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"fido2".msg = "fido2 comes only with the group control, which no release installs: only the add-on's tests import it"
+"segno".msg = "segno comes only with the group control, which no release installs: only the add-on's tests import it"
+"starlette".msg = "the add-on's service is control/'s and its own tests' alone"
+"uvicorn".msg = "the add-on's service is control/'s and its own tests' alone"
+"claude_vm.control".msg = "the add-on is control/'s and its own tests' alone"
+
+[lint.per-file-ignores]
+"unit/test_control_*.py" = ["TID251"]
+"browser/*.py" = ["TID251"]

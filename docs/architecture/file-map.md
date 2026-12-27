@@ -358,6 +358,7 @@ lib/claude_vm/guest/helper/       the helper's files, programs for a machine tha
                                   session notes, a page about one VM opened beside VS Code's Claude terminal
                                   (engine/code.py)
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here (§7.28);
+                                  ruff.toml, its ruff: every name the repository bans but its own group's packages;
                                   names.py, every name it gives a controller (its accounts, units, sockets, directories,
                                   a peer's roles), spelled there once; bootstrap.py, aw control at a computer: the
                                   control VM cloned outside the pool and its host key pinned; service/api.py, the service's API, one JSON-RPC
@@ -413,6 +414,7 @@ lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark w
 
 tests/
   check_no_local_files.sh         tracked-file guard (also runs in CI)
+  ruff.toml                       the tests' ruff: the repository's settings, with only the add-on's banned names
   unit/                           pytest (§11.1): the package's tests, test_aw_*.py and the add-on's test_control_*.py,
                                   marked engine, with their kit, aw_kit.py, and their guards, test_aw_guards.py; the
                                   reused modules' tests; the repository's own - the justfile, the guard, tools/live's

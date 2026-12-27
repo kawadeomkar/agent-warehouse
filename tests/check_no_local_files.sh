@@ -113,8 +113,21 @@ allowed=(
   '^\.claude/skills/[^./][^/]*/SKILL\.md$'
 )
 
+# Folders of the rules above that no exemption reaches: a template's name (.example) is no reason to commit a file of
+# the fleet's home, a run's log, another host's folder, a saved session or a cache of reads, which .gitignore ignores
+# whole, at any depth it does; nor a template in host_vars/, where only a scenario's own YAML is taken back.
+whole=(
+  '(^|/)\.aw/'
+  '(^|/)\.logs/'
+  '^hosts/'
+  '(^|/)\.sessions/'
+  '(^|/)\.cache/(status|live|mcp|init|golden)/'
+  '(^|/)host_vars/[^/]*\.example$'
+)
+
 pattern=$(IFS='|'; echo "${patterns[*]}")
 exempt=$(IFS='|'; echo "${allowed[*]}")
+folders=$(IFS='|'; echo "${whole[*]}")
 
 if [ "${1:-}" = "--stdin" ]; then
   files=$(cat)
@@ -122,7 +135,10 @@ else
   files=$(git ls-files)
 fi
 
-leaked=$(printf '%s\n' "$files" | grep -Ev "$exempt" | grep -E "$pattern" || true)
+# What a rule names, in the order given; less what an exemption takes back, of the paths in none of whole's folders.
+named=$(printf '%s\n' "$files" | grep -E "$pattern" || true)
+exempted=$(printf '%s\n' "$named" | grep -Ev "$folders" | grep -E "$exempt" || true)
+leaked=$(printf '%s\n' "$named" | grep -vxF -e "$exempted" || true)
 
 if [ -n "$leaked" ]; then
   printf '%s\n' "$leaked"

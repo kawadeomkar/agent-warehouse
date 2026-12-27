@@ -751,41 +751,38 @@ class _Answers:
 VERSION = Answer(200, (), b'{"data": {"version": "9.2.21", "release": "9.2"}}', "OK")
 
 
-@pytest.mark.parametrize(
-    ("given", "raised"),
-    [
-        (Answer(401, (), b"", "anything at all"), Denied),
-        (Answer(403, (), b'{"data": null}', "no privilege named"), Denied),
-        (Answer(500, (), b'{"data": null}', "401 Unauthorized: Permission check failed"), Refused),
-        (Answer(500, (), b'{"data": null}', "authentication failure"), Refused),
-        (Answer(404, (), b"", ""), Refused),
-        (Answer(301, (("Location", "https://elsewhere/"),), b"", "Moved"), Refused),
-        (Answer(200, (), b"no JSON", "OK"), Malformed),
-        (Answer(200, (), b'{"nodata": 1}', "OK"), Malformed),
-        (Answer(200, (), b'{"data": NaN}', "OK"), Malformed),
-        (Answer(200, (), b'{"data": ' + b"[" * 100000 + b"]" * 100000 + b"}", "OK"), Malformed),
-        (Answer(200, (), b'{"data": {"name": "alpha"}}', "OK"), Malformed),
-    ],
-    ids=[
-        "401",
-        "403",
-        "500 naming 401",
-        "500 naming authentication",
-        "404",
-        "301",
-        "no JSON",
-        "no data",
-        "NaN",
-        "too deep",
-        "a config with no digest",
-    ],
-)
-def test_what_an_answer_is_decided_by_its_status_alone(fleet, given, raised) -> None:
+# What a body may be, read or not, beside each status: a configuration and each way one is no answer.
+BODIES = {
+    "a config": b'{"data": {"name": "alpha", "digest": "' + b"0" * 40 + b'"}}',
+    "nothing": b"",
+    "no value": b'{"data": null}',
+    "no JSON": b"no JSON",
+    "no data": b'{"nodata": 1}',
+    "NaN": b'{"data": NaN}',
+    "too deep": b'{"data": ' + b"[" * 100000 + b"]" * 100000 + b"}",
+    "a config with no digest": b'{"data": {"name": "alpha"}}',
+}
+# Proxmox's reasons, a status's words among them, which never decide an answer.
+REASONS = ("", "OK", "401 Unauthorized: Permission check failed", "authentication failure", "Moved")
+
+
+def test_what_an_answer_is_decided_by_its_status_alone(fleet) -> None:
+    """Every status, with every body and every reason: a 401 or a 403 is Denied, any other but a 200 Refused (a 3xx
+    among them, never followed), and a 200 is its body's, a configuration or Malformed."""
+    cases = [(status, body, reason) for status in range(100, 600) for body in BODIES for reason in REASONS]
     client = fleet.client()
-    client._transport = _Answers(VERSION, given)
-    with pytest.raises(raised) as error:
-        client.config("pve", 9010)
-    assert type(error.value) is raised
+    location = (("Location", "https://elsewhere/"),)
+    client._transport = _Answers(VERSION, *(Answer(s, location, BODIES[b], r) for s, b, r in cases))
+    for status, body, reason in cases:
+        expected = Denied if status in (401, 403) else Refused if status != 200 else None
+        if expected is None and body != "a config":
+            expected = Malformed
+        try:
+            got = client.config("pve", 9010)
+        except (Denied, Refused, Malformed) as error:
+            assert type(error) is expected, (status, body, reason, error)
+        else:
+            assert expected is None and got.name == "alpha", (status, body, reason)
 
 
 def _nested(depth: int) -> list:

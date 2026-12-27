@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -27,6 +28,8 @@ from pathlib import Path
 
 import pytest
 from harness import REPO
+from hypothesis import given
+from hypothesis import strategies as st
 
 from claude_vm.control import names
 from claude_vm.control.bridge import forced
@@ -220,6 +223,35 @@ def test_the_first_line_the_service_receives_is_the_bridge_s_for_every_channel(
 def test_a_channel_outside_the_set_is_refused(command: str) -> None:
     assert forced.channel(command) is None
     assert forced.channel("bulk " + "a" * 64) == ("bulk", "a" * 64)
+
+
+CHANNELS = (
+    st.none()
+    | st.sampled_from(["api", "input", "API", "Input", "INPUT", "bulk", "Bulk"])
+    | st.text(max_size=70)
+    | st.builds(
+        lambda before, word, gap, save: f"{before}{word}{gap}{save}",
+        st.sampled_from(["", " "]),
+        st.sampled_from(["api", "input", "bulk", "API", "Bulk", "sh"]),
+        st.sampled_from(["", " ", "  ", "\n", ";", "\t"]),
+        st.text(alphabet=sorted(forced.SAVE_CHARACTERS) + list("A./ \n;"), max_size=70),
+    )
+)
+
+
+@given(command=CHANNELS)
+def test_a_channel_is_taken_exactly_when_it_is_api_input_or_a_bulk_save_of_its_form(command: str | None) -> None:
+    """forced.channel(c) is not None exactly when c is None, api, input, or bulk, a space and 1 to SAVE_MOST characters
+    of SAVE_CHARACTERS (lower-case letters, digits, _ and -, written out here), and then it is that channel and save:
+    compared, never evaluated."""
+    save = (command or "").removeprefix("bulk ")
+    if command is None or command in ("api", "input"):
+        wanted = (command or "api", None)
+    elif command.startswith("bulk ") and re.fullmatch(r"[a-z0-9_-]{1,64}", save, re.ASCII):
+        wanted = ("bulk", save)
+    else:
+        wanted = None
+    assert forced.channel(command) == wanted
 
 
 @pytest.mark.parametrize(

@@ -29,7 +29,7 @@ def filters(lib: str, module: str, names: Iterable[str]) -> dict[str, Callable[.
     def lazy(name: str) -> Callable[..., Any]:
         def call(*args: Any, **kwargs: Any) -> Any:
             own(lib)
-            return getattr(importlib.import_module(f"claude_vm.{module}"), name)(*args, **kwargs)
+            return getattr(importlib.import_module(f"claude_vm.{module}"), name)(*args, **kwargs)  # noqa: TID251
 
         call.__name__ = call.__qualname__ = name
         return call

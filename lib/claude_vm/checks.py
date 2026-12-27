@@ -20,16 +20,16 @@ from typing import TypedDict
 ADDRESS_LIKE_RE = re.compile(r"(?:0x[0-9a-f]*|[0-9]+)(?:\.(?:0x[0-9a-f]*|[0-9]+)){0,3}(?:\s.*)?", re.I | re.S)
 
 
-def guest_ipv4(interfaces: object, mac: str | None = None) -> str | None:
+def guest_ipv4(interfaces: Iterable[object], mac: str) -> str | None:
     """Return the guest's IPv4 address from ``network-get-interfaces`` output.
 
-    ``interfaces`` is what the QEMU guest agent reports. When ``mac`` is given,
-    only the matching interface is considered, which keeps later bridges the
-    guest may grow (docker0, podman, virbr0) from being picked up on a re-run.
-    Loopback and link-local addresses are never returned, nor any a VM can
-    have no NIC answer at: 0.0.0.0, which reaches this machine itself as a
-    destination, multicast, broadcast and the reserved 240.0.0.0/4. Returns
-    ``None`` when no address is available yet, so a wait loop can poll on it.
+    ``interfaces`` is what the QEMU guest agent reports. Only the interface whose
+    MAC is ``mac`` is considered, which keeps later bridges the guest may grow
+    (docker0, podman, virbr0) from being picked up on a re-run. Loopback and
+    link-local addresses are never returned, nor any a VM can have no NIC answer
+    at: 0.0.0.0, which reaches this machine itself as a destination, multicast,
+    broadcast and the reserved 240.0.0.0/4. Returns ``None`` when no address is
+    available yet, so a wait loop can poll on it.
 
     The agent runs inside the guest, so whatever it reports is the VM's to
     choose, and the result becomes ``ansible_host`` and the ``HostName`` of an
@@ -38,18 +38,9 @@ def guest_ipv4(interfaces: object, mac: str | None = None) -> str | None:
     would otherwise be a directive of its own in that file, run on this machine
     at the next ``ssh``. Anything else counts as no address yet.
     """
-    if not interfaces:
-        return None
-    if not isinstance(interfaces, list):
-        raise ValueError(f"guest_ipv4 expects a list, got {type(interfaces).__name__}")
-
-    wanted = mac.lower() if mac else None
+    wanted = mac.lower()
     for iface in interfaces:
-        if not isinstance(iface, dict):
-            continue
-        if wanted and iface.get("hardware-address", "").lower() != wanted:
-            continue
-        if not wanted and iface.get("name") == "lo":
+        if not isinstance(iface, dict) or iface.get("hardware-address", "").lower() != wanted:
             continue
         for address in iface.get("ip-addresses") or []:
             if address.get("ip-address-type") != "ipv4":

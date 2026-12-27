@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 import pathlib
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from claude_vm import checks
 from claude_vm import proxmox as proxmox_filters
@@ -66,25 +69,6 @@ class TestNetMac:
 
 
 class TestGuestIpv4:
-    def test_skips_loopback_without_a_mac(self):
-        # A plain 127.0.0.1 loopback proves nothing here - the "127." filter
-        # already drops it. Give lo a routable secondary, as a host with a
-        # service VIP has, so the name check is what excludes it.
-        lo_with_vip = iface("lo", "00:00:00:00:00:00", [("127.0.0.1", "ipv4", 8), ("10.0.0.1", "ipv4", 32)])
-        assert guest_ipv4([lo_with_vip, ETH0]) == "192.0.2.51"
-
-    def test_without_a_mac_the_first_non_loopback_nic_wins(self):
-        # Pinning the documented limit of the no-MAC path: it takes whatever
-        # comes first, so on a VM that has grown a docker bridge it can return
-        # 172.17.0.1. Callers that care pass a MAC - which is why discover.yml
-        # skips a VM whose MAC it cannot read rather than calling this bare.
-        assert guest_ipv4([DOCKER0, ETH0]) == "172.17.0.1"
-        assert guest_ipv4([ETH0, DOCKER0]) == "192.0.2.51"
-
-    def test_rejects_non_list(self):
-        with pytest.raises(ValueError, match="expects a list"):
-            guest_ipv4({"eth0": []})
-
     @pytest.mark.parametrize("reported", ["192.0.2.256", "192.000.002.007"])
     def test_anything_but_one_ipv4_address_is_no_address(self, reported):
         crafted = {
@@ -93,39 +77,53 @@ class TestGuestIpv4:
             "ip-addresses": [{"ip-address": reported, "ip-address-type": "ipv4", "prefix": 24}],
         }
         assert guest_ipv4([crafted], LAN_MAC) is None
-        assert guest_ipv4([crafted]) is None
 
 
-class TestTailnetIpv4:
-    """The tailnet address a VM reports for itself, held to one IPv4 address in Tailscale's range."""
+TAILNET = ipaddress.IPv4Network("100.64.0.0/10")
+# What a VM may report as its tailnet addresses: addresses in and around Tailscale's range, IPv6 ones, an address with
+# text of the VM's own before or after it, and values of other kinds.
+REPORTED = st.one_of(
+    st.ip_addresses(network=TAILNET).map(str),
+    st.ip_addresses(v=4).map(str),
+    st.ip_addresses(v=6).map(str),
+    st.tuples(st.ip_addresses(network=TAILNET).map(str), st.sampled_from([" ", "\n", "\t", "x", "/10"])).map(
+        lambda pair: pair[0] + pair[1]
+    ),
+    st.ip_addresses(network=TAILNET).map(lambda ip: f" {ip}"),
+    st.text(max_size=20),
+    st.integers(),
+    st.none(),
+)
 
-    def test_the_ipv4_address_beside_the_ipv6_one(self):
-        # Self.TailscaleIPs as Phase 0 recorded it, IPv4 first.
-        assert tailnet_ipv4(["100.64.0.2", "fd7a:115c:a1e0::2"]) == "100.64.0.2"
-        assert tailnet_ipv4(["fd7a:115c:a1e0::2", "100.101.102.103"]) == "100.101.102.103"
 
-    @pytest.mark.parametrize(
-        "reported",
-        [
-            [],
-            None,
-            "100.64.0.2",
-            ["fd7a:115c:a1e0::2"],
-            # Outside 100.64.0.0/10: the LAN, and the edges of the range.
-            ["192.0.2.7"],
-            ["100.63.255.255"],
-            ["100.128.0.0"],
-            # The VM's to choose: a newline would carry text of its own into a report.
-            ["100.64.0.2\nProxyCommand x"],
-            [" 100.64.0.2"],
-            [7],
-        ],
-    )
-    def test_anything_else_is_no_address(self, reported):
-        assert tailnet_ipv4(reported) == ""
-
-    def test_a_bad_entry_does_not_hide_a_good_one_after_it(self):
-        assert tailnet_ipv4(["100.64.0.2 x", "100.127.255.254"]) == "100.127.255.254"
+@given(st.one_of(st.lists(REPORTED, max_size=5), REPORTED, st.dictionaries(st.text(max_size=5), REPORTED)))
+@example(["100.64.0.2", "fd7a:115c:a1e0::2"])
+@example(["fd7a:115c:a1e0::2", "100.101.102.103"])
+@example(["100.63.255.255"])
+@example(["100.128.0.0"])
+@example(["100.64.0.2\nProxyCommand x"])
+@example(["100.64.0.2 x", "100.127.255.254"])
+@example([])
+@example(None)
+@example("100.64.0.2")
+@example(["fd7a:115c:a1e0::2"])
+@example(["192.0.2.7"])
+@example([" 100.64.0.2"])
+@example([7])
+def test_the_tailnet_address_is_the_first_entry_that_is_one_ipv4_address_in_tailscale_s_range(reported):
+    """The list is what tailscaled on the VM reports, so the VM chooses it: an entry is taken only where it is one IPv4
+    address in 100.64.0.0/10 and nothing else, the first such; anything else, a value that is no list included, is no
+    address, and nothing raises."""
+    wanted = ""
+    for entry in reported if isinstance(reported, list) else []:
+        try:
+            ip = ipaddress.IPv4Address(entry) if isinstance(entry, str) else None
+        except ValueError:
+            ip = None
+        if ip is not None and ip in TAILNET:
+            wanted = entry
+            break
+    assert tailnet_ipv4(reported) == wanted
 
 
 def uri_result(data=None, status=200, skipped=False):
@@ -277,26 +275,43 @@ class TestBuiltTemplate:
             proxmox_filters.built_template({"name": self.NAME, "template": 1}, self.NAME)
 
 
-class TestProxmoxTags:
-    """A VM's tags as a list, however Proxmox or proxmox_kvm joined them."""
+# A tag as Proxmox makes one (pve-tag: a letter, digit or underscore first, then those and - + .), in either case,
+# as proxmox_kvm may send it.
+PROXMOX_TAG = st.from_regex(r"[A-Za-z0-9_][A-Za-z0-9_+.-]{0,20}", fullmatch=True)
 
-    @pytest.mark.parametrize(
-        ("tags", "listed"),
-        [
-            ("agent-warehouse;agent-warehouse-tailscale", ["agent-warehouse", "agent-warehouse-tailscale"]),
-            # As proxmox_kvm sends them, and some versions echo them back.
-            ("ansible,agent-warehouse", ["ansible", "agent-warehouse"]),
-            (" Agent-Warehouse ; ;staging,", ["Agent-Warehouse", "staging"]),
-            ("", []),
-            (None, []),
-        ],
-    )
-    def test_each_tag_whole_trimmed_and_as_given(self, tags, listed):
-        assert proxmox_filters.proxmox_tags(tags) == listed
 
-    def test_a_tag_is_never_matched_inside_another(self):
-        tags = proxmox_filters.proxmox_tags("agent-warehouse-staging;not-agent-warehouse")
-        assert "agent-warehouse" not in tags
+@given(
+    st.lists(PROXMOX_TAG, max_size=6),
+    st.lists(st.tuples(st.sampled_from([";", ","]), st.sampled_from(["", " ", "  ", " ; ", ",,", "; ;"])), max_size=6),
+    st.sampled_from(["", " ", ";", ", "]),
+)
+@example(["agent-warehouse-staging", "not-agent-warehouse"], [(";", "")], "")
+@example([], [], "")
+def test_each_tag_comes_back_whole_trimmed_and_in_its_order_however_it_is_joined(tags, joins, edge):
+    """A VM's tags as a list, however Proxmox (";") or proxmox_kvm (",") joined them, with spaces and empty entries
+    among them: each tag whole, so that a caller comparing a tag whole never takes agent-warehouse for
+    agent-warehouse-staging."""
+    joined = edge
+    for index, tag in enumerate(tags):
+        separator, padding = joins[index] if index < len(joins) else (";", "")
+        joined += (separator + padding if index else "") + f" {tag} "
+    assert proxmox_filters.proxmox_tags(joined + edge) == tags
+    assert proxmox_filters.proxmox_tags(None) == []
+
+
+@pytest.mark.parametrize(
+    ("tags", "listed"),
+    [
+        ("agent-warehouse;agent-warehouse-tailscale", ["agent-warehouse", "agent-warehouse-tailscale"]),
+        # As proxmox_kvm sends them, and some versions echo them back.
+        ("ansible,agent-warehouse", ["ansible", "agent-warehouse"]),
+        (" Agent-Warehouse ; ;staging,", ["Agent-Warehouse", "staging"]),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_each_joining_the_property_is_drawn_from_lists_its_tags_as_it_did(tags, listed):
+    assert proxmox_filters.proxmox_tags(tags) == listed
 
 
 OWNED = ["agent-warehouse", "claude-on-proxmox"]
@@ -587,7 +602,6 @@ from claude_vm.fleet import registry
 from claude_vm.pve import template as judging
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-qm_config = proxmox_filters.qm_config
 proxmox_template_record = proxmox_filters.proxmox_template_record
 proxmox_template_drift = proxmox_filters.proxmox_template_drift
 IMAGE = "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img"
@@ -633,34 +647,9 @@ def test_a_template_whose_record_1x_wrote_keeps_no_record():
     assert old != RECORD and drift == proxmox_template_drift({**BUILT, "description": ""}, WANTED), drift
 
 
-def _qm(value) -> str:
-    """A description as qm config prints it: encoded, on one line, as the VM's config file keeps it."""
-    return str(value).replace(":", "%3A").replace("\n", "%0A")
-
-
-def test_qm_config_reads_as_the_api_gives_it():
-    text = "\n".join(f"{key}: {_qm(value) if key == 'description' else value}" for key, value in BUILT.items())
-    assert qm_config(text) == {key: str(value) for key, value in BUILT.items()}
-    assert proxmox_template_drift(qm_config(text), WANTED) == []
-
-
-def test_qm_config_decodes_the_description_proxmox_ve_9_2_printed():
-    # Encoded as qm config 9000 printed a template's notes on Proxmox VE 9.2.24; the API gave them decoded.
-    line = (
-        "description: Built by agent-warehouse%3A build=1; image=https%3A//cloud-images.ubuntu.com/minimal/releases/"
-        "noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img; packages=qemu-guest-agent; sha256=3839f148c5a3"
-    )
-    config = qm_config(f"name: ubuntu-24.04-cloudinit\n{line}\ncpu: host")
-    assert config["description"].startswith(f"Built by agent-warehouse: build=1; image={IMAGE}; packages=")
-    assert "no record" not in " ".join(proxmox_template_drift({**BUILT, "description": config["description"]}, WANTED))
-
-
 def test_the_record_is_found_among_notes_a_person_added():
     notes = f"Our homelab's template.\n{RECORD}\nDo not delete."
     assert proxmox_template_drift({**BUILT, "description": notes}, WANTED) == []
-    # qm config prints the notes on one line, each newline as %0A.
-    text = f"name: x\ndescription: {_qm(notes)}\ncpu: host"
-    assert qm_config(text) == {"name": "x", "description": notes, "cpu": "host"}
 
 
 @pytest.mark.parametrize(

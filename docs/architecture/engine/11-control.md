@@ -7,7 +7,8 @@ subpackage that may import pydantic. Nothing outside it imports it. Its packages
 `pyproject.toml` (fido2, segno, Starlette and uvicorn; [§13](../toolchain.md)). No release's install brings fido2 and
 segno (a checkout's `just install` does), and every other subpackage imports without them; Starlette and uvicorn come
 with the `mcp` group too. No module outside `control/` and the add-on's own tests imports one of the four, or `control/`
-itself (`tests/unit/test_aw_guards.py`).
+itself: ruff's banned names refuse them (`pyproject.toml`, `tests/ruff.toml`; `tests/unit/test_aw_guards.py` holds
+that they are), and `control/`'s own `ruff.toml` keeps every other name banned there.
 
 Every name the add-on gives a controller is spelled once, in `lib/claude_vm/control/names.py`: the accounts of its five
 programs (the service, which holds the page, the API, the scheduler, the approvals and the notifications; the job; the

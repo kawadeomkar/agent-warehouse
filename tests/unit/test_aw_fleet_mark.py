@@ -25,15 +25,18 @@ from __future__ import annotations
 import ast
 import dataclasses
 import os
+import re
 import stat
 import subprocess
 import sys
 import uuid
 from pathlib import Path
 
+import hypothesis
 import pytest
 from aw_kit import environment
 from harness import REPO
+from hypothesis import strategies as st
 
 from claude_vm.fleet import files, mark, paths, record
 from claude_vm.fleet.mark import Mark
@@ -348,113 +351,192 @@ def test_two_writers_of_fleet_json_under_the_lock_lose_neither_change(home) -> N
 # ---------------------------------------------------------------- the mark in a pool's comment ----
 
 
-@pytest.mark.parametrize(
-    "comment",
-    [
-        LINE,
-        f"{LINE}\n",
-        f"the lab's pool {LINE}",
-        f"the lab's pool {LINE} kept by the owner",
-        f"the lab's pool\n{LINE}\nkept by the owner",
-        f"\t{LINE}\t",
-        f"first line\n\n{LINE}",
-    ],
-    ids=["alone", "its-line-ended", "after-a-note", "inside-a-note", "on-a-line-of-its-own", "tabs", "last"],
+# A fleet's ID, and a control VM's or none, as a mark names them.
+IDS = st.from_regex(patterns.PATTERNS["fleet_id"].text, fullmatch=True)
+CONTROLLERS = st.one_of(st.just("none"), IDS)
+# A person's note in a pool's comment, with no word of a mark in it.
+NOTES = st.text(max_size=40).filter(lambda note: "agent-warehouse" not in note)
+# The word a mark begins with, and what begins one: the word, white space, and fleet= or controller=.
+WORD = "agent-warehouse"
+BEGUN = re.compile(r"agent-warehouse\s+(?:fleet|controller)=")
+
+
+@hypothesis.example(fleet=FLEET, controller="none", before="the lab's pool\n", after="\nkept by the owner", other=OTHER)
+@hypothesis.example(fleet=FLEET, controller="none", before="", after="\n", other=OTHER)
+@hypothesis.example(fleet=FLEET, controller="none", before="the lab's pool ", after=" kept by the owner", other=OTHER)
+@hypothesis.example(fleet=FLEET, controller="none", before="\t", after="\t", other=OTHER)
+@hypothesis.example(fleet=FLEET, controller="none", before="a\n", after="\nb", other=OTHER)
+@hypothesis.example(fleet=FLEET, controller="none", before="first line\n\n", after="", other=OTHER)
+@hypothesis.example(fleet=FLEET, controller="none", before="the lab's pool  ", after="", other=OTHER)
+@hypothesis.example(fleet=FLEET, controller=CONTROLLER, before="a note ", after="", other=OTHER)
+@hypothesis.given(fleet=IDS, controller=CONTROLLERS, before=NOTES, after=NOTES, other=IDS)
+def test_the_mark_is_read_wherever_it_stands_and_render_keeps_the_rest_byte_for_byte(
+    fleet: str, controller: str, before: str, after: str, other: str
+) -> None:
+    # A mark found wherever it stands with white space or nothing on either side, naming none or a control VM; render
+    # writes controller=none alone, at the comment's end after one space where it ends in none, keeps a comment that
+    # holds its mark as it is, byte for byte, and never writes over another fleet's mark or one naming a control VM.
+    ours = Mark(fleet, controller)
+    assert ours.line == f"agent-warehouse fleet={fleet} controller={controller}"
+    before = before if not before or before[-1].isspace() else before + " "
+    after = after if not after or after[0].isspace() else " " + after
+    assert mark.parse(before + ours.line + after) == ours
+    if controller != "none":
+        with pytest.raises(ValueError, match="controller=none alone"):
+            mark.render(ours, before)
+        with pytest.raises(mark.Refused, match="has a control VM"):
+            mark.render(Mark(fleet, "none"), before + ours.line + after)
+        return
+    kept = before + ours.line + after
+    assert mark.render(ours, kept) == kept, "a comment that holds the mark already is kept as it is, byte for byte"
+    note = before + after
+    assert mark.parse(note) is None
+    written = mark.render(ours, note)
+    assert written == note + ("" if not note or note[-1].isspace() else " ") + ours.line
+    assert mark.parse(written) == ours and mark.render(ours, written) == written
+    if other != fleet:
+        with pytest.raises(mark.Refused, match="another fleet"):
+            mark.render(Mark(other, "none"), written)
+
+
+# What a near miss of the mark puts in.
+PUT = ["0", "a", "A", " ", "  ", "\t", "\n", "{", ".", "-", "=", "agent-warehouse fleet="]
+
+
+@st.composite
+def _near_marks(draw: st.DrawFn) -> str:
+    """The canonical line of a mark, a character put in, taken out or its case turned, or the line twice, after a
+    person's note."""
+    line = Mark(draw(IDS), draw(CONTROLLERS)).line
+    way = draw(st.sampled_from(["put", "take", "case", "twice"]))
+    at = draw(st.integers(0, len(line) - 1))
+    if way == "put":
+        line = line[:at] + draw(st.sampled_from(PUT)) + line[at:]
+    elif way == "take":
+        line = line[:at] + line[at + 1 :]
+    elif way == "case":
+        line = line[:at] + line[at].swapcase() + line[at + 1 :]
+    else:
+        again = draw(st.sampled_from([line, Mark(draw(IDS), draw(CONTROLLERS)).line]))
+        line = line + draw(st.sampled_from([" ", "\n", " and "])) + again
+    return f"{NOTE} {line}"
+
+
+@hypothesis.example(comment=f"{NOTE} {LINE}\n{LINE}")
+@hypothesis.example(comment=f"{NOTE} {LINE.replace(FLEET, FLEET.upper())}")
+@hypothesis.example(comment=f"{NOTE} {LINE.replace(' controller', '  controller')}")
+@hypothesis.example(comment=f"{NOTE} {LINE.replace(FLEET, FLEET + chr(10))}")
+@hypothesis.example(comment=f"{NOTE} {LINE} agent-warehouse fleet=")
+@hypothesis.given(comment=_near_marks())
+def test_a_comment_that_begins_a_mark_and_is_not_exactly_one_is_refused(comment: str) -> None:
+    # Read as the mark only where it is one canonical mark after the note, white space or nothing after it; else,
+    # where it begins a mark, refused, never taken for none, and the refusal says nothing of the comment.
+    found = re.fullmatch(r"agent-warehouse fleet=(\S+) controller=(\S+)", comment[len(NOTE) + 1 :].strip())
+    if found and patterns.full("fleet_id", found[1]) and (found[2] == "none" or patterns.full("fleet_id", found[2])):
+        assert mark.parse(comment) == Mark(found[1], found[2])
+    elif BEGUN.search(comment):
+        with pytest.raises(mark.Unreadable) as refused:
+            mark.parse(comment)
+        said = str(refused.value)
+        assert NOTE not in said and said.startswith("error: the pool's comment holds"), said
+        assert (len(BEGUN.findall(comment)) > 1) is ("more than once" in said), said
+    else:
+        assert mark.parse(comment) is None
+
+
+@hypothesis.example(comment="")
+@hypothesis.example(comment="the lab's pool")
+@hypothesis.example(comment="agent-warehouse VMs live here")
+@hypothesis.example(comment="agent-warehouse")
+@hypothesis.example(comment="fleet=" + FLEET)
+@hypothesis.example(comment=f"Agent-Warehouse {LINE[16:]}")
+@hypothesis.given(
+    comment=st.lists(st.one_of(NOTES, st.sampled_from([WORD, "fleet=", "controller=", FLEET]))).map("".join)
 )
-def test_the_mark_is_found_wherever_it_stands_in_the_comment(comment: str) -> None:
-    assert mark.parse(comment) == Mark(FLEET, "none")
-
-
-def test_a_mark_that_names_a_control_vm_reads_as_one() -> None:
-    found = mark.parse(f"agent-warehouse fleet={FLEET} controller={CONTROLLER}")
-    assert found == Mark(FLEET, CONTROLLER) and found.line == f"agent-warehouse fleet={FLEET} controller={CONTROLLER}"
-
-
-@pytest.mark.parametrize(
-    "comment",
-    [
-        "",
-        "the lab's pool",
-        "agent-warehouse VMs live here",
-        "agent-warehouse",
-        "fleet=" + FLEET,
-        f"Agent-Warehouse {LINE[16:]}",
-    ],
-)
-def test_a_comment_with_no_mark_is_none(comment: str) -> None:
+def test_a_comment_with_no_mark_begun_is_none(comment: str) -> None:
+    hypothesis.assume(not BEGUN.search(comment))
     assert mark.parse(comment) is None
 
 
-@pytest.mark.parametrize(
-    "comment",
-    [
-        f"{LINE} {LINE}",
-        f"{LINE}\n{LINE}",
-        f"{LINE}\nagent-warehouse fleet={OTHER} controller=none",
-        f"{LINE} agent-warehouse fleet=",
-    ],
-    ids=["twice-on-a-line", "twice-on-two-lines", "two-fleets", "begun-again"],
+@hypothesis.example(controller=CONTROLLER)
+@hypothesis.example(controller=FLEET)
+@hypothesis.example(controller=OTHER)
+@hypothesis.example(controller="00000000-0000-0000-0000-000000000000")
+@hypothesis.given(controller=IDS)
+def test_a_mark_that_names_any_control_vm_is_refused(controller: str) -> None:
+    assert mark.may_change(Mark(FLEET, controller), record.first(FLEET)) == (
+        f"error: this fleet has a control VM ({controller}): change it there, or retire it"
+    )
+
+
+def _canonical(text: str) -> bool:
+    """Whether text is a UUID as uuid writes one: lowercase, 8-4-4-4-12, nothing around it."""
+    try:
+        return str(uuid.UUID(text)) == text
+    except ValueError:
+        return False
+
+
+@hypothesis.example(controller="None")
+@hypothesis.given(
+    controller=st.one_of(st.text(max_size=40), IDS.map(str.upper), IDS.map(lambda id_: id_ + "\n"), st.just("none"))
 )
-def test_a_comment_that_holds_the_mark_twice_is_refused(comment: str) -> None:
-    with pytest.raises(mark.Unreadable, match="more than once"):
-        mark.parse(comment)
+def test_a_mark_holds_its_controller_to_none_or_an_id(controller: str) -> None:
+    # A control VM's ID is a UUID of any version in its lowercase canonical form: what uuid writes it back as.
+    if controller == "none" or _canonical(controller):
+        assert Mark(FLEET, controller).controller == controller
+    else:
+        with pytest.raises(ValueError, match="lowercase canonical form"):
+            Mark(FLEET, controller)
 
 
-@pytest.mark.parametrize(
-    "comment",
-    [
-        LINE.replace(FLEET, FLEET.upper()),
-        LINE.replace(FLEET, FLEET[:8].upper() + FLEET[8:]),
-        LINE.replace(FLEET, FLEET[:-1]),
-        LINE.replace(FLEET, FLEET + "0"),
-        LINE.replace(FLEET, "{" + FLEET + "}"),
-        LINE.replace("none", "None"),
-        LINE.replace("none", "nonesuch"),
-        LINE.replace("none", ""),
-        LINE.replace("none", CONTROLLER.upper()),
-        LINE.replace("controller=none", ""),
-        LINE.replace(" controller", "  controller"),
-        LINE.replace("fleet=", "fleet= "),
-        f"agent-warehouse controller=none fleet={FLEET}",
-        LINE + ".",
-        "a note" + LINE,
-        # A newline after a value, inside the mark: what $ would let through.
-        LINE.replace(" controller", "\n controller"),
-        LINE.replace(" controller", "\ncontroller"),
-        LINE.replace("agent-warehouse ", "agent-warehouse\n"),
-        LINE.replace(FLEET, FLEET + "\n"),
-    ],
-)
-def test_a_mark_that_does_not_read_as_one_is_refused_never_taken_for_none(comment: str) -> None:
-    with pytest.raises(mark.Unreadable) as refused:
-        mark.parse(f"{NOTE} {comment}")
-    assert NOTE not in str(refused.value) and str(refused.value).startswith("error: the pool's comment holds a mark")
+# Each comment written here by hand that begins a mark and does not read as one, after a person's note, and each that
+# holds it twice: refused, never taken for none.
+NOT_A_MARK = [
+    LINE.replace(FLEET, FLEET.upper()),
+    LINE.replace(FLEET, FLEET[:8].upper() + FLEET[8:]),
+    LINE.replace(FLEET, FLEET[:-1]),
+    LINE.replace(FLEET, FLEET + "0"),
+    LINE.replace(FLEET, "{" + FLEET + "}"),
+    LINE.replace("none", "None"),
+    LINE.replace("none", "nonesuch"),
+    LINE.replace("none", ""),
+    LINE.replace("none", CONTROLLER.upper()),
+    LINE.replace("controller=none", ""),
+    LINE.replace(" controller", "  controller"),
+    LINE.replace("fleet=", "fleet= "),
+    f"agent-warehouse controller=none fleet={FLEET}",
+    LINE + ".",
+    "a note" + LINE,
+    # A newline after a value, inside the mark: what $ would let through.
+    LINE.replace(" controller", "\n controller"),
+    LINE.replace(" controller", "\ncontroller"),
+    LINE.replace("agent-warehouse ", "agent-warehouse\n"),
+    LINE.replace(FLEET, FLEET + "\n"),
+]
+TWICE = [
+    f"{LINE} {LINE}",
+    f"{LINE}\n{LINE}",
+    f"{LINE}\nagent-warehouse fleet={OTHER} controller=none",
+    f"{LINE} agent-warehouse fleet=",
+]
+# A mark's controller written here by hand that is neither none nor a control VM's ID.
+NO_CONTROLLER = ["", "None", "NONE", "none\n", CONTROLLER + "\n", "controller"]
 
 
-def test_render_keeps_a_person_s_note_byte_for_byte_and_writes_controller_none() -> None:
-    ours = Mark(FLEET, "none")
-    assert mark.render(ours, "") == LINE
-    assert mark.render(ours, "the lab's pool") == f"the lab's pool {LINE}"
-    assert mark.render(ours, "the lab's pool\n") == f"the lab's pool\n{LINE}"
-    assert mark.render(ours, "the lab's pool  ") == f"the lab's pool  {LINE}"
-    for comment in (LINE, f"the lab's pool {LINE} kept", f"a\n{LINE}\nb"):
-        assert mark.render(ours, comment) == comment, "a comment that holds the mark already is kept as it is"
-    for comment in ("", "x", "a note\nof two lines"):
-        made = mark.render(ours, comment)
-        assert made.startswith(comment) and mark.parse(made) == ours
-
-
-def test_render_never_writes_a_control_vm_or_over_another_mark() -> None:
-    with pytest.raises(ValueError, match="controller=none alone"):
-        mark.render(Mark(FLEET, CONTROLLER), "")
-    with pytest.raises(mark.Refused) as refused:
-        mark.render(Mark(FLEET, "none"), f"a note agent-warehouse fleet={OTHER} controller=none")
-    assert str(refused.value) == mark.may_change(Mark(OTHER, "none"), record.first(FLEET))
-    with pytest.raises(mark.Refused) as refused:
-        mark.render(Mark(FLEET, "none"), f"agent-warehouse fleet={FLEET} controller={CONTROLLER}")
-    assert str(refused.value) == f"error: this fleet has a control VM ({CONTROLLER}): change it there, or retire it"
-    with pytest.raises(mark.Unreadable):
-        mark.render(Mark(FLEET, "none"), LINE.replace(FLEET, FLEET.upper()))
+def test_each_mark_written_here_that_does_not_read_as_one_is_refused() -> None:
+    # By parse, and by render, which never writes a mark beside one it cannot read.
+    for comment in NOT_A_MARK + TWICE:
+        with pytest.raises(mark.Unreadable) as refused:
+            mark.parse(f"{NOTE} {comment}")
+        said = str(refused.value)
+        assert NOTE not in said and said.startswith("error: the pool's comment holds"), (comment, said)
+        assert (comment in TWICE) is ("more than once" in said), (comment, said)
+        with pytest.raises(mark.Unreadable):
+            mark.render(Mark(FLEET, "none"), f"{NOTE} {comment}")
+    for controller in NO_CONTROLLER:
+        with pytest.raises(ValueError, match="lowercase canonical form"):
+            Mark(FLEET, controller)
 
 
 def test_named_names_the_control_vm_in_this_fleet_s_mark_of_none_alone_and_keeps_the_rest() -> None:
@@ -497,13 +579,6 @@ def test_a_mark_of_another_fleet_is_refused_naming_both() -> None:
     )
 
 
-@pytest.mark.parametrize("controller", [CONTROLLER, FLEET, OTHER, "00000000-0000-0000-0000-000000000000"])
-def test_a_mark_that_names_any_control_vm_is_refused(controller: str) -> None:
-    assert mark.may_change(Mark(FLEET, controller), record.first(FLEET)) == (
-        f"error: this fleet has a control VM ({controller}): change it there, or retire it"
-    )
-
-
 def test_a_mark_naming_the_control_vm_the_record_hands_over_to_says_control_run_again_finishes() -> None:
     # Review 606's M1: §16.11's stop between the pool's mark and the record.
     over = record.HandingOver(CONTROLLER, ())
@@ -523,12 +598,6 @@ def test_a_pool_with_no_mark_is_refused() -> None:
         f"error: the pool's comment carries no mark of a fleet, where this computer's folder is the fleet {FLEET}'s:"
         " nothing is changed until an administrator of the host puts the mark back"
     )
-
-
-@pytest.mark.parametrize("controller", ["", "None", "NONE", "none\n", CONTROLLER + "\n", "controller"])
-def test_a_mark_holds_its_controller_to_none_or_an_id(controller: str) -> None:
-    with pytest.raises(ValueError, match="lowercase canonical form"):
-        Mark(FLEET, controller)
 
 
 # ---------------------------------------------------------------- the fleet's folders ----

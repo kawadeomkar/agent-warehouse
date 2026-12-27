@@ -536,9 +536,8 @@ class Route:
 
     async def login(self) -> None:
         """The hop's login, made once a run where the route goes through the host: its shared connection made sure of
-        (connections.ensure_hop, route.hop_held as it stands). Unusable, with route.login_said's sentence in this
-        engine's names, where it cannot be made: kept as the run's stop (`stopped`), which no later machine tries
-        again."""
+        (connections.ensure_hop, route.hop_held as it stands). Unusable, with connections' sentence of the hop's login,
+        where it cannot be made: kept as the run's stop (`stopped`), which no later machine tries again."""
         if not self.through:
             return
         async with self.lock:

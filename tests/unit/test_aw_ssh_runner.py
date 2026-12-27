@@ -474,6 +474,42 @@ def test_the_person_s_options_change_what_the_product_leaves_and_nothing_it_pins
     assert (shown["batchmode"], shown["stricthostkeychecking"], shown["hostkeyalias"]) == (["yes"], ["yes"], [IDENTITY])
 
 
+# Values a keyword of ssh's may take, each tried until ssh takes one that is not what it shows with no option.
+TRIED = ("yes", "no", "none", "auto", "2200", "/aw-test/other", "other", "1")
+
+
+def test_no_keyword_ssh_reads_moves_a_pin_of_the_product_s_as_a_person_s_option(tmp_path) -> None:
+    """Every keyword this machine's own ssh shows (ssh -G, its keyword table), given in vm_ssh_options with a value ssh
+    takes for it: refused, or every option the product gives a machine's connection shows as it did without it - a
+    keyword ssh adds to its table among them. A value ssh takes for no keyword's but its own is no pin moved."""
+    target = _machine(tmp_path, identity_file=tmp_path / "key")
+    product = runner.options(target)
+    pins = {word.partition("=")[0].lower() for flag, word in zip(product, product[1:], strict=False) if flag == "-o"}
+    pinned, plain = _shown(runner.argv(target, ["true"])[1:-1]), _shown([ADDRESS])
+    tried = 0
+    for keyword in sorted(plain):
+        for value in TRIED:
+            shown = subprocess.run(
+                [_real_ssh(), "-G", "-F", "/dev/null", "-o", f"{keyword}={value}", ADDRESS],
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                env=dict(os.environ),
+            )
+            if shown.returncode == 0 and f"{keyword} {plain[keyword][0]}" not in shown.stdout.splitlines():
+                break
+        else:
+            continue
+        try:
+            given = _machine(tmp_path, identity_file=tmp_path / "key", given={keyword: value})
+        except runner.Refused:
+            continue
+        tried += 1
+        moved = _shown(runner.argv(given, ["true"])[1:-1])
+        assert {pin: moved.get(pin) for pin in pins} == {pin: pinned.get(pin) for pin in pins}, (keyword, value)
+    assert tried > len(plain) // 2, tried
+
+
 @pytest.mark.parametrize(
     "given",
     [
@@ -2129,15 +2165,15 @@ def test_a_module_that_names_ssh_as_a_value_still_does_and_starts_nothing(rel: s
 @pytest.mark.parametrize(
     ("source", "found"),
     [
+        ("await children.start(job, argv, GROUP, env, a, b, c, children.SSH)", True),
+        ('SSH = "ssh"', True),
         ('argv = ["ssh", "-G", host]', True),
         ('program = "/usr/bin/ssh"', True),
         ('line = "ssh -o BatchMode=yes host"', True),
-        ("await children.start(job, argv, GROUP, env, a, b, c, children.SSH)", True),
         ("await start(job, argv, GROUP, env, a, b, c, kind=SSH)", True),
-        ('SSH = "ssh"', True),
+        ('daemon = "sshd"', False),
         ('"""ssh as a child, every option on its line."""', False),
         ('stage = "ssh-config"', False),
-        ('daemon = "sshd"', False),
         ("children.live(job, children.SSH)", False),
     ],
 )

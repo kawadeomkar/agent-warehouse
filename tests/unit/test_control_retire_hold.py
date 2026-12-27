@@ -12,6 +12,8 @@ import sqlite3
 from collections.abc import Mapping
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 from test_control_jobs import DEPLOY, _audit, _code, _service
 
 from claude_vm.control import names, restore, retire
@@ -459,37 +461,10 @@ UNADMITTED = transport.Answered(api.NOT_ADMITTED, "the method is not admitted", 
 @pytest.mark.parametrize(
     ("answers", "again", "words"),
     [
-        ((LOST,), None, hold.MAYBE),
         ((LOST,), (_answer(),), hold.STANDS),
-        ((LOST,), (UNHELD,), hold.UNHELD),
-        ((LOST,), (LOST,), hold.MAYBE),
-        (({"jobs": [], "digest": "short"},), (_answer(),), hold.STANDS),
-        ((UNDIGESTED,), None, hold.STANDS),
-        ((_answer(ALPHA), LOST), (_answer(ALPHA),), hold.STANDS),
-        ((_answer(ALPHA), UNREAD), None, hold.STANDS),
-        ((LOST,), (UNREAD,), hold.STANDS),
-        ((_answer(ALPHA), {"jobs": "none"}), (LOST,), hold.MAYBE),
-        ((_answer(ALPHA), transport.Answered("internal", "the controller failed", {})), None, hold.MAYBE),
         ((_answer(ALPHA), _answer(), INTERNAL), (_answer(),), hold.STANDS),
-        ((INTERNAL,), (_answer(),), hold.STANDS),
-        ((UNADMITTED,), None, hold.UNHELD),
     ],
-    ids=[
-        "lost",
-        "lost-held",
-        "lost-unheld",
-        "lost-twice",
-        "unread-held",
-        "undigested",
-        "drained-lost",
-        "drained-unread-digest",
-        "lost-unread-digest",
-        "drained-unread",
-        "drained-refused",
-        "rehold-internal",
-        "hold-internal",
-        "hold-unadmitted",
-    ],
+    ids=["lost-held", "rehold-internal"],
 )
 def test_a_lost_or_unread_answer_is_read_again_once_and_the_hold_said_as_it_is(
     answers: tuple[object, ...], again: tuple[object, ...] | None, words: str
@@ -503,20 +478,7 @@ def test_a_lost_or_unread_answer_is_read_again_once_and_the_hold_said_as_it_is(
     assert found.sentence.startswith(head), found.sentence
 
 
-@pytest.mark.parametrize(
-    ("answer", "words"),
-    [
-        (_answer(), None),
-        (UNREAD, None),
-        (UNHELD, hold.LIFTED),
-        (transport.Answered(retiring.ELSEWHERE, "another computer's retire holds the controller", {}), hold.LIFTED),
-        (UNADMITTED, hold.LIFTED),
-        (LOST, hold.MAYBE),
-        (INTERNAL, hold.MAYBE),
-        ({"jobs": "none"}, hold.MAYBE),
-    ],
-    ids=["held", "undigested", "unheld", "elsewhere", "revoked", "lost", "internal", "unread"],
-)
+@pytest.mark.parametrize(("answer", "words"), [(_answer(), None), (UNADMITTED, hold.LIFTED)], ids=["held", "revoked"])
 def test_still_reads_the_hold_again_and_stops_where_this_computer_no_longer_holds_it(
     answer: object, words: str | None
 ) -> None:
@@ -533,6 +495,113 @@ def test_still_reads_the_hold_again_and_stops_where_this_computer_no_longer_hold
     assert session.asked == [retiring.DRAINED]
     head = None if words is None else words.split("({why})")[0].format(controller="ctl")
     assert found is None if head is None else (found or "").startswith(head), found
+
+
+# The codes an answer may be refused with: the hold standing, none this computer's, and any other.
+STANDING = st.sampled_from([retiring.UNDIGESTED, retiring.UNREAD])
+NOT_HOLDING = st.sampled_from([retiring.ELSEWHERE, retiring.UNHELD, api.NOT_ADMITTED, api.REVIEW])
+OTHER_CODE = st.sampled_from(["internal", "lock.held"]) | st.text(min_size=1, max_size=12)
+FORMED = st.lists(st.sampled_from([ALPHA, BETA]), max_size=2).map(lambda running: _answer(*running))
+UNFORMED = st.sampled_from(
+    [{"jobs": "none"}, {"digest": DIGEST}, {"jobs": [{"id": 1}], "digest": DIGEST}, "held", None]
+) | st.integers(0, 80).filter(lambda size: size != 64).map(lambda size: {"jobs": [], "digest": "a" * size})
+UNREAD_ANSWER = st.one_of(
+    st.text(max_size=12).map(transport.Lost),
+    OTHER_CODE.map(lambda code: transport.Answered(code, "a sentence", {})),
+    UNFORMED,
+)
+ANY_ANSWER = st.one_of(
+    FORMED,
+    UNREAD_ANSWER,
+    (STANDING | NOT_HOLDING).map(lambda code: transport.Answered(code, "a sentence", {})),
+)
+
+
+def _read(answer: object) -> bool | None:
+    """What an answer says of this computer's hold: True it stands (a result of its form, _answer's, or a refusal that
+    says the hold stands), False it holds none, None it cannot be read."""
+    if isinstance(answer, transport.Answered):
+        codes = {retiring.UNDIGESTED: True, retiring.UNREAD: True, retiring.ELSEWHERE: False, retiring.UNHELD: False}
+        return {**codes, api.NOT_ADMITTED: False, api.REVIEW: False}.get(answer.code)
+    return True if isinstance(answer, dict) and "held_at" in answer else None
+
+
+@st.composite
+def _hold_answers(draw: st.DrawFn) -> tuple[list[object], object, object]:
+    """The controller's answers to a hold: jobs open while it drains (retire.hold asked again once none are), then one
+    the hold cannot go on from; and what retire.drained over a new session answers, or None for no such session."""
+    answers: list[object] = []
+    drained = False
+    for answer in draw(st.lists(FORMED, max_size=4)):
+        answers.append(answer if drained or answer["jobs"] else _answer(ALPHA))
+        drained = bool(answers[-1]["jobs"])
+    last = draw(UNREAD_ANSWER | (STANDING | NOT_HOLDING).map(lambda code: transport.Answered(code, "a sentence", {})))
+    return [*answers, last], last, draw(st.none() | ANY_ANSWER)
+
+
+def _drawn(*answers: object, again: object = None) -> tuple[list[object], object, object]:
+    """A row of _hold_answers': the controller's answers, the last, and what retire.drained answers again."""
+    return [*answers], answers[-1], again
+
+
+def _words(stands: bool | None, lifted: str = hold.UNHELD) -> str:
+    return {True: hold.STANDS, False: lifted, None: hold.MAYBE}[stands]
+
+
+@given(drawn=_hold_answers())
+@example(drawn=_drawn(LOST))
+@example(drawn=_drawn(LOST, again=UNHELD))
+@example(drawn=_drawn(LOST, again=LOST))
+@example(drawn=_drawn({"jobs": [], "digest": "short"}, again=_answer()))
+@example(drawn=_drawn(UNDIGESTED))
+@example(drawn=_drawn(_answer(ALPHA), LOST, again=_answer(ALPHA)))
+@example(drawn=_drawn(_answer(ALPHA), UNREAD))
+@example(drawn=_drawn(LOST, again=UNREAD))
+@example(drawn=_drawn(_answer(ALPHA), {"jobs": "none"}, again=LOST))
+@example(drawn=_drawn(_answer(ALPHA), transport.Answered("internal", "the controller failed", {})))
+@example(drawn=_drawn(INTERNAL, again=_answer()))
+@example(drawn=_drawn(UNADMITTED))
+def test_an_answer_the_hold_cannot_go_on_from_is_read_again_once_and_the_hold_said_as_it_is(
+    drawn: tuple[list[object], object, object],
+) -> None:
+    """P10, review 673's M3: an answer lost, unread or refused by a code that says nothing of the hold is read again
+    once, by retire.drained on a new session; the retire stops saying what was read: the hold standing, none, or that
+    it may be held, never that it did not hold where the hold stands."""
+    answers, last, again = drawn
+    session, second = Session(*answers), Session(*([] if again is None else [again]))
+    found, _, _ = _held(session, most=1e9, again=None if again is None else second)
+    stands = _read(last)
+    if stands is None:
+        stands = None if again is None else _read(again)
+        assert second.asked == ([] if again is None else [retiring.DRAINED])
+    else:
+        assert second.asked == []
+    assert isinstance(found, retire.Refused) and found.status == EXITS["failed"], found
+    assert found.sentence.startswith(_words(stands).split("({why})")[0].format(controller="ctl")), found.sentence
+    assert session.answers == []
+
+
+@given(answer=ANY_ANSWER)
+@example(answer=UNREAD)
+@example(answer=UNHELD)
+@example(answer=transport.Answered(retiring.ELSEWHERE, "another computer's retire holds the controller", {}))
+@example(answer=LOST)
+@example(answer=INTERNAL)
+@example(answer={"jobs": "none"})
+def test_still_stops_exactly_where_retire_drained_reads_no_hold_of_this_computer_s(answer: object) -> None:
+    """P10, review 681's M2: still asks retire.drained alone and goes on where the hold stands (its digest unread
+    too), LIFTED where none or another holds it or this computer is revoked, MAYBE where the answer cannot be read."""
+    session = Session(answer)
+    stands = _read(answer)
+    if stands:
+        hold.still(session, "ctl")
+    else:
+        with pytest.raises(retire.Refused) as refused:
+            hold.still(session, "ctl")
+        words = _words(stands, hold.LIFTED)
+        assert refused.value.status == EXITS["failed"]
+        assert refused.value.sentence.startswith(words.split("({why})")[0].format(controller="ctl"))
+    assert session.asked == [retiring.DRAINED]
 
 
 @pytest.mark.parametrize("exported", [DIGEST, None, "AB" * 32, "ab" * 31], ids=["digest", "none", "upper", "short"])

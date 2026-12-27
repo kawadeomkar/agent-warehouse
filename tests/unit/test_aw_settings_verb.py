@@ -37,11 +37,14 @@ import textwrap
 import threading
 from pathlib import Path
 
+import hypothesis
 import pytest
 import yaml
 from aw_kit import ctrl_c_as_the_read_begins, run_aw
 from fleet_fixture import pinned
 from harness import REPO
+from hypothesis import example
+from hypothesis import strategies as st
 from test_aw_vault_verb import _ctrl_c_first
 
 from claude_vm.fleet import (
@@ -459,55 +462,6 @@ def test_a_write_waits_while_another_writer_holds_the_file_and_then_writes() -> 
     assert _literals(path)["vm_cores"] == 8
 
 
-@pytest.mark.parametrize("name", ["github_token", "vault_github_token", "token", "claude_code_settings"])
-def test_a_secret_is_refused_and_the_value_never_said(capsys, name) -> None:
-    err = _refused(capsys, _fleet(), "your shell's history keeps it", name=name, value=TYPED)
-    assert TYPED not in err
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "tailscale_auth_key",
-        "vault_tailscale_auth_key",
-        "github_projects_token",
-        "vault_vm_password",
-        "github_projects_username",
-        "claude_code_anthropic_api_key",
-        "vault_anything_at_all",
-    ],
-)
-def test_today_s_secrets_are_refused_and_the_value_never_said(capsys, name) -> None:
-    err = _refused(capsys, _fleet(), "", name=name, value=TYPED)
-    assert TYPED not in err
-    if name == "vault_anything_at_all":
-        assert name not in err and settings_verb.VAULT_NAMED in err
-
-
-@pytest.mark.parametrize(
-    ("name", "value", "says"),
-    [
-        ("vm_default_name", GITHUB, "is"),
-        ("vm_default_name", f"x{TOKENS['lab2']}x", "holds"),
-        ("vm_default_name", f" {TOKENS['lab2']} ", "holds"),
-        ("vm_cores", GITHUB, "is"),
-        ("tailscale_advertise_tags", '["\\x' + format(ord(GITHUB[0]), "02x") + GITHUB[1:] + '"]', "holds"),
-    ],
-    ids=["equal", "within", "with spaces", "before its type", "spelt with YAML's escapes"],
-)
-def test_a_value_that_holds_a_secret_the_vault_holds_is_refused_never_said(capsys, name, value, says) -> None:
-    """Said "is" where the value is a secret and "holds" where it holds one (X46), and since a value given with --value
-    is in the shell's history whatever is refused, that is said, with the way that takes a secret off the command line:
-    never the value, nor which secret it holds."""
-    sentence = f"that value {says} a secret the vault holds, so {name} would hold it in the clear"
-    err = _refused(capsys, _fleet(), sentence, name=name, value=value)
-    assert GITHUB[1:] not in err and TOKENS["lab2"] not in err and "github_token" not in err
-    assert err.endswith(
-        "not written. It was not printed, but your shell's history may keep it: take it out there. A secret is put in"
-        " the vault with aw vault <name>, which never takes it on the command line\n"
-    ), err
-
-
 @pytest.mark.parametrize(
     "value",
     [
@@ -689,44 +643,6 @@ def test_host_s_own_file_is_the_one_changed_and_a_fleet_row_says_it_is_the_fleet
     assert "the fleet's, one value for every host" in out and _literals(_fleet_file(where))["vm_cores"] == 3
 
 
-@pytest.mark.parametrize(
-    "values",
-    [
-        {"name": "github_token", "value": GIVEN},
-        {"name": "claude_code_settings", "value": GIVEN},
-        {"name": f"vault_{GIVEN_NAME}", "value": "x"},
-        {"name": GIVEN_NAME, "value": "x"},
-        {"name": GIVEN_NAME, "reset": True},
-        {"name": "vm_cores", "value": GIVEN},
-        {"name": "run_lock", "value": GIVEN},
-        {"name": "vm_default_name", "value": "{{ " + GIVEN + " }}"},
-        {"name": "vm_default_name", "value": GIVEN + "\t"},
-        {"name": "tailscale_advertise_tags", "value": "[" + GIVEN},
-        {"name": "tailscale_hostname", "value": GIVEN},
-        {"name": "ansible_host", "value": GIVEN},
-        {"name": "vm_default_name", "value": GITHUB + GIVEN},
-    ],
-    ids=[
-        "a secret",
-        "a row that may hold one",
-        "a vault_ name",
-        "an unknown name",
-        "an unknown name reset",
-        "a value its row does not take",
-        "a choice it is not",
-        "an expression",
-        "a control character",
-        "a list that is not YAML",
-        "not one setting",
-        "the host's address",
-        "a value of the vault's",
-    ],
-)
-def test_no_refusal_of_a_write_says_the_words_given_back(capsys, values) -> None:
-    err = _refused(capsys, _fleet(), "", **values)
-    assert GIVEN not in err and GIVEN_NAME not in err
-
-
 def test_no_setting_is_named_edit() -> None:
     names = {
         *(each.name for each in registry.rows()),
@@ -884,39 +800,193 @@ def test_a_secret_in_the_document_is_refused_by_its_line_and_no_writes_nothing(c
 AGE_KEY = secrets.KEY_START + "Q" * 58
 
 
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [
-        ("vault_key_command", AGE_KEY),
-        ("vault_key_command", f'["printkey", "{AGE_KEY.lower()}"]'),
-        ("vault_key_command", '["\\x41' + AGE_KEY[1:] + '"]'),
-        ("vault_key_file", f"/srv/keys/{AGE_KEY}"),
-        ("editor_files_dir", AGE_KEY),
-        ("git_user_name", f"by {AGE_KEY}"),
-    ],
-    ids=[
-        "a word alone",
-        "a word in small letters",
-        "spelt with YAML's escapes",
-        "in a path",
-        "this computer's row",
-        "the fleet's",
-    ],
-)
-def test_an_age_key_is_never_written_nor_said(capsys, name, value) -> None:
-    # The fleet's own key typed where its command goes would be in client.yml in the clear (review 284, 1).
-    err = _refused(capsys, _fleet(), "holds an age key", name=name, value=value)
-    assert AGE_KEY[4:].lower() not in err.lower() and "your shell's history may keep it" in err
-    assert ("vault_key_command takes" in err) == (name in settings_verb.KEY_ROWS), err
+# What a write may be given, each by what it holds: words of no secret's, a secret the vault holds, an age key, or the
+# vault's own key from its last hyphen on (KEY_TAIL, read from the key file once the fleet is made).
+KEY_TAIL = "<the vault's own key, from its last hyphen on>"
+AGE_FORMS = (AGE_KEY, AGE_KEY.lower(), '["\\x41' + AGE_KEY[1:] + '"]', f"/srv/keys/{AGE_KEY}", f"by {AGE_KEY}")
 
 
-@pytest.mark.parametrize("name", ["vault_key_command", "vault_key_file", "git_user_name"])
-def test_the_vault_s_own_key_without_its_start_is_never_written_nor_said(capsys, name) -> None:
-    """Review 287, 1 and 2: a double-click on the key takes it from its last hyphen on, all of it that is secret."""
+@st.composite
+def _writes(draw) -> tuple[str, str, str]:
+    """A name and a value for a write, and what the value holds: "words", "vault", "age" or "key"."""
+    names = [row.name for row in registry.rows()]
+    others = ["github_token", "vault_github_token", "token", "tailscale_auth_key", GIVEN_NAME, f"vault_{GIVEN_NAME}"]
+    name = draw(st.sampled_from(sorted(names) + others))
+    holds = draw(st.sampled_from(["words", "vault", "age", "key"]))
+    around = st.text(st.characters(codec="utf-8", exclude_categories=("Cs",)), max_size=3)
+    if holds == "words":
+        wrapped = st.sampled_from(["{}", "{{{{ {} }}}}", "[{}", "{}\t", '["{}"]', GITHUB + "{}"])
+        value = draw(wrapped).format(draw(around) + GIVEN + draw(around))
+    elif holds == "vault":
+        secret = draw(st.sampled_from([GITHUB, *TOKENS.values()]))
+        escaped = '["\\x' + format(ord(secret[0]), "02x") + secret[1:] + '"]'
+        value = draw(st.sampled_from([secret, f"x{secret}x", f" {secret} ", escaped]))
+    else:
+        value = draw(st.sampled_from(AGE_FORMS)) if holds == "age" else KEY_TAIL
+    return name, value, holds
+
+
+def _typed_or_none(row: registry.Row, value: str) -> object:
+    try:
+        return overrides.typed(row, value, environ=os.environ)
+    except overrides.Refused:
+        return None
+
+
+def _as_typed(name: str, value: str) -> bool:
+    """Whether name's row keeps value as the text typed, YAML's escapes in it unread: then it holds no secret's text."""
+    row = settings_verb.settable(name)[0]
+    return row is not None and _typed_or_none(row, value) == value
+
+
+def test_a_write_that_is_refused_never_says_what_it_was_given_and_one_of_a_secret_is_refused(capsys) -> None:
+    """Whatever the name and the value, a refusal writes nothing and says neither the words given back, nor a secret
+    the vault holds nor which, nor an age key, nor the vault's own key from its last hyphen on (review 287: a
+    double-click takes it from there); and a value that holds any of those is refused, since --value is in the shell's
+    history whatever is refused, which the refusal says."""
     where = _fleet()
-    taken = paths.key_file(where).read_text().strip().rpartition("-")[2]
-    err = _refused(capsys, where, "holds an age key", name=name, value=taken)
-    assert taken[1:] not in err and "your shell's history may keep it" in err
+    tail = paths.key_file(where).read_text().strip().rpartition("-")[2]
+
+    @hypothesis.given(write=_writes())
+    @example(write=("github_token", TYPED, "words")).via("a secret's row")
+    @example(write=(f"vault_{GIVEN_NAME}", "x", "words")).via("a name of the vault's")
+    @example(write=(GIVEN_NAME, f"x{GITHUB}x", "vault")).via("an unknown name")
+    @example(write=("vm_default_name", f"x{TOKENS['lab2']}x", "vault")).via("a secret within")
+    @example(write=("tailscale_advertise_tags", '["\\x67' + GITHUB[1:] + '"]', "vault")).via("YAML's escapes")
+    @example(write=("vault_key_command", '["\\x41' + AGE_KEY[1:] + '"]', "age")).via("an age key, escaped")
+    @example(write=("git_user_name", KEY_TAIL, "key")).via("the vault's own key, from its last hyphen")
+    def never_said(write: tuple[str, str, str]) -> None:
+        name, value, holds = write
+        value = value.replace(KEY_TAIL, tail)
+        before = _files(where)
+        status, out, err = _settings(capsys, name=name, value=value)
+        if status != EXITS["refused"]:
+            # Only a value spelt with YAML's escapes may be kept as the text typed, its escapes unread.
+            assert holds == "words" or (value.startswith('["\\x') and _as_typed(name, value)), (name, value, err)
+            for path, held in before.items():
+                if held is None:
+                    Path(path).unlink(missing_ok=True)
+                else:
+                    Path(path).write_bytes(held)
+            return
+        assert out == "" and err.startswith("error: ") and _files(where) == before, (name, value, err)
+        unsaid = {"words": [GIVEN, GIVEN_NAME], "vault": [GITHUB[1:], *TOKENS.values(), "github_token"]}
+        unsaid.update(age=[AGE_KEY[4:].lower()], key=[tail[1:].lower()])
+        assert not [each for each in [*unsaid[holds], GIVEN_NAME] if each.lower() in err.lower()], (name, value, err)
+        row = settings_verb.settable(name)[0]
+        if row is None:
+            return
+        if value.startswith('["\\x') and not isinstance(_typed_or_none(row, value), list):
+            return  # its row's type refuses it, or keeps it as typed, before YAML's escapes are read
+        if holds != "words":
+            # A secret found as it was typed, before its row's type: what is given with --value is in the history.
+            assert "your shell's history may keep it" in err, (name, value, err)
+        if holds == "vault":
+            # Said "is" where the value is a secret and "holds" where it holds one (X46), before its row's type.
+            says = "is" if value in (GITHUB, *TOKENS.values()) else "holds"
+            assert f"that value {says} a secret the vault holds, so {name} would hold it in the clear" in err, err
+            assert err.endswith(
+                "not written. It was not printed, but your shell's history may keep it: take it out there. A secret is"
+                " put in the vault with aw vault <name>, which never takes it on the command line\n"
+            ), err
+
+    never_said()
+
+
+HISTORY = (
+    "not written. It was not printed, but your shell's history may keep it: take it out there. A secret is put in the"
+    " vault with aw vault <name>, which never takes it on the command line\n"
+)
+SEMI = "your shell's history may keep it"
+
+
+def _holding(name: str, value: str, says: str, row: str) -> object:
+    sentence = f"that value {says} a secret the vault holds, so {name} would hold it in the clear"
+    unsaid = [GITHUB[1:], TOKENS["lab2"], "github_token"]
+    return pytest.param({"name": name, "value": value}, [sentence], unsaid, HISTORY, id=row)
+
+
+def _age(name: str, value: str, row: str) -> object:
+    """An age key given: said only for the key's rows that vault_key_command takes it."""
+    takes = ["vault_key_command takes"]
+    keys = name in settings_verb.KEY_ROWS
+    said, unsaid = ["holds an age key", SEMI, *takes * keys], [AGE_KEY[4:], *takes * (not keys)]
+    return pytest.param({"name": name, "value": value}, said, unsaid, "", id=row)
+
+
+# The rows the property above is drawn from, each refused as it was: the write, what its refusal says, what it never
+# says (KEY_TAIL is the vault's own key from its last hyphen on, without its first letter there), and how it ends.
+REFUSED_WRITES = [
+    *(
+        pytest.param({"name": name, "value": TYPED}, ["your shell's history keeps it"], [TYPED], "", id=f"name-{name}")
+        for name in ("github_token", "vault_github_token", "token", "claude_code_settings")
+    ),
+    *(
+        pytest.param({"name": name, "value": TYPED}, [], [TYPED], "", id=f"today-{name}")
+        for name in (
+            "tailscale_auth_key",
+            "vault_tailscale_auth_key",
+            "github_projects_token",
+            "vault_vm_password",
+            "github_projects_username",
+            "claude_code_anthropic_api_key",
+        )
+    ),
+    pytest.param(
+        {"name": "vault_anything_at_all", "value": TYPED},
+        [settings_verb.VAULT_NAMED],
+        [TYPED, "vault_anything_at_all"],
+        "",
+        id="today-vault_anything_at_all",
+    ),
+    _holding("vm_default_name", GITHUB, "is", "equal"),
+    _holding("vm_default_name", f"x{TOKENS['lab2']}x", "holds", "within"),
+    _holding("vm_default_name", f" {TOKENS['lab2']} ", "holds", "with spaces"),
+    _holding("vm_cores", GITHUB, "is", "before its type"),
+    _holding(
+        "tailscale_advertise_tags", '["\\x' + format(ord(GITHUB[0]), "02x") + GITHUB[1:] + '"]', "holds", "escaped"
+    ),
+    *(
+        pytest.param(values, [], [GIVEN, GIVEN_NAME], "", id=row)
+        for values, row in (
+            ({"name": "github_token", "value": GIVEN}, "a secret"),
+            ({"name": "claude_code_settings", "value": GIVEN}, "a row that may hold one"),
+            ({"name": f"vault_{GIVEN_NAME}", "value": "x"}, "a vault_ name"),
+            ({"name": GIVEN_NAME, "value": "x"}, "an unknown name"),
+            ({"name": GIVEN_NAME, "reset": True}, "an unknown name reset"),
+            ({"name": "vm_cores", "value": GIVEN}, "a value its row does not take"),
+            ({"name": "run_lock", "value": GIVEN}, "a choice it is not"),
+            ({"name": "vm_default_name", "value": "{{ " + GIVEN + " }}"}, "an expression"),
+            ({"name": "vm_default_name", "value": GIVEN + "\t"}, "a control character"),
+            ({"name": "tailscale_advertise_tags", "value": "[" + GIVEN}, "a list that is not YAML"),
+            ({"name": "tailscale_hostname", "value": GIVEN}, "not one setting"),
+            ({"name": "ansible_host", "value": GIVEN}, "the host's address"),
+            ({"name": "vm_default_name", "value": GITHUB + GIVEN}, "a value of the vault's"),
+        )
+    ),
+    _age("vault_key_command", AGE_KEY, "an age key alone"),
+    _age("vault_key_command", f'["printkey", "{AGE_KEY.lower()}"]', "an age key in small letters"),
+    _age("vault_key_command", '["\\x41' + AGE_KEY[1:] + '"]', "an age key in escapes"),
+    _age("vault_key_file", f"/srv/keys/{AGE_KEY}", "an age key in a path"),
+    _age("editor_files_dir", AGE_KEY, "an age key in this computer's row"),
+    _age("git_user_name", f"by {AGE_KEY}", "an age key in the fleet's"),
+    *(
+        pytest.param({"name": name, "value": KEY_TAIL}, ["holds an age key", SEMI], [KEY_TAIL], "", id=f"tail-{name}")
+        for name in ("vault_key_command", "vault_key_file", "git_user_name")
+    ),
+]
+
+
+@pytest.mark.parametrize(("values", "said", "unsaid", "ending"), REFUSED_WRITES)
+def test_each_row_the_property_is_drawn_from_is_refused_as_it_was(capsys, values, said, unsaid, ending) -> None:
+    where = _fleet()
+    tail = paths.key_file(where).read_text().strip().rpartition("-")[2]
+    values = {key: tail if value == KEY_TAIL else value for key, value in values.items()}
+    err = _refused(capsys, where, "", **values)
+    assert all(each in err for each in said), (said, err)
+    unsaid = [tail[1:] if each == KEY_TAIL else each for each in unsaid]
+    assert not [each for each in unsaid if each.lower() in err.lower()], (unsaid, err)
+    assert err.endswith(ending), err
 
 
 def test_a_name_like_an_age_key_s_start_is_none(capsys) -> None:

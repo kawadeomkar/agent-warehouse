@@ -218,25 +218,11 @@ def test_no_probe_waits_on_the_answer_proxmox_delays(tmp_path):
         started = time.monotonic()
         picked = trust.proxmox_trust_pick(_candidates(pki), url)
         presented = trust.proxmox_trust_presented(_candidates(pki), url)
-        held = trust.proxmox_trust_holds(pki["ca"], url)
         took = time.monotonic() - started
     finally:
         server.shutdown()
-    assert picked["name"] == "ca" and presented["host"] is True and held["verified"] is True
+    assert picked["name"] == "ca" and presented["host"] is True
     assert took < 3, f"the probes took {took:.1f} s"
-
-
-def test_what_checking_uses_now_is_held_to_whether_it_verifies(pve_9, tmp_path):
-    pki, url = pve_9
-    assert trust.proxmox_trust_holds(pki["ca"], url) == {
-        "verified": True,
-        "why": "",
-        "fingerprint": trust.pem_fingerprint(pki["ca"]),
-    }
-    renewed = proxmox_pki(tmp_path / "renewed", key_usage=True)
-    held = trust.proxmox_trust_holds(renewed["ca"], url)
-    assert held["verified"] is False and held["why"] and held["fingerprint"] == trust.pem_fingerprint(renewed["ca"])
-    assert trust.proxmox_trust_holds("no certificate here", url)["verified"] is False
 
 
 def test_the_store_is_every_client_s_of_the_run(pve_9, tmp_path, monkeypatch):

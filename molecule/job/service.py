@@ -16,8 +16,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from claude_vm.control import names
-from claude_vm.control.service import jobs, starter
+from claude_vm.control import names  # noqa: TID251
+from claude_vm.control.service import jobs, starter  # noqa: TID251
 from claude_vm.runs import job as runs
 
 HOLDER, TRIER, OWN, KILLED = "0123456789abcdef", "fedcba9876543210", "00000000ffffffff", "0000ffff0000ffff"

@@ -20,8 +20,8 @@ unit** wanted only while the login is the one thing missing (no login, no blocke
 2. answers onboarding, workspace trust for that directory and Remote Control's own prompt in `~/.claude.json`, only
    where one is unanswered (Claude Code owns the file and rewrites it);
 3. installs the service's unit, rendered here from the claude_code role's template (`claude-remote-control.service.j2`)
-   with jinja2 alone, as Ansible's template module renders it (held byte for byte to it by a test, since a unit whose
-   text changed is restarted);
+   with jinja2 alone, as Ansible's template module renders it (held byte for byte by a test to the text 2.5 shipped,
+   since a unit whose text changed is restarted);
 4. eligible with `spawn: worktree`, requires a git repository in the directory;
 5. removes the path unit where it is not wanted;
 6. eligible: enables the service and starts it, restarted where its unit changed or it is not active; where it was

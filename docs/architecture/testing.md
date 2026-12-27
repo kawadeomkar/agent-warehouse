@@ -43,6 +43,12 @@ time, for one test or one file. `just test unit --shard <i>/<n>` runs one of n s
 balanced by `tests/unit/durations.json` (`tools/unit_durations.py`, from each shard's report as CI runs them); CI
 runs six, `CI result` fails unless all six passed, and `test_shards.py` holds that the shards together collect
 every test exactly once.
+A property in place of a table of examples is Hypothesis's (`@given`), under the one profile `tests/unit/conftest.py`
+loads for every run: derandomised, so a developer's run and CI's draw the same examples and a property that fails
+fails again on the same draw; no example database, so no run replays another's, and what Hypothesis writes whatever
+the database (its cache of a module's constants and its charmap) goes in a folder of the process's own under the
+temporary directory, removed when it ends, never `.hypothesis/` in the checkout; no deadline, which a loaded worker
+would miss. The rows a review named stay beside it as `@example`s.
 Every child a test signals or types Ctrl-C at starts with SIGINT,
 SIGQUIT and SIGHUP at their defaults (`harness._default_signals`), since a suite started with `&` or under
 nohup has them ignored; and a pseudo-terminal's reader reads to its end after the run exits
@@ -319,19 +325,11 @@ pytest over `tests/unit/`, file by file:
   test that runs something at a terminal opens it through `harness._at_a_pseudo_terminal`, and every live test
   through `tests/unit/live_kit.py`, which gives each run a `HOME` of its own.
 - **The live output** (`test_run_view.py`, `test_lint_live.py`, `test_test_live.py`): the model, fed
-  events with the time given - a running, a waiting, a failed, a dry and a fleet run's frame, a wait known
-  by how long it runs, a step's time its own tasks', a running stage's ended steps whole, a report a later
-  report on its matter made old left out of the summary, as under 2.x's deploy, no line wider than the
-  terminal at any of ten widths, a frame folded to its height, the line per step, the summary; a stage by its
-  play, a quiet one, an include counted once, a serial play's batches, a percentage that never falls, a run of
-  one stage drawn as its steps, a prompt as the person's time, a machine's wait with its try, a fleet's marks,
-  the three heads, a long report by its first sentence, a task never shown, a step by the blocks around its
-  tasks and an include counted there, a `meta` task started for each host as one and the VMs an `end_host` left,
-  every VM still in a play at its running step, a stage's row naming the VMs a fact names, a raise on this
-  machine naming the VMs it repeats, an answer said as one, a step from the task it starts at and by its task
-  file, a run of one stage's VM in its header and its steps' whole names - and the stage table against
-  `--only`'s playbooks. Then the callback for real: a stand-in
-  deploy, its playbooks named as the real ones, at a pseudo-terminal of the test's own, read back through
+  as `run/parts.py` feeds it through lint's and test's declarations, with the time given - a running and a failed
+  run's frame, colour only when asked for, no line wider than the terminal at any of ten widths, a frame folded to
+  its height and what is to come said on one line, the line per step and stage, the summary's head and what failed,
+  the title to the run's end, a percentage that never falls and none while a listed stage has no size.
+  Then the callback for real: a stand-in deploy, its playbooks named as the real ones, at a pseudo-terminal of the test's own, read back through
   `vt.py` (which counts a frame's wrapped lines, the titles and the bells): the region drawn and
   nothing of it left, with Enter pressed mid-run, the plan and a long report whole, a fact a VM forged unused,
   the switch not inherited, the prompt whole and answered, the diffs of `--check`, 50 by 12, 200 by 60 and a
@@ -420,8 +418,10 @@ pytest over `tests/unit/`, file by file:
   the workflow's own `env:` holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every
   pull request.
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - three
-  shards that between them run every test exactly once, the engine's two halves every one of its tests, and the tests
-  that share a fixture's run in one; every name an `EACH_WORKER` lists a module-scoped fixture of its own module.
+  shards that between them run every test exactly once, and the tests that share a fixture's run in one; the shard
+  function, over any units and count, gives each unit one shard and keeps the loads within a unit's weight; every test
+  of the engine's files, and no other, is marked `engine`; every name an `EACH_WORKER` lists a module-scoped fixture of
+  its own module.
 - **The sign-ins, destroy and code** (`test_aw_signin_claude.py`, `test_aw_login.py`, `test_aw_destroy.py`,
   `test_aw_release.py`, `test_aw_code.py`): each through `aw`; the modules the helper packs, the save's unpack and the
   notes in `test_aw_carry.py`, `test_aw_handoff.py`, `test_aw_export.py` and `test_aw_session_notes.py`.
@@ -429,7 +429,7 @@ pytest over `tests/unit/`, file by file:
   `test_aw_claude_install.py`, `test_aw_tailscale.py`): Claude Code's settings and Remote Control, GitHub's credential,
   the clones, Claude Code's install and Tailscale, each on stand-in machines; `test_tailscale.py` holds the role's
   `system` entry, and `test_harness.py` the harness's own guards.
-- **The repository sync** (`test_repo_sync.py`): the match by origin and its one line, said only for a run
+- **The repository sync** (`repo_sync_cases.py`, run by `test_aw_repo_sync.py`): the match by origin and its one line, said only for a run
   started in another repository; send-pack's lines from this machine's refs alone, a name that could be read as another
   line or an option left out; the bound, git objects and files, the changes all or none; the selection over a made-up
   checkout of 22 files, file by file at any depth by git's own matcher, `.worktreeinclude`, and tier 0 held to
@@ -482,9 +482,8 @@ pytest over `tests/unit/`, file by file:
   a file Ansible reads holds a backslash written once but `\n`, `\t` or a quote's where
   Ansible decodes it - a conditional's, `break_when`'s and `debug`'s `var` among them, a `{% %}` block's or a template
   file's, never one inside `{{ }}`, whose backslashes Ansible's lexer escapes first - the rule held to Ansible's own
-  templar), `test_remote_control_unit.py` (Remote Control's service unit, rendered by Ansible's template
-  module beside the one 2.5 shipped, kept verbatim in `tests/unit/units/`, byte for byte alike for a VM's values,
-  since a service unit that changed is restarted; a value systemd would split or expand quoted as systemd reads it;
+  templar), `test_remote_control_unit.py` (Remote Control's service unit, rendered in process by layer 2's
+  `render`, byte for byte the text 2.5 shipped for a VM's values, kept verbatim in `tests/unit/units/`, since a service unit that changed is restarted; a value systemd would split or expand quoted as systemd reads it;
   the path unit is not held, since a changed one is only reloaded, while the service is stopped).
 - **Smaller ones**: `test_var_names.py` (no task var
   named like a register or fact, in any playbook or role), `test_cloud_init_wait.py` (a first boot

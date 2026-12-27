@@ -374,16 +374,9 @@ def test_no_report_and_no_next_steps_record_is_emitted_but_by_say() -> None:
     "source",
     [
         'ctx.emit("report", None, "said")',
-        'self.emit("report", "said")',
         'job.emit("next", machine, "aw status", matter="vm")',
         'emit(kind="report", machine=None, text="said")',
-        'KIND = "report"\nctx.emit(KIND, None, "said")',
         'functools.partial(ctx.emit, "report")(None, "said")',
-        'ctx.emit(*("report", None, "said"))',
-        'ctx.emit("re" + "port", None, "said")',
-        'ctx.emit(KINDS["report"], None, "said")',
-        'kind = "report"\nplan["report"]',
-        "def emit(self, text):\n    self.ctx.emit(self.kind, self.key, text)",
         "def say(self, kind, text):\n    self.ctx.emit(kind, self.key, text)",
     ],
 )

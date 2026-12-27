@@ -392,7 +392,8 @@ machine's own `ssh` which proxy its whole line takes (`route.ssh_shown`, `-G -F 
 cannot outrank. `ensure_hop(settled)` is `route.hop_held`, the one place a run opens the hop's master, only where
 the settled route goes through the host; and while that open runs a run remembers
 nothing of its tree (`children.opening`), as for a machine's; a hop that cannot be used raises `Unusable` with
-`route.login_said`'s sentence in the new engine's names (the key this computer's `ssh_identity_file`), so the run stops
+its sentence in the new engine's names (`_login_said`: ssh's last lines, the hop's own `ssh` line, the key this
+computer's `ssh_identity_file`), so the run stops
 and nothing dials a machine. `ensure(job,
 target)` makes sure of a machine's master before anything rides it, and refuses the Proxmox host's own `Target`: `-O
 check`; where nothing answers, a socket file nothing listens at removed (never one whose check ran out its time), and

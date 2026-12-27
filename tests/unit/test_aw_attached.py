@@ -1226,7 +1226,12 @@ def _ended_as(jobs_dir: Path, said: dict) -> tuple[str, int, str]:
 # ---------------------------------------------------------------- every way out ----
 
 
-@pytest.mark.parametrize("way", WAYS)
+# The ways a process of its own walks: each a signal ends, and one that ends by itself, so that settle, which signals
+# all under the process, and the run folder's removal are held where no signal comes.
+IN_A_PROCESS = [way for way, given in WAYS.items() if given.sent] + ["an error"]
+
+
+@pytest.mark.parametrize("way", IN_A_PROCESS)
 def test_every_way_out_of_a_run_but_sigkill_writes_its_exit_record_and_leaves_nothing_running(
     way, home, jobs_dir, tmp_path
 ) -> None:
@@ -1250,6 +1255,66 @@ def test_every_way_out_of_a_run_but_sigkill_writes_its_exit_record_and_leaves_no
     # A hangup and a kill reach each child as themselves, from the handler, a quit as a kill; a Ctrl-C as SIGINT; any
     # other end only as the SIGKILL nothing records.
     assert {name for name, _ in _signals(tmp_path)} == given.recorded
+
+
+def _ends_by_itself(way: str, release: threading.Event) -> attached.Body:
+    """The body of a way that no signal ends, as RUN's: it returns, raises or declines at once; release lets a call
+    it left in a thread end."""
+
+    async def body(ctx: attached.Context) -> int | None:
+        if way == "error":
+            raise RuntimeError("the body's own error")
+        if way == "keyboard":
+            raise KeyboardInterrupt
+        if way == "exit4":
+            raise SystemExit(4)
+        if way == "cancel":
+            raise asyncio.CancelledError
+        if way.startswith("declined"):
+            ctx.decline("the person said no")
+            return int(way[len("declined") :])
+        if way == "thread-error":
+            # A call still in a thread of the run's as the body raises, which the run neither waits for nor joins.
+            started = threading.Event()
+            asyncio.ensure_future(asyncio.to_thread(lambda: (started.set(), release.wait())))
+            while not started.is_set():
+                await asyncio.sleep(0.01)
+            raise RuntimeError("the body's own error")
+        return int(way)
+
+    return body
+
+
+@pytest.mark.parametrize("way", [way for way, given in WAYS.items() if not given.sent])
+def test_every_way_a_run_ends_by_itself_is_recorded_as_its_outcome_status_and_why(way, jobs_dir) -> None:
+    # The ladder's own steps from the body to the record, as run() takes them, in this process: how a body ends by
+    # itself is the record's end, its exit and its why, and an error it did not handle is raised again. A signal's
+    # ways, and what each leaves running, are the test above's: settle, which signals all under the process, is not
+    # taken here, where the process is pytest's.
+    given = WAYS[way]
+    release = threading.Event()
+    job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
+    try:
+        ladder = attached._Ladder(job)
+        try:
+            ladder.task = ladder.loop.create_task(ladder._body(_ends_by_itself(given.body, release)))
+            ladder._drive(ladder.until_done)
+            ladder.ctx.stopping.set()
+            ladder._closed(ladder._unwatch)
+            ladder._closed(ladder._close_loop)
+            outcome, status, why, error = ladder.outcome()
+            ladder._end(outcome, status, why)
+        finally:
+            release.set()
+            if not ladder.loop.is_closed():
+                ladder.loop.close()
+            rundir.remove(job)
+        record = job.read()
+        assert (record["outcome"], record["exit"], record["why"]) == (given.outcome, given.exit, given.why)
+        assert (outcome, status) == (given.outcome, given.exit)
+        assert isinstance(error, RuntimeError) if given.why == UNHANDLED else error is None, error
+    finally:
+        jobs.drop(job)
 
 
 def test_the_ladder_takes_exactly_the_signals_the_ways_walk_and_the_ways_walk_every_outcome(

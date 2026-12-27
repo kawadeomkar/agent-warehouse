@@ -27,7 +27,7 @@ def _drawn_just(root, settings, *words, says, logs, timeout=120):
     (root / "bin" / "python").unlink()
     (root / "bin" / "python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
     (root / "bin" / "python").chmod(0o755)
-    for tool in ("yamllint", "ansible-lint", "ruff", "pyrefly", "ansible-playbook", "pre-commit"):
+    for tool in ("yamllint", "ansible-lint", "ruff", "lint-imports", "pyrefly", "ansible-playbook", "pre-commit"):
         _stand_in(root / "bin", tool, says(tool))
     env = kit.environment(root, "", **_env())
     env.pop("ANSIBLE_LOG_PATH")

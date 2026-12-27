@@ -47,6 +47,8 @@ from pathlib import Path
 import pytest
 from aw_machine import SYSTEM_PATH, Machine, filed, machine, ssh_stand_in, target
 from harness import REPO, _executable, _json_lines, _lines, _stop
+from hypothesis import HealthCheck, assume, example, given, settings
+from hypothesis import strategies as st
 from pki import proxmox_pki
 from signing import Signer
 from test_aw_downloads import _certifi, _served
@@ -565,9 +567,59 @@ def test_a_sudo_that_wants_a_password_is_a_named_failure_and_is_sent_none(tmp_pa
     assert [each["n"] for each in made.sudo_calls()] == [True] and _npm_calls(made) == []
 
 
-@pytest.mark.parametrize("wanted", ["github:someone/claude-code", "2.1", "^2.1.400", "2.1.400 || 9", "", "stable\n"])
-@pytest.mark.parametrize("method", ["npm", "native"])
+# What npm reads as a spec other than one version: a tag, a range, a partial version, an alias, a git URL, GitHub's
+# short form, a tarball, a folder - and a channel or the release with a space, a line break or a letter around it.
+_TAG = st.from_regex(r"[a-z][a-z0-9-]{0,10}", fullmatch=True)
+_NPM_SPEC = st.one_of(
+    _TAG,
+    st.sampled_from(["^", "~", ">=", "<", "=", "v", ""]).map(lambda op: f"{op}{RELEASE}" if op else "2.1"),
+    st.sampled_from([f"{RELEASE} || 9", f"{RELEASE} - 2.1.500", "2.1.x", "2.x", "*", "x", "2.1.*", f"{RELEASE} >=2"]),
+    st.builds(lambda spec: f"npm:@anthropic-ai/claude-code@{spec}", st.sampled_from([RELEASE, "latest", ""])),
+    st.builds(
+        "{}/claude-code{}".format,
+        st.sampled_from(
+            [
+                "git+https://github.com/",
+                "git://github.com/",
+                "git+ssh://git@github.com/",
+                "github:",
+                "gitlab:",
+                "bitbucket:",
+                "",
+            ]
+        ).map(lambda at: at + "someone"),
+        st.sampled_from(["", ".git", "#v2", f"#semver:{RELEASE}"]),
+    ),
+    st.sampled_from(["https://example.invalid/claude-code.tgz", "file:../claude-code", "./claude-code", "/srv/x.tgz"]),
+    st.builds(
+        "{}{}{}".format,
+        st.sampled_from(["", " ", "\n", "v", "="]),
+        st.sampled_from([*claude_install.CHANNELS, RELEASE]),
+        st.sampled_from(["", " ", "\n", "\t", "-", "+1", "x"]),
+    ),
+)
+
+
+@given(wanted=_NPM_SPEC, method=st.sampled_from(["npm", "native"]))
+@example(wanted="github:someone/claude-code", method="npm")
+@example(wanted="github:someone/claude-code", method="native")
+@example(wanted="2.1", method="npm")
+@example(wanted="2.1", method="native")
+@example(wanted="^2.1.400", method="npm")
+@example(wanted="^2.1.400", method="native")
+@example(wanted="2.1.400 || 9", method="npm")
+@example(wanted="2.1.400 || 9", method="native")
+@example(wanted="", method="npm")
+@example(wanted="", method="native")
+@example(wanted="stable\n", method="npm")
+@example(wanted="stable\n", method="native")
+@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
 def test_a_version_npm_would_read_as_another_spec_is_refused_before_anything_runs(job, alpha, vendor, wanted, method):
+    """Only stable, latest or one version passes: any other spec npm reads, given as root, is refused before the
+    machine, npm or the vendor is asked anything. The machine and the vendor are shared across examples: none of them
+    is asked a thing, so each stays as it was."""
+    # Of what the strategy draws, these alone are a channel or one version.
+    assume(wanted not in ("stable", "latest", RELEASE))
     _stand_in(alpha, "npm", NPM)
     ran = _install(job, alpha, vendor, claude_code_version=wanted, claude_code_install_method=method)
     assert ran.outcome == "failed" and ran.why.startswith("claude_code_version is "), ran

@@ -26,8 +26,8 @@ Every command a sentence here names, the verb refused and where its options are 
 through printer.py's `said`, so it is the program as it was started, quoted. `command` names the verb a refusal is
 about, the program alone for the words before any verb, and is the only name outside the printer that fills a
 sentence's program field: never a line to run, which the printer writes whole. Only the modules that refuse, and help
-for its usage lines and the program its closing paragraph names, use it (tests/unit/test_aw_cli_printer.py's
-COMMAND_USERS): words of another module's own joined after it would make a command line no scan sees.
+for its usage lines and the program its closing paragraph names, use it, on lines marked for ruff's ban of it
+(pyproject.toml): words of another module's own joined after it would make a command line no scan sees.
 
 Standard library only, and schema/: every command reads it, a refusal among them. It and the printer call each other,
 each importing the other as a module (schema/__init__.py).

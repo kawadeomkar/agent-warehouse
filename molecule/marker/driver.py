@@ -43,8 +43,8 @@ def verb(
     asked to expect the token expect where given: its outcome as remote.py gives one that ran, or NotRun where the
     bootstrap's line never came."""
     shell = ["sh", "-c", f'umask {umask} && exec "$@"', "sh"] if umask else []
-    argv = ["docker", "exec", "-i", "-u", user, container, *shell, *bundle.command()]
-    script = bundle.script([name], {"expect": expect} if expect else {}).encode()
+    argv = ["docker", "exec", "-i", "-u", user, container, *shell, *bundle.command()]  # noqa: TID251
+    script = bundle.script([name], {"expect": expect} if expect else {}).encode()  # noqa: TID251
     done = subprocess.run(argv, input=script + stdin, capture_output=True, timeout=60, check=False)
     lines = done.stdout.decode().splitlines()
     if lines[:1] != [bundle.STARTED]:

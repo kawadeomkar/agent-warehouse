@@ -91,7 +91,7 @@
   "lib/claude_vm/runs/model.py": 42,
   "lib/claude_vm/runs/prune.py": 5,
   "lib/claude_vm/runs/rundir.py": 9,
-  "lib/claude_vm/runs/stages.py": 5,
+  "lib/claude_vm/runs/stages.py": 4,
   "lib/claude_vm/runs/textlog.py": 13,
   "lib/claude_vm/runs/view.py": 15,
   "lib/claude_vm/schema/__init__.py": 1,

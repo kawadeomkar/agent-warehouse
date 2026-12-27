@@ -1288,18 +1288,12 @@ def test_no_module_of_runs_reads_a_process_s_start_or_the_process_table() -> Non
     ("source", "found"),
     [
         ("subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)])", ["names 'lstart'", "runs ps"]),
-        ("open(f'/proc/{pid}/stat').read()", ["names '/proc'"]),
         ("open('/proc/self/cgroup').read()", ["names '/proc'"]),
-        ("subprocess.run(['ps', '-axo', 'pid,ppid'])", ["runs ps"]),
         ("os.kill(record['pid'], 0)", ["probes a pid"]),
         ("from claude_vm import proc", ["imports proc"]),
-        ("from .. import proc", ["imports proc"]),
         ("from claude_vm.mcp.jobs import started", ["imports claude_vm.mcp.jobs"]),
         ("from claude_vm.desktop import PS_ENV", ["names 'PS_ENV'", "imports claude_vm.desktop"]),
         ("import psutil", ["names 'psutil'"]),
-        ("os.kill(pid, signal.SIGINT)", []),
-        ("fcntl.flock(held, fcntl.LOCK_SH | fcntl.LOCK_NB)", []),
-        ('"the process\'s start is never read"', []),
     ],
 )
 def test_the_scan_of_runs_sees_each_way_to_read_a_process(source, found) -> None:

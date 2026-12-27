@@ -1640,7 +1640,7 @@ LINTERS = {
 
 
 def _linters(tmp_path: Path, galaxy_rc: int = 0) -> list[str]:
-    for tool in ("yamllint", "ansible-lint", "ruff", "pyrefly", "ansible-playbook", "pre-commit"):
+    for tool in ("yamllint", "ansible-lint", "ruff", "lint-imports", "pyrefly", "ansible-playbook", "pre-commit"):
         _stand_in(tmp_path / "bin", tool, f'[ "{tool}" != pre-commit ] || printf "%s" "$SKIP" > "{tmp_path / "skip"}"')
     # tools/check collections, before the parts that load the playbooks.
     _stand_in(tmp_path / "bin", "ansible-galaxy", rc=galaxy_rc)
@@ -1680,13 +1680,14 @@ def test_lint_takes_several_parts(tmp_path: Path) -> None:
     assert _runs(tmp_path, "yamllint") and _runs(tmp_path, "ruff") and not _runs(tmp_path, "ansible-lint")
 
 
-# Every call a lint part makes, by its tool and its first argument: ruff is called twice.
+# Every call a lint part makes, by its tool and its first argument: ruff is called twice, then import-linter.
 LINT_CALLS = [
     ("uv", "lock"),
     ("yamllint", "--strict"),
     ("ansible-lint", ""),
     ("ruff", "check"),
     ("ruff", "format"),
+    ("lint-imports", "--no-cache"),
     ("pyrefly", "check"),
     ("ansible-playbook", "--syntax-check"),
     ("pre-commit", "run"),
@@ -2375,7 +2376,7 @@ def test_lint_on_its_own_is_a_run_in_parts_whose_trap_says_its_end(tmp_path: Pat
     runs, env = _live_recorded(tmp_path, "lint", "yaml", "python")
     # Each check behind tools/live, its step and the steps the run will run; the trap's end last, with the status.
     asked = [run[run.index("run") :][:4] for run in runs[:-1]]
-    assert asked == [["run", "lint", "--step", "yaml"]] + [["run", "lint", "--step", "python"]] * 2, runs
+    assert asked == [["run", "lint", "--step", "yaml"]] + [["run", "lint", "--step", "python"]] * 3, runs
     assert all(run[run.index("--plan") + 1] == " yaml python" for run in runs[:-1]), runs
     assert runs[-1][-2:] == ["end", "0"], runs
     state = re.fullmatch(

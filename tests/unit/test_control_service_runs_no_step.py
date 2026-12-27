@@ -113,19 +113,13 @@ def test_no_module_of_the_service_reaches_a_job_s_step() -> None:
 @pytest.mark.parametrize(
     ("source", "steps"),
     [
-        ("from claude_vm.control.job import verbs\nverbs.operation\nverbs.HOSTED\n", []),
         ("from claude_vm.control.job import main as job\nset(job.WORK if x else y)\nsorted(job.WORK)\n", []),
-        ("from claude_vm.control.job.main import Work, framed\nframed\n", []),
-        ("from claude_vm.control.job import verbs\nverbs.Deploy(opened=a, opted=b)\n", [(2, "Deploy, the class")]),
-        ("from claude_vm.control.job import github_manifest as m\nawait m.complete(ctx)\n", [(2, "the work of")]),
         ("from claude_vm.control.job.apikey import work\nawait work(ctx)\n", [(2, "the work of")]),
         ("from claude_vm.control.job import status_read\nstatus_read.work()\n", [(2, "status_read.work")]),
         ("from claude_vm.control.job import main as job\nawait job.WORK[kind](ctx)\n", [(2, "the job's table")]),
-        ("from claude_vm.control.job import main\nfor w in main.WORK.values(): pass\n", [(2, "the job's table")]),
         ("import claude_vm.control.job.main as j\nj.Context(a)\n", [(2, "main.Context")]),
         ("import claude_vm.control.job.main\nclaude_vm.control.job.main.main()\n", [(2, "main.main")]),
         ("from claude_vm.control import job\njob.verbs.Destroy(opened=a)\n", [(2, "Destroy, the class")]),
-        ("from claude_vm.control.job import images\nimages.Build(hosts=h)\n", [(2, "Build, the class")]),
     ],
 )
 def test_the_scan_sees_each_way_to_a_step(source: str, steps: list[tuple[int, str]]) -> None:

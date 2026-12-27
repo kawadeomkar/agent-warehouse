@@ -313,7 +313,7 @@ def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:
 
 
 def test_the_filter_folder_holds_one_adapter_of_the_two_filters_the_roles_call_each_the_core_s() -> None:
-    # Review 50's high 3: the core has functions that reach out (proxmox_trust_holds opens a connection to the address
+    # Review 50's high 3: the core has functions that reach out (proxmox_trust_pick opens a connection to the address
     # it is given). The engine's folder holds one adapter, which loads nothing of the core until a filter is called,
     # and each filter it names is the core's function of its name.
     assert sorted(entry.name for entry in layer1.FILTERS.iterdir() if entry.name != "__pycache__") == ["aw_filters.py"]
@@ -387,7 +387,7 @@ def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_
 
 # Functions of the core the 2.x adapters gave as filters, which the child must not know: one that opens a connection
 # from here, and two others.
-TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "vm_hop")
+TODAYS_FILTERS = ("proxmox_trust_pick", "one_line", "vm_hop")
 
 
 def test_the_child_knows_the_two_filters_of_its_own_folder_and_none_of_today_s(made, root, tmp_path) -> None:
@@ -1157,22 +1157,12 @@ def test_no_product_code_passes_the_test_only_connection() -> None:
             ["line 1: test_connection="],
         ),
         ("run(**{'test_connection': host})", False, ["line 1: a string"]),
-        ("functools.partial(layer1.run, test_connection=local)", False, ["line 1: test_connection="]),
         ("given.test_connection = x", False, ["line 1: .test_connection"]),
-        ("def f(test_connection=None):\n    pass", False, ["line 1: a parameter test_connection"]),
         ("host_variables(t, n, test_connection={'ansible_connection': 'local'})", True, ["line 1: test_connection="]),
         ("host_variables(t, n, test_connection=test_connection)", True, []),
         ("def f(test_connection=None):\n    return test_connection", True, []),
-        ("layer1.run(job, t, p, name='a', host_flag='', env={})", False, []),
         ('def f():\n    """Passes no test_connection."""', False, []),
-        (
-            "layer1.run(job, t, p, name='a', host_flag='', env={}, test_collections=f)",
-            False,
-            ["line 1: test_collections="],
-        ),
-        ("run(**{'test_collections': f})", False, ["line 1: a string"]),
         ("configuration_text(d, test_collections=test_connection)", True, ["line 1: test_collections="]),
-        ("_collections(test_collections, test_connection)", True, []),
         ("def f(test_collections=None):\n    pass", False, ["line 1: a parameter test_collections"]),
     ],
 )

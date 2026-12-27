@@ -23,6 +23,8 @@ import sys
 
 import pytest
 from harness import REPO
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from claude_vm import proxmox as proxmox_filters
 from claude_vm.cli import status_inputs
@@ -554,15 +556,6 @@ def test_a_template_kept_as_it_is_is_no_thing_to_do() -> None:
     assert "ubuntu-24.04-cloudinit (9000) · differs, kept" in said, said
 
 
-def test_every_line_of_the_report_fits_100_columns() -> None:
-    fleet = _fleet()
-    for vm in fleet["vms"]:
-        vm["name"] = (vm["name"] or "n") + "-with-a-very-long-name-indeed"
-    model = S.status_report({"localhost": {"fleet": fleet}}, "2026-10-25 14:32 PDT", 1_800_000_000)
-    lines = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s", lines=AW_LINES).split("\n")
-    assert max(len(line) for line in lines) <= T.WIDTH, max(lines, key=len)
-
-
 def test_the_access_columns_line_up_whatever_the_names() -> None:
     # An alias padded to 12 and never cut ran into the tailnet column: "sigint-repronot installed".
     def vm(name: str, alias: bool = True, tailscale: dict | None = None) -> dict:
@@ -1021,12 +1014,24 @@ ROUTED_REFUSALS = {
 }
 
 
-def _every_state():
-    """A report holding every state status can say, each VM's name as long as a recipe takes."""
+# Every kind of VM a report can say over SSH, by a name of its own: SSH_STATES' and the refusals'.
+KINDS = [*SSH_STATES, *(f"no-ssh-{k}" for k in REFUSED), *(f"no-ssh-{k}" for k in ROUTED_REFUSALS)]
+# The guests of the listing that are not one of the fleet's VMs read over SSH, as LISTING has them.
+EXTRAS = {
+    "a stopped VM": [e for e in LISTING if e["vmid"] == 101],
+    "two of one name": [e for e in LISTING if e["vmid"] in (102, 103)],
+    "a nameless VM": [e for e in LISTING if e["vmid"] == 104],
+    "a stranger": [e for e in LISTING if e["vmid"] == 200],
+    "a template": [e for e in LISTING if e["vmid"] == 9000],
+    "a container": [e for e in LISTING if e["vmid"] == 300],
+}
+
+
+def _report_of(vms, extras=()):
+    """A report of vms, each (a kind of KINDS, its name), every other part at its widest, beside the guests of
+    EXTRAS' kinds extras."""
     listing, found = [], {}
-    names = list(SSH_STATES) + [f"no-ssh-{k}" for k in REFUSED] + [f"no-ssh-{k}" for k in ROUTED_REFUSALS]
-    for i, name in enumerate(names):
-        vmname = f"{name}-with-a-name-long-enough-to-cut"
+    for i, (name, vmname) in enumerate(vms):
         listing.append(
             {
                 "vmid": 1000 + i,
@@ -1071,7 +1076,8 @@ def _every_state():
             "drift": {"hardware": [{"setting": "cores", "wanted": 64, "has": 128}], "cloud_init": ["SSH keys", "DNS"]},
             "ssh": ssh,
         }
-    tagged = listing
+    listing += [entry for kind in extras for entry in EXTRAS[kind]]
+    tagged = _tagged(listing)
     fleet = S.status_fleet(
         listing,
         tagged=tagged,
@@ -1090,12 +1096,40 @@ def _every_state():
     return S.status_report(found, "2026-10-25 14:32 PDT", 1_800_000_000)
 
 
-def test_every_line_of_a_report_of_every_state_fits_100_columns() -> None:
-    model = _every_state()
-    text = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s · vms 20 of 20 6.4 s", lines=AW_LINES)
-    widest = max(text.splitlines(), key=len)
+def _every_state():
+    """A report holding every state status can say, each VM's name as long as a recipe takes."""
+    return _report_of([(name, f"{name}-with-a-name-long-enough-to-cut") for name in KINDS])
+
+
+# Every kind of VM at once, each by a name of a DNS label's 63 characters, beside every other guest: the widest report.
+LONGEST = [(kind, f"vm{n:02d}-" + "x" * 58) for n, kind in enumerate(KINDS)]
+
+
+@example(LONGEST, set(EXTRAS))
+@example([(kind, f"{kind}-with-a-very-long-name-indeed") for kind in KINDS], set(EXTRAS))
+@given(
+    st.lists(
+        st.tuples(st.sampled_from(KINDS), st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}", fullmatch=True)),
+        min_size=1,
+        max_size=6,
+        unique_by=lambda vm: vm[1],
+    ),
+    st.sets(st.sampled_from(sorted(EXTRAS))),
+)
+@settings(max_examples=40)
+def test_every_line_of_any_report_fits_the_width(vms, extras) -> None:
+    """Whatever the fleet - any of the states a VM is in over SSH, a stopped VM, two of one name, a nameless VM, a
+    stranger, a template, a container - and its names, up to a DNS label's 63 characters, no line of the report is
+    wider than T.WIDTH. Forty examples: each draws a whole report, about 20 ms; and every kind at once with names of 63
+    characters, which a drawn name is seldom as long as."""
+    reading = "read in 8.2 s · proxmox 0.9 s · vms 20 of 20 6.4 s"
+    text = T.status_text(_report_of(vms, extras), reading=reading, lines=AW_LINES)
+    widest = max(text.split("\n"), key=len)
     assert len(widest) <= T.WIDTH, widest
-    # And every kind of item is there: a test of the states, not only of the width.
+
+
+def test_a_report_of_every_state_says_every_kind_of_item() -> None:
+    model = _every_state()
     said = " ".join(it["text"] for it in model["attention"])
     for words in (
         "Remote Control is not running",

@@ -41,16 +41,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+import hypothesis
 import pytest
 from aw_kit import LAUNCHER, environment, imports_of, on_path, run_aw, run_launcher
 from harness import GIT_ENV, REPO, _lines
+from hypothesis import strategies as st
 
 from claude_vm.cli import before, dispatch, habits, parse
 from claude_vm.cli.main import main
 from claude_vm.fleet import paths
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer, rules
-from claude_vm.schema.patterns import PATTERNS, full
+from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, VERBS, Verb
 
@@ -58,54 +60,10 @@ from claude_vm.schema.words import EXITS, VERBS, Verb
 TYPED = "swordfish"
 # A value no pattern takes: a control character in it.
 BAD = f"{TYPED}\x07"
-# One value each pattern takes, for an option or a verb's words that names it.
-SAMPLES = {
-    "vm_name": "alpha",
-    "ip_prefix": "192.0.2.20/24",
-    "age_recipient": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
-    "vm_names": "alpha,beta",
-    "host_name": "lab2",
-    "current_host": "lab2",
-    "cores": "8",
-    "memory": "16G",
-    "disk": "64G",
-    "repos": "app,lib",
-    "roles": "claude_code",
-    "stage": "configure",
-    "sign_in": "github",
-    "sections": "vms,work",
-    "project": "app",
-    "session": "0a608ad8-1b2c-4d3e-8f90-123456789abc",
-    "setting_name": "vm_cores",
-    "job_id": "0123456789abcdef",
-    "approval_id": "0123456789abcdef0123456789abcdef",
-    "device_name": "computer3f9a0c1e",
-    "editor": "zed",
-    "verb": "deploy",
-    "text": "two words",
-    "path": "/srv/aw/key",
-    "attended": "1",
-    "address": "pve.example",
-    "proxmox_id": "local-lvm",
-    "token_user": "ansible@pve",
-    "github_user": "octocat",
-    "secret_file": "/srv/aw/secret",
-    "on_off": "on",
-    "fingerprint": ":".join(["AB"] * 32),
-    "assignment": "vm_cores=4",
-    "secret_name": "github_token",
-    "ssh_fingerprint": "SHA256:" + "A" * 43,
-    "release": "v3.0.0",
-    "control_word": "unlock",
-    "device_kind": "agent",
-    "agent_approve": "every_change",
-    "dependency_group": "mcp",
-    "release_tree": ".",
-    "fleet_id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
-    "date": "2026-12-06",
-    "account": "pi",
-    "machine_address": "build.example.net",
-}
+
+# One value each pattern takes, for an option or a verb's words that names it: its first example, which
+# test_aw_schema.py holds it takes.
+SAMPLES = {name: pattern.examples[0] for name, pattern in PATTERNS.items()}
 # What a refusal never has: argparse's own usage block.
 USAGE = "usage:"
 # The modules a refusal never loads.
@@ -133,11 +91,6 @@ def _said_nothing_typed(sentence: str) -> None:
 
 
 # ---------------------------------------------------------------- the parser, in process ----
-
-
-def test_every_pattern_has_a_sample_it_takes() -> None:
-    assert set(SAMPLES) == set(PATTERNS)
-    assert [name for name, value in SAMPLES.items() if not full(name, value)] == []
 
 
 @pytest.mark.parametrize(("verb", "option"), _options(), ids=lambda item: getattr(item, "name", None) or _spelled(item))
@@ -300,16 +253,31 @@ def test_a_word_that_starts_with_a_dash_is_given_with_equals() -> None:
     assert "--value takes a value" in _refused(["settings", "vm_cores", "--value", "-1x"])
 
 
-@pytest.mark.parametrize(
-    ("value", "taken"),
-    [("-1", True), ("-.5", True), ("-1.5", True), ("-1x", False), ("-1e5", False), ("-1_000", False), ("-1\n", False)],
-)
-def test_a_negative_number_is_one_rule_on_every_python(value: str, taken: bool) -> None:
+def _negative_number(word: str) -> bool:
+    """Whether word is a negative number by Python 3.13's rule: a -, then digits, or digits that may be left out, a dot
+    and digits."""
+    whole, dot, part = word.removeprefix("-").partition(".")
+    return word.startswith("-") and (_digits(whole) if not dot else (whole == "" or _digits(whole)) and _digits(part))
+
+
+def _digits(text: str) -> bool:
+    return text != "" and all(ch in "0123456789" for ch in text)
+
+
+@hypothesis.example("-1")
+@hypothesis.example("-.5")
+@hypothesis.example("-1.5")
+@hypothesis.example("-1x")
+@hypothesis.example("-1e5")
+@hypothesis.example("-1_000")
+@hypothesis.example("-1\n")
+@hypothesis.given(st.text(alphabet="0123456789.xe_\n", min_size=1).map(lambda rest: "-" + rest))
+def test_a_negative_number_is_one_rule_on_every_python(value: str) -> None:
     # Python 3.14's argparse takes any word that starts with - and a digit for a negative number, and so for an option's
     # value, where 3.13 took only -<digits> and -[<digits>].<digits>: aw reads by 3.13's on both, and any other value
     # that starts with - is given with =.
     words = ["settings", "vm_cores", "--value", value]
-    if taken:
+    if _negative_number(value):
         assert parse.read(words).values == {"name": "vm_cores", "value": value}
     else:
         assert "--value takes a value" in _refused(words)
