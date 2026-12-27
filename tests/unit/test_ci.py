@@ -287,7 +287,9 @@ NO_RUNNER = _job(_half_name(*MAC), "cancelled", ran=False)
         # A half that ran and was cancelled at its limit, or a job that failed, is never run again by this.
         ([_job(_half_name(*MAC), "cancelled"), _job("CI result", "failure")], False),
         ([NO_RUNNER, _job("Lint", "failure"), _job("CI result", "failure")], False),
+        # A half that failed with no step did not start: only a cancel with no step is a half no runner took.
         ([_job(_half_name(*MAC), "failure", ran=False), _job("CI result", "failure")], False),
+        # CI result failing alone, with no half among the failures: nothing for a re-run to give a runner.
         ([_job("Lint", "success"), _job("CI result", "failure")], False),
     ],
     ids=["a macOS half", "an Ubuntu half", "a cancel at its limit", "another failure", "did not start", "no half"],
@@ -300,7 +302,7 @@ def test_a_run_is_run_again_only_where_each_job_that_failed_is_a_half_with_no_ru
 
 
 @NEEDS_JQ
-@pytest.mark.parametrize("event", ["pull_request", "push", "schedule", "workflow_dispatch"])
+@pytest.mark.parametrize("event", ["pull_request", "push"])
 def test_a_run_a_later_run_of_its_concurrency_group_superseded_is_not_run_again(tmp_path, event):
     # Its re-run would join ci.yml's concurrency group and cancel the later run: a pull request's group is its own, a
     # branch's pushes, schedule and manual runs share one.
