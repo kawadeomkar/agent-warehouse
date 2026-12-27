@@ -96,7 +96,9 @@ def _but(changed: dict) -> list[dict]:
 
 MAC = ("macos-26", "3.14", 2)
 LINUX = ("ubuntu-latest", "3.13", 1)
-SAID_NO_RUNNER = "got no runner at attempt 3 of the run: GitHub found no hosted runner for it, and none of its tests ran"
+SAID_NO_RUNNER = (
+    "got no runner at attempt 3 of the run: GitHub found no hosted runner for it, and none of its tests ran"
+)
 
 
 @NEEDS_JQ
@@ -142,7 +144,7 @@ SAID_NO_RUNNER = "got no runner at attempt 3 of the run: GitHub found no hosted 
         # A half that ran and failed, or was cancelled at its limit, which the engine job's result alone would not say.
         ({"engine": "failure"}, _but(_half(*MAC, ended="failure")), False, False, []),
         ({"engine": "cancelled"}, _but(_half(*LINUX, ended="cancelled")), False, False, []),
-        # A reading that lacks a half the matrix makes (a half renamed past the pattern, a short listing) passes nothing.
+        # A reading that lacks a half the matrix makes (a half renamed past its pattern, a short list) passes nothing.
         ({}, EVERY_HALF_PASSED[1:], False, False, []),
     ],
 )
@@ -1027,7 +1029,8 @@ def _stand_in_gh(tmp_path: Path) -> Path:
         '  "release list") [ -z "$GH_FAILS" ] && cat "$GH_RELEASES" ;;\n'
         '  "release create") printf "%s\\n" "$3" >> "$GH_RELEASES" ;;\n'
         '  "api --paginate") if [ -n "$GH_JOBS" ]; then cat "$GH_JOBS"; fi ;;\n'
-        '  "api -X") if [ "$3" = GET ]; then printf "%s\\n" "$GH_NEWEST"; elif [ -n "$GH_POST_FAILS" ]; then exit 1; fi ;;\n'
+        '  "api -X") if [ "$3" = GET ]; then printf "%s\\n" "$GH_NEWEST";\n'
+        '    elif [ -n "$GH_POST_FAILS" ]; then exit 1; fi ;;\n'
         'esac\n'
     )
     (bin_dir / "gh").chmod(0o755)
