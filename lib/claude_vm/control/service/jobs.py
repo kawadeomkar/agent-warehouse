@@ -486,7 +486,8 @@ class Jobs:
             if handing is not None:
                 await handing(folder)
             hosts = () if plan is None or plan.reached is None else plan.reached(asked)
-            if await self.state(job) == CANCELLING or self._launching.pop(job, None) is not None:
+            cancelled = await self.state(job) == CANCELLING
+            if self._launching.pop(job, None) is not None or cancelled:
                 return await self._unstarted(job)
             await self.starter.start(job, folder, method, given, hosts=hosts)
         except BaseException:

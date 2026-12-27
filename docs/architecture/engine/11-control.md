@@ -3787,7 +3787,7 @@ package that manages a repository, each repository's component and architecture,
 The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
-secret, put an input, say a device's put approved (`secret.approved`), ask the state, lock, give the devices, revoke
+secret, put an input, drop a job's inputs (`input.drop`), say a device's put approved (`secret.approved`), ask the state, lock, give the devices, revoke
 one, and open a grant for one job (its ID, its kind, its target and its unit) or end one, and say a computer's
 re-key approved (`rekey.approved`, card L74); the bridge may unlock, put a secret, put an input and, a computer's once
 approved, re-key; root may add and remove a

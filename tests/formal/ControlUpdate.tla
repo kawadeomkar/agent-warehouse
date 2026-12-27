@@ -246,7 +246,7 @@ LaunchBegins(j) ==
 \*   "if handing is not None:"
 \*   "await handing(folder)"
 \*   "hosts = () if plan is None or plan.reached is None else plan.reached(asked)"
-\*   "if await self.state(job) == CANCELLING or self._launching.pop(job, None) is not None:"
+\*   "cancelled = await self.state(job) == CANCELLING"
 StartRead(j) ==
     /\ svcUp /\ job[j].spc = "launch"
     /\ IF job[j].row = "cancelling"
@@ -258,7 +258,8 @@ StartRead(j) ==
 
 \* The read returns, and no await comes between giving up the kept cancel and Units.start's asked:
 \* block: lib/claude_vm/control/service/jobs.py Jobs.launch
-\*   "if await self.state(job) == CANCELLING or self._launching.pop(job, None) is not None:"
+\*   "cancelled = await self.state(job) == CANCELLING"
+\*   "if self._launching.pop(job, None) is not None or cancelled:"
 \*   "return await self._unstarted(job)"
 \*   "await self.starter.start(job, folder, method, given, hosts=hosts)"
 \* block: lib/claude_vm/control/service/starter.py Units.start
