@@ -501,7 +501,7 @@ def pytest_collection_modifyitems(config, items):
     a test that asks for a fixture by name any other way than a `fixture` parameter stays whole. A module's
     EACH_WORKER names the fixtures cheap enough to make again on each worker that needs one - a fake server - which
     join nothing. Only this project's fixtures count: pytest's own tmp_path rests on a session-scoped one, made per
-    worker anyway. First, so that xdist's own hook, which turns the marks into groups, sees them, and pytest's own,
+    worker anyway. xdist turns the marks into groups from the final items. First, so that pytest's own hook,
     which selects by -m, sees the new engine's tests marked `engine` (every test of a file ENGINE_FILES names) and the
     other tests that read the tree marked `tree` (TREE). Before all of it, the tests marked `trial` are left out
     (deselected), but where --trials names a folder for their findings: no shard, no -m and no gate runs one.
@@ -526,7 +526,6 @@ def pytest_collection_modifyitems(config, items):
         return key
 
     def keys(item) -> list[str]:
-        # Words only, as xdist's @<group> on a test's name must be for tools/unit_durations.py to take it off.
         module = item.module.__name__
         return [module] if module in whole else [f"{module}__{name}" for name in sorted(reached[id(item)])]
 

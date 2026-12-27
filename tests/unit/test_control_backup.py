@@ -550,8 +550,8 @@ async def test_a_break_of_the_trail_is_one_item_by_its_last_row_and_a_large_stor
     seen = []
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         listed = attention.Attention(opened, Read(), unsealed, lambda: 50, said=said)
-        for number, at, state, given in ((1, 10, "succeeded", told[0]), (2, 20, "succeeded", told[0])):
-            await opened.write(_exports([f"{number:016x}"], at, state))
+        for number, at, ended, given in ((1, 10, "succeeded", told[0]), (2, 20, "succeeded", told[0])):
+            await opened.write(_exports([f"{number:016x}"], at, ended))
             events[f"{number:016x}"] = given
             seen.append(await listed.items())
             if number == 1:

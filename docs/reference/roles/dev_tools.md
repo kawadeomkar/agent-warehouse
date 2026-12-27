@@ -28,9 +28,9 @@ How it works: [§5.4](../../architecture/roles.md#54-dev_tools--developer-toolin
 | `dev_tools_container_virt_types` | list of `str` | `[docker, container, containerd, podman, lxc]` | Virtualisation types under which Docker is installed but its service neither enabled nor started, since the daemon cannot run there. |
 | `dev_tools_docker_manage_service` | bool | computed | Defaults to true unless running inside a container. |
 | `dev_tools_deb_arch` | str | computed | Derived from the architecture fact by default. One of `amd64`, `arm64`. |
-| `dev_tools_uv_version` | str | `0.13.13` | uv release to install. Changing it needs the new release's digests in dev_tools_uv_sha256. The default is never older than the uv pyproject.toml pins for the controller. |
+| `dev_tools_uv_version` | str | `0.14.0` | uv release to install. Changing it needs the new release's digests in dev_tools_uv_sha256. The default is never older than the uv pyproject.toml pins for the controller. |
 | `dev_tools_uv_arch_map` | dict | `{aarch64: aarch64-unknown-linux-gnu, x86_64: x86_64-unknown-linux-gnu}` | uv's release target for each value of the architecture fact, which names the archive downloaded. |
-| `dev_tools_uv_sha256` | dict | `{aarch64: 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e, x86_64: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9}` | SHA256 of the uv release archive per architecture key of dev_tools_uv_arch_map. |
+| `dev_tools_uv_sha256` | dict | `{aarch64: 8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef, x86_64: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9}` | SHA256 of the uv release archive per architecture key of dev_tools_uv_arch_map. |
 | `dev_tools_uv_install_dir` | path | `/usr/local/bin` | Directory uv and uvx are installed into. |
 | `dev_tools_rust_toolchain` | str | `stable` | Toolchain rustup installs for dev_tools_user when it is missing - a channel (stable, beta, nightly) or a version such as 1.90.0 - and makes the default when no default is set. The role never updates it. |
 | `dev_tools_rust_components` | list of `str` | `[clippy, rustfmt]` | Components added to dev_tools_rust_toolchain on top of rustup's minimal profile (rustc, cargo, rust-std), such as rust-src or rust-analyzer. One taken off the list stays installed. |

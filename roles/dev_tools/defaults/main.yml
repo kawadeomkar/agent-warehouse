@@ -58,13 +58,13 @@ dev_tools_deb_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' el
 # Dependabot moves: tests/unit/test_pins.py fails when it is. Dependabot reads
 # no role default, and a pin nothing moved kept every VM on a uv with
 # published advisories.
-dev_tools_uv_version: "0.13.13"
+dev_tools_uv_version: "0.14.0"
 dev_tools_uv_arch_map:
   x86_64: x86_64-unknown-linux-gnu
   aarch64: aarch64-unknown-linux-gnu
 dev_tools_uv_sha256:
-  x86_64: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
-  aarch64: 0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
+  x86_64: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+  aarch64: 8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
 dev_tools_uv_install_dir: /usr/local/bin
 
 # Rust (rustup from Ubuntu's archive, which conflicts with its rustc and cargo

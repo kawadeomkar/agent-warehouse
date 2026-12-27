@@ -20,7 +20,8 @@ updates:
     # pytest 9.2 reads a test's id from elsewhere, so pytest-xdist 3.8.0's
     # write of its group onto the id is lost and --dist loadgroup quietly
     # becomes plain load (tests/unit/test_shards.py fails). Held at 9.1.1 until
-    # a pytest-xdist release groups through the new id; take this out then.
+    # a run shows pytest-xdist 3.9.0, which keeps the group off the id, groups
+    # under pytest 9.2; take this out then.
     # cryptography 51 warns that DSA is deprecated on every start of
     # ansible-playbook and in ansible-lint, as ansible-core 2.22's _ssh_agent
     # imports it (tests/unit/test_justfile.py fails). Held at 50.0.2 by
