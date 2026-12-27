@@ -123,13 +123,24 @@ def test_one():
 @pytest.mark.xdist_group("pair")
 def test_two():
     pass
+
+
+@pytest.mark.xdist_group("pair")
+def test_three():
+    pass
+
+
+@pytest.mark.xdist_group("pair")
+def test_four():
+    pass
 """
 
 
-def test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker(tmp_path) -> None:
-    # xdist 3.8.0 groups by writing `@<group>` onto item._nodeid; pytest 9.2 reads nodeid from elsewhere, the write was
+def test_xdist_puts_each_group_on_one_worker(tmp_path) -> None:
+    # xdist 3.8.0 grouped by writing `@<group>` onto item._nodeid; pytest 9.2 reads nodeid from elsewhere, the write was
     # lost, and --dist loadgroup quietly became plain load: every worker made every module fixture again, and
-    # 2.x's test_code_session.py's ran out its time. dependabot.yml holds pytest back while this fails with a newer one.
+    # 2.x's test_code_session.py's ran out its time. xdist 3.9.0 keeps the group off the id, so what holds is the
+    # worker: four tests on two workers, which plain load would split. dependabot.yml holds pytest back while it fails.
     (tmp_path / "test_grouped.py").write_text(GROUPED)
     env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
     result = subprocess.run(
@@ -144,7 +155,6 @@ def test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker(tmp_path) -> N
     )
     assert result.returncode == 0, result.stdout + result.stderr
     ran = re.findall(r"^\[(gw[0-9]+)\] \[ *[0-9]+%\] PASSED (\S+)", result.stdout, re.M)
-    assert sorted(test for _, test in ran) == ["test_grouped.py::test_one@pair", "test_grouped.py::test_two@pair"], (
-        result.stdout
-    )
+    names = ["test_four", "test_one", "test_three", "test_two"]
+    assert sorted(test for _, test in ran) == [f"test_grouped.py::{name}" for name in names], result.stdout
     assert len({worker for worker, _ in ran}) == 1, result.stdout

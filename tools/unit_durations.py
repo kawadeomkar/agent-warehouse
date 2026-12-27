@@ -19,7 +19,6 @@ shards drift apart, as each CI shard's time shows.
 from __future__ import annotations
 
 import json
-import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -28,14 +27,14 @@ DURATIONS = Path(__file__).resolve().parents[1] / "tests" / "unit" / "durations.
 
 
 def durations(report: Path) -> dict[str, float]:
-    """Each test's time by its pytest node ID. xdist's loadgroup adds @<group> to a grouped test's name."""
+    """Each test's time by its pytest node ID."""
     out = {}
     for case in ET.parse(report).getroot().iter("testcase"):
         path = case.get("file")
         module = path.removesuffix(".py").replace("/", ".")
         classname = case.get("classname", "")
         owner = classname[len(module) + 1 :] if classname.startswith(module + ".") else ""
-        name = re.sub(r"@\w+$", "", case.get("name"))
+        name = case.get("name")
         out["::".join(part for part in (path, owner, name) if part)] = round(float(case.get("time")), 2)
     return out
 

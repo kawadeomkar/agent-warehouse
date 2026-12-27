@@ -58,9 +58,11 @@ change.
 
 ## Things that have bitten this repo
 
-- **pytest-xdist's groups are made in xdist's own `pytest_collection_modifyitems`.** The hook in
-  `tests/unit/conftest.py` that marks them stays `tryfirst`: after xdist's it marked nothing, and loadgroup quietly
-  became plain load, rebuilding every module fixture test by test (37.5 minutes against 9.8). pytest is held at 9.1.1
-  (Dependabot's `ignore`): 9.2's `nodeid` no longer reads the `@<group>` xdist 3.8.0 writes. `EACH_WORKER` names the
-  cheap module fixtures made on each worker ([§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit)).
-  `test_shards.py` holds both, and `test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if it recurs.
+- **pytest-xdist's groups are the marks `tests/unit/conftest.py`'s hook puts on.** xdist 3.8.0 read them in its own
+  `pytest_collection_modifyitems`, and a hook run after it marked nothing: loadgroup quietly became plain load,
+  rebuilding every module fixture test by test (37.5 minutes against 9.8). 3.9.0 reads them from the final items in
+  `pytest_collection_finish` and keeps the group off the id; the hook stays `tryfirst` so that pytest's `-m` sees the
+  tests it marks `engine`. pytest is held at 9.1.1 (Dependabot's `ignore`): 9.2's `nodeid` no longer reads the
+  `@<group>` xdist 3.8.0 wrote. `EACH_WORKER` names the cheap module fixtures made on each worker
+  ([§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit)).
+  `test_shards.py` holds both, and `test_xdist_puts_each_group_on_one_worker` fails if it recurs.
