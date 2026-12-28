@@ -179,7 +179,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
     from starlette.responses import RedirectResponse
     from starlette.routing import Route
 
-    from claude_vm.control.service.page.app import FORM, INTERNAL, form, refusal
+    from claude_vm.control.service.page.app import FORM, INTERNAL, form, refusal, render
 
     async def drawn(
         request: Request,
@@ -197,8 +197,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         context = {"ceremony": "", "title": "Set up", "tasks": tasks, "notice": notice, "done": done}
         context |= {"approvers": approvers(listed)}
         context |= {"request_id": asking, "push_key": page.push_key or ""}
-        templates = request.app.state.templates
-        return templates.TemplateResponse(request, "setup.html", context, status_code=400 if problem else 200)
+        return render(request, "setup.html", context, active="setup", code=400 if problem else 200)
 
     async def listed(request: Request) -> Response:
         caller = await caller_of(request)

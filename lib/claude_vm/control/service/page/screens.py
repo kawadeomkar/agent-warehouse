@@ -415,6 +415,8 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
     from starlette.responses import PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
+    from claude_vm.control.service.page.app import render
+
     started = clock()
 
     async def read(request: Request, locked: bool = False) -> Fleet | Response:
@@ -439,8 +441,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         return set_up(answer)
 
     def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
-        context = {"ceremony": "", **said}
-        return request.app.state.templates.TemplateResponse(request, name, context, status_code=code)
+        return render(request, name, {"ceremony": "", **said}, active="fleet", code=code)
 
     async def whole(request: Request) -> Response:
         locked = await sealed()

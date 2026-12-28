@@ -1,0 +1,14 @@
+{% from "icons.html" import icon %}
+{% macro primary(shell) -%}
+<a href="/" title="Fleet"{% if shell.active == "fleet" %} aria-current="page"{% endif %}>{{ icon("fleet") }}<span class="label">Fleet</span></a>
+<a href="/new" title="New VM"{% if shell.active == "new" %} aria-current="page"{% endif %}>{{ icon("new") }}<span class="label">New VM</span></a>
+<a href="/runs" title="Runs"{% if shell.active == "runs" %} aria-current="page"{% endif %}>{{ icon("runs") }}<span class="label">Runs</span></a>
+{%- endmacro %}
+{% macro manage(shell) -%}
+<a href="/settings" title="Settings"{% if shell.active == "settings" %} aria-current="page"{% endif %}>{{ icon("settings") }}<span class="label">Settings</span></a>
+<a href="/hosts" title="Hosts"{% if shell.active == "hosts" %} aria-current="page"{% endif %}>{{ icon("hosts") }}<span class="label">Hosts</span></a>
+<a href="/credentials" title="Credentials"{% if shell.active == "credentials" %} aria-current="page"{% endif %}>{{ icon("credentials") }}<span class="label">Credentials</span></a>
+<a href="/control" title="Controller"{% if shell.active == "control" %} aria-current="page"{% endif %}>{{ icon("control") }}<span class="label">Controller</span></a>
+<a href="/setup" title="Setup"{% if shell.active == "setup" %} aria-current="page"{% endif %}>{{ icon("setup") }}<span class="label">Setup</span></a>
+<a href="/operations" title="All operations"{% if shell.active == "operations" %} aria-current="page"{% endif %}>{{ icon("operations") }}<span class="label">All operations</span></a>
+{%- endmacro %}

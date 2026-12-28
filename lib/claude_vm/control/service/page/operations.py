@@ -283,14 +283,13 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
-    from claude_vm.control.service.page.app import FORM
+    from claude_vm.control.service.page.app import FORM, render
 
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
 
     def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
-        context = {"ceremony": "", **said}
-        return request.app.state.templates.TemplateResponse(request, name, context, status_code=code)
+        return render(request, name, {"ceremony": "", **said}, active="operations", code=code)
 
     async def every(request: Request) -> Response:
         caller = await caller_of(request)

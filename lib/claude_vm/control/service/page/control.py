@@ -392,6 +392,8 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
     from starlette.responses import RedirectResponse
     from starlette.routing import Route
 
+    from claude_vm.control.service.page.app import render
+
     reads: Sequence[str] = (health.HEALTH, controls.DEVICES, controls.TRAIL, controls.RUNNING, saves.KEPT)
 
     async def shown(request: Request) -> Response:
@@ -406,6 +408,6 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         context |= {"review_note": printer.said(REVIEW_NOTE, {"reviewed": REVIEWED})}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}
         context |= {"recovery_note": RECOVERY_NOTE, "hold_note": HOLD_NOTE.format(holder=drawn.holder)}
-        return request.app.state.templates.TemplateResponse(request, "control.html", context)
+        return render(request, "control.html", context, active="control")
 
     return [Route(PATH, shown, methods=["GET"])]

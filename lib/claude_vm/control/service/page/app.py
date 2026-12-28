@@ -29,6 +29,7 @@ from claude_vm.control.service.page import (
     runs,
     screens,
     session,
+    shell,
     stream,
     tasks,
 )
@@ -103,8 +104,8 @@ def refusal(code: str) -> dict[str, object]:
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     """The one template environment: autoescape on for every template, whatever its name, an undefined value an
-    error, and machine_path, delete_path, run_path, approval_path and operation_path, the only ways a template names a
-    path of the page's that holds a value."""
+    error, and machine_path, delete_path, run_path, approval_path, operation_path and icon_href, the only ways a
+    template names a path of the page's, or a fragment of the shell's sprite, that holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -118,7 +119,19 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     cast("dict[str, object]", made.globals)["run_path"] = runs.path
     cast("dict[str, object]", made.globals)["approval_path"] = runs.approval_path
     cast("dict[str, object]", made.globals)["operation_path"] = operations.path
+    cast("dict[str, object]", made.globals)["icon_href"] = shell.icon_href
     return made
+
+
+def render(
+    request: Request, name: str, context: Mapping[str, object], *, active: shell.Nav | None, code: int = 200
+) -> Response:
+    """The template name drawn for request with context: in the shell under the nav item active, with the session's
+    device as the guard found it, or, where active is None, a bare page with no Shell built and nothing read."""
+    drawn = dict(context)
+    if active is not None:
+        drawn["shell"] = shell.Shell(active, request.scope["state"][guard.DEVICE])
+    return request.app.state.templates.TemplateResponse(request, name, drawn, status_code=code)
 
 
 def form(

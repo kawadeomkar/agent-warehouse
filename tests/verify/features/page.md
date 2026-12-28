@@ -8,7 +8,8 @@ place for each of the redesign's, which turns from pending to driven when its co
 ## Sub-features
 
 - The fleet's view, `/`: the heading Fleet, each host's machines, a link per VM, the links New VM, Runs, Controller,
-  All operations; at a phone's width (390) and a desktop's (1280).
+  All operations; at a phone's width (390) and a desktop's (1280), inside the shell (the tabs and More on a phone,
+  the sidebar on a desktop).
 - A device's sign-in by its link: `aw control`'s one-time link opened on the new device, its code compared with the
   computer's ("Same code: create a passkey"), the passkey made (resident, for the control VM's name), the session's
   cookie set (secure, httpOnly, SameSite Strict); then a sign-in by that passkey ("Sign in with passkey").
@@ -43,7 +44,9 @@ virtual authenticator over DevTools. Every control is found by its ARIA role and
 steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.png`, `console.txt` and `store.json`:
 
 1. `fleet-390`, `fleet-1280`: phone1's session, `/`. Checks: 200, heading Fleet, a link named alpha, a link New VM,
-   nothing broken (no console error, no policy violation).
+   nothing broken (no console error, no policy violation). Heading Fleet and link New VM are each looked for once
+   inside the page's main region: the shell's navigation names Fleet and New VM too (the sidebar from 768 px, the
+   tabs below it).
 2. `sign-in-link`, `sign-in-saved`, `sign-in-again`: phone2's link opened, the code checked against the computer's, the
    address stripped of the link's secret (`/enrol`), button "Same code: create a passkey", text "Passkey saved", the
    cookie's flags, one resident passkey for the control VM's name, one row in the store's `passkeys`; then cookies

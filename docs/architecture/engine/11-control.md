@@ -3331,10 +3331,27 @@ connections are, so a revoke ends it at once; it asks for its session again at e
 the job's, once the session no longer admits it (an expiry); and a device holds at most 8 at once, the next refused
 with 429, so one device's tabs never take uvicorn's 64 connections from the rest. One Jinja2 environment serves
 every template, autoescape on whatever a template's name and an undefined value an error, and no template marks a value
-safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`).
+safe or puts one in a script, a style, an event or style attribute or a URL but as one whole call of a path maker the
+environment holds, each of which makes a path of the page's own, or a fragment of the shell's icons (`icon_href`, from
+its closed set), or refuses with `ValueError`; the scan reads every template the environment loads and the makers from
+the environment itself (`tests/unit/test_control_page.py`).
+
+Every page module draws through one helper, `app.render`. A screen's template extends `shell.html`, and `render` builds
+it a `Shell` (`page/shell.py`: the nav item the screen is under and the session's device, as the guard found it); a bare
+page (`signin`, `unlock`, `enrol`, `offline`, an approval's page) extends `base.html` itself and is drawn with no
+`Shell` built and nothing read, and a one-time link's page stays its own document. The shell is one markup in three
+shapes, by width alone: below 768 px a top bar, the tabs Fleet, New VM, Runs and More at the foot, More a sheet (a
+`popover`, no script) holding the rest; from 768 px a 64 px rail of icons, each item's words hidden but its name and its
+tooltip (a `title`); from 1024 px a 232 px sidebar with the words, the Manage group (Settings, Hosts, Credentials,
+Controller, Setup, All operations) and this device's name. It has a skip link to the main region, two navigations named
+apart (Main, the sidebar and rail, and Tabs), the screen's own item marked `aria-current`, an inline sprite of the
+icons, and no `<details>`; it links only what the page routes (`tests/unit/test_control_shell.py`,
+`test_control_screens.py`).
 
 On a phone (card L41, the hosting plan's 17.5) the page is one column below 768 px, scrolls sideways at no width from
-360 px, keeps a control at 44 px each way and a text field's text at 16 px, and is installable: `base.html` links a
+360 px, keeps a control at 44 px each way below 768 px (from there at least 24 px, for a computer's pointer: a button
+36 px, a small one 32 and Copy 28), a control the keyboard reaches clear of the phone's top bar and tabs, and a text
+field's text at 16 px, and is installable: `base.html` links a
 manifest, `static/manifest.webmanifest`, standalone, its scope and start the whole page, with two icons, and
 `static/ceremony.js` registers one service worker, `static/sw.js`, served with `Service-Worker-Allowed: /` (the script
 URL passes through the `page-worker` policy, which takes that one URL alone). The worker keeps two answers, the offline

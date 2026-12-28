@@ -122,7 +122,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
     from starlette.routing import Route
 
-    from claude_vm.control.service.page.app import refusal
+    from claude_vm.control.service.page.app import refusal, render
 
     files = {name: (STATIC / name).read_bytes() for name in FILES}
     files[WORKER] = worker(files)
@@ -136,9 +136,8 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
 
     def shown(request: Request, name: str, ceremony: str, **said: object) -> Response:
         device, _ = who(request)
-        templates = request.app.state.templates
         context = {"title": said.pop("title"), "ceremony": ceremony, "device": device, **said}
-        return templates.TemplateResponse(request, name, context)
+        return render(request, name, context, active=None)
 
     def answered(result: Mapping[str, object], cookie: str | None = None) -> Response:
         return JSONResponse({"result": dict(result)}, headers=None if cookie is None else {"set-cookie": cookie})

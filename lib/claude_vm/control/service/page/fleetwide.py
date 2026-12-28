@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.service.holder import Names
     from claude_vm.control.service.page.app import Page
+    from claude_vm.control.service.page.shell import Nav
     from claude_vm.fleet.registry import Row
 
 SETTINGS: Final = "/settings"
@@ -272,14 +273,13 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
-    from claude_vm.control.service.page.app import FORM, INTERNAL, form, refusal
+    from claude_vm.control.service.page.app import FORM, INTERNAL, form, refusal, render
 
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
 
-    def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
-        context = {"ceremony": "", **said}
-        return request.app.state.templates.TemplateResponse(request, name, context, status_code=code)
+    def shown(request: Request, name: str, code: int = 200, *, active: Nav, **said: object) -> Response:
+        return render(request, name, {"ceremony": "", **said}, active=active, code=code)
 
     def scripted(request: Request) -> bool:
         return request.headers.get("accept") == JSON
@@ -298,6 +298,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             request,
             "settings.html",
             code if held is not None else 503,
+            active="settings",
             title="Settings",
             groups=() if held is None else groups(held),
             notice=notice,
@@ -349,7 +350,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         answer = await page.api.dispatch(api.Request(screens.STATUS, {}), caller)
         found, notices = hosts(answer, clock())
         code = 200 if isinstance(answer.get("result"), Mapping) else 503
-        return shown(request, "hosts.html", code, title="Hosts", hosts=found, notices=notices, add_line=add_line())
+        said = {"title": "Hosts", "hosts": found, "notices": notices, "add_line": add_line()}
+        return shown(request, "hosts.html", code, active="hosts", **said)
 
     async def may_put(caller: api.Caller) -> bool:
         kind = None if caller.device is None else await page.admission.kind(caller.device)
@@ -378,6 +380,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             request,
             "credentials.html",
             code,
+            active="credentials",
             title="Credentials",
             credentials=made,
             notices=notices,

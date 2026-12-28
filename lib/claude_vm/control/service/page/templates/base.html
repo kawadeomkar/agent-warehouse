@@ -12,8 +12,10 @@
 <script type="module" src="/static/ceremony.js"></script>
 </head>
 <body data-ceremony="{{ ceremony }}">
-<main class="{% block shape %}main bare{% endblock %}">
+{% block body %}
+<main class="main bare">
 {% block main %}{% endblock %}
 </main>
+{% endblock %}
 </body>
 </html>
