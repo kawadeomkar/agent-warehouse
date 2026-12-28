@@ -392,8 +392,8 @@ async def test_an_agent_s_request_asks_the_person_for_the_names_and_hands_them_t
         asked = {"names": ["beta"], "host": "pve", "request_id": "agent-2"}
         error = (await browser.served.dispatch(api.Request(names.DESTROY, asked), AGENT))["error"]
         assert await browser.admitted.revoke("agent1")
-        gone = _read((await browser.get(f"/approvals/{error['data']['approval']}")).text)
-        assert f"Asked by agent1, {deleting.GONE}" in gone.words and gone.inputs["typed"]["data-names"] == "beta"
+        gone = await browser.get(f"/approvals/{error['data']['approval']}")
+        assert gone.status_code == 404 and deleting.UNWAITING in _read(gone.text).words
 
 
 @pytest.mark.anyio

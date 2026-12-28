@@ -67,7 +67,11 @@ DESTRUCTIVE: Final = "destructive_only"
 APPROVES: Final = (DESTRUCTIVE, EVERY)
 REFUSALS: Final = MappingProxyType(
     {
-        "approval.unknown": api.Error(api.LIVE, "no pending approval of that ID: never made, or expired unsigned"),
+        "approval.unknown": api.Error(
+            api.LIVE,
+            "no pending approval of that ID: never made, expired, or asked or approved by a device or passkey since"
+            " revoked or removed",
+        ),
         "approval.used": api.Error(api.LIVE, "an approval given already"),
         "approval.digest": api.Error(api.LIVE, "the approval's stored operation does not give its digest"),
         "assertion.invalid": api.Error(api.LIVE, "the passkey's assertion was not verified"),
@@ -122,6 +126,12 @@ REFUSALS: Final = MappingProxyType(
     }
 )
 _ID: Final = re.compile(r"[0-9a-f]{32}")
+_SIGNED: Final = (
+    f"(approvals.state != '{APPROVED}' OR approvals.passkey IS NULL OR approvals.passkey IN (SELECT passkeys.id "
+    "FROM passkeys JOIN devices AS signers ON signers.id = passkeys.device WHERE passkeys.revoked_at IS NULL "
+    "AND signers.revoked_at IS NULL))"
+)
+_ASKED: Final = f"approvals JOIN devices ON devices.id = approvals.device AND devices.revoked_at IS NULL AND {_SIGNED}"
 
 
 class Reason(enum.StrEnum):
@@ -629,9 +639,8 @@ def _device(name: str | None, connection: sqlite3.Connection) -> tuple[int, str,
 
 def _ready(method: str, said: str, request: str, device: str | None, now: int, connection: sqlite3.Connection) -> bool:
     query = (
-        "SELECT approvals.operation FROM approvals JOIN devices ON devices.id = approvals.device "
-        "WHERE devices.name = ? AND devices.revoked_at IS NULL AND approvals.request_id = ? AND approvals.state = ? "
-        "AND approvals.expires_at > ?"
+        f"SELECT approvals.operation FROM {_ASKED} "
+        "WHERE devices.name = ? AND approvals.request_id = ? AND approvals.state = ? AND approvals.expires_at > ?"
     )
     row = connection.execute(query, (device, request, APPROVED, now)).fetchone()
     kept = None if row is None else json.loads(row[0])
@@ -1035,12 +1044,17 @@ class Approvals:
         done = connection.execute(jobs._REPEAT, (row[0], asked.request)).fetchone()
         if done is not None:
             return {"id": done[0], "state": done[3]} if done[1:3] == (method, said) else refused("request.reused")
-        query = "SELECT id, operation, state, digest FROM approvals WHERE device = ? AND request_id = ?"
+        query = f"SELECT id, operation, state, digest, {_SIGNED} FROM approvals WHERE device = ? AND request_id = ?"
         waiting = connection.execute(query, (row[0], asked.request)).fetchone()
         act = self.acts.get(method) if asked.verb == ACTS else None
         asker = act is not None and RUNS[act.reason] is Runs.ASKER
         if waiting is not None:
             kept = json.loads(waiting[1])
+            if not waiting[4]:
+                why = str(asked.reason)
+                unsigned = jobs.Act(device, role, method, None, "approval.unknown", waiting[0], detail=why)
+                self.audit(connection, unsigned)
+                return api.Audited("approval.unknown")
             if (
                 waiting[2] == APPROVED
                 and asker
@@ -1132,8 +1146,7 @@ class Approvals:
             return refused("method.not_admitted")
         row = connection.execute(
             "SELECT approvals.role, approvals.request_id, approvals.operation, approvals.digest, approvals.nonce, "
-            "approvals.state, devices.name, devices.kind FROM approvals JOIN devices ON devices.id = approvals.device "
-            "WHERE approvals.id = ?",
+            f"approvals.state, devices.name, devices.kind FROM {_ASKED} WHERE approvals.id = ?",
             (approval,),
         ).fetchone()
         if row is None:
@@ -1227,7 +1240,8 @@ def _shown(
     tuple[int, str, int | None] | None, tuple[str, bytes, bytes, int] | None, list[tuple[bytes, bytes, int, int]]
 ]:
     row = connection.execute(
-        "SELECT operation, digest, nonce, expires_at FROM approvals WHERE id = ? AND state = ? AND expires_at > ?",
+        "SELECT approvals.operation, approvals.digest, approvals.nonce, approvals.expires_at FROM "
+        f"{_ASKED} WHERE approvals.id = ? AND approvals.state = ? AND approvals.expires_at > ?",
         (approval, PENDING, now),
     ).fetchone()
     kept = None if row is None else (row[0], bytes(row[1]), bytes(row[2]), row[3])
@@ -1247,8 +1261,8 @@ def _own(
     row = connection.execute(
         "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state, "
         "EXISTS (SELECT 1 FROM audit WHERE audit.approval = approvals.id AND audit.outcome = ?) "
-        "FROM approvals JOIN devices ON devices.id = approvals.device LEFT JOIN jobs ON jobs.approval = approvals.id "
-        "WHERE approvals.id = ? AND (devices.name = ? OR ?) AND devices.revoked_at IS NULL "
+        f"FROM {_ASKED} LEFT JOIN jobs ON jobs.approval = approvals.id "
+        "WHERE approvals.id = ? AND (devices.name = ? OR ?) "
         "AND (approvals.state = ? OR approvals.expires_at > ?)",
         (SPENT, approval, device, person, CONSUMED, now),
     ).fetchone()

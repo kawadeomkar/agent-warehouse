@@ -152,7 +152,10 @@ LINKED: Final = (
 APPROVAL_LINK: Final = re.compile(r"https://[a-z0-9][a-z0-9.-]{0,252}/approvals/([0-9a-f]{32})")
 LEFT: Final = "Stopped waiting: nothing was done, and approval {approval} expires unsigned."
 LEFT_SIGNED: Final = "Stopped waiting: nothing was done, and approval {approval} expires unrun."
-EXPIRED: Final = "error: approval {approval} expired on the controller {controller} before it ran: nothing was done"
+EXPIRED: Final = (
+    "error: approval {approval} ended on the controller {controller} before it ran (it expired, or the device that"
+    " asked it or the passkey that approved it was revoked or removed): nothing was done"
+)
 UNASKED: Final = "Stopped before anything was asked of the controller: nothing was asked of it"
 MAY_RUN: Final = (
     "Stopped before the controller {controller} answered {act}: it was asked, and what it does is not known here."

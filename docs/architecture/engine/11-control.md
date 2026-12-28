@@ -2911,7 +2911,13 @@ sign-in follows the job only as the approval names it, never by a second approva
 and `signin.start` signs its machines in after. A request no person's device made, a schedule's, is
 refused `approval.unattended`, never run. The challenge, SHA-256 of the nonce and the digest, is never stored:
 `approval.get` gives the page the operation and fido2's options, the challenge made from the digest recomputed from the
-stored operation. `approval.approve` takes the assertion as it arrived, a string the page relays unread, and in one
+stored operation. An approval whose asking device is revoked is unknown (`approval.unknown`) to `approval.get`,
+`approval.read` and `approval.approve` alike, a job's and an act's, since each reads the approval's row joined to its
+asker not revoked (`approvals._ASKED`): a revoke ends the requests its device left waiting, whichever road revoked it.
+An approval marked `approved` for its asker's repeat is unknown too, to that repeat as well, once the passkey that
+signed it, which its row names, is removed or that passkey's computer revoked (`approvals._SIGNED`); one already run is
+not undone.
+`approval.approve` takes the assertion as it arrived, a string the page relays unread, and in one
 transaction of the store the check, given only that string and the approval's row, sweeps the approvals that expired
 unsigned (an approval that expires leaves nothing), refuses an approval consumed or unknown, recomputes the digest from
 the stored operation and refuses a row whose digest differs (else a row rewritten with its digest kept would admit the
@@ -3369,7 +3375,8 @@ a session's device whose kind may unlock, kept in no row, log line or audit row;
 a failure to reach it as `internal`. `device.revoke` is the page's alone and
 waits on the approval list as a listed job does: the transaction that consumes the approval refuses the last
 computer holding a passkey (`device.last`, so the fleet keeps a device that can approve) and marks the device revoked,
-so two approved at once never leave none; then admission's revoke above ends the device's connections and streams,
+so two approved at once never leave none, and the approvals that device asked are unknown from then on; then
+admission's revoke above ends the device's connections and streams,
 its sessions no longer admit it and the key files are written again, which ends an editor's forwards through the jump
 (the updater's `keyfiles`, below). A revoke whose key files or key holder were not
 told is audited and answered `device.unwritten`, the device revoked all the same. A computer's revoke takes that
@@ -3511,7 +3518,8 @@ beside the passkey's button and says so there (`confirm.needed` otherwise). Its 
 options at each touch, so a fresh challenge after a refusal, and posts the assertion as the browser made it and the
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
-said as given already, ended or never made (404), a fault of the service's as 503. The page draws no Refuse: an approval
+said as given already, ended, never made, or asked or approved by a device or passkey since revoked or removed (404),
+a fault of the service's as 503. The page draws no Refuse: an approval
 ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
 no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
 seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at

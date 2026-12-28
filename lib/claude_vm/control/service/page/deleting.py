@@ -43,13 +43,15 @@ DELETE: Final = "/delete"
 FIELDS: Final = ("names", "host", "confirm", "request_id")
 QUERY: Final = frozenset({"names", "host"})
 KINDS: Final = {"computer": "a computer", "agent": "an agent: it can ask, never approve", "editor": "an editor"}
-GONE: Final = "a device no longer enrolled"
 NOT_FOUND: Final = "{name}: no machine of that name in {where}"
 SEVERAL: Final = "{name} is on more than one host: delete it from its own machine's screen"
 ADOPTED: Final = "{name} is an adopted machine: it is released, never deleted"
 HOSTS: Final = "The names are on more than one host: delete each host's machines apart"
 UNANSWERED: Final = "The controller did not answer what its status reads found, so nothing is named to delete"
-UNWAITING: Final = "No approval waits under that ID: given already, ended or never made"
+UNWAITING: Final = (
+    "No approval waits under that ID: given already, ended, never made, or asked or approved by a device or passkey"
+    " since revoked or removed"
+)
 STARTED: Final = "The controller started job {job}."
 SAVE: Final = "destroy_save_sessions"
 RELEASE: Final = "destroy_release"
@@ -264,8 +266,8 @@ def now_state(fleet: screens.Fleet | None, host: str, name: str, vmid: str) -> s
     return f"{one.state.lower()}, {age.words[:1].lower()}{age.words[1:]}"
 
 
-def asked(result: Mapping[str, object], kind: str | None, now: float, fleet: screens.Fleet | None = None) -> Asked:
-    """The approval's page from approval.get's result and the asking device's kind (None where it is gone), at now,
+def asked(result: Mapping[str, object], kind: str, now: float, fleet: screens.Fleet | None = None) -> Asked:
+    """The approval's page from approval.get's result and the asking device's kind, at now,
     each machine with its state as fleet's newest read had it (card L38/L10)."""
     operation = result.get("operation")
     operation = operation if isinstance(operation, Mapping) else {}
@@ -307,7 +309,7 @@ def asked(result: Mapping[str, object], kind: str | None, now: float, fleet: scr
         title=title,
         agent=agent,
         device=device,
-        kind=GONE if kind is None else KINDS.get(str(kind), str(kind)),
+        kind=KINDS.get(str(kind), str(kind)),
         going=going,
         command=command,
         method=method,
@@ -413,6 +415,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         operation = result.get("operation")
         device = operation.get("device") if isinstance(operation, Mapping) else None
         kind = await page.admission.kind(device) if isinstance(device, str) else None
+        if kind is None:
+            return shown(request, "approve.html", 404, ceremony="", title="Approve", asked=None, said=UNWAITING)
         fleet = screens.fleet(await page.api.dispatch(api.Request(screens.STATUS, {}), caller), clock())
         drawn_asked = asked(result, kind, clock(), fleet)
         return shown(request, "approve.html", ceremony="approve", title="Approve", asked=drawn_asked, said="")
