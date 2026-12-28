@@ -3685,7 +3685,9 @@ with `validate_only` as each field changes: a value off its pattern is said unde
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
 the command the form makes is shown as the printer writes it, with Copy. `validate_only` of an ask that may create a
 VM on a host (the whole chain or `--only provision`, not listed machines alone) carries the host's room, `capacity`
-(`service/capacity.py`, the one reader `/hosts` draws from too): its newest status document's nodes read, each with
+(`service/capacity.py`, the one reader `/hosts` draws from too, whose `stored` beside `rooms` reads the same
+document's storage rows, template and count of the VMs not the fleet's, each string one line and a row with a figure
+not a finite number left out, and adds nothing to the room a validation carries): its newest status document's nodes read, each with
 its CPU threads, memory and memory in use, their sums, the most threads and the most memory a node of them has, and
 the node a new VM is made on (`proxmox_node`, the template's) with `fits`. It is refused `deploy.too_large`, naming
 the host, that node and its threads and memory, where the size, `--cores` and `--memory`, else the host's `vm_cores`
@@ -3812,9 +3814,13 @@ The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/flee
 secret's row never, and none where the read failed, and changes or resets one through `settings.set`: a setting of the
 approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
 request ID it made for that send, which runs once; a save draws the page again. A value with the shape of a secret is
-refused as the operation refuses it, never said back. `/hosts` draws each host's machines, threads, CPU and memory from
-the status read jobs' newest documents (`capacity.rooms`) with their age, as the fleet's screens do, and no switch of a current host, which
-a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
+refused as the operation refuses it, never said back. `/hosts` draws a card per host from the status read jobs' newest
+documents, each figure as of that document's age, as the fleet's screens do: its machines and how many VMs there are
+not the fleet's, a meter per storage row with the fleet's own share of it, its threads, CPU and memory
+(`capacity.rooms`), and its template with how long ago it was built, worked out from `built` at the page's clock,
+never the report's `built_ago`, which was its age at the read (`capacity.stored`). It has no switch of a chosen host,
+which a client of a controller keeps none of; adding a host is `init`'s line at the computer, its address and name
+placeholders, so it has no Copy. `/credentials` says each secret
 of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
 sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: `secret.replace`
 (`service/credentials.py`, the page's and a computer's, reason `secret`) asks the approval for the entry, never

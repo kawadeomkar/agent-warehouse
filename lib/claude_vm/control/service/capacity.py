@@ -1,6 +1,7 @@
 """Each host's room, from the status read jobs' newest documents (status --json's capacity rows, status/model.py's
 status_capacity): the nodes read, their sums and the largest node's CPU threads and memory; and whether a VM's size
-could ever fit the node a new VM is made on, held to what that node has in all, never to what is free now. The service
+could ever fit the node a new VM is made on, held to what that node has in all, never to what is free now. Beside it,
+each host's storage rows, template and count of the VMs not the fleet's, as those documents hold them. The service
 reads the documents the read job wrote, and nothing else (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
@@ -9,6 +10,8 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, cast
+
+from claude_vm.text import one_line
 
 CAPACITY: Final = "capacity"
 TOO_LARGE: Final = "deploy.too_large"
@@ -123,6 +126,87 @@ def rooms(answer: object) -> dict[str, Room]:
     return found
 
 
+@dataclass(frozen=True)
+class Storage:
+    """A storage row its read read whole: its name and node, the bytes in use and in all, the bytes of the fleet's own
+    disks on it (None where the read did not say), and whether it is shared."""
+
+    storage: str
+    node: str
+    used: float
+    total: float
+    ours: float | None
+    shared: bool
+
+
+@dataclass(frozen=True)
+class Template:
+    """The host's template as its read found it: its name, when it was made (None where not said), and whether the
+    read found it missing, or it is the person's own (template_custom)."""
+
+    name: str
+    built: float | None
+    missing: bool
+    custom: bool
+
+
+@dataclass(frozen=True)
+class Stored:
+    """A host's storage rows, its template and how many VMs on it are not the fleet's, by its newest document: none,
+    None and None where the document did not say them."""
+
+    host: str
+    storages: tuple[Storage, ...] = ()
+    template: Template | None = None
+    others: int | None = None
+
+
+def stored(answer: object) -> dict[str, Stored]:
+    """Each host of the status operation's answer by the host, as rooms reads it: its newest document's storage rows in
+    the report's order (a row with a figure not a finite number left out), its template and its others' count, every
+    string one line of at most screens.FIELD_MOST characters."""
+    from claude_vm.control.service.page.screens import FIELD_MOST
+
+    hosts = answer.get("hosts") if isinstance(answer, Mapping) else None
+    found: dict[str, Stored] = {}
+    for host, entry in hosts.items() if isinstance(hosts, Mapping) else ():
+        if not isinstance(entry, Mapping):
+            continue
+        said = entry.get("report")
+        report: Mapping[str, object] = said if isinstance(said, Mapping) else {}
+        listed = report.get("storages")
+        rows = (_storage(row, FIELD_MOST) for row in (listed if isinstance(listed, list) else ()))
+        others = report.get("others")
+        count = others.get("count") if isinstance(others, Mapping) else None
+        whole = count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
+        template = _template(report.get("template"), FIELD_MOST)
+        found[str(host)] = Stored(str(host), tuple(row for row in rows if row is not None), template, whole)
+    return found
+
+
+def _storage(row: object, most: int) -> Storage | None:
+    if not isinstance(row, Mapping):
+        return None
+    used, total, ours = row.get("used"), row.get("total"), row.get("ours")
+    if not (_finite(used) and _finite(total)) or (ours is not None and not _finite(ours)):
+        return None
+    kept = None if ours is None else _number(ours)
+    name, node = _line(row.get("storage"), most), _line(row.get("node"), most)
+    return Storage(name, node, _number(used), _number(total), kept, row.get("shared") is True)
+
+
+def _template(value: object, most: int) -> Template | None:
+    if not isinstance(value, Mapping) or not value:
+        return None
+    built = value.get("built")
+    made = _number(built) if _finite(built) else None
+    return Template(_line(value.get("name"), most), made, value.get("missing") is True, value.get("custom") is True)
+
+
+def _line(value: object, most: int) -> str:
+    return one_line(value, most) if isinstance(value, str) else ""
+
+
 def sized(layer: Mapping[str, object], host: str) -> dict[str, object]:
     """vm_cores, vm_memory_mb and proxmox_node for host as the fleet's layer (control/layer.py's of) gives them to its
     jobs, its defaults among them; one that cannot be read is left out."""
@@ -141,7 +225,12 @@ def sized(layer: Mapping[str, object], host: str) -> dict[str, object]:
 
 
 def _finite(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _number(value: object) -> float:

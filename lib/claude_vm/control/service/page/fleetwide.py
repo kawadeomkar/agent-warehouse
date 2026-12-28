@@ -1,12 +1,13 @@
 """The fleet-wide screens, /settings, /hosts and /credentials: the settings the controller keeps, each changed or reset
-through settings.set behind the approval its list names; each host's machines, CPU and memory from the status read
-jobs' newest documents; and each secret of the vault's list, said set or not set and never its value, with what jobs
-said of the credentials they use, a new one sent only once secret.replace's approval is spent, to the key holder's
-secret.put, and kept in no row, log line or audit row (docs/architecture/engine/11-control.md §16.11)."""
+through settings.set behind the approval its list names; each host's machines, storage, CPU, memory and template from
+the status read jobs' newest documents; and each secret of the vault's list, said set or not set and never its value,
+with what jobs said of the credentials they use, a new one sent only once secret.replace's approval is spent, to the
+key holder's secret.put, and kept in no row, log line or audit row (§16.11)."""
 
 from __future__ import annotations
 
 import json
+import math
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -44,6 +45,7 @@ SET: Final = "set"
 RESET: Final = "reset"
 JSON: Final = "application/json"
 ABOUT_MOST: Final = 400
+BUILT_MOST: Final = 100 * 365 * 86400
 VALUE_MOST: Final = 200
 WORKED_OUT: Final = "worked out at each run"
 UNASKED: Final = "The controller did not answer which settings it keeps: {said}"
@@ -109,8 +111,33 @@ class Group:
 
 
 @dataclass(frozen=True)
+class StorageRow:
+    """A storage row as its meter draws it: its name (with its node where the host's rows are of several), the bytes
+    in use of those in all in words and as a percent, the fleet's own in words ("" where not read), and whether it is
+    shared."""
+
+    name: str
+    used: str
+    percent: int
+    ours: str
+    shared: bool
+
+
+@dataclass(frozen=True)
+class TemplateRow:
+    """The host's template as its card says it: its name, how long ago it was made at the page's clock ("" where not
+    said, or past BUILT_MOST ago), and whether it is missing or the person's own."""
+
+    name: str
+    age: str
+    missing: bool
+    custom: bool
+
+
+@dataclass(frozen=True)
 class Host:
-    """A host as its card draws it: its age, its machines and how many run, and its nodes' CPU and memory where read."""
+    """A host as its card draws it: its age, its machines, how many run and how many VMs there are not the fleet's
+    (None where not read), its storage rows, its nodes' CPU and memory where read, and its template."""
 
     name: str
     age: screens.Age
@@ -121,6 +148,9 @@ class Host:
     memory: str
     used: int
     read: bool
+    others: int | None
+    storages: tuple[StorageRow, ...]
+    template: TemplateRow | None
 
 
 @dataclass(frozen=True)
@@ -215,12 +245,16 @@ def groups(held: Mapping[str, object]) -> tuple[Group, ...]:
 
 
 def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], tuple[screens.Said, ...]]:
-    """Each host of the status operation's answer at now, and the fleet's notices."""
+    """Each host of the status operation's answer at now (the answer's own, as each host's age is), and the fleet's
+    notices."""
     fleet = screens.fleet(answer, now)
-    found = capacity.rooms(answer.get("result"))
+    result = answer.get("result")
+    found, kept = capacity.rooms(result), capacity.stored(result)
+    at = (screens._number(result.get("now")) if isinstance(result, Mapping) else None) or now
     shown = []
     for group in fleet.groups:
         room = found.get(group.host) or capacity.Room(group.host)
+        held = kept.get(group.host) or capacity.Stored(group.host)
         threads, memory, used = room.threads, room.memory, room.memory_used
         shown.append(
             Host(
@@ -229,13 +263,55 @@ def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], t
                 machines=len(group.machines),
                 running=sum(machine.state == "Running" for machine in group.machines),
                 threads=threads,
-                busy=round(100 * room.busy / threads) if threads else 0,
+                busy=_percent(room.busy, threads),
                 memory=f"{_gib(used)} of {_gib(memory)} GiB used" if memory else "",
-                used=round(100 * used / memory) if memory else 0,
+                used=_percent(used, memory),
                 read=room.read,
+                others=held.others,
+                storages=_storages(held.storages),
+                template=_template(held.template, at),
             )
         )
     return tuple(shown), fleet.notices
+
+
+def _storages(rows: Sequence[capacity.Storage]) -> tuple[StorageRow, ...]:
+    several = len({row.node for row in rows}) > 1
+    return tuple(
+        StorageRow(
+            name=f"{row.storage} on {row.node}" if several and row.node else row.storage,
+            used=f"{_gib(row.used)} of {_gib(row.total)} GiB used",
+            percent=_percent(row.used, row.total),
+            ours=_ours(row.ours),
+            shared=row.shared,
+        )
+        for row in rows
+    )
+
+
+def _percent(part: float, whole: float) -> int:
+    """part's share of whole as a meter draws it, held to 0 to 100; 0 where whole is none or the share is no number."""
+    try:
+        share = part / whole if whole > 0 else 0.0
+    except OverflowError:
+        return 0
+    return 0 if math.isnan(share) else round(100 * min(max(share, 0.0), 1.0))
+
+
+def _ours(ours: float | None) -> str:
+    if ours is None:
+        return ""
+    return f"{_gib(ours)} GiB the fleet's own" if ours > 0 else "none the fleet's own"
+
+
+def _template(template: capacity.Template | None, now: float) -> TemplateRow | None:
+    from claude_vm.status import model
+
+    if template is None:
+        return None
+    built = template.built
+    age = "" if built is None or now - built > BUILT_MOST else model.ago(now - built)
+    return TemplateRow(template.name, f"built {age}" if age else "", template.missing, template.custom)
 
 
 def _gib(value: float) -> str:

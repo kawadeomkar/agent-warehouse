@@ -56,6 +56,7 @@ READ_JOB, OLDER_JOB = "3f9a0c1e7b2d4a58", "0a1b2c3d4e5f6071"
 RUN_JOB, QUIET_JOB, HIDDEN_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e", "7e8f9a0b1c2d3e4f"
 HANDLE = "9e1f" * 8
 MARKUP = '<img src="/x"> said <b>bold</b>'
+LONG_NAME = "ubuntu_noble_cloudimg_amd64_with_claude_code_the_vscode_server_and_the_fleets_own_tooling"
 WAIT = 20.0
 T = TypeVar("T")
 
@@ -308,12 +309,30 @@ def _put(connection: Any) -> None:
         )
 
 
+def _room(now: int) -> dict[str, object]:
+    """pve's room as its read reports it, for /hosts: its node read by the read's own capacity rows, a storage, the
+    template built 40 days before, under a long name with no break, which a phone must wrap, and the VMs
+    there that are not the fleet's."""
+    from claude_vm.status import model
+
+    gib = 1 << 30
+    node = {"node": "pve", "status": "online", "maxcpu": 16, "cpu": 0.3, "maxmem": 64 * gib, "mem": 20 * gib}
+    storage = {"storage": "local-lvm", "node": "pve", "type": "lvmthin", "used": 34 * gib, "total": 141 * gib}
+    return {
+        "capacity": model.status_clean(model.status_capacity([node], [], "", "")),
+        "storages": [{**storage, "ours": 12 * gib, "provisioned": None, "shared": False}],
+        "template": {"name": LONG_NAME, "node": "pve", "built": now - 40 * 86400},
+        "others": {"count": 3, "vcpus": 6, "mem": 12 * gib, "running": 2, "nodes": ["pve"]},
+    }
+
+
 def _documents(folder: Path) -> None:
     fleet = _fleet()
     for host, read in fleet["hosts"].items():
         report = {**read["report"], "now": int(time.time()) - 120}
         if host == "pve":
             report["attention"] = [*report["attention"], _item("todo", "alpha", MARKUP)]
+            report |= _room(int(time.time()))
         _document(folder, READ_JOB, host, report)
 
 

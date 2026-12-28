@@ -30,6 +30,7 @@ import httpx2
 import pytest
 import test_control_github
 from test_control_approvals import BY_COMPUTER
+from test_control_screens import WARM
 
 from claude_vm.cli import mcp_backend, parse
 from claude_vm.control import names
@@ -96,10 +97,28 @@ def _nodes(*listed: tuple[str, int, int]) -> list[Any]:
     return model.status_clean(model.status_capacity(found, [], "", ""))
 
 
+BUILT = NOW - 40 * 86400
+PRINTED = "<img src=x>"
+
+
+def _storage(name: str, node: str, used: object, total: object, ours: object = None) -> dict[str, Any]:
+    """A storage row of the report's (status/model.py's status_fleet), used and total in GiB, ours in bytes."""
+    gib = {key: value * GIB if isinstance(value, int) else value for key, value in (("used", used), ("total", total))}
+    return {"storage": name, "node": node, "type": "lvmthin", **gib, "ours": ours, "provisioned": None, "shared": False}
+
+
 def _status() -> dict[str, Any]:
     pve = {
         "vms": [_vm("alpha", "running"), _vm("beta", "stopped")],
         "capacity": _nodes(("pve", 8, 16), ("pve2", 4, 32)),
+        "storages": [
+            _storage("local-lvm", "pve", 34, 141, 12 * GIB),
+            _storage(f"{PRINTED}\nshared", "pve2", 61, 238) | {"shared": True},
+            _storage("broken", "pve", 1, "141"),
+            _storage("vast", "pve", 10**400, 141),
+        ],
+        "template": {"name": "ubuntu-noble", "node": "pve", "built": BUILT, "built_ago": model.ago(NOW - 120 - BUILT)},
+        "others": {"count": 4, "vcpus": 8, "mem": 8 * GIB, "running": 2, "nodes": ["pve"]},
         "attention": [],
     }
     nuc = {"vms": [_vm("web", "running")], "capacity": _nodes(("nuc", 0, 0)), "attention": []}
@@ -263,10 +282,13 @@ class _Read(HTMLParser):
         self._code = False
         self.said: dict[tuple[str, str], str] = {}
         self.ages: dict[str, str] = {}
-        self._heading, self._bold, self._open = "", "", list[tuple[str, str, list[str]]]()
+        self.meters: dict[tuple[str, str], str] = {}
+        self._heading, self._bold, self._label, self._open = "", "", "", list[tuple[str, str, list[str]]]()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         said = dict(attrs)
+        if tag == "meter":
+            self.meters[self._heading, self._label] = str(said.get("value"))
         if tag in ("h2", "b", "span"):
             self._open.append((tag, str(said.get("class") or ""), []))
         if said.get("data-copy") is not None:
@@ -291,7 +313,7 @@ class _Read(HTMLParser):
         if tag == "h2":
             self._heading = text
         elif tag == "b":
-            self._bold = text
+            self._bold = self._label = text
         elif "age" in kind.split():
             self.ages[self._heading] = text
         elif self._bold:
@@ -464,20 +486,38 @@ async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_ca
 
 
 @pytest.mark.anyio
-async def test_hosts_say_each_host_s_machines_cpu_and_memory_with_the_age_of_their_document(tmp_path: Path) -> None:
+async def test_hosts_say_each_host_s_room_storage_and_template_with_the_age_of_their_document(tmp_path: Path) -> None:
     async with _shown(tmp_path) as shown:
         answer = await shown.get("/hosts")
         assert answer.status_code == 200
         text, drawn = _words(answer.text), _read(answer.text)
         assert ["2 m" in drawn.ages[host] for host in ("pve", "nuc")] == [True, True]
         numbers = {key: re.findall(r"[0-9.]+", said) for key, said in drawn.said.items()}
-        assert numbers["pve", "Machines"] == ["2", "1"] and numbers["pve", "CPU"] == ["12", "25"]
+        assert numbers["pve", "Machines"] == ["2", "1", "4"] and numbers["pve", "CPU"] == ["12", "25"]
         assert numbers["pve", "Memory"] == ["8.0", "48"] and "GiB" in drawn.said["pve", "Memory"]
         assert ("nuc", "CPU and memory") in drawn.said and ("nuc", "CPU") not in drawn.said
         rooms = capacity.rooms(_status())
         largest = {host: (room.read, room.largest_threads, room.largest_memory) for host, room in rooms.items()}
         assert largest == {"pve": (True, 8, 32 * GIB), "nuc": (False, 0, 0)}
+        kept = capacity.stored(_status())
+        rows = kept["pve"].storages
+        assert [row.storage for row in rows] == ["local-lvm", f"{PRINTED} shared"] and not kept["nuc"].storages
+        meters = {label: drawn.meters["pve", f"Storage {row.storage} on {row.node}"] for label, row in enumerate(rows)}
+        assert meters == {label: str(round(100 * row.used / row.total)) for label, row in enumerate(rows)}
+        template, built = kept["pve"].template, numbers["pve", "Template"][-1]
+        assert template is not None and template.built is not None and built == str(int(NOW - template.built) // 86400)
+        assert model.ago(NOW - template.built) != _status()["hosts"]["pve"]["report"]["template"]["built_ago"]
+        assert (kept["pve"].others, kept["nuc"].others, ("nuc", "Template") in drawn.said) == (4, None, False)
+        assert WARM.search(text) is None
         assert "aw init --address <address> --host <host>" in text and not drawn.copies
+        vast = _status()
+        vast["hosts"]["nuc"]["report"]["capacity"] = [
+            {**row, "cpu": 1e308, "memory_used": 1.7e308} for row in _nodes(("nuc", 2, 1))
+        ]
+        shown.answers["status"] = vast
+        held = await shown.get("/hosts")
+        meters = _read(held.text).meters
+        assert held.status_code == 200 and [meters["nuc", label] for label in ("CPU", "Memory")] == ["100", "100"]
         shown.answers["status"] = api.Refused("internal")
         assert (await shown.get("/hosts")).status_code == 503
 
