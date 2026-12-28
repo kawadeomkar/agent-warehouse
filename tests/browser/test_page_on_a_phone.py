@@ -242,17 +242,14 @@ def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user
 def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guard(
     page_served: Served, chromium: Browser
 ) -> None:
-    """The delete's, a new VM's and /setup's forms, which no script sends: each post carries the page's Origin, which
-    the referrer policy keeps (review 595 C1), so the guard's exact check passes it to its screen."""
+    """The delete's, a new VM's and /setup's forms, which no script sends, and the name's check a script posts 300 ms
+    after typing, let finish before Create so that it never races the create: each post carries the page's Origin,
+    which the referrer policy keeps (review 595 C1), so the guard's exact check passes it to its screen. Each Origin
+    is read from the headers sent, as Playwright's headers lack the one Chromium's network stack adds to a fetch."""
     watched = _context(chromium, page_served, WIDTHS[0])
     page = watched.context.new_page()
-    posts: dict[str, str | None] = {}
-
-    def sent(request: Request) -> None:
-        if request.method == "POST":
-            posts[request.url.removeprefix(ORIGIN)] = request.headers.get("origin")
-
-    page.on("request", sent)
+    posts: list[Request] = []
+    page.on("request", lambda request: posts.append(request) if request.method == "POST" else None)
     page.goto(f"{ORIGIN}/delete?names=alpha&host=pve")
     page.locator("#typed").fill("alpha")
     page.locator("#go").click()
@@ -260,7 +257,9 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
     expect(page.locator("h2").first).to_contain_text("alpha")
     expect(page.locator("#go")).to_have_text("Approve with passkey")
     page.goto(f"{ORIGIN}/new")
-    page.locator('#new input[name="name"]').fill("delta2")
+    with page.expect_response(f"{ORIGIN}/new/check") as checked:
+        page.locator('#new input[name="name"]').fill("delta2")
+    assert checked.value.status == 200, checked.value.status
     with page.expect_navigation() as went:
         page.locator("#create").click()
     created = went.value
@@ -274,8 +273,10 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
         task.locator('button[type="submit"]').click()
     assert went.value is not None and went.value.status == 200 and page.url == f"{ORIGIN}/setup"
     assert page.locator('details#first_vm a[href="/new"]').count() == 1
-    natives = {path: origin for path, origin in posts.items() if path in ("/delete", "/new", "/setup")}
-    assert natives == dict.fromkeys(("/delete", "/new", "/setup"), ORIGIN) and set(posts.values()) == {ORIGIN}
+    sent = [(request.url.removeprefix(ORIGIN), request.all_headers().get("origin")) for request in posts]
+    natives = dict(each for each in sent if each[0] in ("/delete", "/new", "/setup"))
+    assert natives == dict.fromkeys(("/delete", "/new", "/setup"), ORIGIN)
+    assert {origin for _, origin in sent} == {ORIGIN}, sent
     assert watched.broken(page) == []
     watched.context.close()
 
