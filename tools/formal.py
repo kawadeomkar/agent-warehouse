@@ -971,8 +971,8 @@ MODELS = (
     ),
 )
 
-CODE = re.compile(r"^\\\* (code|block): (\S+) (\S+)$")
-QUOTE = re.compile(r'^\\\*   "(.*)"$')
+CODE = re.compile(r"^\\\* (code|block): (\S+) (\S+)\Z")
+QUOTE = re.compile(r'^\\\*   "(.*)"\Z')
 DEFINED = re.compile(r"^([A-Z]\w*)(?:\([^)]*\))? ==")
 
 
