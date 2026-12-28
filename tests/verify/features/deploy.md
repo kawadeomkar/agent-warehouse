@@ -39,8 +39,8 @@ loopback address, and its `ssh` stand-in goes first on `PATH`. The steps, each a
    (`record.json`); a `POST .../qemu/9000/clone` among the step's writes (`writes.txt`, from its slice of `calls.log`);
    the host key filed under the identity, by no address.
 2. `again`: the same. Checks: exit 0, nothing but GETs.
-3. `check`: `aw deploy delta --check`, the `ssh` stand-in answering no machine. Checks: nothing but GETs. **Fails
-   today** (Gotchas, the dry run's line).
+3. `check`: `aw deploy delta --check`, the `ssh` stand-in answering no machine. Checks: nothing but GETs (Gotchas,
+   the dry run's line, fixed).
 4. `whole-no-guest`: `aw deploy delta`, no guest. Checks: exit 2 (failed), the VM still there, no page opened and no
    clipboard filled.
 5. `provision-no-guest`: `aw deploy echo --only provision`, no guest. Checks: exit 2, the VM made all the same.
@@ -63,13 +63,12 @@ An entry of its own: `drive.py run --feature deploy --entry <name> --world fleet
   run's configure gets as far as its `reach` step, waits the same three minutes and fails it; the system layer and the
   rest are not run, and the run still exits 0, as `aw deploy --check` does with a report whatever it says. The helper
   gives each no-guest step 420 s.
-- **The dry run's line** (a finding, 2026-12-27): `aw deploy delta --check` sent two `PUT`s of the VM's configuration,
-  the first writing this run's line (`job: <id> from <host> ...`) into the VM's record, the second clearing it, though
-  §16.4 says a check meets a claim "with no line written" and changes nothing. `dry_run.Checking` replaces
-  configure's `_claim` but not `_claim_later`, which `Configuring.run` starts for every VM: `claimed` is never set,
-  so after `claims.AGAIN` (10 s) `_claim_later` writes the line by `claims.take` and `_give_back` clears it at the end.
-  Any `--check` longer than 10 s does it, a real VM's always; one stopped midway leaves the line in the record.
-  `tests/unit/test_aw_dry_run.py` runs shorter than 10 s against the fake. The journey's check stays as it is.
+- **The dry run's line** (a finding, 2026-12-27, fixed by #427): `aw deploy delta --check` sent two `PUT`s of the
+  VM's configuration, writing this run's line into the VM's record and clearing it, though §16.4 says a check meets
+  a claim "with no line written". `dry_run.Checking` replaced configure's `_claim` but not `_claim_later`, which
+  wrote the line by `claims.take` once `claims.AGAIN` (10 s) had passed. It now replaces both, and
+  `tests/unit/test_aw_dry_run.py` holds a check longer than `claims.AGAIN`. The journey's `check` step holds since
+  (the Docker lane's run of 2026-12-27).
 - A run's line names this computer's host name. In the network namespace the helper runs under the host name
   `verify-lane`; with `--isolate none` on a VM lane the lane's own name is in `calls.log` and `state.json`, and
   `fetch` holds the evidence for it.

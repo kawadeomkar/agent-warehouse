@@ -27,6 +27,7 @@ import json
 import platform
 import re
 import sys
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,7 @@ for _folder in (REPO / "tests" / "verify", REPO / "tests" / "browser", REPO / "t
     if str(_folder) not in sys.path:
         sys.path.insert(0, str(_folder))
 
-from drive import EVIDENCE, Evidence, network, shown, stamp
+from drive import EVIDENCE, Evidence, network, redacted, shown, stamp
 
 PHONE_PX, DESKTOP_PX = 390, 1280
 ENTRIES = ("fleet", "sign-in", "approval", "redesign")
@@ -273,9 +274,13 @@ def journey(only: list[str], evidence: Path) -> int:
     ev = Evidence(evidence, network())
     print(f"evidence: {shown(evidence)}")
     with served() as running, sync_playwright() as playwright:
-        chromium = playwright.chromium.launch(
-            args=[f"--ignore-certificate-errors-spki-list={running.spki}"], proxy={"server": running.proxy}
-        )
+        try:
+            chromium = playwright.chromium.launch(
+                args=[f"--ignore-certificate-errors-spki-list={running.spki}"], proxy={"server": running.proxy}
+            )
+        except Exception as error:  # a Chromium that does not start here (page.md, Gotchas): no world, exit 2
+            ev.failed_world("page", error)
+            return ev.end(evidence)
         d = Driven(running, chromium, ev)
         try:
             if "fleet" in only:
@@ -318,4 +323,8 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception:  # the helper's own fault or a world that never started, never a finding's exit 1
+        print(redacted(traceback.format_exc()), file=sys.stderr, end="")
+        sys.exit(2)

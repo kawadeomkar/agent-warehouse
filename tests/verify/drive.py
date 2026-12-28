@@ -802,11 +802,30 @@ def doctor() -> int:
         import playwright  # noqa: F401
 
         shells = sorted((Path.home() / ".cache" / "ms-playwright").glob("chromium*"))
-        found = "found" if shells else "missing"
-        print(f"{'ok' if shells else '--'} page journeys: Playwright importable, Chromium {found}")
+        lacking = _lacking(shells) if shells else []
+        found = f"found, but this lane lacks its libraries: {', '.join(lacking)}" if lacking else "found"
+        found = "found, its libraries unknown (no ldd, or ldd did not answer)" if lacking is None else found
+        found = found if shells else "missing"
+        print(f"{'ok' if shells and lacking == [] else '--'} page journeys: Playwright importable, Chromium {found}")
     except ImportError:
         print("-- page journeys: no Playwright in this environment (tests/verify/features/page.md, Launch)")
     return 0 if bad == 0 else 2
+
+
+def _lacking(shells: list[Path]) -> list[str] | None:
+    """The shared libraries Playwright's Chromium needs that this lane has not, by ldd, or None where ldd cannot say:
+    Chromium's system libraries are the lane's, never installed by the helper (tests/verify/features/page.md)."""
+    if shutil.which("ldd") is None:
+        return None
+    names = ("chrome", "chrome-headless-shell")
+    lacking: set[str] = set()
+    for binary in (path for shell in shells for path in shell.rglob("chrome*") if path.name in names):
+        try:
+            ran = subprocess.run(["ldd", str(binary)], capture_output=True, text=True, check=False, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        lacking |= {line.split()[0] for line in ran.stdout.splitlines() if "not found" in line}
+    return sorted(lacking)
 
 
 @contextlib.contextmanager
@@ -919,9 +938,23 @@ def drive(features: list[str], evidence: Path, keep: bool, body: Callable[[World
     return ev.end(evidence)
 
 
+def _docker_answers() -> bool:
+    """Whether a docker is on PATH and its daemon answers `docker info` within 30 s."""
+    if shutil.which("docker") is None:
+        return False
+    try:
+        ran = subprocess.run(["docker", "info"], capture_output=True, check=False, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return ran.returncode == 0
+
+
 def system(evidence: Path) -> int:
     """The third surface: layer 1's system play in Molecule's container, as `just test system` runs it (a VM lane
     alone), its output and exit kept as a step. Its own log stays in the lane's .logs/, never brought back."""
+    if not _docker_answers():  # the Docker lane: Molecule's container needs a Docker of the lane's own
+        print("drive.py: no docker answers here for Molecule's scenario: run system on a VM lane", file=sys.stderr)
+        return 2
     ev = Evidence(evidence, network())
     folder = ev.folder("system", "just-test-system")
     (folder / "command.txt").write_text("just test system\n")

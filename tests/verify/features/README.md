@@ -17,11 +17,11 @@ leave unproved for a live run, which is the owner's.
 
 | Feature | Surface | Journey | Proved on a lane |
 | --- | --- | --- | --- |
-| [aw init](init.md) | the `aw` command line, against the fake Proxmox | `drive.py journey init` | yes, 2026-12-27 (a VM lane, in its namespaces) |
-| [aw deploy](deploy.md) | the `aw` command line, against the fake Proxmox | `drive.py journey deploy` | yes, 2026-12-27 (a VM lane, in its namespaces): its `check` step fails, a finding |
-| [aw status](status.md) | the `aw` command line, against the fake Proxmox | `drive.py journey status` | yes, 2026-12-27 (a VM lane, in its namespaces) |
-| [aw destroy](destroy.md) | the `aw` command line, against the fake Proxmox | `drive.py journey destroy` | yes, 2026-12-27 (a VM lane, in its namespaces) |
-| [The controller's page](page.md) | the page, in Playwright's Chromium, through the browser job's service | `verify_page.py journey page` | yes, 2026-12-27 (a VM lane, in its namespaces) |
+| [aw init](init.md) | the `aw` command line, against the fake Proxmox | `drive.py journey init` | yes, 2026-12-27 (a VM lane, in its namespaces; the Docker lane) |
+| [aw deploy](deploy.md) | the `aw` command line, against the fake Proxmox | `drive.py journey deploy` | yes, 2026-12-27 (a VM lane, in its namespaces; the Docker lane): every step holds since #427 |
+| [aw status](status.md) | the `aw` command line, against the fake Proxmox | `drive.py journey status` | yes, 2026-12-27 (a VM lane, in its namespaces; the Docker lane) |
+| [aw destroy](destroy.md) | the `aw` command line, against the fake Proxmox | `drive.py journey destroy` | yes, 2026-12-27 (a VM lane, in its namespaces; the Docker lane) |
+| [The controller's page](page.md) | the page, in Playwright's Chromium, through the browser job's service | `verify_page.py journey page` | yes, 2026-12-27 (a VM lane, in its namespaces; the Docker lane) |
 
 A third surface, what runs inside a VM, is layer 1's system play in Molecule's container: `just test system` on a VM
 lane (Molecule needs one; the Docker lane refuses it), whose scenario is its own proof. `just vagrant` needs VirtualBox
