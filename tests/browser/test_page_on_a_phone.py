@@ -24,10 +24,25 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
-from playwright.sync_api import Browser, BrowserContext, Locator, Page, Request, expect, sync_playwright
-from served import HANDLE, HIDDEN_JOB, MARKUP, NAME, ORIGIN, PHONE, PHONE2, QUIET_JOB, RUN_JOB, Served, served
+from playwright.sync_api import Browser, BrowserContext, Locator, Page, Request, Route, expect, sync_playwright
+from served import (
+    FAILED_JOB,
+    HANDLE,
+    HIDDEN_JOB,
+    MARKUP,
+    NAME,
+    ORIGIN,
+    PHONE,
+    PHONE2,
+    QUIET_JOB,
+    READY_JOB,
+    RUN_JOB,
+    WAIT_JOB,
+    Served,
+    served,
+)
 
-from claude_vm.control.service import push
+from claude_vm.control.service import jobs, push, signins
 from claude_vm.control.service.api import Caller
 from claude_vm.control.service.page import ceremony, guard, session
 
@@ -54,6 +69,8 @@ SCREENS = (
     "/new",
     "/runs",
     f"/runs/{RUN_JOB}",
+    f"/runs/{WAIT_JOB}",
+    f"/runs/{READY_JOB}",
     "/delete?names=alpha&host=pve",
     "/settings",
     "/hosts",
@@ -66,6 +83,18 @@ SCREENS = (
     "/enrol",
     "/offline",
 )
+# Shot for people's eyes beside SCREENS, never walked by the rules: shapes SCREENS' runs already hold.
+SHOT = (f"/runs/{FAILED_JOB}", "/runs?show=running", "/runs?show=failed", "/runs?show=mine")
+# Whether a run's title and the line under it overlap: the title's box ends above the line's.
+OVERLAP = """() => {
+  const [title, sub] = [document.querySelector("#title"), document.querySelector("#started")];
+  return title.getBoundingClientRect().bottom > sub.getBoundingClientRect().top + 0.5;
+}"""
+# A run's steps as drawn: each one's mark, and its time's datetime and words where it has one.
+STEPS = """() => [...document.querySelectorAll("#steps > li")].map((step) => {
+  const time = step.querySelector("time");
+  return [step.className, time ? time.getAttribute("datetime") : null, time ? time.textContent : null];
+})"""
 WATCHED = """
 window.__aw_violations = [];
 document.addEventListener("securitypolicyviolation", (event) => {
@@ -75,6 +104,7 @@ document.addEventListener("securitypolicyviolation", (event) => {
 RULES = (Path(__file__).parent / "rules.js").read_text()
 SHAPE = (Path(__file__).parent / "shape.js").read_text()
 DRAWN = "() => !document.querySelector('main .card') || document.querySelector('main .card:not([hidden])')"
+FRAME = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
 # A promise of the sheet's next toggle, kept on the window: once it settles and one task more has run, shell.js's
 # handler of that toggle, and whatever it queued, are done.
 TOGGLED = """(sheet) => {
@@ -257,15 +287,21 @@ def test_every_screen_is_shot_whole_at_a_phone_s_a_tablet_s_and_two_computers_si
     stand-in's world before any test changes it."""
     if shots is None:
         pytest.skip("no --shots folder")
-    named = {path: re.sub(r"[^0-9a-z]+", "-", path.lower()).strip("-") or "fleet" for path in SCREENS}
+    named = {path: re.sub(r"[^0-9a-z]+", "-", path.lower()).strip("-") or "fleet" for path in (*SCREENS, *SHOT)}
     assert len(set(named.values())) == len(named), named
     for width, height in SHOTS:
         watched = _context(chromium, page_served, width, height=height)
         page = watched.context.new_page()
         for path, screen in named.items():
-            page.goto(f"{ORIGIN}{path}")
-            # A ceremony's screen shows its card once its script has its answer; the run's stream never idles.
+            if path.startswith("/runs/"):
+                with page.expect_response(f"{ORIGIN}{path}/signins"):
+                    page.goto(f"{ORIGIN}{path}")
+            else:
+                page.goto(f"{ORIGIN}{path}")
+            # A ceremony's screen shows its card once its script has its answer; the run's stream never idles; a
+            # run's sign-in card once its attempts are read, the frame after their answer.
             page.wait_for_function(DRAWN)
+            page.evaluate(FRAME)
             for scheme in ("light", "dark"):
                 page.emulate_media(color_scheme=scheme)
                 shot = shots / f"{width}x{height}-{scheme}-{screen}.png"
@@ -423,6 +459,8 @@ def test_every_screen_at_a_phone_s_widths_keeps_the_phone_rules_and_every_answer
             unheld = {key: headers.get(key) for key, value in POLICY.items() if headers.get(key) != value}
             said = (*page.evaluate(RULES), *page.evaluate(SHAPE), *watched.broken(page))
             broken += [f"{width} {path}: {one}" for one in said]
+            if path in (f"/runs/{RUN_JOB}", f"/runs/{READY_JOB}") and page.evaluate(OVERLAP):
+                broken.append(f"{width} {path}: the run's title overlaps the line under it")
             broken += [f"{width} {path}: header {key} is {value}" for key, value in unheld.items()]
         watched.context.close()
     assert not broken, "\n".join(broken)
@@ -447,6 +485,8 @@ def test_every_screen_at_a_tablet_s_and_a_computer_s_widths_keeps_its_shape_and_
             answer = page.goto(f"{ORIGIN}{path}")
             assert answer is not None and answer.status == 200, (path, answer and answer.status)
             broken += [f"{width} {path}: {said}" for said in (*page.evaluate(SHAPE), *watched.broken(page))]
+            if path in (f"/runs/{RUN_JOB}", f"/runs/{READY_JOB}") and page.evaluate(OVERLAP):
+                broken.append(f"{width} {path}: the run's title overlaps the line under it")
             if forced == "active" and path in ("/", "/runs"):
                 fleet[path] = page.locator('nav[aria-label="Main"] a[href="/"]').screenshot(animations="disabled")
         drawn = page.evaluate(TABLED)
@@ -593,10 +633,11 @@ def test_show_commands_switched_on_in_the_sidebar_shows_the_command_lines_and_st
 def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     page_served: Served, chromium: Browser
 ) -> None:
-    """What the in-process tests could only read (L36, L38): Copy puts the exact command on the clipboard, a machine's
-    card opens its page, a section folds, a value with markup shows as its text, the delete's Continue waits for the
-    names typed, a setting's name typed in Find a setting hides the rows it does not name with no navigation and opens
-    its group with no count, and one setting's editor is open at a time."""
+    """What the in-process tests could only read (L36, L38): Copy puts the exact command on the clipboard, a card opens
+    its page, a section folds, markup shows as text, the delete's Continue waits for the names; Find a setting hides the
+    rows it does not name and opens its group, one editor open at a time (S9); a run's steps the script draws are the
+    server's, a sign-in whose job closed says so in its own words (S4); a run chosen on a computer's Runs opens beside
+    the list (S5)."""
     watched = _context(chromium, page_served, WIDTHS[0])
     watched.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=ORIGIN)
     page = watched.context.new_page()
@@ -637,6 +678,71 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     assert [first.evaluate("element => element.open"), second.evaluate("element => element.open")] == [False, True]
     assert watched.broken(page) == []
     watched.context.close()
+    watched = _context(chromium, page_served, DESKTOP, ignore_https_errors=True)
+    page = watched.context.new_page()
+    page.route(f"{ORIGIN}/static/runs.js", lambda route: route.abort())
+    page.goto(f"{ORIGIN}/runs/{READY_JOB}")
+    drawn = page.evaluate(STEPS)
+    assert drawn == [["done", "PT39S", "39 s"], ["done", "PT104S", "1 min 44 s"], ["skip", None, None]], drawn
+    expect(page.locator("[data-ready=beta]")).to_be_visible()
+    boxes = [one.bounding_box() or {} for one in page.locator("#steps > li").all()]
+    assert boxes[1].get("y", 0) < boxes[2].get("y", 0), boxes
+    page.close()
+    watched.errors.clear()
+    page = watched.context.new_page()
+    page.route(f"{ORIGIN}/runs/{READY_JOB}", _unstepped)
+    page.goto(f"{ORIGIN}/runs/{READY_JOB}")
+    page.wait_for_function(SKIPPED)
+    assert page.evaluate(STEPS) == drawn
+    job, attempt = "c2d3e4f506172839", "6b" * 16
+    page_served.write(
+        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at, device)"
+        " VALUES (?, 'signin.start', 'cancelled', ?, ?, 0, 1, 1)",
+        job,
+        f"r-{job}",
+        json.dumps({"attempt": attempt, "machine": "alpha"}),
+    )
+    page_served.write(
+        "INSERT INTO signins (id, machine, identity, state, job, held, said, created_at, ended_at)"
+        " VALUES (?, 'alpha', ?, 'failed', ?, '{}', ?, 0, 1)",
+        attempt,
+        "agent-warehouse-" + "6b" * 16,
+        job,
+        signins.GONE.format(state=jobs.CANCELLED),
+    )
+    page.goto(f"{ORIGIN}/runs/{job}")
+    card = page.locator("#signin")
+    expect(card).to_contain_text("its job ended cancelled before Claude answered")
+    expect(card).not_to_contain_text("Claude said")
+    expect(card.get_by_role("button", name="Start a new sign-in")).to_be_visible()
+    page.goto(f"{ORIGIN}/runs")
+    page.locator(f'a[data-job="{WAIT_JOB}"]').click()
+    pane = page.locator("#pane")
+    expect(pane.locator("#title")).to_have_text("Create app")
+    expect(pane.get_by_role("link", name="Open claude.ai sign-in")).to_be_visible()
+    assert page.url == f"{ORIGIN}/runs" and _held(page_served, WAIT_JOB)
+    page.locator(f'a[data-job="{READY_JOB}"]').click()
+    expect(pane.locator("#live")).to_have_text("Done")
+    page.wait_for_function(SKIPPED)
+    for _ in range(100):
+        if not _held(page_served, WAIT_JOB):
+            break
+        page.wait_for_timeout(50)
+    assert pane.locator("#run").get_attribute("data-job") == READY_JOB and not _held(page_served, WAIT_JOB)
+    expect(page.locator(f'a[data-job="{READY_JOB}"]')).to_have_attribute("aria-current", "true")
+    assert page.evaluate(STEPS) == drawn and watched.broken(page) == []
+    watched.context.close()
+
+
+# The good run's steps all drawn by the script: its last stage skipped.
+SKIPPED = "() => document.querySelectorAll('#steps > li').length === 3 && document.querySelector('#steps > li.skip')"
+
+
+def _unstepped(route: Route) -> None:
+    """The run's screen with the steps the server drew taken out, so that the script's alone are seen."""
+    answer = route.fetch()
+    body = re.sub(r'(<ol class="steps" id="steps">).*?(</ol>)', r"\1\2", answer.text(), flags=re.DOTALL)
+    route.fulfill(response=answer, body=body)
 
 
 def _reports(first: int, last: int) -> list[dict[str, object]]:

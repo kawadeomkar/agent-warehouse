@@ -20,8 +20,10 @@ place for each of the redesign's, which turns from pending to driven when its co
   NotAllowedError."), nothing approved. The redesign's Refuse button (B2, screen S7) is pending.
 - Notifications set per device (B4, decision D3): phone1's Not now at `/setup` is its own answer, and phone2's task
   still says Not started.
+- A sign-in waiting, on its run's screen (screen S4): the seeded create of app waiting for its code shows its card,
+  with the link "Open claude.ai sign-in" in a new tab and the field "Code".
 - The redesign's, pending until each lands: a new VM with repositories to clone (B7, screen S3), the sign-ins waiting
-  in the Inbox (B3, screens S4 and S6).
+  in the Inbox (B3, screen S6).
 
 ## How to get to it (user POV)
 
@@ -61,8 +63,10 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
 4. `approval-refused-by-browser`: the authenticator set to not verify the user, a new approval; the alert says "The
    passkey was not used: NotAllowedError." and nothing is approved. Then a Refuse button is looked for by its role
    and name: pending (B2) while the page draws none.
-5. `new-vm`, `inbox`: the redesign's places, each pending while its control is not on the page (a group named
-   `Repositor...` holding checkboxes on `/new`; `/inbox` answering).
+5. `new-vm`, `signins-run`, `inbox`: the redesign's places. `signins-run` at 390: `/runs/<WAIT_JOB>`, the browser
+   job's create of app whose sign-in waits; `#signin` visible, holding textbox "Code" and link "Open claude.ai
+   sign-in" with target `_blank` and rel `noopener noreferrer`. The others pending while their control is not on the
+   page (a group named `Repositor...` holding checkboxes on `/new`; `/inbox` answering).
 6. `setup`, `setup-not-now`, `setup-phone2`: phone1 answers "Not now" in `details#notifications` at `/setup` (radio
    "Not now", button Save). Checks: the store keeps it as phone1's own answer alone,
    `setup.notifications.<phone1's row ID>` (card B4, decision D3); then `/setup` opened as phone2, whose task still

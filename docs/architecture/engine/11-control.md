@@ -3709,14 +3709,26 @@ run's screen. A refusal that is the request's own, its `request_id` taken alread
 fresh `request_id`, said to be sent as a new request. A create that waits for a person's approval is said so, with a
 link to the approval's page, a whole `approval_path(id)`, the page the approval is given on. `/runs` lists what `logs`
 answers, newest first, a command drawn only for a kind that is a verb (`logs` also says each verb's host and machines,
-and keeps one machine's or host's runs alone where asked, above), and a run's screen is one job the caller may
+and keeps one machine's or host's runs alone where asked, above): each row is titled by its kind and machines and says
+its host, the device that asked (or the controller) and its age. Its filters, All, Running (admitted, running or
+cancelling), Failed and Mine (the caller's device's), are a view of those rows alone, which the screen says are kept
+from the newest `LISTED_MOST` the controller lists, so they widen nothing `logs` keeps from the caller; `?host=` asks
+`logs` for that host's runs, and a show or host off its set or pattern is ignored. Each filter's link is a whole
+`runs_path(show, host)`. At 1024 px and wider, with the script, a row chosen opens its run beside the list, one at a
+time: the run's screen drawn from a template by the same script, the stream and timers of the one before closed, the
+row marked `aria-current`; narrower or with no script each row is a link. A run's screen is one job the caller may
 follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
 `delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
 alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
 its output. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
 without an event or a beat, as the page comes back to the front (`visibilitychange`, `pageshow`) and after an error, so
 a phone that slept takes up where it left, none lost or doubled. Cancel is drawn only while the job is admitted or
-running. The same screen reads, from `/runs/<id>/signins`, the sign-in attempts the create started or the job acted on,
+running. The server draws the steps first, from the events `logs` of the job answers, by the rule the script redraws
+them by (`runs.steps`): a step's time is its outcome's event's less the first of its events with none, and none is
+drawn while it runs or where a time is missing, not a finite number or out of order, so a screen with no script says
+the same as one with it. A run cancelled with no event written, closed before its start, says it was cancelled before it started. A
+create that succeeded ends with a Ready card for each machine it made whose sign-in, where it had one, is signed in:
+the `aw code` line, with Copy, and a link to the machine's page where its host is known. The same screen reads, from `/runs/<id>/signins`, the sign-in attempts the create started or the job acted on,
 the newest of each machine, so the create, the sign-in card and its paste field are one screen with no further tap:
 three taps, New VM, Create and the sign-in's link, reach claude.ai. The link is drawn only where it is the page claude
 printed and opens in a new tab, the run's screen staying where it was; beside the paste field the card says to paste the
@@ -3728,8 +3740,8 @@ host the create named, or, for a sign-in started on its own, the one host of the
 and no line where that cannot be told. Only the chain's own starts are drawn as the create's: `signin.start` refuses a
 client's `request_id` in the chain's form, `signin:<job>:<n>`. A paste is held to the code's form, `<code>#<state>`, in
 the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at the first code it
-refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
-(`tests/unit/test_control_runs.py`).
+refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered, and one whose job
+ended before claude answered says so in the service's own words, never as claude's (`tests/unit/test_control_runs.py`).
 
 Notifications (card L42) are `service/notices.py` over `service/push.py`. Each device turns them on or off for itself
 (card B4, the owner's decision D3): `/setup`'s notifications task is the reading device's own, its answer kept as

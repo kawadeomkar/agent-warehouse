@@ -26,12 +26,12 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import httpx2
 import pytest
 from test_control_approvals import Unit
-from test_control_screens import VMIDS, Standing
+from test_control_screens import VMIDS, Standing, _words
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
@@ -291,6 +291,78 @@ def _drawn(body: str) -> _Drawn:
     return drawn
 
 
+class _Screen(html.parser.HTMLParser):
+    """A runs screen's parts: its links in order, the filters' (each chip's link, the one current), each run's row
+    (its job), each element by id (its attributes and words), each step (its mark, its time's datetime and words),
+    each Ready card (its machine, whether hidden, its link), and the lines Copy gives."""
+
+    VOID = frozenset({"input", "br", "img", "meta", "link", "hr", "source", "use"})
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[str] = []
+        self.chips: list[str] = []
+        self.current: list[str] = []
+        self.rows: list[str] = []
+        self.ids: dict[str, dict[str, str | None]] = {}
+        self.said: dict[str, list[str]] = {}
+        self.steps: list[list[str | None]] = []
+        self.ready: list[list[object]] = []
+        self.copies: list[str] = []
+        self.within: list[tuple[str, dict[str, str | None]]] = []
+
+    def _in(self, test: Callable[[str, dict[str, str | None]], bool]) -> bool:
+        return any(test(tag, given) for tag, given in self.within)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        href, classes = given.get("href"), str(given.get("class") or "").split()
+        if tag == "a" and href is not None:
+            self.links.append(href)
+            if "chip" in classes:
+                self.chips.append(href)
+                self.current += [href] if given.get("aria-current") == "page" else []
+            if given.get("data-job") is not None:
+                self.rows.append(str(given["data-job"]))
+            if self.ready and self._in(lambda _, one: one.get("data-ready") is not None):
+                self.ready[-1][2] = href
+        if given.get("data-copy") is not None:
+            self.copies.append(str(given["data-copy"]))
+        if given.get("data-ready") is not None:
+            self.ready.append([str(given["data-ready"]), "hidden" in given, ""])
+        if tag == "li" and self._in(lambda _, one: one.get("id") == "steps"):
+            self.steps.append([str(given.get("class")), None, None])
+        if tag == "time" and self.steps and self._in(lambda _, one: one.get("id") == "steps"):
+            self.steps[-1][1:] = [given.get("datetime"), ""]
+        if given.get("id") is not None:
+            self.ids[str(given["id"])] = given
+            self.said[str(given["id"])] = []
+        if tag not in self.VOID:
+            self.within.append((tag, given))
+
+    def handle_endtag(self, tag: str) -> None:
+        while self.within:
+            if self.within.pop()[0] == tag:
+                break
+
+    def handle_data(self, data: str) -> None:
+        for tag, given in self.within:
+            if given.get("id") is not None:
+                self.said[str(given["id"])].append(data)
+            if tag == "time" and self.steps:
+                self.steps[-1][2] = f"{self.steps[-1][2] or ''}{data}"
+
+    def words(self, ident: str) -> str:
+        return " ".join("".join(self.said.get(ident, [])).split())
+
+
+def _screen(body: str) -> _Screen:
+    parsed = _Screen()
+    parsed.feed(body)
+    parsed.close()
+    return parsed
+
+
 @pytest.mark.anyio
 async def test_the_new_vm_form_offers_the_hosts_the_deploy_takes_never_the_listed_machines_section(
     tmp_path: Path,
@@ -534,19 +606,18 @@ async def test_runs_lists_what_logs_answers_and_a_run_s_screen_is_its_caller_s_w
         screens.starter.held.add("aaaa000000000001")
         listed = await screens.get("/runs")
         assert listed.status_code == 200
-        assert [href for href in _hrefs(listed.text) if href.startswith("/runs/")] == [
-            "/runs/aaaa000000000003",
-            "/runs/aaaa000000000002",
-            "/runs/aaaa000000000001",
-        ]
-        assert "Create or configure" in listed.text and "Failed" in listed.text and "aw logs" in listed.text
-        assert "Sign in to Claude" in listed.text and f">{signins.START}<" not in listed.text
-        running = await screens.get("/runs/aaaa000000000001")
-        assert "<title>Create or configure" in running.text or ">Create or configure<" in running.text
-        assert re.search(r'id="cancel">Cancel', running.text) and "aw cancel aaaa000000000001" in running.text
-        assert "aw logs aaaa000000000001 --follow" in running.text
-        ended = await screens.get("/runs/aaaa000000000002")
-        assert re.search(r'id="cancel" hidden>Cancel', ended.text) and "aw cancel" not in ended.text
+        shown = _screen(listed.text)
+        assert shown.rows == ["aaaa000000000003", "aaaa000000000002", "aaaa000000000001"]
+        assert [link for link in shown.links if link.startswith("/runs/")] == [runs.path(one) for one in shown.rows]
+        words = _words(listed.text)
+        assert "Create or configure" in words and "Failed" in words and "aw logs" in shown.copies
+        assert "Sign in to Claude" in words and signins.START not in words
+        running = _screen((await screens.get("/runs/aaaa000000000001")).text)
+        assert running.words("title") == "Create or configure" and "hidden" not in running.ids["cancel"]
+        assert {"aw cancel aaaa000000000001", "aw logs aaaa000000000001 --follow"} <= set(running.copies)
+        assert {"log", "steps", "live"} <= set(running.ids)
+        ended = _screen((await screens.get("/runs/aaaa000000000002")).text)
+        assert "hidden" in ended.ids["cancel"] and not [line for line in ended.copies if line.startswith("aw cancel")]
         for gone in ("/runs/aaaa000000000009", "/runs/AAAA000000000001", "/runs/x", "/runs/aaaa000000000009/signins"):
             assert (await screens.get(gone)).status_code == 404, gone
         for path in ("/runs", "/runs/aaaa000000000001", "/new"):
@@ -554,10 +625,167 @@ async def test_runs_lists_what_logs_answers_and_a_run_s_screen_is_its_caller_s_w
             assert (unsigned.status_code, unsigned.headers["location"]) == (303, "/signin"), path
         assert (await screens.get("/runs/aaaa000000000001/signins", cookie=False)).status_code == 401
         screens.logs.append("refused")
-        unread = await screens.get("/runs")
-        assert runs.UNLISTED.format(said="an internal error") in unread.text or "did not answer" in unread.text
+        unread = _words((await screens.get("/runs")).text)
+        assert runs.UNLISTED.format(said="an internal error") in unread or "did not answer" in unread
         alone = await screens.get("/runs/aaaa000000000001")
-        assert alone.status_code == 200 and '<h1 id="title">Run</h1>' in alone.text
+        assert alone.status_code == 200 and _screen(alone.text).words("title") == "Run"
+
+
+def _declared(*stages: str) -> dict[str, object]:
+    listed = [{"key": key, "label": key.capitalize()} for key in stages]
+    return {"kind": "run.declared", "text": "", "data": {"title": "Create delta", "stages": listed}}
+
+
+def _stage(key: str, at: object, outcome: str = "") -> dict[str, object]:
+    return {"kind": "stage", "text": key, "time": at, "data": {"outcome": outcome} if outcome else {}}
+
+
+# Each row: a create's state and its events, each with its own time as the job writes it (a missing time left out of
+# its line, 10**400 an integer past a float's reach), and what its screen draws: each step's mark and datetime, whether
+# "Cancelled before it started" shows, and whether delta's Ready card shows.
+STEPS: Final = {
+    "a stage that ended, half a second rounded up": (
+        "succeeded",
+        [_declared("provision", "configure"), _stage("provision", 10.25), _stage("provision", 48.75, "done")],
+        [("done", "PT39S"), ("todo", None)],
+        False,
+        True,
+    ),
+    "one still running": ("running", [_declared("provision"), _stage("provision", 10)], [("now", None)], False, False),
+    "one failed": (
+        "failed",
+        [_declared("provision"), _stage("provision", 10), _stage("provision", 114, "failed")],
+        [("bad", "PT104S")],
+        False,
+        False,
+    ),
+    "one skipped, never started": (
+        "succeeded",
+        [_declared("template", "provision"), _stage("template", 9, "skipped"), _stage("provision", 10)],
+        [("skip", None), ("now", None)],
+        False,
+        True,
+    ),
+    "a missing time": (
+        "succeeded",
+        [_declared("provision"), {**_stage("provision", 0), "time": ...}, _stage("provision", 20, "done")],
+        [("done", None)],
+        False,
+        True,
+    ),
+    "a time no float holds": (
+        "succeeded",
+        [_declared("provision"), _stage("provision", 10), _stage("provision", 10**400, "done")],
+        [("done", None)],
+        False,
+        True,
+    ),
+    "a time that is no number, or before the start": (
+        "succeeded",
+        [_declared("a", "b"), _stage("a", "10"), _stage("a", 20, "done"), _stage("b", 30), _stage("b", 29, "done")],
+        [("done", None), ("done", None)],
+        False,
+        True,
+    ),
+    "two machines began it, the first start counts": (
+        "succeeded",
+        [_declared("provision"), _stage("provision", 10), _stage("provision", 12), _stage("provision", 40, "done")],
+        [("done", "PT30S")],
+        False,
+        True,
+    ),
+    "cancelled before its start": ("cancelled", [], [], True, False),
+    "cancelled once it ran, declaring nothing": (
+        "cancelled",
+        [{"kind": "step", "text": "reading the host", "data": {}}],
+        [],
+        False,
+        False,
+    ),
+}
+
+
+@pytest.mark.anyio
+async def test_a_step_s_time_is_its_events_and_a_run_cancelled_unstarted_says_so(
+    tmp_path: Path,
+) -> None:
+    """The server draws a run's steps from logs' first page of its events by runs.js's rule (the browser job holds
+    the two to one): a step's time is its outcome's less its first start's, and a time missing, out of a float's reach,
+    not a number or out of order draws none, never a wrong one. A good create ends with its machine's Ready card."""
+    async with _screens(tmp_path) as screens:
+        for at, (row, (state, events, drawn, unstarted, ready)) in enumerate(STEPS.items()):
+            job = f"bbbb{at:012d}"
+            given = json.dumps({"names": ["delta"], verbs.HOSTED: "pve", verbs.MANY: True})
+            await screens.store.write(
+                lambda connection, job=job, state=state, given=given: connection.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                    " VALUES (?, 'deploy', ?, ?, ?, ?)",
+                    (job, state, f"r-{job}", given, NOW),
+                )
+            )
+            (screens.folder / job).mkdir()
+            lines = [{"seq": seq, "time": NOW, **event} for seq, event in enumerate(events, 1)]
+            written = [json.dumps({key: value for key, value in line.items() if value is not ...}) for line in lines]
+            (screens.folder / job / jobs.EVENTS).write_text("".join(f"{line}\n" for line in written))
+            shown = _screen((await screens.get(f"/runs/{job}")).text)
+            assert [(mark, datetime) for mark, datetime, _ in shown.steps] == drawn, row
+            assert ("hidden" not in shown.ids["unstarted"]) is unstarted, row
+            assert [(machine, not hidden) for machine, hidden, _ in shown.ready] == [("delta", ready)], row
+        assert shown.ready[0][2] == "/vm/pve/delta" and "aw code delta --host pve" in shown.copies
+
+
+@pytest.mark.anyio
+async def test_the_runs_filters_keep_a_view_of_what_logs_answered_by_links_runs_path_makes_whole(
+    tmp_path: Path,
+) -> None:
+    """All, Running, Failed and Mine keep the rows logs answered the caller, newest first, and a host's runs are
+    logs' own of that host; each chip is a whole runs_path, the current one marked; an unknown show or host is
+    ignored. Each row names its kind and machines, its host and the device that asked."""
+    rows = [
+        ("cccc000000000001", "deploy", "running", 1, {"names": ["alpha"], verbs.HOSTED: "pve"}),
+        ("cccc000000000002", "deploy", "failed", None, {"names": ["beta"], verbs.HOSTED: "nuc"}),
+        ("cccc000000000003", "destroy", "cancelling", 1, {"names": ["web"], verbs.HOSTED: "nuc"}),
+        ("cccc000000000004", signins.START, "succeeded", None, {}),
+    ]
+    ones, twos, threes, fours = (one[0] for one in rows)
+    every = [fours, threes, twos, ones]
+    cases = {
+        ("all", ""): every,
+        ("running", ""): [threes, ones],
+        ("failed", ""): [twos],
+        ("mine", ""): [threes, ones],
+        ("all", "nuc"): [threes, twos],
+        ("running", "nuc"): [threes],
+        ("failed", "pve"): [],
+        ("mine", "nuc"): [threes],
+        ("everything", ""): every,
+        ("running", "NUC!"): [threes, ones],
+        ("", "../x"): every,
+    }
+    made = [
+        (job, kind, state, f"r-{job}", json.dumps(given), NOW + at, device)
+        for at, (job, kind, state, device, given) in enumerate(rows)
+    ]
+    async with _screens(tmp_path) as screens:
+        await screens.store.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                made,
+            )
+        )
+        seen: dict[tuple[str, str], list[str]] = {}
+        for show, host in cases:
+            asked = "&".join(f"{key}={value}" for key, value in (("show", show), ("host", host)) if value)
+            page = await screens.get(f"/runs?{asked}" if asked else "/runs")
+            shown, scope = _screen(page.text), host if host in ("pve", "nuc") else ""
+            seen[(show, host)] = shown.rows
+            assert shown.chips == [runs.runs_path(one, scope) for one in runs.SHOWS], (show, host)
+            assert shown.current == [runs.runs_path(show if show in runs.SHOWS else "all", scope)], (show, host)
+        assert seen == cases
+        words = _words((await screens.get("/runs")).text)
+        assert "Create or configure alpha pve · phone1" in words and "Delete web nuc · phone1" in words
+        assert "Sign in to Claude — · the controller" in words
 
 
 def test_the_script_reopens_its_stream_by_its_own_cursor_and_draws_with_text_alone() -> None:
@@ -592,6 +820,9 @@ def test_an_attempt_s_link_is_claude_s_page_alone_and_its_lines_name_the_host_wh
     assert runs.attempt(shown, NOW)["login"] == "aw login delta --only claude"
     for page in ("https://evil.example/oauth/authorize?x=1", "javascript:go()", PAGE + " x", 7):
         assert runs.attempt({**shown, "page": page}, NOW)["page"] == "", page
+    gone = runs.attempt({**shown, "state": "failed", "said": signins.GONE.format(state=jobs.CANCELLED)}, NOW)
+    assert (gone["said"], gone["ended"]) == ("", jobs.CANCELLED)
+    assert (runs.attempt({**shown, "said": REFUSED}, NOW)["said"], runs.attempt(shown, NOW)["ended"]) == (REFUSED, "")
     for wrong in ("A" * 32, "a" * 31, "../x", None):
         with pytest.raises(ValueError):
             runs.approval_path(wrong)

@@ -1,19 +1,24 @@
 """The screens of a new VM and of the runs, /new, /runs and /runs/<id>: the deploy form, held by the deploy operation's
-own validate_only and answered 303 to its run's screen; the jobs the session's caller may follow, as logs lists them;
-and one run, which the page's script draws from its stream, with the sign-in attempts its create started
+own validate_only and answered 303 to its run's screen; the jobs the session's caller may follow, as logs lists them,
+kept by a view's filter; and one run, its steps drawn from logs' first page of its events and again by the page's
+script from its stream, by one rule, with the sign-in attempts its create started and a Ready card at a good end
 (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
+import functools
 import json
+import math
+import re
 import secrets
 import urllib.parse
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.client import status as told
+from claude_vm.control.job import verbs
 from claude_vm.control.service import api, approvals, jobs, listing
 from claude_vm.control.service.page import screens
 from claude_vm.schema import patterns, printer
@@ -72,6 +77,10 @@ UNOPENED: Final = "its fleet is not opened yet"
 UNLISTED: Final = "The controller did not answer its list of runs: {said}"
 WAITS: Final = "The create was not started: {said}"
 OPEN_STATES: Final = frozenset({"admitted", "running"})
+ALL: Final = "all"
+# §16.11
+SHOWS: Final = {ALL: "All", "running": "Running", "failed": "Failed", "mine": "Mine"}
+MOVING: Final = OPEN_STATES | {jobs.CANCELLING}
 STATES: Final = {
     "admitted": ("Running", "busy"),
     "running": ("Running", "busy"),
@@ -93,6 +102,13 @@ KINDS: Final = {
     names.READ_STATUS: "Read status",
 }
 TEXT_MOST: Final = 400
+DECLARED: Final = "run.declared"
+STAGE: Final = "stage"
+ENDED: Final = frozenset({"done", "bad", "skip"})
+# test: tests/unit/test_control_runs.py::test_a_step_s_time_is_its_events_and_a_run_cancelled_unstarted_says_so
+LONGEST: Final = 10**9
+
+METHODS: Final = {"cancel": jobs.CANCEL, "start": names.START_SIGNIN, "complete": names.COMPLETE_SIGNIN}
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 Posted = Callable[["Request", str], int | None]
@@ -117,8 +133,9 @@ class Form:
 
 @dataclass(frozen=True)
 class Run:
-    """A run as listed or drawn: its ID, whether it has a screen, its kind's words, its command, the device that asked,
-    when it began, its state, its state's words and pill, and whether it may still be cancelled."""
+    """A run as listed or drawn: its ID, whether it has a screen, its kind's words and the machines it names, its
+    command, the device that asked, when it began, its state, its state's words and pill, whether it may still be
+    cancelled, and a verb's host and machines as logs says them (none for another kind)."""
 
     id: str
     linked: bool
@@ -130,6 +147,51 @@ class Run:
     words: str
     pill: str
     open: bool
+    host: str = ""
+    machines: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Step:
+    """A stage of a run as its steps draw it: its key and label, as run.declared lists it; its mark, todo, now, done,
+    bad or skip, as its stage events say; and the whole seconds it took, None while it runs or where a time is not
+    a finite number, so that no wrong time is drawn."""
+
+    key: str
+    label: str
+    mark: str
+    seconds: int | None
+
+    @property
+    def lasted(self) -> str:
+        """The seconds as a time element's datetime says a duration: PT<n>S."""
+        return f"PT{self.seconds}S"
+
+    @property
+    def took(self) -> str:
+        """The seconds as the steps say them: 38 s, 1 min 44 s, 2 h 5 min."""
+        return lasting(self.seconds or 0)
+
+
+@dataclass(frozen=True)
+class Ready:
+    """A machine a run made or signed in, as its Ready card draws it: its name, the aw code line that opens it, the host
+    its page is on ("" where not known), and whether the card shows now: the run succeeded, and the machine's sign-in,
+    where it has one, is signed in."""
+
+    machine: str
+    code: str
+    host: str
+    shown: bool
+
+
+@dataclass
+class _Staged:
+    label: str
+    mark: str = "todo"
+    started: bool = False
+    start: float | None = None
+    end: float | None = None
 
 
 def path(job: object) -> str:
@@ -138,6 +200,18 @@ def path(job: object) -> str:
     if not isinstance(job, str) or not patterns.full("job_id", job):
         raise ValueError("a run's screen is named by a job's ID")
     return f"/runs/{job}"
+
+
+def runs_path(show: object, host: object) -> str:
+    """The page's path of the Runs list kept by show, one of SHOWS (ALL: none), of one host's runs where host is one
+    ("" for every host's), held to current_host's pattern; refused with ValueError otherwise."""
+    if not isinstance(show, str) or show not in SHOWS or not isinstance(host, str):
+        raise ValueError("the runs are kept by one of the list's filters")
+    if host and not patterns.full("current_host", host):
+        raise ValueError("the runs are kept by a host's name")
+    query = {"show": show} if show != ALL else {}
+    query |= {"host": host} if host else {}
+    return f"/runs?{urllib.parse.urlencode(query)}" if query else "/runs"
 
 
 def approval_path(approval: object) -> str:
@@ -241,18 +315,101 @@ def _run(one: Mapping[str, object], now: float) -> Run:
     kind = one_line(one.get("kind"), 64)
     started = one.get("started")
     words, pill = STATES.get(state, (state.capitalize() or "Not said", "warn"))
+    host, named = one.get(listing.HOST), one.get("machines")
+    verb = kind in VERBS
+    listed = named if verb and isinstance(named, list) else []
+    machines = tuple(name for name in listed if isinstance(name, str) and patterns.full("vm_name", name))
+    title = KINDS.get(kind, kind)
     return Run(
         id=ident,
         linked=patterns.full("job_id", ident),
-        title=KINDS.get(kind, kind),
-        command=one_line(one.get("command"), TEXT_MOST) if kind in VERBS else "",
+        title=f"{title} {', '.join(machines)}" if machines else title,
+        command=one_line(one.get("command"), TEXT_MOST) if verb else "",
         device=one_line(one.get("device"), 64),
         ago=told.ago(now - started) if isinstance(started, (int, float)) and told.number(started) else "",
         state=state,
         words=words,
         pill=pill,
         open=state in OPEN_STATES,
+        host=host if verb and isinstance(host, str) and patterns.full("current_host", host) else "",
+        machines=machines,
     )
+
+
+def kept(found: Sequence[Run], show: str, device: str | None) -> list[Run]:
+    """The runs of found show keeps, a view of what logs answered as the caller that widens nothing: running ones
+    (admitted, running or cancelling), failed ones, those device asked for (mine), or all for any other show."""
+    if show == "running":
+        return [run for run in found if run.state in MOVING]
+    if show == "failed":
+        return [run for run in found if run.state == "failed"]
+    if show == "mine":
+        return [run for run in found if device is not None and run.device == device]
+    return list(found)
+
+
+def lasting(seconds: int) -> str:
+    """seconds as a step's time says them: under a minute in seconds, under an hour in minutes and seconds, else in
+    hours and minutes."""
+    if seconds < 60:
+        return f"{seconds} s"
+    if seconds < 3600:
+        return f"{seconds // 60} min" + (f" {seconds % 60} s" if seconds % 60 else "")
+    return f"{seconds // 3600} h" + (f" {seconds // 60 % 60} min" if seconds // 60 % 60 else "")
+
+
+def _at(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        at = float(value)
+    except OverflowError:
+        return None
+    return at if math.isfinite(at) else None
+
+
+def steps(events: Sequence[object]) -> tuple[Step, ...] | None:
+    """The stages the last run.declared of events lists, each marked by the stage events after it as runs.js marks
+    them, with its seconds: its outcome's time less the time of its first event with no outcome, rounded half up, both
+    finite and in order, at most LONGEST; None where no event declares the run. runs.js draws its stream by the same
+    rule."""
+    stages: dict[str, _Staged] | None = None
+    for each in events:
+        event = each if isinstance(each, Mapping) else {}
+        given = event.get("data")
+        data = given if isinstance(given, Mapping) else {}
+        if event.get("kind") == DECLARED:
+            listed = data.get("stages")
+            stages = {}
+            for stage in listed if isinstance(listed, list) else []:
+                key = stage.get("key") if isinstance(stage, Mapping) else None
+                if isinstance(stage, Mapping) and isinstance(key, str) and key not in stages:
+                    label = stage.get("label")
+                    stages[key] = _Staged(one_line(label if isinstance(label, str) else key, TEXT_MOST))
+            continue
+        text = event.get("text")
+        staged = None if event.get("kind") != STAGE or stages is None or not isinstance(text, str) else stages.get(text)
+        if staged is None:
+            continue
+        said = data.get("outcome")
+        outcome = said if isinstance(said, str) else ""
+        if not outcome:
+            staged.mark = "now"
+            if not staged.started:
+                staged.started, staged.start = True, _at(event.get("time"))
+        else:
+            staged.mark = "bad" if outcome == "failed" else "skip" if outcome == "skipped" else "done"
+            staged.end = _at(event.get("time"))
+    if stages is None:
+        return None
+    return tuple(Step(key, staged.label, staged.mark, _seconds(staged)) for key, staged in stages.items())
+
+
+def _seconds(staged: _Staged) -> int | None:
+    start, end = staged.start, staged.end
+    if staged.mark not in ENDED or start is None or end is None or not 0 <= end - start <= LONGEST:
+        return None
+    return math.floor(end - start + 0.5)
 
 
 def listed(answer: Mapping[str, object], now: float) -> tuple[list[Run], str]:
@@ -284,13 +441,16 @@ def minutes(seconds: int) -> str:
 
 
 def attempt(shown: Mapping[str, object], now: float, host: str | None = "") -> dict[str, object]:
-    """An attempt as the run's screen draws it: its ID, machine, state and claude's words, its link only where it is
-    the page claude printed and holds whole, the seconds its link still works, whether a start is offered again, and
-    the machine's login and code lines, host their --host where one is given (a fleet of several), none where None."""
+    """An attempt as the run's screen draws it: its ID, machine, state and claude's words (none where the service's
+    own, GONE, are held, but the state its job ended in), its link only where it is the page claude printed and holds
+    whole, the seconds its link still works, whether a start is offered again, and the machine's login and code lines,
+    host their --host where one is given (a fleet of several), none where None."""
     from claude_vm.control.service import signins
 
     page, expires = shown.get("page"), shown.get("expires_at")
     machine = one_line(shown.get("machine"), 255)
+    said = one_line(shown.get("said"), signins.SAID_MOST)
+    gone = re.fullmatch(re.escape(signins.GONE).replace(re.escape("{state}"), "([a-z_]+)"), said)
     trusted = isinstance(page, str) and page != "" and signins._page(page)
     left = max(0, int(expires - now)) if isinstance(expires, (int, float)) and told.number(expires) else None
     return {
@@ -299,7 +459,8 @@ def attempt(shown: Mapping[str, object], now: float, host: str | None = "") -> d
         "state": one_line(shown.get("state"), 32),
         "page": page if trusted else "",
         "left": left,
-        "said": one_line(shown.get("said"), signins.SAID_MOST),
+        "said": "" if gone else said,
+        "ended": gone[1] if gone else "",
         "offered": shown.get("offered") == signins.START,
         "login": "" if host is None else _said("login", machine, host, only="claude"),
         "code": "" if host is None else _said("code", machine, host),
@@ -394,8 +555,25 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
-        found, said = listed(await page.api.dispatch(api.Request(LOGS, {}), caller), clock())
-        return await shown(request, "runs.html", active="runs", title="Runs", runs=found, said=said, logs=_said_logs())
+        show, host = request.query_params.get("show", ALL), request.query_params.get("host", "")
+        show = show if show in SHOWS else ALL
+        host = host if patterns.full("current_host", host) else ""
+        answer = await page.api.dispatch(api.Request(LOGS, {listing.HOST: host} if host else {}), caller)
+        found, said = listed(answer, clock())
+        shown_runs = kept(found, show, caller.device)
+        drawn = {
+            "title": "Runs",
+            "runs": [(run, _said(LOGS, run.id, follow=True), _said("cancel", run.id)) for run in shown_runs],
+            "said": said,
+            "logs": _said_logs(),
+            "shows": SHOWS,
+            "show": show,
+            "scope": host,
+            "most": listing.LISTED_MOST,
+            "methods": METHODS,
+            "blank": Run("", False, "", "", "", "", "", "", "", False),
+        }
+        return await shown(request, "runs.html", active="runs", **drawn)
 
     async def one(request: Request) -> Response:
         job = request.path_params["ident"]
@@ -410,14 +588,52 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         answer = await page.api.dispatch(api.Request(LOGS, {listing.JOB: job}), caller)
         result = answer.get("result")
         one = {**result, "state": state} if isinstance(result, Mapping) else {"id": job, "state": state}
+        paged = one.get("events")
+        events = [each.get("event") for each in paged if isinstance(each, Mapping)] if isinstance(paged, list) else []
         run = _run({**one, "kind": one.get("kind", ""), "command": ""}, clock())
-        title = run.title or "Run"
+        title = _title(events) or run.title or "Run"
         run = Run(job, True, title, "", "", run.ago, state, run.words, run.pill, run.open)
-        lines = {verb: _said(verb, job) for verb in ("cancel", LOGS)}
-        follow = _said(LOGS, job, follow=True)
-        methods = {"cancel": jobs.CANCEL, "start": names.START_SIGNIN, "complete": names.COMPLETE_SIGNIN}
-        said = {"title": run.title, "run": run, "lines": lines, "follow": follow, "methods": methods}
+        drawn = steps(events)
+        said = {
+            "title": run.title,
+            "run": run,
+            "steps": drawn or (),
+            "unstarted": state == jobs.CANCELLED and not events,
+            "ready": await readied(job, str(one.get("kind", "")), state, caller),
+            "lines": {verb: _said(verb, job) for verb in ("cancel", LOGS)},
+            "follow": _said(LOGS, job, follow=True),
+            "methods": METHODS,
+        }
         return await shown(request, "run.html", active="runs", **said)
+
+    async def readied(job: str, kind: str, state: str, caller: api.Caller) -> list[Ready]:
+        """The machines a create or a sign-in names, each with its Ready card: shown once the run succeeded and the
+        machine's sign-in, where it has one, is signed in; its line's host by the create's rule, as the sign-in
+        card's."""
+        if kind not in (DEPLOY, names.START_SIGNIN, names.COMPLETE_SIGNIN):
+            return []
+        found: list[dict[str, object]] = [] if page.signins is None else await page.signins.of_job(job)
+        found += [] if page.signins is None else page.signins.chained(job)
+        signed = {str(each.get("machine")): str(each.get("state")) for each in found}
+        placed = await page.jobs.store.read(functools.partial(_placed, job))
+        named = placed.names if placed is not None and kind == DEPLOY and not placed.checked else ()
+        machines = [name for name in dict.fromkeys([*named, *signed]) if patterns.full("vm_name", name)]
+        if not machines:
+            return []
+        if placed is not None:
+            where, many = dict.fromkeys(machines, placed.host), placed.many
+        else:
+            fleet = None if page.hosts is None else await page.hosts()
+            alone = fleet is not None and len(fleet) == 1
+            where = dict.fromkeys(machines, str(fleet[0])) if fleet and alone else await located(caller, set(machines))
+            many = not alone
+        made: list[Ready] = []
+        for name in machines:
+            host = where.get(name, "")
+            line = "" if many and not host else _said("code", name, host if many else "")
+            good = state == "succeeded" and signed.get(name, "signed_in") == "signed_in"
+            made.append(Ready(name, line, host if patterns.full("current_host", host) else "", good))
+        return made
 
     async def attempts(request: Request) -> Response:
         job = request.path_params["ident"]
@@ -469,8 +685,22 @@ def _said_logs() -> str:
     return printer.as_aw(Line(LOGS, {}, ""))
 
 
-def _hosted(job: str, connection: sqlite3.Connection) -> dict[str, str] | None:
-    from claude_vm.control.job import verbs
+@dataclass(frozen=True)
+class _Place:
+    names: tuple[str, ...]
+    hosted: str
+    many: bool
+    checked: bool
+
+    @property
+    def host(self) -> str:
+        return self.hosted if self.hosted != verbs.ALONE and patterns.full("current_host", self.hosted) else ""
+
+
+def _placed(job: str, connection: sqlite3.Connection) -> _Place | None:
+    """Where job's create (its own arguments, or a chained sign-in's create's) placed its machines: their names, the
+    host it named (HOSTED), whether the fleet has several (MANY) and whether it was a dry run; None where it names no
+    host."""
     from claude_vm.control.service import signins
 
     row = connection.execute("SELECT kind, request_id, arguments FROM jobs WHERE id = ?", (job,)).fetchone()
@@ -481,5 +711,22 @@ def _hosted(job: str, connection: sqlite3.Connection) -> dict[str, str] | None:
     if not isinstance(given, dict) or not isinstance(given.get(verbs.HOSTED), str):
         return None
     named = given.get("names")
-    host = str(given[verbs.HOSTED]) if given.get(verbs.MANY) is True else ""
-    return {str(name): host for name in named} if isinstance(named, list) else {}
+    listed = tuple(str(name) for name in named) if isinstance(named, list) else ()
+    return _Place(listed, str(given[verbs.HOSTED]), given.get(verbs.MANY) is True, given.get("check") is True)
+
+
+def _hosted(job: str, connection: sqlite3.Connection) -> dict[str, str] | None:
+    placed = _placed(job, connection)
+    if placed is None:
+        return None
+    return {name: placed.hosted if placed.many else "" for name in placed.names}
+
+
+def _title(events: Sequence[object]) -> str:
+    """The title the last run.declared of events gives, as runs.js draws it; "" where none gives one."""
+    title = ""
+    for event in events:
+        data = event.get("data") if isinstance(event, Mapping) and event.get("kind") == DECLARED else None
+        said = data.get("title") if isinstance(data, Mapping) else None
+        title = one_line(said, TEXT_MOST) if isinstance(said, str) and said else title
+    return title

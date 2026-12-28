@@ -226,8 +226,9 @@ def approval(d: Driven, context: Any) -> None:
 
 def redesign(d: Driven) -> None:
     """The redesign's journeys, each driven where its control is on the page and pending where it is not yet: a new
-    VM with repositories (S3, B7), the sign-ins waiting (S4, S6: the Inbox, B3) and notifications per device (B4)."""
-    from served import ORIGIN, PHONE
+    VM with repositories (S3, B7), the sign-ins waiting (the run's card, S4; the Inbox, S6 and B3) and notifications
+    per device (B4)."""
+    from served import ORIGIN, PHONE, WAIT_JOB
 
     d.served.forwarding.address = PHONE
     context = d.context(PHONE_PX)
@@ -239,9 +240,18 @@ def redesign(d: Driven) -> None:
     else:
         d.check("new-vm-repos", "each repository is a checkbox", repositories.get_by_role("checkbox").count() >= 1)
     d.keep("new-vm", page, PHONE_PX)
+    page.goto(f"{ORIGIN}/runs/{WAIT_JOB}")
+    card = page.locator("#signin")
+    card.get_by_role("textbox", name="Code").wait_for()
+    link = card.get_by_role("link", name="Open claude.ai sign-in")
+    opens = [link.count() == 1 and link.get_attribute(name) for name in ("target", "rel")]
+    d.check("signins-run", "the waiting run's card shows", card.is_visible())
+    d.check("signins-run", "its link opens claude.ai in a new tab", opens == ["_blank", "noopener noreferrer"], opens)
+    broken = d.keep("signins-run", page, PHONE_PX)
+    d.check("signins-run", "nothing broke", broken == [], broken)
     answer = page.goto(f"{ORIGIN}/inbox")
     if answer is None or answer.status == 404:
-        d.evidence.pending(d.feature, "signins-waiting", "the Inbox lists the sign-ins waiting", "UI plan B3, S4, S6")
+        d.evidence.pending(d.feature, "signins-waiting", "the Inbox lists the sign-ins waiting", "UI plan B3, S6")
     else:
         d.check("signins-waiting", "/inbox answers 200", answer.status == 200, answer.status)
         d.keep("inbox", page, PHONE_PX)

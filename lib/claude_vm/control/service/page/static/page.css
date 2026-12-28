@@ -525,6 +525,49 @@ details.edit[open] > summary { background: var(--chip); }
   .set-groups > details.sect > summary { cursor: default; }
 }
 
+/* S4 a run, S5 the runs: the header's own gap (no .sub pulled into the h1), the steps' times, the sign-in card's
+   bar, the Ready card, the filters, the rows and the split view. */
+.run { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.runhead { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+.runhead .sub { margin-top: 0; }
+.runcols, .runmain, .runside { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.runmain:not(:has(> :not([hidden]))) { display: none; }
+.run .signcard { border-color: var(--line2); }
+.ready { background: var(--ok-bg); border-color: var(--ok-bg); }
+.ready h2 { color: var(--ok); }
+.ready > .btn { align-self: flex-start; }
+.steps time { margin-left: auto; color: var(--ink3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.signbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.runchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
+.runchips .chip { flex: none; }
+.runrow { color: inherit; text-decoration: none; }
+.runrow:hover .runtitle { text-decoration: underline; }
+.runrow[aria-current] { background: var(--chip); }
+.runrow code { color: var(--ink3); overflow-wrap: anywhere; }
+.runpane { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+@media (max-width: 767.98px) {
+  .signbar {
+    position: sticky; bottom: calc(60px + var(--s2) + env(safe-area-inset-bottom, 0px)); z-index: 4;
+    padding: var(--s2) 0; background: var(--panel);
+  }
+  .signbar > .btn { flex: 1; }
+  .signbar:not([data-typed]) .sends, .signbar[data-typed] .opens { display: none; }
+  .runlist { background: none; border: 0; padding: 0; }
+  .runlist .runrow {
+    padding: var(--s3) var(--s4); margin-bottom: var(--s2); border: 1px solid var(--line); border-radius: var(--r-card);
+    background: var(--panel);
+  }
+}
+@media (min-width: 1024px) {
+  .main > .run .runcols:has(> .runmain > :not([hidden])) {
+    display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start;
+  }
+  .runsplit[data-paned] {
+    display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: var(--s4); align-items: start;
+  }
+  .runrow { padding-left: var(--s2); padding-right: var(--s2); border-radius: var(--r-btn); }
+}
+
 @media (min-width: 768px) {
   :root { --tap: 36px; }
   body {

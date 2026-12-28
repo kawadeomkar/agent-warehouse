@@ -1,0 +1,37 @@
+{% macro view(run, steps, unstarted, ready, lines, follow, methods, pane=False) -%}
+<div class="run" id="run" data-job="{{ run.id }}" data-state="{{ run.state }}" data-cancel="{{ methods.cancel }}" data-start="{{ methods.start }}" data-complete="{{ methods.complete }}">
+<header class="runhead">
+  <div class="ph">{% if pane %}<h2 id="title">{{ run.title }}</h2>{% else %}<h1 id="title">{{ run.title }}</h1>{% endif %}<span class="pill {{ run.pill }}" id="pill">{{ run.words }}</span><button class="btn" type="button" id="cancel"{% if not run.open %} hidden{% endif %}>Cancel run</button></div>
+  <p class="sub muted small" id="started"{% if not run.ago %} hidden{% endif %}>{% if run.ago %}Started {{ run.ago }}{% endif %}</p>
+</header>
+<div class="runcols">
+  <div class="runmain">
+    <section class="card signcard" id="signin" aria-live="polite" hidden></section>
+    {%- for one in ready %}
+    <section class="card ready" data-ready="{{ one.machine }}"{% if not one.shown %} hidden{% endif %}>
+      <h2>{{ one.machine }} is ready</h2>
+      {% if one.code %}<div class="cline"><code>{{ one.code }}</code><button class="copy" type="button" data-copy="{{ one.code }}">Copy</button></div>{% endif %}
+      {% if one.host %}<a class="btn" href="{{ machine_path(one.host, one.machine) }}">Open {{ one.machine }}'s page</a>{% endif %}
+    </section>
+    {%- endfor %}
+  </div>
+  <div class="runside">
+    <section class="card runsteps">
+      <h2>Steps</h2>
+      <ol class="steps" id="steps">
+        {%- for step in steps %}<li class="{{ step.mark }}"><span>{{ step.label }}</span>{% if step.seconds is not none %}<time datetime="{{ step.lasted }}">{{ step.took }}</time>{% endif %}</li>{% endfor -%}
+      </ol>
+      <p class="small muted" id="unstarted"{% if not unstarted %} hidden{% endif %}>Cancelled before it started.</p>
+      <p class="small muted" id="now" hidden></p>
+      <ul class="nexts" id="next" hidden></ul>
+      <p class="small muted" id="live">{% if run.open %}Opening the run's stream{% else %}{{ run.words }}{% endif %}</p>
+      <details class="more"><summary><b>Output</b> <span class="muted">last 200 lines</span></summary><div class="morebody"><pre class="log" id="log"></pre></div></details>
+    </section>
+    <div class="cline"><code id="followline">{{ follow }}</code><button class="copy" type="button" data-copy="{{ follow }}">Copy</button></div>
+    {%- if run.open or pane %}
+    <div class="cline" id="cancelline"{% if not run.open %} hidden{% endif %}><code>{{ lines.cancel }}</code><button class="copy" type="button" data-copy="{{ lines.cancel }}">Copy</button></div>
+    {%- endif %}
+  </div>
+</div>
+</div>
+{%- endmacro %}

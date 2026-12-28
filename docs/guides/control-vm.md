@@ -395,8 +395,11 @@ operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow
 (`/operations`) lists each operation you may run from the page, with its form (a configure is `deploy` there,
 `/operations/deploy`). The sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the
 command line a form stands for beside it, and the theme (Auto follows the system's; the sign-in, unlock, enrol and
-approval pages follow it too), each remembered on this device for a year; it says how long this sign-in has left (twelve hours from it, in amber under the last 15 minutes), and
-holds Sign out. Runs counts the jobs running.
+approval pages follow it too), each remembered on this device for a year; it says how long this sign-in has left
+(twelve hours from it, in amber under the last 15 minutes), and holds Sign out. Runs counts the jobs running. Its list
+shows All, Running, Failed or Mine (those this device started), out of the newest 200 runs, each row with its
+machines, host, device and age; on a computer a run you choose opens beside the list. A run that made a VM ends with
+its Ready card: the `aw code` line to copy and a link to the VM's page.
 
 A revoke closes the device's connections to the control VM and ends its page sessions at once, and refuses every
 request it left waiting for an approval, and every approval its passkey gave that has not run yet: none of them runs.

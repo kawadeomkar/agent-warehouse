@@ -54,6 +54,12 @@ NODES = {PHONE: "nPHONE1", PHONE2: "nPHONE2", STRANGER: "nSTRANGER"}
 ROOT = api.Caller(frozenset({passkeys.LINK}), 0, names.Role.ROOT)
 READ_JOB, OLDER_JOB = "3f9a0c1e7b2d4a58", "0a1b2c3d4e5f6071"
 RUN_JOB, QUIET_JOB, HIDDEN_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e", "7e8f9a0b1c2d3e4f"
+# A create of app waiting for its sign-in (its chained start's attempt waiting, its page claude's), a create of beta
+# that ended well and one of web that failed at configure, each with its events: the run screen's three ends.
+WAIT_JOB, WAIT_START = "8f9a0b1c2d3e4f50", "9f0a1b2c3d4e5f60"
+READY_JOB, FAILED_JOB = "a0b1c2d3e4f50617", "b1c2d3e4f5061728"
+ATTEMPT = "5a" * 16
+CLAUDE_PAGE = "https://claude.ai/oauth/authorize?code=true&client_id=stand-in&state=" + "s" * 43
 HANDLE = "9e1f" * 8
 MARKUP = '<img src="/x"> said <b>bold</b>'
 LONG_NAME = "ubuntu_noble_cloudimg_amd64_with_claude_code_the_vscode_server_and_the_fleets_own_tooling"
@@ -279,7 +285,8 @@ def _certificate(folder: Path) -> str:
 
 def _put(connection: Any) -> None:
     """phone1, a computer on its node with an SSH key, so no link's device, and editor1, an editor; phone1's live link
-    for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy."""
+    for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy the streams' tests follow; and
+    the run screen's three: a failed create, a good one, and one whose sign-in waits (its start's attempt waiting)."""
     for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None)):
         connection.execute(
             "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at, enrolled_by)"
@@ -307,6 +314,74 @@ def _put(connection: Any) -> None:
             " VALUES (?, 'deploy', 'running', ?, '{\"names\": [\"delta\"]}', ?, 1)",
             (job, f"r-{job}", now - 30),
         )
+    placed = {verbs.HOSTED: "pve", verbs.MANY: True}
+    for job, kind, state, given, began, ended in (
+        (FAILED_JOB, names.DEPLOY, "failed", {"names": ["web"], verbs.HOSTED: "nuc", verbs.MANY: True}, 3000, 2900),
+        (READY_JOB, names.DEPLOY, "succeeded", {"names": ["beta"], **placed}, 600, 450),
+        (WAIT_JOB, names.DEPLOY, "running", {"names": ["app"], **placed, "then": "signin"}, 90, None),
+        (WAIT_START, names.START_SIGNIN, "succeeded", {"attempt": ATTEMPT, "machine": "app"}, 60, 55),
+    ):
+        asked = f"signin:{WAIT_JOB}:1" if job == WAIT_START else f"r-{job}"
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at, device)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+            (job, kind, state, asked, json.dumps(given), now - began, None if ended is None else now - ended),
+        )
+    held = {"id": ATTEMPT, "machine": "app", "state": "waiting", "page": CLAUDE_PAGE}
+    connection.execute(
+        "INSERT INTO signins (id, machine, identity, state, job, held, said, created_at, expires_at)"
+        " VALUES (?, 'app', ?, 'waiting', ?, ?, 'claude waits for its code', ?, ?)",
+        (ATTEMPT, "agent-warehouse-" + "a1" * 16, WAIT_START, json.dumps(held), now - 60, now + 3600),
+    )
+
+
+def _stages(title: str, *keys: str) -> dict[str, object]:
+    stages = [{"key": key, "label": key.capitalize()} for key in keys]
+    return {"kind": "run.declared", "machine": None, "text": "", "data": {"title": title, "stages": stages}}
+
+
+def _stage(key: str, at: float, outcome: str = "", **more: object) -> dict[str, object]:
+    data = {"outcome": outcome, **more} if outcome else {}
+    return {"kind": "stage", "machine": None, "text": key, "time": at, "data": data}
+
+
+def _runs(folder: Path) -> None:
+    """The three runs' events, each its time its own: half seconds and a skipped stage among the good run's, so the
+    script's rule and the server's are seen to agree on what rounds and what draws no time."""
+    began = time.time() - 600
+    ended = {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}}
+    failed = {**ended, "text": "configure failed on web", "data": {"outcome": "failed"}}
+    said = {
+        READY_JOB: [
+            {**_stages("Create beta", "provision", "configure", "ssh-config"), "time": began},
+            _stage("provision", began + 0.25),
+            _stage("provision", began + 38.75, "done"),
+            _stage("configure", began + 40),
+            _stage("configure", began + 144, "done"),
+            _stage("ssh-config", began + 150, "skipped"),
+            {**ended, "time": began + 150},
+        ],
+        FAILED_JOB: [
+            {**_stages("Create web", "provision", "configure"), "time": began},
+            _stage("provision", began + 1),
+            _stage("provision", began + 31, "done"),
+            _stage("configure", began + 32),
+            _stage("configure", began + 95, "failed", why="apt's lock was held by unattended-upgrades"),
+            {**failed, "time": began + 95},
+        ],
+        WAIT_JOB: [
+            {**_stages("Create app", "provision", "configure", "signin"), "time": began},
+            _stage("provision", began + 2),
+            _stage("provision", began + 40, "done"),
+            _stage("configure", began + 41),
+            _stage("configure", began + 145, "done"),
+            _stage("signin", began + 146),
+        ],
+    }
+    for job, events in said.items():
+        (folder / job).mkdir()
+        lines = [json.dumps({"seq": seq, "time": int(began), **event}) for seq, event in enumerate(events, 1)]
+        (folder / job / "events.jsonl").write_text("".join(f"{line}\n" for line in lines))
 
 
 def _room(now: int) -> dict[str, object]:
@@ -396,6 +471,7 @@ def served() -> Iterator[Served]:
         async with await store.Store.open(folder / "store.sqlite") as opened:
             await opened.write(_put)
             _documents(jobs)
+            _runs(jobs)
             trail = await audit.Trail.open(opened, str(folder / "journal"))
             key = ec.generate_private_key(ec.SECP256R1())
             made = main.parts(

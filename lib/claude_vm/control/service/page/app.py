@@ -107,10 +107,10 @@ def refusal(code: str) -> dict[str, object]:
 
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
-    """The one template environment: autoescape on for every template, whatever its name, an undefined value an
-    error, and machine_path, delete_path, run_path, approval_path, operation_path, icon_href and group_href, the only
-    ways a template names a path of the page's, a fragment of the shell's sprite or a section of /settings, that holds
-    a value."""
+    """The one template environment: autoescape on for every template, whatever its name, an undefined value an error,
+    and machine_path, delete_path, run_path, runs_path, approval_path, operation_path, icon_href and group_href, the
+    only ways a template names a path of the page's, a fragment of the shell's sprite or a section of /settings, that
+    holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -122,6 +122,7 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     cast("dict[str, object]", made.globals)["machine_path"] = screens.path
     cast("dict[str, object]", made.globals)["delete_path"] = screens.delete_path
     cast("dict[str, object]", made.globals)["run_path"] = runs.path
+    cast("dict[str, object]", made.globals)["runs_path"] = runs.runs_path
     cast("dict[str, object]", made.globals)["approval_path"] = runs.approval_path
     cast("dict[str, object]", made.globals)["operation_path"] = operations.path
     cast("dict[str, object]", made.globals)["icon_href"] = shell.icon_href
