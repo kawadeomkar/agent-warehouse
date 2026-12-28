@@ -22,7 +22,8 @@ hold here too.
   `test_control_opening.py`, `test_control_grants.py`).
 - **An approval is verified by one check, on the assertion as it arrived and the approval's stored row**, or under
   `approvals_cli typed:<device>` by that computer's terminal, for its own listed requests but `ALWAYS` and that
-  setting. Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_approvals.py`).
+  setting. Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_approvals.py`,
+  `test_control_approvals_life.py`).
 - **A job changes only the machines it names, each under its own exclusive lock row** (one VM's sign-in and deploy
   under one name: card L46a), freed only once its unit is gone. Read [§16.11](../../docs/architecture/engine/11-control.md)
   first (`test_control_jobs.py`, `test_control_jobs_lifecycle.py`).

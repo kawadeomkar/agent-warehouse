@@ -476,53 +476,6 @@ async def test_get_gives_the_challenge_of_the_digest_recomputed_with_user_verifi
 
 
 @pytest.mark.anyio
-async def test_a_signature_for_one_operation_is_refused_for_another_and_good_for_its_own(tmp_path: Path) -> None:
-    async with _service(tmp_path) as service:
-        soft = Soft()
-        await _enrolled(service, soft)
-        first = await _destroy(service, "r1")
-        second = await _destroy(service, "r2", name="beta")
-        signed = soft.asserted(await _challenge(service, first), 1)
-        crossed = await _approve(service, second, signed)
-        own = await _approve(service, first, signed)
-        repeat = await service.ask("vm.destroy", LAPTOP, request_id="r1", names=["alpha"], confirm="alpha")
-        jobs_made = await service.rows("SELECT id, kind, approval, request_id, state FROM jobs")
-        states = await service.rows("SELECT id, state, passkey FROM approvals ORDER BY id")
-        acts = await service.rows(
-            "SELECT operation, outcome, job, approval, subject, detail FROM audit WHERE operation = ? ORDER BY seq",
-            approvals.APPROVE,
-        )
-    assert _code(crossed) == "assertion.invalid"
-    [(job, kind, by, request, state)] = jobs_made
-    assert own["result"] == {"approval": first, "id": job, "state": "running"} and service.unit.started == [job]
-    assert (kind, by, request, state) == ("vm.destroy", first, "r1", "running")
-    assert repeat["result"] == {"id": job, "state": "running"}
-    assert {str(row[0]): row[1] for row in states} == {first: "consumed", second: "pending"}
-    crossed_act, own_act = acts
-    assert crossed_act[:5] == (approvals.APPROVE, "assertion.invalid", None, second, None)
-    approved = (approvals.APPROVE, approvals.APPROVED, job, first, approvals.subject(CREDENTIAL), "counter 0 to 1")
-    assert own_act == approved
-
-
-@pytest.mark.anyio
-async def test_a_replay_is_refused_by_the_consumed_approval_and_by_the_nonce_where_the_counter_stays_0(
-    tmp_path: Path,
-) -> None:
-    """A synced passkey keeps 0, so 0 then 0 is accepted and the counter says nothing: the approval consumed refuses the
-    same assertion again, and a fresh nonce refuses it for a new approval of the identical operation."""
-    async with _service(tmp_path) as service:
-        soft = Soft()
-        await _enrolled(service, soft)
-        first = await _destroy(service, "r1")
-        signed = soft.asserted(await _challenge(service, first), 0)
-        approved = await _approve(service, first, signed)
-        again = await _approve(service, first, signed)
-        fresh = await _destroy(service, "r2")
-        replayed = await _approve(service, fresh, signed)
-    assert _code(approved) is None and _code(again) == "approval.used" and _code(replayed) == "assertion.invalid"
-
-
-@pytest.mark.anyio
 async def test_a_counter_that_does_not_rise_is_refused_audited_and_an_attention_item_until_the_passkey_is_revoked(
     tmp_path: Path,
 ) -> None:
@@ -659,22 +612,6 @@ async def test_a_row_rewritten_after_its_challenge_was_given_admits_nothing(tmp_
             said.append(_code(await _approve(service, approval, signed)))
         made = await service.rows("SELECT id FROM jobs")
     assert said == ["approval.digest", "assertion.invalid"] and made == []
-
-
-@pytest.mark.anyio
-async def test_an_approval_that_expires_unsigned_leaves_nothing(tmp_path: Path) -> None:
-    async with _service(tmp_path) as service:
-        soft = Soft()
-        await _enrolled(service, soft)
-        approval = await _destroy(service, "r1")
-        signed = soft.asserted(await _challenge(service, approval), 0)
-        service.clock[0] += approvals.TTL
-        shown = await service.ask(approvals.GET, PAGE, approval=approval)
-        late = await _approve(service, approval, signed)
-        left = await service.rows("SELECT id FROM approvals")
-        fresh = await _destroy(service, "r1")
-    assert _code(shown) == "approval.unknown" and _code(late) == "approval.unknown" and left == []
-    assert fresh != approval
 
 
 @pytest.mark.anyio
