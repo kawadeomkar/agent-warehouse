@@ -1,7 +1,7 @@
 {% extends "shell.html" %}
 {% block main %}
 <p class="small"><a href="/operations">All operations</a></p>
-<header class="ph"><h1 class="mono">{{ method }}</h1><label class="switch"><input type="checkbox" id="show-commands">Show commands</label></header>
+<header class="ph"><h1 class="mono">{{ method }}</h1></header>
 <p class="sub muted">{{ about }}. A form made from the operation's schema.{% if waits %} <span class="tag">may wait for your passkey</span>{% endif %}</p>
 {% if said %}<p class="warnline" role="status">{{ said }}</p>{% endif %}
 {% if ran %}<div class="cline"><code>{{ ran }}</code>{% if ran_whole %}<button class="copy" type="button" data-copy="{{ ran }}">Copy</button>{% endif %}</div>{% endif %}

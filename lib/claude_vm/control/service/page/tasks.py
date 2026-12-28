@@ -197,7 +197,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         context = {"ceremony": "", "title": "Set up", "tasks": tasks, "notice": notice, "done": done}
         context |= {"approvers": approvers(listed)}
         context |= {"request_id": asking, "push_key": page.push_key or ""}
-        return render(request, "setup.html", context, active="setup", code=400 if problem else 200)
+        return await render(request, "setup.html", context, active="setup", code=400 if problem else 200)
 
     async def listed(request: Request) -> Response:
         caller = await caller_of(request)

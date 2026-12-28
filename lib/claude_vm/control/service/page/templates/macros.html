@@ -2,7 +2,7 @@
 {% macro primary(shell) -%}
 <a href="/" title="Fleet"{% if shell.active == "fleet" %} aria-current="page"{% endif %}>{{ icon("fleet") }}<span class="label">Fleet</span></a>
 <a href="/new" title="New VM"{% if shell.active == "new" %} aria-current="page"{% endif %}>{{ icon("new") }}<span class="label">New VM</span></a>
-<a href="/runs" title="Runs"{% if shell.active == "runs" %} aria-current="page"{% endif %}>{{ icon("runs") }}<span class="label">Runs</span></a>
+<a href="/runs" title="Runs"{% if shell.active == "runs" %} aria-current="page"{% endif %}>{{ icon("runs") }}<span class="label">Runs</span>{% if shell.running %}<span class="badge">{{ shell.running }}<span class="vh"> running</span></span><span class="live"><span class="dot"></span>{{ shell.running }} running</span>{% endif %}</a>
 {%- endmacro %}
 {% macro manage(shell) -%}
 <a href="/settings" title="Settings"{% if shell.active == "settings" %} aria-current="page"{% endif %}>{{ icon("settings") }}<span class="label">Settings</span></a>
@@ -11,4 +11,20 @@
 <a href="/control" title="Controller"{% if shell.active == "control" %} aria-current="page"{% endif %}>{{ icon("control") }}<span class="label">Controller</span></a>
 <a href="/setup" title="Setup"{% if shell.active == "setup" %} aria-current="page"{% endif %}>{{ icon("setup") }}<span class="label">Setup</span></a>
 <a href="/operations" title="All operations"{% if shell.active == "operations" %} aria-current="page"{% endif %}>{{ icon("operations") }}<span class="label">All operations</span></a>
+{%- endmacro %}
+{% macro foot(shell) -%}
+<form class="view" method="post" action="/view">
+  <input type="hidden" name="back" value="{{ shell.back }}">
+  <button class="toggle" type="submit" role="switch" name="cmd" value="{% if shell.commands %}off{% else %}on{% endif %}" aria-checked="{% if shell.commands %}true{% else %}false{% endif %}">Show commands</button>
+</form>
+<form class="view" method="post" action="/view">
+  <input type="hidden" name="back" value="{{ shell.back }}">
+  <div class="seg" role="group" aria-label="Theme">
+  {%- for one, said in (("auto", "Auto"), ("light", "Light"), ("dark", "Dark")) %}
+    <button type="submit" name="theme" value="{{ one }}" aria-pressed="{% if shell.theme == one %}true{% else %}false{% endif %}">{{ said }}</button>
+  {%- endfor %}
+  </div>
+</form>
+<p class="session">Signed in · {{ shell.device }}{% if shell.left is not none %} · <span class="left{% if shell.warn %} warn{% endif %}">{% if shell.left >= 60 %}{{ shell.left // 60 }} h{% else %}{{ shell.left }} min{% endif %} left</span>{% endif %}</p>
+<form method="post" action="/signout"><button class="btn" type="submit">Sign out</button></form>
 {%- endmacro %}

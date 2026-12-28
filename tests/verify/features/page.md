@@ -12,7 +12,8 @@ place for each of the redesign's, which turns from pending to driven when its co
   the sidebar on a desktop).
 - A device's sign-in by its link: `aw control`'s one-time link opened on the new device, its code compared with the
   computer's ("Same code: create a passkey"), the passkey made (resident, for the control VM's name), the session's
-  cookie set (secure, httpOnly, SameSite Strict); then a sign-in by that passkey ("Sign in with passkey").
+  cookie set (secure, httpOnly, SameSite Strict); then a sign-in by that passkey ("Sign in with passkey"); then a
+  sign-out from the More sheet ("Sign out"), which ends the session, and a sign-in again.
 - An approval approved: phone1's delete of alpha, approved by phone2's passkey ("Approve with passkey"), the job
   started ("Approved: job <id> runs.").
 - An approval refused: today by the browser, the authenticator unable to verify the user ("The passkey was not used:
@@ -50,7 +51,9 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
 2. `sign-in-link`, `sign-in-saved`, `sign-in-again`: phone2's link opened, the code checked against the computer's, the
    address stripped of the link's secret (`/enrol`), button "Same code: create a passkey", text "Passkey saved", the
    cookie's flags, one resident passkey for the control VM's name, one row in the store's `passkeys`; then cookies
-   cleared, `/signin`, button "Sign in with passkey", the fleet.
+   cleared, `/signin`, button "Sign in with passkey", the fleet. Then `sign-out`: button More (the tabs', at 390),
+   button "Sign out" in its sheet, `/signin`; the session's cookie gone from the browser and its row from the store's
+   `sessions`, and `/` going to `/signin`; then "Sign in with passkey" again, for the approval entry.
 3. `approval-asked`, `approval-approved`: a new approval of phone1's delete of alpha; button "Approve with passkey";
    `#done` says "Approved: job <16 hex> runs.".
 4. `approval-refused-by-browser`: the authenticator set to not verify the user, a new approval; the alert says "The

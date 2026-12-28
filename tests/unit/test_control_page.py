@@ -763,7 +763,7 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
     (tmp_path / "plain.txt").write_text("{{ said }}")
     env = page_app.environment()
     assert env.autoescape is True and env.undefined is jinja2.StrictUndefined
-    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>", ceremony="signin")
+    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>", ceremony="signin", theme="auto")
     assert "<script>alert" not in rendered and "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
     assert page_app.environment(tmp_path).get_template("plain.txt").render(said="<b>") == "&lt;b&gt;"
     with pytest.raises(jinja2.UndefinedError):

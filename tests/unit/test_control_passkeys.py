@@ -418,6 +418,9 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         token = page.cookies[PHONE]
         out = await page.post("/signout", {})
         closed = await page.admission.page(session.digest(token) or b"", "nPHONE1")
+        page.cookies[PHONE] = await session.opened(page.store, "phone1", "nPHONE1", lambda: page.clock[0]) or ""
+        formed = await page.client.post("/signout", headers=page.headers(PHONE, **{"content-type": page_app.FORM}))
+        ended = await page.admission.page(session.digest(page.cookies[PHONE]) or b"", "nPHONE1")
         begun = (await page.post("/signin/begin", {})).json()["result"]
         await page.store.write(
             lambda connection: connection.execute("UPDATE devices SET node = 'nMOVED' WHERE name = 'phone1'")
@@ -440,7 +443,12 @@ async def test_a_sign_in_opens_a_session_of_the_node_s_device_by_that_device_s_o
         "assertion.invalid",
         "signin.unknown",
     ]
-    assert out.headers["set-cookie"].startswith(f"{session.COOKIE}=;") and closed is None
+    roads = {"json": (out, closed), "form": (formed, ended)}
+    assert {road: (said.headers["set-cookie"].partition(";")[0], left) for road, (said, left) in roads.items()} == {
+        "json": (f"{session.COOKIE}=", None),
+        "form": (f"{session.COOKIE}=", None),
+    }
+    assert (formed.status_code, formed.headers["location"]) == (303, "/signin")
     mine, unknown, invalid = approvals.subject(CREDENTIAL), ("signin.unknown", None), ("assertion.invalid", None)
     assert trail == [
         ("signin.none", None),
@@ -564,7 +572,12 @@ async def test_no_ceremony_is_served_to_a_stranger_a_cross_site_post_or_a_body_o
             for method, path in served
         }
         posts = [path for method, path in served if method == "POST"]
-        crossed = {path: (await page.post(path, {}, **{"sec-fetch-site": "cross-site"})).status_code for path in posts}
+        across = {
+            (path, kind): {"sec-fetch-site": "cross-site", "content-type": kind}
+            for path in posts
+            for kind in (page_app.JSON, page_app.FORM)
+        }
+        crossed = {key: (await page.post(key[0], {}, **headers)).status_code for key, headers in across.items()}
         typed = {path: (await page.post(path, {}, **{"content-type": "text/plain"})).status_code for path in posts}
         shaped = (await page.post("/enrol/begin", {"link": "x", "more": "y"})).status_code
         style, script, other = [await page.get(f"/static/{name}") for name in ("page.css", "ceremony.js", "base.html")]

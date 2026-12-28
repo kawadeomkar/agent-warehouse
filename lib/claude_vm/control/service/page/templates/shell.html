@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% block marks %} data-cmd="{% if shell.commands %}on{% else %}off{% endif %}"{% endblock %}
 {% block body %}
 {% from "icons.html" import icon %}
-{% from "macros.html" import primary, manage %}
+{% from "macros.html" import primary, manage, foot %}
 <a class="skip" href="#main">Skip to the page</a>
 <svg class="sprite" hidden aria-hidden="true" focusable="false">
   <symbol id="i-fleet" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="4.5" rx="1.5"></rect><rect x="4" y="9.75" width="16" height="4.5" rx="1.5"></rect><rect x="4" y="16" width="16" height="4.5" rx="1.5"></rect><path d="M7.5 5.75h.01M7.5 12h.01M7.5 18.25h.01"></path></symbol>
@@ -20,7 +21,8 @@
   <div class="nav">{{ primary(shell) }}</div>
   <p class="nav-group" id="manage">Manage</p>
   <div class="nav" role="group" aria-labelledby="manage">{{ manage(shell) }}</div>
-  <p class="side-foot">This device: {{ shell.device }}</p>
+  <button class="rail-more" type="button" popovertarget="more" title="More">{{ icon("more") }}<span class="label">More</span></button>
+  <div class="side-foot foot">{{ foot(shell) }}</div>
 </nav>
 <header class="bar"><span class="brand">agent-warehouse</span></header>
 <main class="main" id="main">
@@ -28,9 +30,12 @@
 </main>
 <nav class="tabs" aria-label="Tabs">
   {{ primary(shell) }}
-  <button type="button" popovertarget="more">{{ icon("more") }}<span class="label">More</span></button>
+  <button type="button" popovertarget="more"{% if shell.active not in ("fleet", "new", "runs") %} aria-current="true"{% endif %}>{{ icon("more") }}<span class="label">More</span></button>
 </nav>
 <div class="sheet" id="more" popover>
   <nav class="menu" aria-label="More">{{ manage(shell) }}</nav>
+  <div class="foot">{{ foot(shell) }}</div>
 </div>
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="/static/shell.js"></script>
 {% endblock %}

@@ -440,8 +440,8 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         answer = {} if caller is None else await page.api.dispatch(api.Request(setup.TASKS, {}), caller)
         return set_up(answer)
 
-    def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
-        return render(request, name, {"ceremony": "", **said}, active="fleet", code=code)
+    async def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
+        return await render(request, name, {"ceremony": "", **said}, active="fleet", code=code)
 
     async def whole(request: Request) -> Response:
         locked = await sealed()
@@ -449,7 +449,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         if not isinstance(found, Fleet):
             return found
         said = {"title": "Fleet", "fleet": found, "locked": locked, "left": await left(request)}
-        return shown(request, "fleet.html", ceremony=UNLOCK if locked else "", **said)
+        return await shown(request, "fleet.html", ceremony=UNLOCK if locked else "", **said)
 
     async def one(request: Request) -> Response:
         host, name = request.path_params["host"], request.path_params["name"]
@@ -459,10 +459,10 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         if not isinstance(found, Fleet):
             return found
         if not found.answered:
-            return shown(request, "fleet.html", 503, title="Fleet", fleet=found, locked=False, left="")
+            return await shown(request, "fleet.html", 503, title="Fleet", fleet=found, locked=False, left="")
         machines = [m for group in found.groups if group.host == host for m in group.machines if m.name == name]
         if len(machines) != 1:
             return PlainTextResponse("Not found.\n", 404)
-        return shown(request, "machine.html", title=name, machine=machines[0])
+        return await shown(request, "machine.html", title=name, machine=machines[0])
 
     return [Route("/", whole, methods=["GET"]), Route("/vm/{host}/{name}", one, methods=["GET"])]

@@ -278,8 +278,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
 
-    def shown(request: Request, name: str, code: int = 200, *, active: Nav, **said: object) -> Response:
-        return render(request, name, {"ceremony": "", **said}, active=active, code=code)
+    async def shown(request: Request, name: str, code: int = 200, *, active: Nav, **said: object) -> Response:
+        return await render(request, name, {"ceremony": "", **said}, active=active, code=code)
 
     def scripted(request: Request) -> bool:
         return request.headers.get("accept") == JSON
@@ -294,7 +294,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if held is None:
             message = screens._mapping(answer.get("error")).get("message")
             notice = UNASKED.format(said=screens._text(message) or "no answer")
-        return shown(
+        return await shown(
             request,
             "settings.html",
             code if held is not None else 503,
@@ -351,7 +351,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         found, notices = hosts(answer, clock())
         code = 200 if isinstance(answer.get("result"), Mapping) else 503
         said = {"title": "Hosts", "hosts": found, "notices": notices, "add_line": add_line()}
-        return shown(request, "hosts.html", code, active="hosts", **said)
+        return await shown(request, "hosts.html", code, active="hosts", **said)
 
     async def may_put(caller: api.Caller) -> bool:
         kind = None if caller.device is None else await page.admission.kind(caller.device)
@@ -376,7 +376,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             notices.append(STORE_UNREAD)
         hosted = [str(host) for host in named if patterns.full("current_host", str(host))]
         made = credentials(names, hosted, await may_put(caller))
-        return shown(
+        return await shown(
             request,
             "credentials.html",
             code,

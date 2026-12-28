@@ -191,7 +191,8 @@ class Caller:
     """Who sent a request, as admission states it: the methods it is admitted to, the peer's uid and role where it came
     on the socket, the device it is where one was stated, its connection's notifications where it has one, whether
     the device is an agent's, which no option an agent's tool refuses is taken from, the save a bulk channel collects,
-    which no request is admitted beside, and the methods a rebuild's review owed narrows them to (§16.11)."""
+    which no request is admitted beside, the methods a rebuild's review owed narrows them to (§16.11), and a page
+    session's expiry."""
 
     methods: frozenset[str]
     uid: int | None = None
@@ -201,6 +202,7 @@ class Caller:
     agent: bool = False
     save: str | None = None
     review: frozenset[str] | None = None
+    expires_at: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

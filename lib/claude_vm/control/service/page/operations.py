@@ -288,15 +288,15 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
 
-    def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
-        return render(request, name, {"ceremony": "", **said}, active="operations", code=code)
+    async def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
+        return await render(request, name, {"ceremony": "", **said}, active="operations", code=code)
 
     async def every(request: Request) -> Response:
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
         here, away = listed(page, caller)
-        return shown(request, "operations.html", title="All operations", here=here, away=away)
+        return await shown(request, "operations.html", title="All operations", here=here, away=away)
 
     def operation_of(request: Request, caller: api.Caller) -> api.Operation | None:
         method = request.path_params["method"]
@@ -305,7 +305,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
             return None
         return operation
 
-    def drawn(
+    async def drawn(
         request: Request,
         operation: api.Operation,
         code: int = 200,
@@ -316,7 +316,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
         verb = str(operation.verb)
         made = schema(verb)
         ran = "" if values is None else line(verb, values, held=bool(answer))
-        return shown(
+        return await shown(
             request,
             "operation.html",
             code,
@@ -342,7 +342,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
         operation = operation_of(request, caller)
         if operation is None:
             return PlainTextResponse("Not found.\n", 404)
-        return drawn(request, operation)
+        return await drawn(request, operation)
 
     async def run(request: Request) -> Response:
         caller = await caller_of(request)
@@ -374,17 +374,17 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
             ran = line(verb, values, held=True)
             if scripted:
                 return JSONResponse({"answer": text, "ran": ran, "whole": whole(verb, values, ran)})
-            return drawn(request, operation, answer=text, values=values)
+            return await drawn(request, operation, answer=text, values=values)
         data = screens._mapping(error.get("data"))
         approval = data.get(approvals.APPROVAL)
         if data.get("code") == approvals.REQUIRED and isinstance(approval, str) and approvals._ID.fullmatch(approval):
             if scripted:
                 return JSONResponse({"approval": approval, "said": WAITS}, 202)
-            return drawn(request, operation, 202, f"{WAITS} {SCRIPTED}", values=values)
+            return await drawn(request, operation, 202, f"{WAITS} {SCRIPTED}", values=values)
         said = UNREAD.format(said=screens._text(error.get("message"), screens.LINE_MOST) or "no answer")
         if scripted:
             return JSONResponse({"said": said}, 422)
-        return drawn(request, operation, 422, said, values=values)
+        return await drawn(request, operation, 422, said, values=values)
 
     async def filled(request: Request) -> Response:
         caller = await caller_of(request)

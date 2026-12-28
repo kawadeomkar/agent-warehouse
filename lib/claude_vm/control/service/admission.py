@@ -345,12 +345,13 @@ class Admission:
     async def page(self, session: bytes, node: str) -> Caller | None:
         """The caller of a request of the page from the tailnet node node whose session's digest is session: its
         device's, admitted to the page's set; None where no such session is current, it was made from another node,
-        or its device is revoked or is not that node's; while a rebuild's review is owed, the review's alone."""
+        or its device is revoked or is not that node's; while a rebuild's review is owed, the review's alone. It
+        carries the session's expiry."""
         row, owed = await self.store.read(functools.partial(_paged, session, node, self.clock()))
         if row is None:
             return None
         review = None if owed is None else REVIEWING
-        return Caller(self.table[Role.SERVICE, None], None, Role.SERVICE, row[0], review=review)
+        return Caller(self.table[Role.SERVICE, None], None, Role.SERVICE, row[0], review=review, expires_at=row[1])
 
     async def node(self, node: str) -> str | None:
         """The name of the device not revoked whose tailnet node's stable ID is node; None where there is none."""
@@ -387,7 +388,9 @@ def _attached(name: str, connection: sqlite3.Connection) -> tuple[tuple[str, str
     return _device(name, connection), restore.reviewing(connection)
 
 
-def _paged(digest: bytes, node: str, now: int, connection: sqlite3.Connection) -> tuple[tuple[str] | None, str | None]:
+def _paged(
+    digest: bytes, node: str, now: int, connection: sqlite3.Connection
+) -> tuple[tuple[str, int] | None, str | None]:
     return _session(digest, node, now, connection), restore.reviewing(connection)
 
 
@@ -399,9 +402,9 @@ def _node(node: str, connection: sqlite3.Connection) -> tuple[str] | None:
     return connection.execute("SELECT name FROM devices WHERE node = ? AND revoked_at IS NULL", (node,)).fetchone()
 
 
-def _session(digest: bytes, node: str, now: int, connection: sqlite3.Connection) -> tuple[str] | None:
+def _session(digest: bytes, node: str, now: int, connection: sqlite3.Connection) -> tuple[str, int] | None:
     return connection.execute(
-        "SELECT devices.name FROM sessions JOIN devices ON devices.id = sessions.device "
+        "SELECT devices.name, sessions.expires_at FROM sessions JOIN devices ON devices.id = sessions.device "
         "WHERE sessions.digest = ? AND sessions.node = ? AND devices.node = sessions.node "
         "AND sessions.expires_at > ? AND devices.revoked_at IS NULL",
         (digest, node, now),

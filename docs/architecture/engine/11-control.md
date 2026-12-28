@@ -3310,7 +3310,15 @@ referrer sent to the page's own origin alone, `same-origin`, since under `no-ref
 itself sends `Origin: null`, which the check below refuses; the opener and resource policies of the same origin,
 passkeys to the page alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
 `Path=/`, twelve hours), stored by its SHA-256 with its device and the node it was made from, and a request is its
-session's only from that node, its device being that node's. A POST is taken only with the exact `Origin`, `https://`
+session's only from that node, its device being that node's. Sign out ends it in the store and clears the cookie, by
+JSON or by the shell's form (an empty form-encoded `POST /signout`, answered 303 to `/signin`). Beside it,
+`__Host-aw-view` keeps a device's view of the shell for a year, with the same flags: whether commands are shown and
+the theme (auto, light or dark), one of six values such as `on.dark`, and nothing of who the device is. It is read
+strictly, from the request's own `Cookie` header with no unquoting, any other value being the default (off, auto) and
+never drawn, and only the server writes it, at `POST /view` (a session's form of one switch, the other kept as the
+cookie holds it, under the check below), which goes back to the page's own path, a screen drawn as a POST's answer
+its own GET, where the page routes it and to `/` otherwise; a view is no act on the fleet, so it calls no method and
+writes no audit row. A POST is taken only with the exact `Origin`, `https://`
 and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
 64 KiB. Every method the page asks is served by `Api.dispatch` under the session's caller, so admission's refusals and
 their audit rows hold for the page as for the socket. A value posted for the key holder, a secret or a job's input, is
@@ -3337,13 +3345,22 @@ its closed set), or refuses with `ValueError`; the scan reads every template the
 the environment itself (`tests/unit/test_control_page.py`).
 
 Every page module draws through one helper, `app.render`. A screen's template extends `shell.html`, and `render` builds
-it a `Shell` (`page/shell.py`: the nav item the screen is under and the session's device, as the guard found it); a bare
+it a `Shell` (`page/shell.py`: the nav item the screen is under and the session's device, as the guard found it; the
+view, set on the root as `data-theme` and on the body as `data-cmd`, which shows each `.ifcmd` line with no script; the
+session's time left by the page's clock, which the footer says, marked a warning under 15 minutes; and the count of
+jobs open, `job.list` read as the caller only where it may read it, and, while a rebuild's review is owed, not read at
+all, so that no refusal is written, as `/control` reads; the sidebar says it as "N running" in the accent, its dot
+pulsing only where motion is not reduced, and the rail and the tabs as a bare count); a bare
 page (`signin`, `unlock`, `enrol`, `offline`, an approval's page) extends `base.html` itself and is drawn with no
-`Shell` built and nothing read, and a one-time link's page stays its own document. The shell is one markup in three
+`Shell` built and nothing read, in the theme the view cookie names (but the offline page, which the worker keeps, in
+the system's), and a one-time link's page stays its own document. The shell is one markup in three
 shapes, by width alone: below 768 px a top bar, the tabs Fleet, New VM, Runs and More at the foot, More a sheet (a
 `popover`, no script) holding the rest; from 768 px a 64 px rail of icons, each item's words hidden but its name and its
 tooltip (a `title`); from 1024 px a 232 px sidebar with the words, the Manage group (Settings, Hosts, Credentials,
-Controller, Setup, All operations) and this device's name. It has a skip link to the main region, two navigations named
+Controller, Setup, All operations) and the footer: the Show commands switch, the theme, who is signed in and for how
+long, and Sign out, which below 1024 px are in More (the rail's More from 768 px). The switches are forms; with
+`shell.js` they post by `fetch` and redraw at once, with no reload, each post after the one before, so the cookie
+keeps the last press the page shows; one the controller does not keep flips back, More closing to say so. On a phone a Manage screen marks More current. It has a skip link to the main region, two navigations named
 apart (Main, the sidebar and rail, and Tabs), the screen's own item marked `aria-current`, an inline sprite of the
 icons, and no `<details>`; it links only what the page routes (`tests/unit/test_control_shell.py`,
 `test_control_screens.py`).

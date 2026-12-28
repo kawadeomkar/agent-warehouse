@@ -317,8 +317,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
 
-    def shown(request: Request, name: str, code: int = 200, *, active: Nav, **said: object) -> Response:
-        return render(request, name, {"ceremony": "", **said}, active=active, code=code)
+    async def shown(request: Request, name: str, code: int = 200, *, active: Nav, **said: object) -> Response:
+        return await render(request, name, {"ceremony": "", **said}, active=active, code=code)
 
     async def hosts() -> tuple[tuple[str, ...], list[str]]:
         """The hosts a deploy takes, from the fleet the deploy's ask reads (page.hosts, verbs.operation's hosts), never
@@ -342,7 +342,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         values = dict.fromkeys(FIELDS, "") | {"host": found[0] if found else ""}
         made = arguments(values | {SIGNIN: ON})
         form = Form(values, found, said=tuple(said), line=line(made), request=secrets.token_hex(16))
-        return shown(request, "new.html", active="new", title="New VM", form=form)
+        return await shown(request, "new.html", active="new", title="New VM", form=form)
 
     async def form_of(request: Request) -> tuple[api.Caller, dict[str, str]] | Response:
         caller = await caller_of(request)
@@ -388,14 +388,14 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             opened=bool(set(form.refused) & set(SIZES)),
             approval=form.approval,
         )
-        return shown(request, "new.html", 400, active="new", title="New VM", form=again)
+        return await shown(request, "new.html", 400, active="new", title="New VM", form=again)
 
     async def every(request: Request) -> Response:
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
         found, said = listed(await page.api.dispatch(api.Request(LOGS, {}), caller), clock())
-        return shown(request, "runs.html", active="runs", title="Runs", runs=found, said=said, logs=_said_logs())
+        return await shown(request, "runs.html", active="runs", title="Runs", runs=found, said=said, logs=_said_logs())
 
     async def one(request: Request) -> Response:
         job = request.path_params["ident"]
@@ -417,7 +417,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         follow = _said(LOGS, job, follow=True)
         methods = {"cancel": jobs.CANCEL, "start": names.START_SIGNIN, "complete": names.COMPLETE_SIGNIN}
         said = {"title": run.title, "run": run, "lines": lines, "follow": follow, "methods": methods}
-        return shown(request, "run.html", active="runs", **said)
+        return await shown(request, "run.html", active="runs", **said)
 
     async def attempts(request: Request) -> Response:
         job = request.path_params["ident"]

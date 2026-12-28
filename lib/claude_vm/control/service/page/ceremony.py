@@ -30,6 +30,7 @@ JOINED_FILES: Final = ("page.css", "ceremony.js")
 FILES: Final = {
     "page.css": "text/css; charset=utf-8",
     "ceremony.js": "text/javascript; charset=utf-8",
+    "shell.js": "text/javascript; charset=utf-8",
     "runs.js": "text/javascript; charset=utf-8",
     "push.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",
@@ -122,7 +123,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
     from starlette.routing import Route
 
-    from claude_vm.control.service.page.app import refusal, render
+    from claude_vm.control.service.page.app import FORM, form, refusal, render
 
     files = {name: (STATIC / name).read_bytes() for name in FILES}
     files[WORKER] = worker(files)
@@ -134,10 +135,10 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
         state = request.scope["state"]
         return state[guard.DEVICE], state[guard.NODE]
 
-    def shown(request: Request, name: str, ceremony: str, **said: object) -> Response:
+    async def shown(request: Request, name: str, ceremony: str, *, themed: bool = True, **said: object) -> Response:
         device, _ = who(request)
         context = {"title": said.pop("title"), "ceremony": ceremony, "device": device, **said}
-        return render(request, name, context, active=None)
+        return await render(request, name, context, active=None, themed=themed)
 
     def answered(result: Mapping[str, object], cookie: str | None = None) -> Response:
         return JSONResponse({"result": dict(result)}, headers=None if cookie is None else {"set-cookie": cookie})
@@ -159,11 +160,11 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
         return Response(files[name], media_type=FILES[name], headers=WORKER_SCOPE if name == WORKER else None)
 
     async def offline_page(request: Request) -> Response:
-        return shown(request, "offline.html", "", title="Cannot reach the control VM")
+        return await shown(request, "offline.html", "", themed=False, title="Cannot reach the control VM")
 
     async def signin_page(request: Request) -> Response:
         device, _ = who(request)
-        return shown(request, "signin.html", passkeys.SIGNIN, title="Sign in", holds=await held.holds(device))
+        return await shown(request, "signin.html", passkeys.SIGNIN, title="Sign in", holds=await held.holds(device))
 
     async def begun(request: Request, purpose: str) -> Response:
         device, node = who(request)
@@ -188,17 +189,26 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
             return failed(error.code)
         return answered({"device": device}, session.cookie(token))
 
-    async def signout(request: Request) -> Response:
-        body = await given(request, ())
-        if not isinstance(body, dict):
-            return body
+    async def closed(request: Request) -> None:
         token = request.cookies.get(session.COOKIE)
         if token is not None:
             await session.closed(held.store, token)
-        return answered({}, session.ended())
+
+    async def signout(request: Request) -> Response:
+        if request.headers.getlist("content-type") != [FORM]:
+            body = await given(request, ())
+            if not isinstance(body, dict):
+                return body
+            await closed(request)
+            return answered({}, session.ended())
+        status = posted(request, FORM)
+        if status is not None or form(await request.body(), ()) is None:
+            return refused(400 if status is None else status)
+        await closed(request)
+        return RedirectResponse("/signin", 303, headers={"set-cookie": session.ended()})
 
     async def enrol_page(request: Request) -> Response:
-        return shown(request, "enrol.html", passkeys.ENROL, title="Add this device")
+        return await shown(request, "enrol.html", passkeys.ENROL, title="Add this device")
 
     async def enrol_begin(request: Request) -> Response:
         body = await given(request, ("link",))
@@ -257,7 +267,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
     async def unlock_page(request: Request) -> Response:
         if await caller_of(request) is None:
             return RedirectResponse("/signin", 303)
-        return shown(request, "unlock.html", passkeys.UNLOCK, title="Unlock", sealed=await held.sealed())
+        return await shown(request, "unlock.html", passkeys.UNLOCK, title="Unlock", sealed=await held.sealed())
 
     async def unlocker(request: Request) -> Response | None:
         caller = await caller_of(request)
