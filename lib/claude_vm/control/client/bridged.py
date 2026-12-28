@@ -12,7 +12,7 @@ from typing import IO, Final
 
 from claude_vm.control import names, retire
 from claude_vm.control.client import hold, saves, state, transport
-from claude_vm.control.service import retiring
+from claude_vm.control.service import api, retiring
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 from claude_vm.secret import Secret
@@ -282,7 +282,9 @@ class Bridged:
         try:
             answer = control.acted(acting, names.RETIRE_HANDED, {control.REQUEST_ID: secrets.token_hex(16)})
         except control.Ended as ended:
-            raise self._said(UNHANDED, "said above", ended.status) from None
+            words = retire.REKEY_OWED if ended.code == api.REKEYING else UNHANDED
+            lines = {"rekey": retire.REKEY_LINE, "give_up": retire.GIVE_UP_LINE, "lift": retire.LIFT_LINE}
+            raise self._said(words, "said above", ended.status, **lines) from None
         finally:
             acting.close()
         job = answer.get("id") if isinstance(answer, Mapping) else None

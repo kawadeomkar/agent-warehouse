@@ -24,7 +24,7 @@ from claude_vm.control import names, retire
 from claude_vm.control.client import bridged, control, follow, hold, remote, saves, state, transport
 from claude_vm.control.job import keyed, take
 from claude_vm.control.job import main as job_main
-from claude_vm.control.service import retiring, signins
+from claude_vm.control.service import api, retiring, signins
 from claude_vm.control.service.signins import PLACE
 from claude_vm.engine import fleet
 from claude_vm.fleet import export
@@ -429,6 +429,12 @@ async def test_bridged_hands_back_once_approved_and_fetches_the_hand_back_save_o
     with pytest.raises(retire.Refused) as refused:
         await _bridged(tmp_path, bridge).handed_back()
     assert refused.value.status == EXITS["cancelled"] and fetched == [SAVE, f"{JOB}-3"]
+    # test: Formal #3's finding 3, a hand-back refused for an owed re-key names control rekey, not a run again
+    ending.append(control.Ended(EXITS["refused"], api.REKEYING))
+    with pytest.raises(retire.Refused) as refused:
+        await _bridged(tmp_path, bridge).handed_back()
+    assert refused.value.sentence.startswith("error: the controller ctl is held for the re-key"), refused.value.sentence
+    assert printer.said("{c}", {"c": retire.REKEY_LINE}) in refused.value.sentence
 
 
 @pytest.mark.anyio

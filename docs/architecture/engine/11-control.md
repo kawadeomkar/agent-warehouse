@@ -1503,7 +1503,12 @@ not reached named and left
 with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
 those steps is asked again, a run again included. Where the store's digest the hold answers differs from the export's,
-it is exported and imported again; the saves are collected; a VM of the plan that no step has keyed (one a drained job
+it is exported and imported again, and the hold asked again and drained, until the digest a drained hold answers is
+the one imported: the hand-back asked again holds the controller for this computer where nothing does (`jobs._admit`),
+and a lift landing while it waited lets a job in that only that drain ends before the proofs (Formal #3's finding 1).
+An empty `machines.yml` and none are one there, as the import reads both as `""`; a store that still changes after
+`AGAIN_MOST` hand-backs taken again stops the run before any proof (`UNSETTLED`), a run again going on from the hold;
+the saves are collected; a VM of the plan that no step has keyed (one a drained job
 made, which a run again plans) is keyed by the held controller as the retire's own job (the card's step 2) and proved;
 the VMs are listed again (`Over.listed`), a VM made while the jobs drained stopping the run before the record
 (`APPEARED`), since it holds no key of the person's, for the run again to key as above; and each login is proved again,
@@ -1664,7 +1669,9 @@ H1), `aw-auto`'s keys made the person's (`account.exact`, the files outside its 
 sessions of every key taken out ended (`account.end`); then, on every machine, the sessions of every key taken out
 (the retired key's, the record's other keys', the read job's) on the owner's account are ended through its sudo
 (`account.sessions`, the helper's `sessions-end`: card L96, review 741's L1 and L2), so no connection of a line taken
-out lasts unsaid. A refusal is said and keeps the machine on the list; one every run repeats says so and what clears it
+out lasts unsaid. Last, the gh login a controller delivered is taken out as a VM's is (`machines.gh_dropped`, the
+rule `_gh_dropped` keeps for a VM; round 9, Formal #3's finding 2), a machine where it is not staying on the list
+(`GH_KEPT`). A refusal is said and keeps the machine on the list; one every run repeats says so and what clears it
 (`UNCLOSED`: the logins `sessions-end` names, to be closed first; `UNOWNED`: no `pam_loginuid`, review 741's L4). Then the marker,
 the owner's lines and `aw-auto`'s keys read back (X76: a step in flight that lands after the rewrite keeps it on the
 list, `LANDED`, one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`, and an `aw-auto`
@@ -2401,18 +2408,23 @@ take-over refuses; a take-over goes on only while the control VM is kept down, a
 whole; no job admitted before the hold writes after the proof, and no lift lands between `still()` and the record; a
 retire leaves no credential the controller delivered; the secrets stay opened; and a stopped run is finished by running
 it again. With finding 29's, 32's and 35's fixes each reverted, the quote test named the actions the code no longer
-matched, and TLC failed the model brought in step by hand. It found three in the code it was written against, each
-kept in the runner's `known` with the steps its counterexample takes:
+matched, and TLC failed the model brought in step by hand. It found three in the code it was written against:
 
-- A lift between the retire's drain and the hand-back it asks again where the store changed (`retire._changed`) lets
-  that hand-back hold the controller again (`jobs._admit`: no holder, so it holds for the caller) with no drain after
-  it, so a job admitted after the lift runs on through the proof, `still()` and the record. Only a re-key whose
-  give-up did not land opens that window: until the store's identity changes, `retiring._lifted` refuses the lift.
-- `retire_machines.finished` leaves on an adopted machine the gh login a controller's job delivered (round 9's gap).
-- A hand-over stopped in its take is finished by `aw control take`, which `aw status` names, not by `aw control`
-  again, which goes to the controller once the record names it; and a take stopped while this computer's retire holds
-  the controller, or a take or a retire stopped while a give-up left a re-key owed, is refused until
-  `aw control rekey` or a give-up lifts it.
+- Fixed: a lift between the retire's drain and the hand-back it asks again where the store changed
+  (`retire._changed`) let that hand-back hold the controller again (`jobs._admit`: no holder, so it holds for the
+  caller) with no drain after it, so a job admitted after the lift ran on through the proof, `still()` and the
+  record. The retire now holds and drains again after each such import (above); `finding-1-reverted` holds it.
+- Fixed: `retire_machines.finished` left on an adopted machine the gh login a controller's job delivered (round 9's
+  gap); it now takes it out by the VMs' rule (above); `finding-2-reverted` holds it.
+- Kept, by design, in the runner's `known` with the steps its counterexample takes: a hand-over stopped in its take
+  is finished by `aw control take`, which `aw status` names, not by `aw control` again, which goes to the controller
+  once the record names it; and a take stopped while this computer's retire holds the controller, or a take or a
+  retire stopped while a give-up left a re-key owed, is refused until `aw control rekey` or a give-up lifts it. Each
+  says so: `aw control` with no word, its take owed, refuses naming `aw control take` (`control.UNFINISHED_TAKE`); a
+  take refused under the hold names `aw control --retire --give-up`, `aw control rekey` and
+  `aw control --lift <computer>` (`taken.HELD_LIFTS`) or, a re-key owed, `aw control rekey` (`REKEY_LIFTS`); a
+  retire's hand-back or hold refused for the re-key names what lifts that hold for each of its causes
+  (`retire.REKEY_OWED`), and the give-up that owes the re-key names `aw control rekey` (`GIVEN_UP_OWED`).
 
 The job's first kind of work is `credentials.renew`, `lib/claude_vm/control/job/github.py`: GitHub brokered as the owner
 (decision 2 of the nine; X34). The login is gh's `hosts.yml` alone, kept in the key holder's store with the access token

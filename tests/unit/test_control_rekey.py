@@ -44,6 +44,7 @@ from claude_vm.control.service import admission, api, approvals, attention, jobs
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.holder import Owed
 from claude_vm.fleet import sealed
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 
@@ -517,7 +518,7 @@ async def test_a_retire_is_given_up_with_retire_json_s_word_which_it_then_takes_
     finished = await retire.given_up(past, Given(False), say=said.append)  # type: ignore[arg-type]
     assert (stopped.status, refused.asked, kept) == (EXITS["failed"], [True], True)
     assert (ended.status, held.asked) == (EXITS["done"], [True]) and said == list(ended.said)
-    assert ended.said == (retire.GIVEN_UP_OWED.format(controller=CONTROLLER),)
+    assert ended.said == (printer.said(retire.GIVEN_UP_OWED, {"controller": CONTROLLER, "rekey": retire.REKEY_LINE}),)
     assert not (state.folder(home) / retire.FILE).exists()
     assert finished.status == EXITS["refused"] and "finished, not given up" in finished.said[0]
 

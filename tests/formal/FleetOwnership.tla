@@ -530,11 +530,20 @@ HandedBack ==
 \*   "await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: imported.digest, JOINED: imported.machines})"
 \* code: lib/claude_vm/control/client/handback.py imported
 \*   "sealed.write(home, own, secrets_, expect=current)"
+\* Inside the window (rj.held) the retire holds the controller again after the import, which drains a job a lift let
+\* in while the hand-back was asked: it is the hold's digest the proof goes on from.
+\* (A store that changes under every hold stops the retire after AGAIN_MOST of these, UNSETTLED: the model's one lift
+\* and one re-key never reach it.)
+\* code: lib/claude_vm/control/retire.py _before
+\*   "while _changed(hold, await asyncio.to_thread(_kept, home, plan.controller)):"
+\* block: lib/claude_vm/control/retire.py _before
+\*   "await _imported(home, plan, held, over, say)"
+\*   "hold = await held.hold()"
 HandBackImported ==
     /\ pc = "r_import"
     /\ vault' = TRUE /\ same' = FALSE /\ moved' = FALSE
     /\ rj' = [rj EXCEPT !.exported = TRUE]
-    /\ Goes(IF rj.held THEN "r_proved" ELSE "r_keyed", <<"handback_imported">>)
+    /\ Goes(IF rj.held THEN "r_hold" ELSE "r_keyed", <<"handback_imported">>)
     /\ UNCHANGED <<fleetv, bootv, keysv, here, synced, store, hold, released, rekeying, retired, vmv, exportv, proved,
                    late, budgetv, job>>
 
@@ -568,9 +577,10 @@ Hold ==
 \*   "if not jobs:"
 \* code: lib/claude_vm/control/retire.py _before
 \*   "await asyncio.to_thread(_keep, home, plan.controller, **{HELD: True})"
-\*   "if _changed(hold, await asyncio.to_thread(_kept, home, plan.controller)):"
+\*   "while _changed(hold, await asyncio.to_thread(_kept, home, plan.controller)):"
 \* code: lib/claude_vm/control/retire.py _changed
-\*   "return hold.digest != kept.get(EXPORTED) or (hold.listed is not None and hold.listed != listed)"
+\*   "same = hold.listed is None or hold.listed == listed or (not listed and hold.listed in empty)"
+\*   "return hold.digest != kept.get(EXPORTED) or not same"
 Drained ==
     /\ pc = "r_drained"
     /\ \/ /\ up /\ hold /\ job.st \notin {"admitted", "running"}
@@ -656,16 +666,20 @@ UnkeyedVM(v) ==
 \*   "return await _read_back(each, fleet, controller, key, readers, *taken)"
 \* code: lib/claude_vm/control/retire_machines.py _taken
 \*   "removed = await each.remove((key,), given, read if read.fingerprints else None, login)"
+\*   "gh_kept, gh_gone = await each.gh_dropped()"
+\* code: lib/claude_vm/control/retire_machines.py Reached.gh_dropped
+\*   "return await machines.gh_dropped(on, self.target.account)"
 UnkeyedAdopted ==
     /\ pc = "r_step8" /\ Adopted \in rec.retiring \ tk
     /\ tk' = tk \cup {Adopted}
     /\ \/ /\ marker' = "none"
           /\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\ reader' = [reader EXCEPT ![Adopted] = FALSE]
+          /\ gh' = [gh EXCEPT ![Adopted] = FALSE]
           /\ rec' = [rec EXCEPT !.retiring = @ \ {Adopted}]
           /\ last' = <<"finished", Adopted>> /\ UNCHANGED losses
-       \/ /\ Lose /\ last' = <<"unreached", Adopted>> /\ UNCHANGED <<marker, fkey, reader, rec>>
+       \/ /\ Lose /\ last' = <<"unreached", Adopted>> /\ UNCHANGED <<marker, fkey, reader, gh, rec>>
     /\ UNCHANGED <<pc, cmd, left, ends, owed>>
-    /\ UNCHANGED <<mark, crec, bootv, pkey, gh, ctoken, herev, storev, vmv, exportv, retirev, stops, lifts, downs, job>>
+    /\ UNCHANGED <<mark, crec, bootv, pkey, ctoken, herev, storev, vmv, exportv, retirev, stops, lifts, downs, job>>
 
 \* code: lib/claude_vm/control/retire.py retired
 \*   "told(await held.told())"

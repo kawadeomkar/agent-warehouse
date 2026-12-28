@@ -29,11 +29,12 @@ from hypothesis import strategies as st
 
 from claude_vm.cli import parse
 from claude_vm.control import bootstrap
-from claude_vm.control.client import control, remote, state, transport
+from claude_vm.control.client import control, remote, state, taken, transport
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.service import approvals, keyfiles, passkeys
 from claude_vm.control.service import controller as acts
+from claude_vm.schema import printer
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import EXITS, VERBS
 
@@ -148,6 +149,14 @@ def test_one_word_at_a_time_is_refused_with_nothing_asked(tmp_path: Path) -> Non
     shown = PATTERNS["control_word"].examples
     assert control.WORDS == shown and f"one word ({', '.join(shown[:-1])} or {shown[-1]})" in control.ONE
     assert all(f"--{name.replace('_', '-')}" in control.ONE for name in control.FIELDS if name != control.WORD)
+    # test: Formal #3's finding 3, a hand-over stopped in its take is said to be finished by control take, not control
+    vm = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+    kept = {"format": 1, "vmid": 100, "tpm": False, "mark": "m1", "handed": [vm], "handed_names": {vm: "alpha"}}
+    kept |= {"imported": "0" * 64} | dict.fromkeys(("host", "node", "name", "address", "gateway", "nameserver"), "x")
+    (controller.folder / "bootstrap.json").write_text(json.dumps(kept))
+    stopped = _ask(controller, {}, Fake({}))
+    assert stopped[0] == EXITS["refused"] and stopped[3] == 0 and f"alpha ({vm})" in stopped[2], stopped
+    assert printer.said("{c}", {"c": taken.TAKE_LINE}) in stopped[2] and control.ONE not in stopped[2], stopped
 
 
 def test_unlock_is_refused_before_anything_is_asked_where_no_passphrase_is_typed_and_says_each_refusal(

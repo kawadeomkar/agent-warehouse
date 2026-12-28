@@ -606,6 +606,61 @@ def test_a_store_changed_before_the_hold_is_exported_and_imported_again(tmp_path
     assert world.calls.index("export", 1) > world.calls.index("hold"), world.calls
 
 
+def test_a_job_a_lift_let_in_while_the_hand_back_is_asked_again_is_drained_before_the_proof(
+    tmp_path, monkeypatch
+) -> None:
+    """Formal #3's finding 1: the store changed since the hand-back imported, so the retire asks for it again inside
+    the window; a lift lands while it waits, a deploy is admitted, and the hand-back's admission holds the controller
+    again (jobs._admit). The retire holds again after the import, so that deploy ends before any login is proved."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    hold, handed_back = Ctl.hold, Ctl.handed_back
+    admitted: list[str] = []
+
+    async def drained(self: Ctl) -> retire.Hold:
+        if "hold" not in self.world.calls:
+            self.world.digest = "d2"
+        if admitted:
+            self.world.step(f"drained {admitted.pop()}")
+        return await hold(self)
+
+    async def lifted(self: Ctl) -> Path:
+        path = await handed_back(self)
+        if "hold" in self.world.calls:
+            self.world.held = False
+            admitted.append("deploy")
+            self.world.held = True
+        return path
+
+    monkeypatch.setattr(Ctl, "hold", drained)
+    monkeypatch.setattr(Ctl, "handed_back", lifted)
+    assert _run(world).status == EXITS["done"]
+    assert "drained deploy" in world.calls[: world.calls.index("proved again")], world.calls
+
+
+def test_a_store_that_changes_under_every_hold_stops_the_retire_after_again_most_hand_backs(
+    tmp_path, monkeypatch
+) -> None:
+    """Review of Formal #3's finding 1 (H1): a store whose digest the hold answers differs each time is taken back
+    AGAIN_MOST times at most, then the retire stops before any proof, nothing recorded, saying a run again goes on."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    hold = Ctl.hold
+
+    async def moving(self: Ctl) -> retire.Hold:
+        if self.world.calls.count("hold") > retire.AGAIN_MOST + 1:
+            raise Killed("the hold asked past the cap")
+        self.world.digest = f"d{self.world.calls.count('hold') + 2}"
+        return await hold(self)
+
+    monkeypatch.setattr(Ctl, "hold", moving)
+    ended = _run(world)
+    assert ended.status == EXITS["failed"] and world.calls.count("import") == 1 + retire.AGAIN_MOST, world.calls
+    filled = {"controller": CONTROLLER, "times": retire.AGAIN_MOST, "retire": retire.RETIRE}
+    assert ended.said[-1] == printer.said(retire.UNSETTLED, filled), ended.said
+    assert "proved again" not in world.calls and records.read(world.home) == _controlled()
+
+
 def test_the_digest_kept_is_what_the_import_opened_never_another_s_word(tmp_path, monkeypatch) -> None:
     """Ruling 694 (card L68b): the hand-back's digest kept is the one the import gives over what it opened, so an
     import that opened another store than the hold's digest says is imported again, and the last one kept."""

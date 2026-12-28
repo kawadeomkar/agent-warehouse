@@ -35,7 +35,17 @@ RETAKEN: Final = (
 UNPROVEN: Final = "{machine} was taken, but that it still keeps the fleet key alone is not proven: {why}."
 GOES_ON: Final = (
     "Still to take, keeping the person's key: {names}; this computer keeps the fleet's vault until each is taken, and"
-    " {take} goes on from the first, once the controller reaches them."
+    " {take} goes on from the first once what each line above names is cleared: the controller reached, its hold"
+    " lifted."
+)
+HELD_LIFTS: Final = (
+    "{take} goes on once that hold is lifted, and is refused the same until then: {give_up} at the computer that holds"
+    " it lifts it, or holds it for {rekey} there where that retire's hand-back owes a re-key, and {lift} with that"
+    " computer's name, at any computer and a person's approval, lifts it without its word"
+)
+REKEY_LIFTS: Final = (
+    "{rekey} at the computer that gave its retire up re-keys its store at a person's approval and lifts the hold, and"
+    " {take} then goes on; run again before, it is refused the same"
 )
 GONE_SAID: Final = "{machine} is no longer in the controller's fleet, so it is left out of the take."
 UNACCOUNTED_SAID: Final = (
@@ -90,6 +100,7 @@ PLACED_WAIT: Final = (
     " one to land, {most} s at most."
 )
 KEPT_EVERY: Final = 0.25
+TAKE_LINE: Final = Line("control", {"word": "take"}, host_flag="")
 
 
 def take(
@@ -145,7 +156,17 @@ def take(
 
 def goes_on(left: Sequence[str]) -> str:
     """GOES_ON of the VMs left to take, as the take names them (named): the hand-over's end and NEXT STEPS say it."""
-    return printer.said(GOES_ON, {"names": ", ".join(left), "take": Line("control", {"word": "take"}, host_flag="")})
+    return printer.said(GOES_ON, {"names": ", ".join(left), "take": TAKE_LINE})
+
+
+def owed(folder: Path) -> tuple[str, ...]:
+    """untaken of folder, none where its bootstrap record is not control's, which control's own runs refuse."""
+    from claude_vm.control import bootstrap
+
+    try:
+        return untaken(folder)
+    except bootstrap.Refused:
+        return ()
 
 
 def untaken(folder: Path) -> tuple[str, ...]:
@@ -220,8 +241,10 @@ def _one(
 ) -> str | Settled:
     """machine's take started and followed to its end: how it settled (TOOK_END, RETOOK where it took a line out,
     GONE, UNACCOUNTED), else why, the job's own last word or the controller's."""
+    from claude_vm.control import retire
     from claude_vm.control.client import follow, remote
     from claude_vm.control.job import take as taking
+    from claude_vm.control.service import api
 
     sessions: list[transport.Session] = []
 
@@ -236,6 +259,10 @@ def _one(
         ended = follow.follow(job, events.append, reopen, session, cancel=cancel, say=partial(print, file=err))
     except transport.Answered as answered:
         refused = f"the controller refused {names.TAKE_MACHINE}: {answered.message}"
+        lifts = {api.HELD: HELD_LIFTS, api.REKEYING: REKEY_LIFTS}.get(answered.code)
+        if lifts is not None:
+            lines = {"rekey": retire.REKEY_LINE, "give_up": retire.GIVE_UP_LINE, "lift": retire.LIFT_LINE}
+            return f"{refused.rstrip('.')}; {printer.said(lifts, {**lines, 'take': TAKE_LINE})}"
         return GONE if answered.code == taking.GONE else refused
     except transport.Skewed as skewed:
         return str(skewed).removeprefix("error: ")

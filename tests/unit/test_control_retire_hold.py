@@ -23,6 +23,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, approvals, jobs, retiring
 from claude_vm.control.service.admission import Kind
 from claude_vm.control.service.audit import ADMITTED
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 
 DIGEST = "ab" * 32
@@ -456,6 +457,7 @@ UNHELD = transport.Answered(retiring.UNHELD, "no computer holds the controller",
 UNREAD = transport.Answered(retiring.UNREAD, "the key holder gave no digest of its store", {})
 INTERNAL = transport.Answered("internal", "the service failed to answer", {})
 UNADMITTED = transport.Answered(api.NOT_ADMITTED, "the method is not admitted", {})
+REKEYING = transport.Answered(api.REKEYING, "the controller's store was released to a computer", {})
 
 
 @pytest.mark.parametrize(
@@ -463,8 +465,10 @@ UNADMITTED = transport.Answered(api.NOT_ADMITTED, "the method is not admitted", 
     [
         ((LOST,), (_answer(),), hold.STANDS),
         ((_answer(ALPHA), _answer(), INTERNAL), (_answer(),), hold.STANDS),
+        # test: Formal #3's finding 3, a retire run again while a re-key is owed is told to run control rekey first
+        ((REKEYING,), None, retire.REKEY_OWED),
     ],
-    ids=["lost-held", "rehold-internal"],
+    ids=["lost-held", "rehold-internal", "hold-rekeying"],
 )
 def test_a_lost_or_unread_answer_is_read_again_once_and_the_hold_said_as_it_is(
     answers: tuple[object, ...], again: tuple[object, ...] | None, words: str
@@ -476,6 +480,7 @@ def test_a_lost_or_unread_answer_is_read_again_once_and_the_hold_said_as_it_is(
     assert isinstance(found, retire.Refused) and found.status == EXITS["failed"], found
     head = words.split("({why})")[0].format(controller="ctl")
     assert found.sentence.startswith(head), found.sentence
+    assert words is not retire.REKEY_OWED or printer.said("{c}", {"c": retire.REKEY_LINE}) in found.sentence
 
 
 @pytest.mark.parametrize(("answer", "words"), [(_answer(), None), (UNADMITTED, hold.LIFTED)], ids=["held", "revoked"])

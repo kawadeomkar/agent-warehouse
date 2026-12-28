@@ -32,8 +32,12 @@ import pytest
 from test_aw_marker import job as job
 from test_control_retire import (
     CONTROLLER,
+    DELIVERED,
+    DELIVERED_DIGEST,
     FLEET,
     FLEET_KEY,
+    GH_HOSTS,
+    GH_OTHER,
     OTHER,
     PERSON,
     PROBE,
@@ -101,8 +105,8 @@ class Box:
     there), the sessions of each key open on the owner's account (owned), whether it is reached and its lines read,
     what happens to it (a marker changed under the swap, a step in flight landing after the removal, on aw-auto after
     its sessions ended or making aw-auto after the removal, a file or a read line left, aw-auto's keys refused or a file
-    of them removed at each exact (strays), the owner's sessions-end refused, an sshd naming an AuthorizedKeysCommand)
-    and its acts in order."""
+    of them removed at each exact (strays), the owner's sessions-end refused, an sshd naming an AuthorizedKeysCommand),
+    a gh login a controller delivered (gh) or one not taken out (gh_kept) and its acts in order."""
 
     name: str
     lines: list[str]
@@ -124,6 +128,8 @@ class Box:
     stuck: bool = False
     unread: bool = False
     shut: bool = False
+    gh: bool = False
+    gh_kept: bool = False
     stop: str = ""
     acts: list[str] = dataclasses.field(default_factory=list)
 
@@ -212,6 +218,15 @@ class Box:
         self.owned -= set(fingerprints)
         self.step("close")
         return account.Ended(ended)
+
+    async def gh_dropped(self) -> tuple[str, tuple[str, ...]]:
+        if self.gh_kept:
+            return machines.GH_KEPT.format(name=self.name, why="hosts.yml was not written"), ()
+        if not self.gh:
+            return "", ()
+        self.gh = False
+        self.step("gh")
+        return "", (f"The gh login on {self.name} is taken out.",)
 
 
 def _listing(lines: Sequence[str], command: bool = False) -> keylines.Listed:
@@ -382,6 +397,7 @@ def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_sa
         ),
         ({"auto": [PERSON], "strays": [0, 1]}, "keys changed again once its sessions of the retired controller's key"),
         ({"auto_made": True}, "the automation account aw-auto was made there once its lines were read"),
+        ({"gh_kept": True}, "the gh login the retired controller delivered was not taken out (hosts.yml"),
     ],
     ids=[
         "changed under the swap",
@@ -395,6 +411,7 @@ def test_a_machine_whose_marker_another_party_wrote_is_left_whole_both_values_sa
         "no loginuid",
         "a file of aw-auto's removed at the read-back",
         "aw-auto made in flight",
+        "a gh login kept",
     ],
 )
 def test_what_keeps_a_machine_on_the_list_is_said_and_the_retire_again_goes_on(given, expected) -> None:
@@ -405,7 +422,7 @@ def test_what_keeps_a_machine_on_the_list_is_said_and_the_retire_again_goes_on(g
     found, done = _finish(_boxes(box))
     assert done == [] and expected in found.said[0] and found.refused == (), found.said
     assert not isinstance(given.get("refused"), account.Refused) or "goes on from it" not in found.said[0]
-    box.stuck = box.shut = box.differs = box.unread = False
+    box.stuck = box.shut = box.differs = box.unread = box.gh_kept = False
     box.refused = None
     if given.get("differs") or "data" in given:
         box.data = _marked("m")
@@ -771,7 +788,7 @@ def _exported(target: Path, to: object, folder: dict[str, bytes], passphrase: st
 
 class Joining(Mixed):
     """Mixed whose import is the real one (client/handback.py) of export, a hand-back or, by passphrase, a take-over's
-    export."""
+    export; the stand-in controller's hold then answers the digest that import opened, as the real one's would."""
 
     def __init__(self, world: World, boxes: dict[str, Box], export: Path, passphrase: str = "") -> None:
         super().__init__(world, boxes)
@@ -781,7 +798,9 @@ class Joining(Mixed):
         from claude_vm.control.client import handback
 
         given = {"passphrase": Secret(self.passphrase)} if self.passphrase else {}
-        return handback.imported(self.world.home, CONTROLLER, self.export, os.environ, **given)
+        imported = handback.imported(self.world.home, CONTROLLER, self.export, os.environ, **given)
+        self.world.digest = imported.digest
+        return imported
 
 
 def _joined(tmp_path: Path, monkeypatch, **j: object) -> tuple[World, dict[str, Box], object]:
@@ -1150,12 +1169,15 @@ def test_a_joined_computer_whose_machines_yml_changed_sends_none_before_the_expo
     assert printer.said(retire_machines.REMOVED_HERE, {"name": "x"}) in ended.said and boxes["x"].acts == [], out
 
 
-@pytest.mark.parametrize(("listed", "imports"), [(None, 1), ("", 1), ("f" * 64, 2)])
+@pytest.mark.parametrize(
+    ("listed", "imports"), [(None, 1), ("", 1), ("f" * 64, 2), (hashlib.sha256(b"").hexdigest(), 1)]
+)
 def test_a_change_to_the_controller_s_machines_yml_alone_before_the_hold_takes_the_import_again(
     tmp_path, monkeypatch, listed: str | None, imports: int
 ) -> None:
     """Review 746's L5: the hold's digest of the controller's machines.yml, where it answers one, is compared with the
-    one imported (retire.JOINED, here none): another takes the import again, the hand-back's digest unchanged."""
+    one imported (retire.JOINED, here none): another takes the import again, the hand-back's digest unchanged. The
+    review of Formal #3's finding 1 (H1): an empty machines.yml's digest is the none the import kept."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     boxes = _boxes(_box("m"))
@@ -1164,7 +1186,7 @@ def test_a_change_to_the_controller_s_machines_yml_alone_before_the_hold_takes_t
     class Listing(Ctl):
         async def hold(self) -> retire.Hold:
             held = await super().hold()
-            return dataclasses.replace(held, listed=listed)
+            return dataclasses.replace(held, listed=listed if self.world.calls.count("hold") == 1 else None)
 
     here = Mixed(world, boxes)
     plan = retire.planned(world.home, lambda: tuple(world.vms))
@@ -1241,7 +1263,8 @@ def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and
     adopted day, the machine off the list; run again, nothing left to take. Whether the product's aw-auto is there is
     read from its passwd, as release reads it, never from machines.yml (review 729's H1); with none, the retired key's
     sessions on your account, the read job's key's too, are asked to end through your sudo and its password
-    (account.sessions stood in: its verb is held in test_aw_automation_account.py, card L96; review 741's L1, K7)."""
+    (account.sessions stood in: its verb is held in test_aw_automation_account.py, card L96; review 741's L1, K7).
+    Formal #3's finding 2 (round 9): the gh login a controller delivered goes too, as a VM's, never by a sign-out."""
     import test_control_adopted as adopted_tests
     from aw_machine import target
     from test_aw_keylines import _sshd
@@ -1288,6 +1311,12 @@ def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and
     password = remote.Password(lambda: Secret("sudo"))
     reached = retire_machines.Reached("m", job, target(one), env, password)
     fleet = adopted_tests.FLEET
+    gh = one.home / ".config" / "gh"
+    gh.mkdir(parents=True, exist_ok=True)
+    (gh / "fake-token").write_text(f"{DELIVERED}\n")
+    (gh / "hosts.yml").write_text(GH_HOSTS)
+    (one.home / ".config" / "agent-warehouse").mkdir(parents=True, exist_ok=True)
+    (one.home / ".config" / "agent-warehouse" / "gh-login").write_text(f"{DELIVERED_DIGEST}\n")
     listed = asyncio.run(reached.listed())
     assert isinstance(listed, keylines.Listed) and (listed.source, listed.command) == (keylines.SSHD, False), listed
     for _ in range(2):
@@ -1296,6 +1325,9 @@ def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and
         found = asyncio.run(retire_machines.finished([reached], **named))
         assert done == ["m"] and found.refused == (), found
     assert path.read_text() == f"{adopted_tests.PERSON}\n{theirs}\n"
+    assert (gh / "hosts.yml").read_text() == GH_OTHER and not (gh / "fake-token").exists()
+    assert not (one.home / ".config" / "agent-warehouse" / "gh-login").exists()
+    assert "auth logout" not in (gh / "calls.log").read_text()
     reading = keys.parsed(adopted_tests._line(6))
     assert reading is not None
     retired = adopted_tests.KEY.fingerprint

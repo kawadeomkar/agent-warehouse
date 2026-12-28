@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from claude_vm.control import handover, names
+from claude_vm.control import handover, names, retire
 from claude_vm.control.client import state, taken
 from claude_vm.control.job import main as job_main
 from claude_vm.control.job import take
@@ -36,6 +36,7 @@ from claude_vm.control.service.api import Refused
 from claude_vm.fleet import export, files, hopkeys, hosts, machines, mark, overrides, paths, record, sealed, vaultkey
 from claude_vm.guest import keylines
 from claude_vm.guest import keys as ssh_keys
+from claude_vm.schema import printer
 from claude_vm.secret import Secret
 
 ROOT = Peer(0, Role.ROOT)
@@ -945,14 +946,17 @@ def test_a_hand_over_whose_first_status_read_lands_after_its_takes_are_asked_sti
 
 def test_a_take_refused_skewed_or_gone_is_said_as_a_line_never_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
     """Review 645's M4: a release skew at the start, and a refusal at the start or in the follow, end the VM's take
-    with a line; the controller's take.GONE settles it as gone (M5); a job that said take.UNACCOUNTED, unaccounted."""
+    with a line; the controller's take.GONE settles it as gone (M5); a job that said take.UNACCOUNTED, unaccounted.
+    Formal #3's finding 3: one refused under a retire's hold names the command that lifts it."""
     from claude_vm.control.client import follow, remote, transport
+    from claude_vm.control.service import api
 
     starts: list[object] = [
         transport.Skewed("error: the controller runs another schema"),
         transport.Answered(take.GONE, "gone", {}),
         ("j1", _Session(), None),
         ("j2", _Session(), None),
+        transport.Answered(api.HELD, "held", {}),
     ]
 
     def start(*given: object) -> object:
@@ -971,9 +975,11 @@ def test_a_take_refused_skewed_or_gone_is_said_as_a_line_never_a_traceback(monke
     monkeypatch.setattr(follow, "follow", followed)
     controller = state.Controller(CONTROLLER, "aw-control", "computer1", Path("/nonexistent"))
     nowhere = Path("/nonexistent")
-    ends = [taken._one(controller, nowhere, VM, lambda *given: _Session(), io.StringIO()) for _ in range(4)]
+    ends = [taken._one(controller, nowhere, VM, lambda *given: _Session(), io.StringIO()) for _ in range(5)]
     refused = f"the controller refused {names.TAKE_MACHINE}: no such job"
-    assert ends == ["the controller runs another schema", taken.GONE, refused, taken.UNACCOUNTED]
+    assert ends[:4] == ["the controller runs another schema", taken.GONE, refused, taken.UNACCOUNTED]
+    lines = (retire.GIVE_UP_LINE, retire.LIFT_LINE, retire.REKEY_LINE, taken.TAKE_LINE)
+    assert all(printer.said("{c}", {"c": line}) in str(ends[4]) for line in lines), ends[4]
 
 
 def test_a_take_is_recorded_only_once_the_controller_s_list_of_the_vms_taken_holds_it(

@@ -513,30 +513,16 @@ OWNERSHIP_PROPERTIES = {
     ),
 }
 
-REHELD = (
-    "a lift between the retire's drain and its second hand-back (the store re-keyed since the first, _changed, its"
-    " give-up lost, so the release no longer names it and _lifted lets the lift in): jobs._admit holds the"
-    " controller again for the hand-back with no drain after it, so a job admitted after the lift runs on through"
-    " the proof, still() and the record"
-)
-REHELD_MARKS = ("drained", "lift", "job_admitted", "handed_back", "proved")
-REHELD_CLOSED = (
-    (
-        '/\\ Goes(IF rj.held THEN "r_proved" ELSE "r_keyed", <<"handback_imported">>)',
-        '/\\ Goes(IF rj.held THEN "r_hold" ELSE "r_keyed", <<"handback_imported">>)',
-    ),
-)
-
 OWNERSHIP_KNOWN: dict[tuple[str, bool], Known] = {
-    ("OneParty", True): Known(REHELD, REHELD_MARKS, REHELD_CLOSED),
-    ("NoLateJobWrite", True): Known(REHELD, (*REHELD_MARKS, "job_writes"), REHELD_CLOSED),
     ("CrashResumes", False): Known(
         "a hand-over stopped after its record, in its take, is finished by aw control take, which aw status names"
         " (UNTAKEN_TODO), not by aw control again, which goes to the controller once the record names it"
         " (remote.client); and a take stopped while this computer's retire holds the controller, or a take or a"
         " retire stopped while a give-up left a re-key owed, is not finished by running it again: jobs._admit"
         " refuses the take while held (_held_admits) and every job but the export while a re-key is owed, the"
-        " retire's hand-back among them, until aw control rekey or a give-up lifts it",
+        " retire's hand-back among them, until aw control rekey or a give-up lifts it; by design, each refusal and"
+        " stop now names the command that finishes the run (control.UNFINISHED_TAKE, taken.HELD_LIFTS and"
+        " REKEY_LIFTS, retire.REKEY_OWED)",
         ("record_named", "stop_control"),
         (
             (
@@ -564,23 +550,30 @@ OWNERSHIP_KNOWN: dict[tuple[str, bool], Known] = {
         ),
         (("stop_take", "take_refused"), ("stop_retire", "handback_refused"), ("stop_retire", "hold_refused")),
     ),
-    ("NoCredentialLeftOnMachine", True): Known(
-        "round 9's gap: retire_machines.finished takes the fleet key's line and aw-reader off the adopted machine, but"
-        " not the gh login a controller's job delivered there",
-        ("job_writes", "finished", "standalone"),
-        (
-            (
-                "/\\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\\ reader' = [reader EXCEPT ![Adopted] = FALSE]\n",
-                "/\\ fkey' = [fkey EXCEPT ![Adopted] = FALSE] /\\ reader' = [reader EXCEPT ![Adopted] = FALSE]\n"
-                "          /\\ gh' = [gh EXCEPT ![Adopted] = FALSE]\n",
-            ),
-            ("UNCHANGED <<marker, fkey, reader, rec>>", "UNCHANGED <<marker, fkey, reader, gh, rec>>"),
-            ("UNCHANGED <<mark, crec, bootv, pkey, gh, ctoken,", "UNCHANGED <<mark, crec, bootv, pkey, ctoken,"),
-        ),
-    ),
 }
 
 OWNERSHIP_BREAKS = (
+    Break(
+        "finding-1-reverted",
+        "Formal #3's finding 1's fix reverted: retire._before goes on to the proofs after the second hand-back's"
+        " import, holding and draining no more, so a job a lift let in runs on through the proof and the record",
+        "NoLateJobWrite",
+        True,
+        (
+            (
+                '/\\ Goes(IF rj.held THEN "r_hold" ELSE "r_keyed", <<"handback_imported">>)',
+                '/\\ Goes(IF rj.held THEN "r_proved" ELSE "r_keyed", <<"handback_imported">>)',
+            ),
+        ),
+    ),
+    Break(
+        "finding-2-reverted",
+        "Formal #3's finding 2's fix reverted: retire_machines._taken no longer calls gh_dropped, so the adopted"
+        " machine keeps the gh login a controller delivered (round 9)",
+        "NoCredentialLeftOnMachine",
+        True,
+        (("          /\\ gh' = [gh EXCEPT ![Adopted] = FALSE]\n", "          /\\ UNCHANGED gh\n"),),
+    ),
     Break(
         "finding-29-reverted",
         "finding 29's fix reverted (3bade5426): no backup.again, and aw control sync says nothing of an export made"
@@ -861,7 +854,8 @@ OWNERSHIP_SAID = {
     " now on.",
     "hold_refused": "retire.hold is refused (the control VM silent, or re-keying): the run fails.",
     "drained": "retire.drained answers no job open (hold.held): retire.json keeps HELD; where the store was re-keyed"
-    " since the hand-back the retire imported (_changed), the hand-back is asked and imported again.",
+    " since the hand-back the retire imported (_changed), the hand-back is asked and imported again, and the hold"
+    " asked and drained again.",
     "drain_skipped": "The retire goes on once the hold is in, without polling retire.drained for the jobs open (the"
     " break); retire.json keeps HELD.",
     "drain_left": "retire.drained still answers a job open at the drain's most: the run fails (LEFT).",
@@ -879,7 +873,8 @@ OWNERSHIP_SAID = {
     "unkeyed_gh_kept": "Step 8 on {arg} (machines.unkeyed): the fleet key's line and aw-reader taken out, the gh login"
     " left (finding 35's fix reverted: no _gh_dropped); it leaves the retire's list.",
     "finished": "Step 8 on the adopted machine {arg} (retire_machines.finished): its marker swapped, the fleet key's"
-    " line and aw-reader taken out (_taken), and its gh login left as it is; it leaves the retire's list.",
+    " line, aw-reader and the gh login the controller delivered taken out (_taken, gh_dropped); it leaves the"
+    " retire's list.",
     "unreached": "Step 8 does not reach {arg} (A3): it stays on the retire's list.",
     "told": "The retire tells the controller it is retired (held.told): RETIRED, and retire.json keeps TOLD.",
     "told_kept": "retire.json keeps TOLD, or WORD, already: the tell is not asked again.",
