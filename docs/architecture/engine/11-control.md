@@ -3552,14 +3552,24 @@ The controller's page, `/control`, is `page/control.py` over one template, serve
 screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in
 `lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone, and a fourth, `saves.kept`
 (`lib/claude_vm/control/service/saves.py`, `PAGE`'s alone too: each recovery key's fingerprint and when it was kept,
-drawn under Recovery keys with a Remove button for `saves.unkeep`): `device.list` (the devices not
+drawn under Passkeys and recovery with a Remove button for `saves.unkeep`): `device.list` (the devices not
 revoked with each editor's machines, the session's own named, the passkeys not removed with when each last signed
 in or approved, and the agents' cap: `agents_vm_cap`, each name it counts and those only ended creates count, each
 drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
 controller's acts, an ask of a method not admitted left out; the count of those refused in the last day, a revoke, an
 enrolment or an editor's machines whose key file was not written counted done, not refused; and, apart, the day's
 audited refusals of the guard, the day's asks not admitted by device, and the parts of the key files left out now, as
-L8's writer would make them, each drawn as one line) and `job.list` (the jobs open now). An agent's ask of a method
+L8's writer would make them, each drawn as one line) and `job.list` (the jobs open now, each with its ID). Under a
+sub line of the release, the up time and whether the store is unlocked ("not read" where health did not say, as for
+Restart's summary), and the health card with its warnings, Unlock
+and a retire hold's Lift, the page draws four cards, two columns from 1024 px: Devices, a table of each device's name,
+its kind (a computer with no SSH key is a phone, the one rule `/setup`'s approvers read), which one is the session's
+own, and its live page session (`seen_at`, the start of its newest page session the store keeps; none once it signs out
+or the session is swept), with Revoke and
+Add a device, folded in place; Passkeys and recovery, one card; Running now, each job's row linked to its run's screen
+by `run_path`, called only on an ID `_job` has held to a job's pattern, so a malformed one is drawn with no link; and
+the trail. Last, Advanced, one `<details>` drawn folded, holds the agents' cap, the retire hold and the restart, each
+a one-line summary ("2 of 3 allowed", "none", "not needed") over its form and its note. An agent's ask of a method
 not admitted is audited once a minute for each device and method at most, 1024 kept, as the guard's refusals are. A read that fails is said and
 its part drawn empty; the rest of the page is drawn. Every act it offers is posted to `/call` and runs only behind a
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s

@@ -373,7 +373,10 @@ Each computer, phone, agents' server and editor that reaches the control VM is a
 and, for a computer or a phone, its own passkey. At an enrolled computer, `aw control --add-device phone` (or
 `computer`, `agent`, `editor`) makes a single-use link for one, behind your passkey: an agent's or an editor's key is
 made at that computer, a phone opens the link itself, and a new computer, with the fleet's folder copied to it, joins
-by it with `aw control --join`. The controller's page lists every device and revokes one at your passkey's approval.
+by it with `aw control --join`. The controller's page lists every device with its kind (a computer, a phone, an
+agent or an editor), which one is the device you are on, and when each one's current sign-in to the page began (not
+signed in once it signs out or its sign-in ends), and revokes one at
+your passkey's approval. Under Running now it links each job that runs to its run's page.
 
 On an iPhone, open the phone's link in Safari and make the passkey there; then, in Safari, Share, then Add to Home
 Screen. Open the page from that icon and sign in once with the passkey, since the Home Screen app keeps its sign-in
