@@ -63,7 +63,7 @@ for.
 
 ## Covered code
 
-Synced at `266603a44` ("Merge pull request #416", on `main`). The model was confirmed to describe the code below at
+Synced at `bf1da67ea` ("Merge pull request #431", on `main`). The model was confirmed to describe the code below at
 that commit.
 
 - `lib/claude_vm/control/updater/updater.py`: `serve`, `update`, `_drained`, `_idle`, `_waits`, `_jobs` (`LISTING`,
