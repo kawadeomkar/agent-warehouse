@@ -11,7 +11,7 @@ import os
 import re
 import socket
 import sys
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Protocol, override
 
@@ -66,6 +66,13 @@ MACHINE: Final = "machine"
 UNOPENED: Final = "status.unopened"
 UNOPENED_ERROR: Final = api.Error(api.LIVE, "the controller holds no fleet yet, so no host's settings are read")
 GONE_ERROR: Final = api.Error(api.LIVE, "a status read landed every host of the fleet, and none lists this machine")
+TOO_LARGE_ERROR: Final = api.Error(
+    api.LIVE,
+    "a VM of this size could never be made on this host: by its newest status read, the node its template is on, where"
+    " a new VM is made, has fewer CPU threads or less memory in all than the size asks, whatever is free; ask fewer"
+    " cores or less memory",
+    ("host", "node", "threads", "memory"),
+)
 LEFT: Final = "left"
 PAUSE: Final = 1.0
 
@@ -578,6 +585,11 @@ def parts(
     backed = backup.Backups(opened, waiting.recipients, waiting, trail.act, folder=read.folder)
     swept = retention.Retention(opened, made.lasting, trail, folder)
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
+    shown = status_read.shown(opened, status_read.Documents(folder))
+
+    async def documents() -> object:
+        return await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
+
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value", _vm_names)}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     adopted = {MACHINE: api.Own("value", runner.LISTED_IDENTITY.fullmatch, needed=True)}
@@ -608,10 +620,21 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES, names.READ_POOLS)
         ),
-        held.then(
-            verbs.operation(
-                made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed, repaired=listed.made
-            )
+        _sizing(
+            held.then(
+                verbs.operation(
+                    made,
+                    read.hosts,
+                    machines=read.machines,
+                    repairs=listed.items,
+                    listed=read.listed,
+                    repaired=listed.made,
+                )
+            ),
+            read.hosts,
+            read.listed,
+            documents,
+            functools.partial(_sizes, opened, read),
         ),
         verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
         backed.operation(made),
@@ -623,11 +646,9 @@ def parts(
     ungranted = sorted(set(made.plans) - set(granting()))
     if ungranted:
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
-    shown = status_read.shown(opened, status_read.Documents(folder))
 
     async def counted() -> int | None:
-        answer = await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
-        return setup.machines(answer)
+        return setup.machines(await documents())
 
     tasks = setup.Setup(opened, trail.act, keys.held, counted, keys.remove, notifies=told.on)
     left, ended = functools.partial(_left, trail), functools.partial(_ended, trail)
@@ -829,6 +850,73 @@ def _taking(
         return answer
 
     return dataclasses.replace(operation, handler=asked, refusals={**operation.refusals, take.GONE: GONE_ERROR})
+
+
+def _sizing(
+    operation: api.Operation,
+    hosts: Callable[[], Awaitable[Sequence[str] | None]],
+    listed: Callable[[str], Mapping[str, object] | None],
+    documents: Callable[[], Awaitable[object]],
+    sizes: Callable[[str], Awaitable[Mapping[str, object]]],
+) -> api.Operation:
+    """operation, deploy's (verbs.operation): its validate_only answer for an ask that may create a VM on a host (the
+    whole chain or provision, not listed machines alone) carries the host's room (capacity.Room.said) and fits, and is
+    refused capacity.TOO_LARGE where the node a new VM is made on (proxmox_node) could never hold the size: --cores
+    and --memory, else the host's vm_cores and vm_memory_mb (sizes). That node unread refuses nothing (card B5)."""
+    import dataclasses
+
+    from claude_vm.control.job import verbs
+    from claude_vm.control.service import capacity, jobs
+    from claude_vm.engine import create, deploy
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        answer = await operation.handler(given, caller)
+        if given.get(jobs.VALIDATE_ONLY) is not True or not isinstance(answer, Mapping):
+            return answer
+        if deploy.stage_of(given) not in (None, deploy.STAGE) or verbs._listed_alone(listed, given):
+            return answer
+        found, named = await hosts() or (), given.get(verbs.HOST)
+        host = named if isinstance(named, str) else found[0] if len(found) == 1 else None
+        if host is None or host not in found:
+            return answer
+        room = capacity.rooms(await documents()).get(host)
+        if room is None:
+            return answer
+        try:
+            size = create.Size.read(given.get("cores"), given.get("memory"), given.get("disk"))
+        except ValueError:
+            return answer
+        kept = await sizes(host) if room.read else {}
+        cores, memory, node = size.cores, size.memory_mb, kept.get(capacity.SIZED[2])
+        cores = _whole(kept.get(capacity.SIZED[0])) if cores is None else cores
+        memory = _whole(kept.get(capacity.SIZED[1])) if memory is None else memory
+        fits, held = room.fits(node, cores, memory), room.node(node)
+        if fits is False and held is not None:
+            most = {"node": held.node, "threads": str(held.threads), "memory": str(int(held.memory))}
+            raise api.Refused(capacity.TOO_LARGE, host=host, **most)
+        return {**answer, capacity.CAPACITY: {**room.said(), "node": node if held else None, "fits": fits}}
+
+    refusals = {**operation.refusals, capacity.TOO_LARGE: TOO_LARGE_ERROR}
+    return dataclasses.replace(operation, handler=asked, refusals=refusals)
+
+
+def _whole(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+async def _sizes(opened: Store, read: Fleet, host: str) -> Mapping[str, object]:
+    """vm_cores, vm_memory_mb and proxmox_node for host, from the fleet's layer over the rows the controller keeps, as
+    settings reads it (read.layer)."""
+    import asyncio
+
+    from claude_vm.control import layer
+    from claude_vm.control.service import capacity, settings
+
+    try:
+        whole = await read.layer(await opened.read(settings.kept))
+    except layer.Unread:
+        return {}
+    return await asyncio.to_thread(capacity.sized, whole, host)
 
 
 def _taken_read(read: Fleet) -> api.Operation:

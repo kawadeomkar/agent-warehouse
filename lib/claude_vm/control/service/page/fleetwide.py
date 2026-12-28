@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.keys.service import DEVICE_METHODS, PUT
-from claude_vm.control.service import api, approvals
+from claude_vm.control.service import api, approvals, capacity
 from claude_vm.control.service import credentials as secret
 from claude_vm.control.service import settings as kept
 from claude_vm.control.service.audit import ADMITTED
@@ -191,23 +191,11 @@ def groups(held: Mapping[str, object]) -> tuple[Group, ...]:
 def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], tuple[screens.Said, ...]]:
     """Each host of the status operation's answer at now, and the fleet's notices."""
     fleet = screens.fleet(answer, now)
-    result = answer.get("result")
-    documents = screens._mapping(result.get("hosts")) if isinstance(result, Mapping) else {}
+    found = capacity.rooms(answer.get("result"))
     shown = []
     for group in fleet.groups:
-        report = screens._mapping(screens._mapping(documents.get(group.host)).get("report"))
-        nodes = report.get("capacity")
-        read = [
-            node
-            for node in (nodes if isinstance(nodes, list) else [])
-            if isinstance(node, Mapping) and node.get("read") is True
-        ]
-        threads = sum(int(screens._number(node.get("threads")) or 0) for node in read)
-        busy = sum(
-            (screens._number(node.get("cpu")) or 0) * (screens._number(node.get("threads")) or 0) for node in read
-        )
-        memory = sum(screens._number(node.get("memory")) or 0 for node in read)
-        used = sum(screens._number(node.get("memory_used")) or 0 for node in read)
+        room = found.get(group.host) or capacity.Room(group.host)
+        threads, memory, used = room.threads, room.memory, room.memory_used
         shown.append(
             Host(
                 name=group.host,
@@ -215,10 +203,10 @@ def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], t
                 machines=len(group.machines),
                 running=sum(machine.state == "Running" for machine in group.machines),
                 threads=threads,
-                busy=round(100 * busy / threads) if threads else 0,
+                busy=round(100 * room.busy / threads) if threads else 0,
                 memory=f"{_gib(used)} of {_gib(memory)} GiB used" if memory else "",
                 used=round(100 * used / memory) if memory else 0,
-                read=bool(read),
+                read=room.read,
             )
         )
     return tuple(shown), fleet.notices

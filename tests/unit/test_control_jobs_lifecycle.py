@@ -48,8 +48,9 @@ from test_control_jobs import DEPLOY, LAPTOP, REBUILD, _audit, _put
 
 from claude_vm.control import names
 from claude_vm.control.job import main as job_main
-from claude_vm.control.service import api, jobs, starter, store
+from claude_vm.control.service import api, capacity, jobs, main, starter, store
 from claude_vm.runs import job as runs
+from claude_vm.status import model
 
 KINDS = ("deploy", "rebuild")
 PLANS = {"deploy": DEPLOY, "rebuild": REBUILD}
@@ -57,6 +58,10 @@ NAMES = ("alpha", "beta", "gamma")
 OUTCOMES = ("succeeded", "failed", "declined", None)
 # the open deploys' cap, small so that the machine reaches it (jobs.DEPLOYS_MOST, X17's twenty)
 MOST = 2
+# the CPU threads of the host's one node a deploy's validate_only is sized against (main._sizing), as its read made it
+LARGEST = 4
+NODE = {"node": "pve", "status": "online", "maxcpu": LARGEST, "cpu": 0, "maxmem": 1 << 33, "mem": 0}
+ROOM = model.status_clean(model.status_capacity([NODE], [], "", ""))
 # the jobs open at once, the refusals past them, the restarts and the job socket's stops in one run: room to go far
 OPEN_MOST = 2
 REFUSED_MOST = 4
@@ -707,6 +712,35 @@ class Lifecycle(RuleBasedStateMachine):
         """Time passes the pending bound of a start whose unit never answered."""
         self.clock[0] += PENDING + 1
         self._settled()
+
+    @rule(cores=st.integers(1, LARGEST + 2), name=st.sampled_from(NAMES))
+    def size(self, cores: int, name: str) -> None:
+        """A deploy's validate_only asked through the service's wrapper (main._sizing) of a host whose one node, its
+        template's, has LARGEST threads: refused deploy.too_large past them, answered with the host's room within,
+        unless the ask itself is refused first; neither makes a job's row."""
+        made, before = self.service.jobs, set(self._rows()[0])
+
+        async def hosts() -> list[str]:
+            return ["pve"]
+
+        async def documents() -> object:
+            return {"hosts": {"pve": {"read_job": "0" * 16, "read_at": 0, "report": {"capacity": ROOM}}}}
+
+        async def sizes(host: str) -> dict[str, object]:
+            return {"proxmox_node": "pve"}
+
+        deploy = made.operation(names.DEPLOY, names.DEPLOY, PLANS[names.DEPLOY])
+        sized = main._sizing(deploy, hosts, lambda identity: None, documents, sizes)
+        given = {"names": [name], "cores": str(cores), "memory": "1G", jobs.VALIDATE_ONLY: True}
+        try:
+            answer = self.loop.run_until_complete(sized.handler(given, LAPTOP))
+        except api.Refused as refused:
+            event(f"sized refused {refused.code}")
+            assert refused.code != capacity.TOO_LARGE or cores > LARGEST, f"{cores} cores refused too large"
+        else:
+            assert cores <= LARGEST, f"{cores} cores past the largest node answered"
+            assert isinstance(answer, dict) and answer[capacity.CAPACITY]["fits"] is True, answer
+        assert set(self._rows()[0]) <= before, "a deploy's validate_only made a job's row"
 
     @precondition(lambda self: self.switches < AGAIN_MOST)
     @rule()

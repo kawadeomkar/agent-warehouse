@@ -3577,7 +3577,18 @@ A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. The host list is the fleet's hosts the `deploy` ask reads
+the command the form makes is shown as the printer writes it, with Copy. `validate_only` of an ask that may create a
+VM on a host (the whole chain or `--only provision`, not listed machines alone) carries the host's room, `capacity`
+(`service/capacity.py`, the one reader `/hosts` draws from too): its newest status document's nodes read, each with
+its CPU threads, memory and memory in use, their sums, the most threads and the most memory a node of them has, and
+the node a new VM is made on (`proxmox_node`, the template's) with `fits`. It is refused `deploy.too_large`, naming
+the host, that node and its threads and memory, where the size, `--cores` and `--memory`, else the host's `vm_cores`
+and `vm_memory_mb` as its jobs read them, is past either of that node's: what it has in all, never what is free now.
+That is the job's own rule (`create.too_large` on the template's node), not the most any node of the host has, so the
+page says before anything starts what the job would refuse, and nothing else. No document of the host adds no room. A document whose template's node is not read
+(another node of a cluster may be, under the token's Sys.Audit there) carries the room with `fits` and `node` null and
+refuses nothing, as the job goes ahead where it cannot read that node; and a start is judged by its job's own read,
+as at a computer (`main._sizing`, a wrapper of the operation, outside `Jobs._asked`; card B5). The host list is the fleet's hosts the `deploy` ask reads
 itself (`Page.hosts`, the same `hosts` `verbs.operation` is handed), never the status read's report, whose hosts
 hold the listed machines' section `machines`: that sorted first, so the form opened on it and Create with its
 defaults was refused `deploy.host_unknown` (card L37, found live at L43's sitting). The page refuses nothing itself: a form with no
@@ -3675,7 +3686,7 @@ secret's row never, and none where the read failed, and changes or resets one th
 approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
 request ID it made for that send, which runs once; a save draws the page again. A value with the shape of a secret is
 refused as the operation refuses it, never said back. `/hosts` draws each host's machines, threads, CPU and memory from
-the status read jobs' newest documents with their age, as the fleet's screens do, and no switch of a current host, which
+the status read jobs' newest documents (`capacity.rooms`) with their age, as the fleet's screens do, and no switch of a current host, which
 a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
 of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
 sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: `secret.replace`
