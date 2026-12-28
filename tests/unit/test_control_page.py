@@ -845,11 +845,15 @@ CALLS = st.sampled_from(MAKERS).flatmap(
 @example(drawn=("icon_href", ("../x",), None))
 @example(drawn=("icon_href", ("javascript:go()",), None))
 @example(drawn=("icon_href", (None,), None))
+@example(drawn=("group_href", ("proxmox_vm",), "#group-proxmox-vm"))
+@example(drawn=("group_href", ("deleting",), None))
+@example(drawn=("group_href", ("../x",), None))
+@example(drawn=("group_href", (None,), None))
 def test_every_maker_the_environment_holds_makes_a_path_of_the_page_s_own_or_refuses_with_value_error(
     drawn: tuple[str, tuple[object, ...], str | None | EllipsisType],
 ) -> None:
     """Each maker environment() adds, called by a template: its arguments made one path of the page's own or a
-    fragment of its sprite, escaped as any value, with no dot segment and no other origin; anything else refused
+    fragment of its own, escaped as any value, with no dot segment and no other origin; anything else refused
     with ValueError, never another error and never a path."""
     maker, arguments, made = drawn
     env = page_app.environment()
@@ -900,7 +904,7 @@ class _Scan(HTMLParser):
 def scanned(text: str) -> list[str]:
     """Where a template puts a value that escaping for HTML does not hold: |safe or autoescape off anywhere, or a
     value inside a script, a style, a style or event attribute, or an attribute that is a URL, but a path of the page's
-    own, or a fragment of its sprite, that one of the environment's makers (MAKERS) makes whole."""
+    own, or a fragment of its own, that one of the environment's makers (MAKERS) makes whole."""
     scan = _Scan()
     scan.feed(text)
     scan.close()

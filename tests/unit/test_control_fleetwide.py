@@ -266,8 +266,9 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
 
 
 class _Read(HTMLParser):
-    """A screen's words, lines, ages and headings, and the fields, buttons and forms of its main region: the shell's
-    own forms (the view's switches, Sign out) are no screen's."""
+    """A screen's words, lines, ages and headings, and the fields, their values, buttons and forms of its main region,
+    and how many of those forms ask with a request ID: the shell's own forms (the view's switches, Sign out) are no
+    screen's."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -277,7 +278,10 @@ class _Read(HTMLParser):
         self.names: set[str] = set()
         self.buttons: set[str] = set()
         self.requests: list[str] = []
+        self.values: dict[str, str] = {}
         self.forms = 0
+        self.asking = 0
+        self._asks = False
         self.text: list[str] = []
         self._code = False
         self.said: dict[tuple[str, str], str] = {}
@@ -296,9 +300,13 @@ class _Read(HTMLParser):
         self.main = self.main or tag == "main"
         if self.main and tag in ("input", "textarea") and said.get("name"):
             self.names.add(str(said["name"]))
+            self.values[str(said["name"])] = str(said.get("value") or "")
         if self.main and said.get("name") == "request_id":
             self.requests.append(str(said.get("value")))
+            self.asking += not self._asks
+            self._asks = True
         self.forms += self.main and tag == "form"
+        self._asks = self._asks and tag != "form"
         if self.main and tag == "button" and said.get("name") == "do":
             self.buttons.add(str(said.get("value")))
         self._code = tag == "code"
@@ -367,7 +375,8 @@ async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_oth
 ) -> None:
     async with _shown(tmp_path) as shown:
         settings_page = _read((await shown.get("/settings")).text)
-        assert settings_page.names == {"name", "value", "request_id"} and settings_page.buttons == {"set", "reset"}
+        assert settings_page.names == {"name", "value", "request_id", "q", "changed"}
+        assert settings_page.buttons == {"set", "reset"}
         for method, verb in (("logs", "logs"), ("deploy", "deploy")):
             answer = await shown.get(f"/operations/{method}")
             assert answer.status_code == 200
@@ -450,14 +459,25 @@ async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_ca
         opened = await shown.get("/settings")
         assert opened.status_code == 200
         drawn = _read(opened.text)
-        assert len(set(drawn.requests)) == len(drawn.requests) == drawn.forms > 1
+        assert len(set(drawn.requests)) == len(drawn.requests) == drawn.asking == drawn.forms - 1 > 1
         marks = {name: said.split(" · ") for (_, name), said in drawn.said.items()}
         assert marks["vm_cores"][0] == marks["agents_vm_cap"][0] == "default"
         assert "a change waits for your passkey" in set(marks["agents_vm_cap"]) - set(marks["vm_cores"])
+        fleet_wide = {row.group for row in registry.rows() if kept.row_of(row.name) is row and not row.secret}
+        assert set(fleetwide.GROUPS) == fleet_wide
+        assert {heading for heading, _ in drawn.said} == {fleetwide.GROUPS[group] for group in fleet_wide}
+        assert all(group.label == fleetwide.GROUPS[group.role] for group in fleetwide.groups({}))
+        named = {name for _, name in _read((await shown.get("/settings?q=VM_Cores")).text).said}
+        assert "vm_cores" in named and "vm_user" not in named
+        long = await shown.get("/settings?q=" + "x" * 200)
+        assert long.status_code == 200 and _read(long.text).values["q"] == "x" * fleetwide.FIND_MOST
+        assert not _read(long.text).said and "x" * fleetwide.FIND_MOST not in await shown.dumped()
         answer = await shown.post("/settings", {"name": "vm_cores", "value": "6", "do": "set", "request_id": "c" * 32})
         assert answer.status_code == 303 and answer.headers["location"] == "/settings#vm_cores"
-        set_now = _read((await shown.get("/settings")).text).said["", "vm_cores"]
-        assert set_now.split(" · ")[0] == "set on the controller"
+        set_now = {name: said for (_, name), said in _read((await shown.get("/settings")).text).said.items()}
+        assert set_now["vm_cores"].split(" · ")[0] == "set on the controller"
+        changed = _read((await shown.get("/settings?changed=1")).text).said
+        assert [name for _, name in changed] == ["vm_cores"]
         listed = {"name": "agents_vm_cap", "value": "9", "do": "set", "request_id": "d" * 32}
         waits = await shown.post("/settings", listed)
         assert waits.status_code == 202 and fleetwide.WAITS in _words(waits.text) and 'value="9"' not in waits.text
@@ -483,6 +503,7 @@ async def test_settings_are_read_and_changed_through_the_api_as_the_session_s_ca
         monkeypatch.setattr(shown.page.api, "dispatch", unread)
         failed = await shown.get("/settings")
         assert failed.status_code == 503 and "vm_cores" not in _words(failed.text) and not _read(failed.text).forms
+        assert str(shown.page.api.error("internal")["message"]) in _words(failed.text)
 
 
 @pytest.mark.anyio

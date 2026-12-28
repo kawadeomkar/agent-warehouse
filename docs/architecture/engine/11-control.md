@@ -3810,9 +3810,17 @@ it again from its cursor as it is shown, so the stream a page holds is the servi
 
 The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
 `/operations`, is `page/operations.py`; each is served to a session's caller alone and asks the service through
-`Api.dispatch` as that caller. `/settings` lists the fleet-wide settings the controller keeps (`settings`), by role, a
-secret's row never, and none where the read failed, and changes or resets one through `settings.set`: a setting of the
-approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
+`Api.dispatch` as that caller. `/settings` lists the fleet-wide settings the controller keeps (`settings`), by registry
+group under its label (`fleetwide.GROUPS`, a label for every group a fleet-wide row is in), a secret's row never, and
+none, nor its search, where the read failed. Find a setting is a GET of `/settings?q=`, the text held to one
+line of 64 characters, kept in its field's escaped value and, as any page's own address, in the view forms' `back`,
+which `shell.back` holds to a path of the page's own; in no log line or audit row. Changed only (`changed=1`) keeps
+the settings the controller holds a value of: the page reads `settings` with no arguments and filters its answer
+itself, a row kept where the text is in its name, its group's label or its description, case-folded; with scripts on,
+typing hides the rows drawn that don't match and opens each group that keeps one, its count hidden, with no request.
+Each row's editor is a `<details name="edit">`, so opening one closes the one open, and a row whose change was
+refused, or waits for its passkey, is drawn open with its group. It changes or resets one through `settings.set`: a
+setting of the approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
 request ID it made for that send, which runs once; a save draws the page again. A value with the shape of a secret is
 refused as the operation refuses it, never said back. `/hosts` draws a card per host from the status read jobs' newest
 documents, each figure as of that document's age, as the fleet's screens do: its machines and how many VMs there are

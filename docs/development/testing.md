@@ -178,8 +178,9 @@ What it holds:
   page goes to `/signin`, and the old cookie given back opens nothing;
 - the footer's Show commands, switched on: the screen's command lines show at once, and the controller's view cookie
   keeps them on over a reload, and keeps the last of two presses made before the controller answered the first;
-- the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, and markup in a value shown
-  as text;
+- the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, markup in a value shown
+  as text, the settings' filter hiding a row the typed text doesn't name with no navigation, and one setting's
+  editor open at a time;
 - a run's stream: one left open but silent while the page sleeps reopens by the 35 s stale rule, one cut reopens by
   its error within seconds, a fresh load while behind draws from the start, and a page hidden holds no stream, shown
   again reopening it from its cursor: every event once; a skipped step is drawn in its place;

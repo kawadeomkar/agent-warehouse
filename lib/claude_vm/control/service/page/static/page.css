@@ -483,6 +483,48 @@ details.fold[open] { display: flex; flex-direction: column; gap: var(--s2); padd
 .host .stat { overflow-wrap: anywhere; }
 .hostadd { border-style: dashed; }
 
+.set-cols { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.set-find { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.set-find .row { justify-content: space-between; }
+.set-jumps { display: none; }
+.set-groups { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.set-groups summary h2 { font-size: var(--fs-h2); }
+.set-groups summary .muted { margin-left: auto; font-size: var(--fs-meta); }
+.set-groups .table tr {
+  margin: 0; padding: var(--s3) 0; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+}
+.set-groups .table td > .grow { gap: 2px; }
+.set-groups .table td > .grow > b { overflow-wrap: anywhere; }
+details.edit > summary { list-style: none; width: fit-content; }
+details.edit > summary::-webkit-details-marker { display: none; }
+details.edit[open] > summary { background: var(--chip); }
+.edit-body { display: flex; flex-direction: column; gap: var(--s3); padding-top: var(--s3); min-width: 0; }
+@media (min-width: 768px) {
+  .set-groups .table, .set-groups .table thead, .set-groups .table tbody { display: block; border: 0; background: none; }
+  .set-groups .table tr {
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 3fr) 7.5em; align-items: center;
+    padding: 0;
+  }
+  .set-groups .table thead tr { border-top: 0; }
+  .set-groups .table th, .set-groups .table td, .set-groups .table td:not([data-label]) { display: block; border-top: 0; }
+  .set-groups .table th:last-child, .set-groups .table td:last-child { justify-self: end; text-align: right; }
+  .set-groups .table tr:has(details.edit[open]) > td:last-child { grid-column: 1 / -1; justify-self: stretch; text-align: left; }
+  details.edit[open] > summary { display: flex; margin-left: auto; }
+}
+@media (min-width: 1024px) {
+  .set-cols { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--s5); align-items: start; }
+  .set-find { position: sticky; top: var(--s5); }
+  .set-jumps { display: flex; flex-direction: column; gap: 2px; }
+  .set-jumps > a {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 32px;
+    padding: 0 10px; border-radius: var(--r-btn); color: var(--ink2); text-decoration: none;
+  }
+  .set-jumps > a:hover { background: var(--chip); color: var(--ink); }
+  .set-groups > details.sect::details-content { display: block; content-visibility: visible; }
+  .set-groups > details.sect:not([open]) { padding-bottom: var(--s3); }
+  .set-groups > details.sect > summary { cursor: default; }
+}
+
 @media (min-width: 768px) {
   :root { --tap: 36px; }
   body {

@@ -5,27 +5,56 @@
 <p class="sub muted small">The fleet's settings the controller keeps, one value for every host. Each host's own and this computer's are set at a terminal.</p>
 {% if notice %}<p class="warnline">{{ notice }}</p>{% endif %}
 {% if said %}<p class="warnline" role="status">{{ said }}</p>{% endif %}
-{% for group in groups %}
-<details class="sect"{% if opened in group.settings|map(attribute="name") %} open{% endif %}>
-  <summary><b class="mono">{{ group.role }}</b> <span class="muted">{{ group.settings|length }}{% if group.changed %} · {{ group.changed }} set on the controller{% endif %}</span></summary>
-  <div class="items">
-  {% for s in group.settings %}
-  <div class="item" id="{{ s.name }}">
-    <div class="row spread"><div class="grow"><b class="mono">{{ s.name }}</b> <span class="small muted">{% if s.held %}set on the controller{% else %}default{% endif %}{% if s.listed %} · a change waits for your passkey{% endif %}{% if s.agent %} · an agent may change it{% endif %}</span></div><code class="val">{{ s.value }}</code></div>
-    <p class="small muted">{{ s.about }}</p>
-    {% if s.held_line %}<div class="cline ifcmd"><code>{{ s.held_line }}</code><button class="copy" type="button" data-copy="{{ s.held_line }}">Copy</button></div>{% endif %}
-    <form class="asks" method="post" action="/settings">
-      <input type="hidden" name="name" value="{{ s.name }}"><input type="hidden" name="request_id" value="{{ s.request_id }}">
-      <label class="field"><span>New value</span><input type="text" name="value" autocomplete="off" autocapitalize="off" spellcheck="false"><small class="muted">Never a secret: those are on <a href="/credentials">Credentials</a>.</small></label>
-      <div class="row"><button class="btn primary" type="submit" name="do" value="set">Save</button><button class="btn" type="submit" name="do" value="reset">Back to the default</button></div>
-      <div class="cline ifcmd"><code>{{ s.value_form }}</code></div>
-      <div class="cline ifcmd"><code>{{ s.reset_line }}</code><button class="copy" type="button" data-copy="{{ s.reset_line }}">Copy</button></div>
-      <p class="warnline said" role="status" hidden></p>
+{% if read %}
+<div class="set-cols">
+  <div class="set-find">
+    <form class="form" method="get" action="/settings" role="search">
+      <label class="field"><span>Find a setting</span><input type="search" name="q" value="{{ find }}" maxlength="64" data-filter="set-groups" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+      <div class="row"><label class="ck"><input type="checkbox" name="changed" value="1"{% if changed %} checked{% endif %}> Changed only</label><button class="btn" type="submit">Find</button></div>
     </form>
+    <div class="set-jumps">
+    {% for group in groups %}
+      <a href="{{ group_href(group.role) }}" data-jump>{{ group.label }} <span class="muted" data-count>{{ group.settings|length }}{% if group.changed %} · {{ group.changed }} changed{% endif %}</span></a>
+    {% endfor %}
+    </div>
   </div>
+  <div class="set-groups" id="set-groups">
+  {% for group in groups %}
+  <details class="sect" id="{{ group.fragment }}" data-group{% if find or changed or opened in group.settings|map(attribute="name") %} open{% endif %}>
+    <summary><h2>{{ group.label }}</h2> <span class="muted" data-count>{{ group.settings|length }} setting{% if group.settings|length != 1 %}s{% endif %}{% if group.changed %} · {{ group.changed }} changed{% endif %}</span></summary>
+    <table class="table">
+      <thead><tr><th scope="col">Setting</th><th scope="col">Value</th><th scope="col">Set in</th><th scope="col">Change</th></tr></thead>
+      <tbody>
+      {% for s in group.settings %}
+      <tr id="{{ s.name }}" data-filtered data-words="{{ s.words }}">
+        <td><div class="grow"><b class="mono">{{ s.name }}</b><p class="small muted">{{ s.about }}</p></div></td>
+        <td data-label="Value"><code class="val">{{ s.value }}</code></td>
+        <td data-label="Set in"><span class="small muted">{% if s.held %}set on the controller{% else %}default{% endif %}{% if s.listed %} · a change waits for your passkey{% endif %}{% if s.agent %} · an agent may change it{% endif %}</span></td>
+        <td>
+          <details class="edit" name="edit"{% if s.name == opened %} open{% endif %}>
+            <summary class="btn sm">Change<span class="vh"> {{ s.name }}</span></summary>
+            <div class="edit-body">
+            {% if s.held_line %}<div class="cline ifcmd"><code>{{ s.held_line }}</code><button class="copy" type="button" data-copy="{{ s.held_line }}">Copy</button></div>{% endif %}
+            <form class="asks" method="post" action="/settings">
+              <input type="hidden" name="name" value="{{ s.name }}"><input type="hidden" name="request_id" value="{{ s.request_id }}">
+              <label class="field"><span>New value</span><input type="text" name="value" autocomplete="off" autocapitalize="off" spellcheck="false"><small class="muted">Never a secret: those are on <a href="/credentials">Credentials</a>.</small></label>
+              <div class="row"><button class="btn primary" type="submit" name="do" value="set">Save</button><button class="btn" type="submit" name="do" value="reset">Back to the default</button></div>
+              <div class="cline ifcmd"><code>{{ s.value_form }}</code></div>
+              <div class="cline ifcmd"><code>{{ s.reset_line }}</code><button class="copy" type="button" data-copy="{{ s.reset_line }}">Copy</button></div>
+              <p class="warnline said" role="status" hidden></p>
+            </form>
+            </div>
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </details>
   {% endfor %}
+  <p class="empty" data-none{% if groups %} hidden{% endif %}>No setting matches. <a href="/settings">Show every setting</a></p>
   </div>
-</details>
-{% endfor %}
-<p class="note">Secrets are no settings: they are on <a href="/credentials">Credentials</a>.</p>
+</div>
+{% endif %}
+<p class="note"><span>Secrets are no settings: they are on <a href="/credentials">Credentials</a>.</span></p>
 {% endblock %}

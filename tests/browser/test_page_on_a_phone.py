@@ -594,8 +594,9 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     page_served: Served, chromium: Browser
 ) -> None:
     """What the in-process tests could only read (L36, L38): Copy puts the exact command on the clipboard, a machine's
-    card opens its page, a section folds, a value with markup shows as its text, and the delete's Continue waits for the
-    names typed."""
+    card opens its page, a section folds, a value with markup shows as its text, the delete's Continue waits for the
+    names typed, a setting's name typed in Find a setting hides the rows it does not name with no navigation and opens
+    its group with no count, and one setting's editor is open at a time."""
     watched = _context(chromium, page_served, WIDTHS[0])
     watched.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=ORIGIN)
     page = watched.context.new_page()
@@ -615,6 +616,25 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     assert go.is_disabled()
     page.locator("#typed").fill("alpha")
     expect(go).to_be_enabled()
+    page.goto(f"{ORIGIN}/settings")
+    find = page.get_by_role("searchbox", name="Find a setting")
+    group = page.locator("#group-proxmox-vm")
+    find.fill("vm_cores")
+    expect(page.locator("#vm_user")).to_have_attribute("hidden", "")
+    expect(page.locator("#vm_cores")).to_be_visible()
+    expect(group.locator("[data-count]")).to_be_hidden()
+    assert page.url == f"{ORIGIN}/settings"
+    find.fill("")
+    expect(page.locator("#vm_user")).not_to_have_attribute("hidden", "")
+    expect(group.locator("[data-count]")).to_be_visible()
+    expect(page.locator("#vm_cores")).to_be_hidden()
+    group.locator("> summary").click()
+    first, second = page.locator("#vm_user details.edit"), page.locator("#vm_cores details.edit")
+    first.locator("summary").click()
+    expect(first.get_by_role("textbox", name="New value")).to_be_visible()
+    second.locator("summary").click()
+    expect(second.get_by_role("textbox", name="New value")).to_be_visible()
+    assert [first.evaluate("element => element.open"), second.evaluate("element => element.open")] == [False, True]
     assert watched.broken(page) == []
     watched.context.close()
 

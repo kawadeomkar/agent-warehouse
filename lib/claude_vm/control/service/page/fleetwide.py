@@ -1,8 +1,8 @@
-"""The fleet-wide screens, /settings, /hosts and /credentials: the settings the controller keeps, each changed or reset
-through settings.set behind the approval its list names; each host's machines, storage, CPU, memory and template from
-the status read jobs' newest documents; and each secret of the vault's list, said set or not set and never its value,
-with what jobs said of the credentials they use, a new one sent only once secret.replace's approval is spent, to the
-key holder's secret.put, and kept in no row, log line or audit row (§16.11)."""
+"""The fleet-wide screens, /settings, /hosts and /credentials: the settings the controller keeps, by group and found by
+the page's own search, each changed or reset through settings.set behind the approval its list names; each host's
+machines, storage, CPU, memory and template from the status read jobs' newest documents; and each secret of the vault's
+list, said set or not, with what jobs said of its credential, a new one sent only once secret.replace's approval is
+spent, to the key holder's secret.put, kept in no row, log line or audit row (§16.11)."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ ABOUT_MOST: Final = 400
 BUILT_MOST: Final = 100 * 365 * 86400
 VALUE_MOST: Final = 200
 WORKED_OUT: Final = "worked out at each run"
-UNASKED: Final = "The controller did not answer which settings it keeps: {said}"
+SETTINGS_UNASKED: Final = "The controller did not answer which settings it keeps: {said}"
 WAITS: Final = "This change waits for an approval: give it with your passkey, and the same request runs once."
 SCRIPTED: Final = "The page's script asks the passkey: open this page with scripts allowed, then save again."
 NOW: Final = "{name} is {value} now."
@@ -60,6 +60,17 @@ ASKED: Final = "Replacing {name} waits for your passkey: the new value is sent o
 UNAPPROVED: Final = "Not approved, so nothing was sent: {said}."
 UNSENT: Final = "Approved, but no value came with it, so nothing was kept: replace it again."
 UNASKED: Final = "no approval of it waits approved and unspent: ask, approve it with your passkey, then send it"
+FIND_MOST: Final = 64
+GROUPS: Final = {
+    "proxmox_vm": "VMs",
+    "proxmox_template": "Templates",
+    "common": "Everything else",
+    "github_projects": "GitHub",
+    "dev_tools": "Developer tools",
+    "vscode_server": "Editor",
+    "claude_code": "Claude Code",
+    "tailscale": "Tailscale",
+}
 HOSTS_UNREAD: Final = "The hosts were not read, so no host's token is listed: {said}"
 TOKEN: Final = "token"
 READ: Final = "read"
@@ -87,7 +98,8 @@ Posted = Callable[["Request", str], "int | None"]
 class Setting:
     """A setting as its row draws it, every string one line: its value and where it is set, whether a change waits for
     an approval or an agent may make it, the three lines: the one that sets the value the controller holds (none
-    where it holds none), the form --value takes, and the reset; and its form's own request ID."""
+    where it holds none), the form --value takes, and the reset; its form's own request ID; and the words a search
+    finds it by, its name, its group's label and its description, case-folded."""
 
     name: str
     about: str
@@ -99,15 +111,22 @@ class Setting:
     value_form: str
     reset_line: str
     request_id: str
+    words: str
 
 
 @dataclass(frozen=True)
 class Group:
-    """A role's settings, and how many of them the controller holds a value of."""
+    """A registry group's settings under its label, and how many of them the controller holds a value of."""
 
     role: str
+    label: str
     settings: tuple[Setting, ...]
     changed: int
+
+    @property
+    def fragment(self) -> str:
+        """The id of the group's section, which group_href names."""
+        return group_href(self.role).removeprefix("#")
 
 
 @dataclass(frozen=True)
@@ -219,9 +238,10 @@ def setting(row: Row, held: Mapping[str, object]) -> Setting:
     has = row.name in held
     value = held[row.name] if has else registry.plain(row.default)
     text = _value_text(row, value) if has else None
+    about = one_line(printer.said(row.description), ABOUT_MOST)
     return Setting(
         name=row.name,
-        about=one_line(printer.said(row.description), ABOUT_MOST),
+        about=about,
         value=_shown_value(row, value, has),
         held=has,
         listed=approvals.listed_setting(row.name),
@@ -230,18 +250,38 @@ def setting(row: Row, held: Mapping[str, object]) -> Setting:
         value_form=_line({"name": row.name, "value": PLACEHOLDER}, True),
         reset_line=_line({"name": row.name, "reset": True}, False),
         request_id=secrets.token_hex(16),
+        words=" ".join((row.name, GROUPS[row.group], about)).casefold(),
     )
 
 
-def groups(held: Mapping[str, object]) -> tuple[Group, ...]:
-    """Every fleet-wide setting the controller keeps or may keep, by role in the table's order."""
+def groups(held: Mapping[str, object], find: str = "", changed: bool = False) -> tuple[Group, ...]:
+    """Every fleet-wide setting the controller keeps or may keep, by group in the table's order, a secret's never: of
+    them only those whose words hold find, case-folded, and where changed, those the controller holds a value of."""
     from claude_vm.fleet import registry
 
+    wanted = find.casefold()
     found: dict[str, list[Setting]] = {}
     for row in registry.rows():
-        if kept.row_of(row.name) is row and not row.secret:
-            found.setdefault(row.group, []).append(setting(row, held))
-    return tuple(Group(role, tuple(rows), sum(one.held for one in rows)) for role, rows in found.items())
+        if kept.row_of(row.name) is not row or row.secret or (changed and row.name not in held):
+            continue
+        made = setting(row, held)
+        if wanted in made.words:
+            found.setdefault(row.group, []).append(made)
+    return tuple(Group(role, GROUPS[role], tuple(rows), sum(one.held for one in rows)) for role, rows in found.items())
+
+
+def group_href(group: object) -> str:
+    """The fragment of a group's section on /settings, #group-<its name, - for _>, for a group of GROUPS; refused with
+    ValueError otherwise."""
+    if not isinstance(group, str) or group not in GROUPS:
+        raise ValueError("a group's section is named by one of the settings' groups")
+    return "#group-" + group.replace("_", "-")
+
+
+def found(query: Mapping[str, str]) -> tuple[str, bool]:
+    """What a search of /settings asks, from its query: q as one line of at most FIND_MOST characters, clipped, and
+    whether changed=1 asks for the settings the controller holds alone."""
+    return one_line(query.get("q", ""), None)[:FIND_MOST].strip(), query.get("changed") == "1"
 
 
 def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], tuple[screens.Said, ...]]:
@@ -433,7 +473,12 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         return request.headers.get("accept") == JSON
 
     async def settings_drawn(
-        request: Request, caller: api.Caller, said: str = "", opened: str = "", code: int = 200
+        request: Request,
+        caller: api.Caller,
+        said: str = "",
+        opened: str = "",
+        code: int = 200,
+        find: tuple[str, bool] = ("", False),
     ) -> Response:
         answer = await page.api.dispatch(api.Request(kept.SHOWN, {}), caller)
         result = answer.get("result")
@@ -441,14 +486,17 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         notice = ""
         if held is None:
             message = screens._mapping(answer.get("error")).get("message")
-            notice = UNASKED.format(said=screens._text(message) or "no answer")
+            notice = SETTINGS_UNASKED.format(said=screens._text(message) or "no answer")
         return await shown(
             request,
             "settings.html",
             code if held is not None else 503,
             active="settings",
             title="Settings",
-            groups=() if held is None else groups(held),
+            read=held is not None,
+            groups=() if held is None else groups(held, *find),
+            find=find[0],
+            changed=find[1],
             notice=notice,
             said=said,
             opened=opened,
@@ -458,7 +506,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
-        return await settings_drawn(request, caller)
+        return await settings_drawn(request, caller, find=found(request.query_params))
 
     async def settings_changed(request: Request) -> Response:
         caller = await caller_of(request)
