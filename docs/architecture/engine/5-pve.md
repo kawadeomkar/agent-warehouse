@@ -624,7 +624,7 @@ sends only what is missing, so that a second run sends no write.
   taken away), `token_make` (with privilege separation unless told; its secret, which Proxmox says once, a `Secret` at
   once, in a `Token`), `token_regenerate` (a new secret, the old one refused from then, the token's settings and grants
   kept) and `token_delete` (the token alone: Proxmox leaves its grants in `user.cfg` and warns of each on every read,
-  so `outside` takes them away first with `acl_delete`). A create answers nothing. Each value is held to the form Proxmox gives it before anything is sent.
+  so `outside.token_deleted` takes them away first with `acl_delete`, for control's audit token and `init`'s own). A create answers nothing. Each value is held to the form Proxmox gives it before anything is sent.
 - **The reads that say what exists**, each a frozen record: `roles()` (a role's privileges, and whether it is
   Proxmox's own), `users()` (`GET /access/users?full=1`: a user's comment and its tokens, each with its comment,
   privilege separation and expire), `acl()` (each entry's path, role, kind and subject) and the client's `pool` (its

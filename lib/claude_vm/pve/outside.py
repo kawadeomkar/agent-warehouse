@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
 from . import answers
-from .access import Administrator
+from .access import Administrator, FoundEntry
 from .answers import Malformed, Task
 from .client import (
     DISK,
@@ -171,11 +171,33 @@ def unaudited(admin: Administrator, user: str, fleet: str) -> bool:
     held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
     if f"{user}!{AUDIT}" not in held:
         return False
-    for entry in admin.acl():
-        if entry.kind == "token" and entry.subject == f"{user}!{AUDIT}":
-            admin.acl_delete(entry.path, entry.role, entry.subject)
-    admin.token_delete(user, AUDIT)
+    token_deleted(admin, user, AUDIT)
     return True
+
+
+def token_deleted(
+    admin: Administrator,
+    user: str,
+    name: str,
+    *,
+    sending: Callable[[FoundEntry | None], None] | None = None,
+    sent: Callable[[FoundEntry | None], None] | None = None,
+) -> tuple[FoundEntry, ...]:
+    """user's token name deleted, each grant naming it taken away first, which Proxmox's token delete leaves in
+    user.cfg (card L43's finding 34): control's audit token (unaudited) and init's own (engine/init_api.py). sending and
+    sent are told of each grant's call (None for the token's) before it goes and once it is taken. The grants taken."""
+    subject = f"{user}!{name}"
+    taken = tuple(entry for entry in admin.acl() if entry.kind == "token" and entry.subject == subject)
+    for entry in (*taken, None):
+        if sending is not None:
+            sending(entry)
+        if entry is None:
+            admin.token_delete(user, name)
+        else:
+            admin.acl_delete(entry.path, entry.role, entry.subject)
+        if sent is not None:
+            sent(entry)
+    return taken
 
 
 def pool_marked(admin: Administrator, pool: str, named: Callable[[str], str], write: bool = True) -> bool:

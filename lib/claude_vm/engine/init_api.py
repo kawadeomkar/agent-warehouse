@@ -8,7 +8,7 @@ from __future__ import annotations
 import dataclasses
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..checks import proxmox_name
 from ..fleet import hosts, mark, record
@@ -20,6 +20,9 @@ from ..secret import Secret
 from ..text import one_line
 from . import access
 from . import init as engine_init
+
+if TYPE_CHECKING:
+    from ..pve.access import FoundEntry
 
 __all__ = ["RENEW_AFTER", "Login", "offer", "signed_in"]
 
@@ -298,7 +301,8 @@ def _unmarked(found: access.Found, pool: str) -> bool:
 
 
 def _without(found: access.Found, full_id: str) -> access.Found:
-    """found with the token full_id gone, and every grant naming it, as its deletion leaves the host."""
+    """found with the token full_id gone, and every grant naming it, as _gone leaves the host: the grants taken away
+    first, since Proxmox's token delete leaves them in user.cfg (card L43's finding 34)."""
     return dataclasses.replace(
         found,
         tokens={name: privsep for name, privsep in found.tokens.items() if name != full_id},
@@ -323,6 +327,11 @@ def _call(step: access.Step) -> str:
     if isinstance(obj, access.Token):
         return f"POST /access/users/{obj.user}/token/{obj.name}"
     return f"PUT /access/acl {obj.path} {obj.role} {obj.subject}"
+
+
+def _taken(path: str, role: str, subject: str) -> str:
+    """The API call that takes a grant away, as the plan and the run's lines say it."""
+    return f"PUT /access/acl {path} {role} {subject} delete"
 
 
 def _send(admin: Any, step: access.Step) -> None:
@@ -390,20 +399,38 @@ def _left(user: str, name: str, host_flag: str) -> str:
     return f"as root there, pveum user token delete {user} {name} deletes it"
 
 
-async def _deleted(admin: Any, user: str, token: str, address: str, host_flag: str) -> tuple[str, bool]:
-    """The token this run made deleted again, its secret held nowhere: the sentence that says it was, or how it is, and
-    whether it was."""
+async def _gone(admin: Any, user: str, token: str, progress: _Progress) -> None:
+    """The token user!token deleted, each grant naming it taken away first (outside.token_deleted): each call in
+    progress's sent before it goes, and in its ran once taken."""
     import asyncio
 
+    from ..pve import outside
+
+    def call(entry: FoundEntry | None) -> str:
+        if entry is None:
+            return f"DELETE /access/users/{user}/token/{token}"
+        return _taken(entry.path, entry.role, entry.subject)
+
+    def sending(entry: FoundEntry | None) -> None:
+        progress.sent = call(entry)
+
+    await asyncio.to_thread(
+        outside.token_deleted, admin, user, token, sending=sending, sent=lambda entry: progress.ran.append(call(entry))
+    )
+
+
+async def _deleted(admin: Any, user: str, token: str, address: str, progress: _Progress) -> tuple[str, bool]:
+    """The token this run made deleted again, its grants first (_gone), its secret held nowhere: the sentence that says
+    it was, or how it is, and whether it was."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
     try:
-        await asyncio.to_thread(admin.token_delete, user, token)
+        await _gone(admin, user, token, progress)
     except (ProxmoxError, TransportError) as error:
         return (
             f"the token {user}!{token} this run made could not be deleted on {address} ({one_line(str(error), 200)}):"
-            f" {_left(user, token, host_flag)}"
+            f" {_left(user, token, progress.host_flag)}"
         ), False
     return f"the token {user}!{token} this run made was deleted on {address} again, so none is left unheld", True
 
@@ -457,9 +484,7 @@ async def _mint(admin: Any, token: access.Token, progress: _Progress, hands: _Ha
     try:
         progress.wrote += hands.keep(minted.secret)
     except engine_init.Refused as refused:
-        sentence, gone = await _deleted(admin, token.user, token.name, address, progress.host_flag)
-        if gone:
-            progress.ran.append(f"DELETE /access/users/{token.user}/token/{token.name}")
+        sentence, gone = await _deleted(admin, token.user, token.name, address, progress)
         if own and gone:
             hands.forget(token.id)
         progress.secured[0] = True
@@ -487,18 +512,14 @@ async def _make(
     admin: Any, steps: Sequence[access.Step], progress: _Progress, hands: _Hands, *, stale: str, address: str
 ) -> None:
     """Each step's call in the plan's order, after the deletion of stale, a token an ended run left unheld, where named:
-    into progress (_steps, _mint). _Stopped at a refusal, what was made before it staying."""
-    import asyncio
-
+    into progress (_gone, _steps, _mint). _Stopped at a refusal, what was made before it staying."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
     try:
         if stale:
             user, _, name = stale.partition("!")
-            progress.sent = f"DELETE /access/users/{user}/token/{name}"
-            await asyncio.to_thread(admin.token_delete, user, name)
-            progress.ran.append(progress.sent)
+            await _gone(admin, user, name, progress)
         await _steps(admin, steps, progress, hands, address)
     except (ProxmoxError, TransportError) as error:
         unsaid = f" The token may be there with its secret unsaid: {progress.left}." if progress.minting else ""
@@ -627,6 +648,7 @@ async def _offered(
     recorded = () if found.state.fields is None else found.state.fields.made
     noted = hosts.Made("token", full_id, engine_init.BY_ENGINE) in recorded
     stale = not known and full_id in there.tokens and noted and _ours(there, full_id, fleet_id)
+    granted = [grant for grant in there.grants if grant.subject == full_id] if stale else []
     if stale:
         there = _without(there, full_id)
     if known and full_id not in there.tokens:
@@ -663,12 +685,13 @@ async def _offered(
         *(
             [
                 f"  the token {full_id}: there, this fleet's by its mark, recorded in made, its secret held nowhere"
-                " here: deleted and made again"
+                " here: deleted and made again, each grant naming it taken away first"
             ]
             if stale
             else []
         ),
         f"It would send there, as {who}, adding only what is missing:",
+        *(f"  {_taken(grant.path, grant.role, grant.subject)}" for grant in granted),
         *([f"  DELETE /access/users/{token_user}/token/{token_id}"] if stale else []),
         *(f"  {_call(step)}" for step in planned.steps),
         *(["It says:", *(f"  {each}" for each in planned.said)] if planned.said else []),
