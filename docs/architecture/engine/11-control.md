@@ -3571,7 +3571,12 @@ by `push.held` both at `push.subscribe` and at the send: an https URL on port 44
 of a known Web Push service's host, `fcm.googleapis.com` (Google's) or a host under `.push.apple.com` (Apple's, whose
 endpoints are on `web.push.apple.com`), `.push.services.mozilla.com` (Mozilla's) or `.notify.windows.com`
 (Microsoft's), each matched on a whole label; at the send a refusal is said in its own words (an endpoint that is not
-https, on a port of its own, naming a user, of no push service this controller sends to) and nothing is connected. So
+https, on a port of its own, naming a user, of no push service this controller sends to) and nothing is connected. A
+Hypothesis property in `tests/unit/test_control_push.py` holds the list through `push.sent` itself, the lookup its
+connection makes recorded and refused: each service's endpoint is sent to, and of its look-alikes (a suffix, a user, a
+port, an IP literal, IDN, case, percent-encoding, a backslash, another scheme, an overlong form) one is sent to only
+where a browser could have been handed it by one of these services, its host alone looked up, on 443, under a VAPID
+token for that origin, and `push.subscribe` keeps exactly what the send takes. So
 the service, which the firewall's table holds only on input, makes outbound HTTPS connections to those hosts alone; its
 unit denies no address family or IP, and none is opened for this. The signing key is a credential of the service's
 unit, `agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads
