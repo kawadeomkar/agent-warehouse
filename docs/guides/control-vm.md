@@ -391,7 +391,9 @@ about. A one-time link is spent by one load of its page, so it is never reloaded
 
 The Home Screen app has no address bar, so every screen is reached by the page's own navigation: on a phone, the tabs
 at the foot (Fleet, New VM, Runs) and More for the rest (Settings, Hosts, Credentials, Controller, Setup, All
-operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow window. All operations
+operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow window. To find a VM, an operation
+or a setting by name, use Search: on a computer press ⌘K (Ctrl-K) or `/`, type, and press Enter to go to the result
+chosen (↑ and ↓ choose another, Escape closes it); on a phone tap the search icon at the top. All operations
 (`/operations`) lists each operation you may run from the page, with its form (a configure is `deploy` there,
 `/operations/deploy`). The sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the
 command line a form stands for beside it, and the theme (Auto follows the system's; the sign-in, unlock, enrol and

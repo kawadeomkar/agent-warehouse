@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import secrets
+import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -276,6 +277,15 @@ def group_href(group: object) -> str:
     if not isinstance(group, str) or group not in GROUPS:
         raise ValueError("a group's section is named by one of the settings' groups")
     return "#group-" + group.replace("_", "-")
+
+
+def settings_path(name: object) -> str:
+    """The page's path of one setting found on /settings, /settings?q=<name>, for a fleet-wide setting's own name, never
+    a secret's; refused with ValueError otherwise."""
+    row = kept.row_of(name)
+    if row is None or row.secret or row.name != name:
+        raise ValueError("a setting is named by a fleet-wide setting's name")
+    return f"{SETTINGS}?{urllib.parse.urlencode({'q': row.name})}"
 
 
 def found(query: Mapping[str, str]) -> tuple[str, bool]:

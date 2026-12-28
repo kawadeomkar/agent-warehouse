@@ -4,12 +4,12 @@ its passkey ceremonies and an approval with Chromium's virtual authenticator, wh
 (X12); the policy headers, no violation of them and each refusal of Trusted Types; every form the browser posts by
 itself past the guard; each phone rule at 360, 384, 402 and 767 px, by tests/browser/rules.js, and each shape's, the
 tabs, the rail and the sidebar, at those and 768, 1023, 1024, 1280 and 1440 px, by tests/browser/shape.js; the footer
-in each shape, More's sheet by the keyboard, Dark kept over a reload with and without a script, and its Sign out;
-Show commands kept over a reload, the last of two presses; a run's stream after a sleep, by each way
-it reopens, after a fresh load while behind (X18) and while hidden; notifications' Turn on (L42); the installed page,
-its worker and its offline page, none under a one-time link; axe-core's checks at each shape's width in light and
-dark; and, with --shots (conftest.py), every screen's full-page shots for people's eyes. axe-core's file is held to
-its hash by tests/unit/test_control_phone.py.
+in each shape, More's sheet by the keyboard, Dark kept over a reload with and without a script, and its Sign out; the
+palette by its keys, Enter and Escape; Show commands kept over a reload, the last of two presses; a run's stream after
+a sleep, by each way it reopens, after a fresh load while behind (X18) and while hidden; notifications' Turn on (L42);
+the installed page, its worker and its offline page, none under a one-time link; axe-core's checks at each shape's
+width in light and dark; and, with --shots (conftest.py), every screen's full-page shots for people's eyes. axe-core's
+file is held to its hash by tests/unit/test_control_phone.py.
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ from served import (
 from claude_vm.control.service import jobs, push, signins
 from claude_vm.control.service.api import Caller
 from claude_vm.control.service.page import ceremony, guard, session
+from claude_vm.control.service.page.screens import path as machine_path
 
 AXE = Path(__file__).with_name("axe.min.js")
 WIDTHS = (360, 384, 402, 767)
@@ -76,6 +77,8 @@ SCREENS = (
     "/hosts",
     "/credentials",
     "/operations",
+    "/search",
+    "/search?q=al",
     "/control",
     "/setup",
     "/signin",
@@ -584,6 +587,55 @@ def test_the_footer_opens_by_its_shape_s_control_keeps_dark_over_a_reload_and_it
     watched.context.close()
 
 
+def test_the_palette_opens_by_its_keys_goes_to_the_row_chosen_on_enter_and_gives_the_focus_back_on_escape(
+    page_served: Served, chromium: Browser, shots: Path | None
+) -> None:
+    """S13's palette on a computer: ControlOrMeta+K opens it with the focus in its field, alpha typed draws its row
+    chosen, shape.js holds it open, Enter goes to that machine's page, or to /search while a newer ask is pending; /
+    outside a field opens it, and Escape closes it with the focus back where it was. Open at a phone's width, rules.js
+    holds it. No console error and no policy violation. With --shots, the palette open on the fleet at 1280 px."""
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/")
+    palette, field = page.locator("#palette"), page.locator("#palette-q")
+    page.keyboard.press("ControlOrMeta+K")
+    expect(palette).to_be_visible()
+    expect(field).to_be_focused()
+    page.keyboard.type("alpha")
+    expect(palette.get_by_role("option", name=re.compile(r"^alpha "))).to_have_attribute("aria-selected", "true")
+    broken = [f"{DESKTOP}: {said}" for said in page.evaluate(SHAPE)]
+    for scheme in ("light", "dark") if shots is not None else ():
+        page.emulate_media(color_scheme=scheme)
+        page.screenshot(path=shots / f"{SHOTS[2][0]}x{SHOTS[2][1]}-{scheme}-palette.png", animations="disabled")
+    page.keyboard.press("Enter")
+    page.wait_for_url(f"{ORIGIN}{machine_path('pve', 'alpha')}")
+    page.keyboard.press("ControlOrMeta+K")
+    page.keyboard.type("a")
+    expect(palette.get_by_role("option", name=re.compile(r"^alpha "))).to_have_attribute("aria-selected", "true")
+    page.keyboard.type("pp")
+    page.keyboard.press("Enter")
+    page.wait_for_url(f"{ORIGIN}/search?q=app")
+    page.goto(f"{ORIGIN}/")
+    fleet = page.get_by_role("navigation", name="Main").get_by_role("link", name="Fleet")
+    fleet.focus()
+    page.keyboard.press("/")
+    expect(field).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(palette).to_be_hidden()
+    expect(fleet).to_be_focused()
+    broken += watched.broken(page)
+    watched.context.close()
+    phone = _context(chromium, page_served, WIDTHS[0])
+    page = phone.context.new_page()
+    page.goto(f"{ORIGIN}/")
+    page.keyboard.press("/")
+    page.keyboard.type("a")
+    expect(page.locator("#palette-list [role=option]").first).to_be_visible()
+    broken += [f"{WIDTHS[0]}: {said}" for said in (*page.evaluate(RULES), *phone.broken(page))]
+    phone.context.close()
+    assert not broken, "\n".join(broken)
+
+
 def test_show_commands_switched_on_in_the_sidebar_shows_the_command_lines_and_stays_on_after_a_reload(
     page_served: Served, chromium: Browser, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -995,8 +1047,8 @@ def test_axe_core_finds_nothing_on_any_screen_at_a_phone_s_a_tablet_s_and_a_comp
     page_served: Served, chromium: Browser, screens: tuple[str, ...]
 ) -> None:
     """axe-core's WCAG 2.2 A and AA rules on every screen at 360, 768 and 1280 px, its folded sections open and, below
-    1024 px, More's sheet with the footer; its one file injected in a context that bypasses the page's policy, which
-    holds the page's own scripts alone."""
+    1024 px, More's sheet with the footer, and at 1280 px the palette open with its rows; its one file injected in a
+    context that bypasses the page's policy, which holds the page's own scripts alone."""
     source = AXE.read_text()
     tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"]
     found: list[str] = []
@@ -1011,9 +1063,22 @@ def test_axe_core_finds_nothing_on_any_screen_at_a_phone_s_a_tablet_s_and_a_comp
                 if width < 1024:
                     # Below the sidebar a control opens More, whose sheet holds the footer: axe reads it open.
                     page.evaluate(SHEETS)
-                answer = page.evaluate("(tags) => axe.run(document, {runOnly: {type: 'tag', values: tags}})", tags)
-                for violation in answer["violations"]:
-                    targets = [str(node["target"]) for node in violation["nodes"]][:3]
-                    found.append(f"{width} {scheme} {path}: {violation['id']} {targets}")
+                found += _axed(page, tags, f"{width} {scheme} {path}")
+            if width == DESKTOP:
+                # The palette open once a scheme, its rows drawn.
+                page.goto(f"{ORIGIN}/")
+                page.keyboard.press("ControlOrMeta+K")
+                page.keyboard.type("a")
+                page.locator("#palette-list [role=option]").first.wait_for()
+                found += _axed(page, tags, f"{width} {scheme} the palette")
             watched.context.close()
     assert not found, "\n".join(found)
+
+
+def _axed(page: Page, tags: list[str], where: str) -> list[str]:
+    """axe-core's violations of tags on page as it stands, each said with where and its first three targets."""
+    answer = page.evaluate("(tags) => axe.run(document, {runOnly: {type: 'tag', values: tags}})", tags)
+    return [
+        f"{where}: {violation['id']} {[str(node['target']) for node in violation['nodes']][:3]}"
+        for violation in answer["violations"]
+    ]

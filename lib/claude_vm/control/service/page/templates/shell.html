@@ -14,17 +14,18 @@
   <symbol id="i-control" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"></path></symbol>
   <symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7l2 2 4-4M13 7h7M4 17l2 2 4-4M13 17h7"></path></symbol>
   <symbol id="i-operations" viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 18h7"></path></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M15 15l5 5"></path></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"></circle></symbol>
 </svg>
 <nav class="side" aria-label="Main">
   <p class="brand side-brand">agent-warehouse</p>
-  <div class="nav">{{ primary(shell) }}</div>
+  <div class="nav"><a class="find" href="/search" title="Search" aria-keyshortcuts="Meta+K Control+K /" data-palette{% if shell.active == "search" %} aria-current="page"{% endif %}>{{ icon("search") }}<span class="label">Search</span><kbd class="keys" aria-hidden="true">⌘K</kbd></a>{{ primary(shell) }}</div>
   <p class="nav-group" id="manage">Manage</p>
   <div class="nav" role="group" aria-labelledby="manage">{{ manage(shell) }}</div>
   <button class="rail-more" type="button" popovertarget="more" title="More">{{ icon("more") }}<span class="label">More</span></button>
   <div class="side-foot foot">{{ foot(shell) }}</div>
 </nav>
-<header class="bar"><span class="brand">agent-warehouse</span></header>
+<header class="bar"><span class="brand">agent-warehouse</span><a class="bar-find" href="/search" title="Search">{{ icon("search") }}<span class="vh">Search</span></a></header>
 <main class="main" id="main">
 {% block main %}{% endblock %}
 </main>
@@ -37,5 +38,21 @@
   <div class="foot">{{ foot(shell) }}</div>
 </div>
 <div class="toast" id="toast" role="status"></div>
+<dialog class="palette" id="palette" aria-label="Search">
+  <form class="pal" method="get" action="/search" role="search" aria-label="Search everything">
+    <label class="pal-field">{{ icon("search") }}<span class="vh">Find a VM, an operation or a setting</span><input id="palette-q" type="search" name="q" maxlength="64" role="combobox" aria-expanded="false" aria-controls="palette-list" aria-autocomplete="list" placeholder="Find a VM, an operation or a setting" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+    <div class="pal-body">
+      <div class="pal-results">
+        <div class="pal-list" id="palette-list" role="listbox" aria-label="Results" hidden></div>
+        <p class="pal-none small muted" id="palette-none" role="status"></p>
+      </div>
+      <div class="pal-line cline ifcmd" id="palette-line" hidden><code></code></div>
+    </div>
+    <p class="pal-keys small muted" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> to choose · <kbd>↵</kbd> to go · <kbd>esc</kbd> to close</p>
+  </form>
+  <template id="palette-group"><div class="pal-group" role="group"><p class="pal-head small muted"></p></div></template>
+  <template id="palette-row"><a class="pal-row" role="option" aria-selected="false" tabindex="-1"><b class="pal-title"></b> <span class="pal-sub small muted"></span></a></template>
+</dialog>
 <script type="module" src="/static/shell.js"></script>
+<script type="module" src="/static/palette.js"></script>
 {% endblock %}

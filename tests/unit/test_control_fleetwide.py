@@ -399,6 +399,8 @@ async def test_the_forms_hold_each_field_written_by_hand_or_generated_and_no_oth
         assert 'href="/operations/logs"' not in (await shown.get("/operations")).text
         assert (await shown.get("/operations/logs")).status_code == 404
         assert (await shown.post("/operations/logs", {"job": JOB})).status_code == 404
+        _narrowed(shown, monkeypatch, lambda caller: dataclasses.replace(caller, review=frozenset({"deploy"})))
+        assert _read((await shown.get("/operations")).text).said["", "On the controller"] == "1"
 
 
 def _narrowed(shown: Shown, monkeypatch: pytest.MonkeyPatch, narrow: Any) -> None:

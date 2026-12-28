@@ -13,18 +13,18 @@ from typing import Final, Literal
 from claude_vm.control.service import api
 from claude_vm.control.service.page import session
 
-Nav = Literal["fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations"]
+Nav = Literal["fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "search"]
 Commands = Literal["off", "on"]
 Theme = Literal["auto", "light", "dark"]
 ICONS: Final = frozenset(
-    {"fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "more"}
+    {"fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "more", "search"}
 )
 COMMANDS: Final[tuple[Commands, ...]] = ("off", "on")
 THEMES: Final[tuple[Theme, ...]] = ("auto", "light", "dark")
 VIEW: Final = f"{session.COOKIE}-view"
 VIEW_LIFE: Final = 365 * 86400
 WARN: Final = 15 * 60
-BACK: Final = re.compile(r"/[A-Za-z0-9._~/-]*(?:\?[A-Za-z0-9._~%=&+-]*)?")
+BACK: Final = re.compile(r"/[A-Za-z0-9._~/-]*(?:\?[A-Za-z0-9._~%=&+/:,@-]*)?")
 
 
 @dataclass(frozen=True)
@@ -103,6 +103,11 @@ def left(expires_at: int | None, now: float) -> tuple[int | None, bool]:
         return None, False
     seconds = max(0, int(expires_at - now))
     return seconds // 60, seconds < WARN
+
+
+def may(caller: api.Caller, method: str) -> bool:
+    """Whether caller may ask method now: admitted to it and, where a review is owed, within that review (§16.11)."""
+    return method in caller.methods and (caller.review is None or method in caller.review)
 
 
 async def read(served: api.Api, caller: api.Caller, method: str) -> Mapping[str, object]:

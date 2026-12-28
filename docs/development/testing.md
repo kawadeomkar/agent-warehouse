@@ -156,8 +156,9 @@ What it holds:
   policy refusing any other script's URL;
 - every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: the fleet, each
   machine, a new VM, the runs and a run, the delete and its approval's page, the settings, hosts, credentials, every
-  operation `/operations` lists, the controller with an editor's machines, `/setup` with its later tasks open, the
-  sign-in, unlock and first-passkey screens, a one-time link's page and the offline page: nothing scrolls sideways
+  operation `/operations` lists, search with and without a query, the controller with an editor's machines,
+  `/setup` with its later tasks open, the sign-in, unlock and first-passkey screens, a one-time link's page and
+  the offline page: nothing scrolls sideways
   past the viewport (`clientWidth`), one column, every control at least 44 px each way, text fields at 16 px, a name
   field the keyboard never changes, each control and link focused in turn, forwards and then backwards, never whole
   under the top bar or the tabs (WCAG 2.2's 2.4.11), the policy headers on each document, and no console error or violation of the policy, by
@@ -176,6 +177,9 @@ What it holds:
   dark tokens at once, by the script or by its form, and again after a reload and on the sign-in and approval pages;
   a press the controller does not keep flips back and says so above any sheet; and its Sign out ends the session: the
   page goes to `/signin`, and the old cookie given back opens nothing;
+- the palette: ⌘K (Ctrl-K) opens it with the focus in its field, a VM's name typed draws its row chosen, held to
+  `tests/browser/shape.js` open, and Enter goes to that machine's page; `/` outside a field opens it, Escape closes it
+  with the focus back where it was, and at a phone's width it holds `tests/browser/rules.js`;
 - the footer's Show commands, switched on: the screen's command lines show at once, and the controller's view cookie
   keeps them on over a reload, and keeps the last of two presses made before the controller answered the first;
 - the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, markup in a value shown
@@ -193,7 +197,8 @@ What it holds:
   stylesheet alone in a cache named for them, that page in place of every screen while the control VM is out of
   reach, never a fleet document, its Try again the screen asked for, and no worker under a one-time link;
 - axe-core's WCAG 2.2 A and AA rules on the same screens, at a phone's width, 360 px, a tablet's, 768, and a
-  computer's, 1280, light and dark, More's sheet open below 1024 px, where it holds the footer. axe-core is one vendored file, `tests/browser/axe.min.js`, whose SHA-256
+  computer's, 1280, light and dark, More's sheet open below 1024 px, where it holds the footer, and at 1280 px the
+  palette open with its rows. axe-core is one vendored file, `tests/browser/axe.min.js`, whose SHA-256
   `tests/unit/test_control_phone.py` holds: a new release is its file and its hash in one change.
 
 With `--shots <folder>` (`tests/browser/conftest.py`) one more test writes a full-page shot of each screen of the

@@ -568,6 +568,67 @@ details.edit[open] > summary { background: var(--chip); }
   .runrow { padding-left: var(--s2); padding-right: var(--s2); border-radius: var(--r-btn); }
 }
 
+/* S13 search: the top bar's link, the sidebar's item and its keys, the page's groups as lists, and the palette: a
+   sheet on a phone, a dialog from 768 px, and from 1024 px the chosen result's line beside the list. */
+.bar-find {
+  display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap);
+  margin: 0 calc(-1 * var(--s2)) 0 auto; border-radius: var(--r-btn); color: var(--ink2);
+}
+.keys { display: none; }
+.found { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.found-list {
+  list-style: none; margin: 0; padding: 0 var(--s4); background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+.found-list > li {
+  display: flex; flex-direction: column; gap: var(--s2); min-width: 0; padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+}
+.found-list > li:first-child { border-top: 0; }
+.found-list a, .found-list .unlinked {
+  display: flex; flex-direction: column; justify-content: center; min-height: var(--tap); color: var(--ink);
+  text-decoration: none; overflow-wrap: anywhere;
+}
+.found-list a b { color: var(--accent); font-weight: 600; }
+.found-list a:hover b { text-decoration: underline; }
+dialog.palette { padding: 0; }
+.pal { display: flex; flex-direction: column; min-width: 0; }
+.pal-field {
+  display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line);
+  color: var(--ink3);
+}
+.pal-field input { border-color: transparent; background: transparent; padding-left: var(--s1); }
+.pal-body, .pal-results { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.pal-body { padding: var(--s2); max-height: 60dvh; overflow-y: auto; }
+.pal-results { flex: 1; }
+.pal-list, .pal-group { display: flex; flex-direction: column; min-width: 0; }
+.pal-list { gap: var(--s2); }
+.pal-head { padding: var(--s1) var(--s2); font-weight: 600; }
+.pal-row {
+  display: flex; flex-direction: column; justify-content: center; min-height: var(--tap); padding: var(--s1) var(--s2);
+  border-radius: var(--r-btn); color: var(--ink); text-decoration: none; overflow-wrap: anywhere;
+}
+.pal-row:not([href]) { color: var(--ink3); }
+.pal-row[aria-selected="true"] { background: var(--chip); box-shadow: inset 3px 0 0 var(--accent); }
+.pal-none { padding: var(--s2); }
+.pal-none:empty { display: none; }
+.pal-keys { display: none; padding: var(--s2) var(--s4); border-top: 1px solid var(--line); }
+.pal-keys kbd, .keys {
+  padding: 0 5px; border: 1px solid var(--line2); border-radius: var(--r-sm); font-size: 11px; color: var(--ink3);
+}
+@media (min-width: 768px) {
+  dialog.palette { width: min(640px, calc(100vw - 48px)); margin: 12vh auto auto; padding: 0; }
+  .pal-keys { display: block; }
+}
+@media (min-width: 1024px) {
+  dialog.palette { width: min(880px, calc(100vw - 64px)); }
+  .pal-body { flex-direction: row; align-items: flex-start; }
+  .pal-line { flex: 0 0 280px; position: sticky; top: 0; }
+  .nav > a.find { margin-bottom: var(--s2); border: 1px solid var(--line2); background: var(--bg); color: var(--ink3); }
+  .nav > a.find[aria-current="page"] { background: var(--chip); color: var(--ink); }
+  .find .keys { display: inline; margin-left: auto; font-weight: 400; }
+}
+
 @media (min-width: 768px) {
   :root { --tap: 36px; }
   body {

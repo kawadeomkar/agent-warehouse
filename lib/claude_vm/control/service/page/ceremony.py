@@ -31,6 +31,7 @@ FILES: Final = {
     "page.css": "text/css; charset=utf-8",
     "ceremony.js": "text/javascript; charset=utf-8",
     "shell.js": "text/javascript; charset=utf-8",
+    "palette.js": "text/javascript; charset=utf-8",
     "runs.js": "text/javascript; charset=utf-8",
     "push.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",

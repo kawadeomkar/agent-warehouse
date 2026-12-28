@@ -130,7 +130,7 @@ class Drawn:
 @dataclasses.dataclass
 class World:
     """The service's parts over a scratch store with phone1's session: its client, store, session's token and expiry,
-    and the clock its page reads, which a test moves."""
+    the clock its page reads, which a test moves, the pages drawn, the routes, and the Page the application serves."""
 
     client: httpx2.AsyncClient
     store: store.Store
@@ -139,6 +139,7 @@ class World:
     now: list[float]
     drawn: dict[str, tuple[str, dict[str, Any]]]
     routes: list[Route]
+    page: page_app.Page
 
     def headers(self, cookie: str = "", **more: str) -> dict[str, str]:
         return {"cookie": f"{session.COOKIE}={self.token}{cookie}", **more}
@@ -157,8 +158,11 @@ class World:
 
 
 @contextlib.asynccontextmanager
-async def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[World]:
-    """The service's parts as the browser job serves them, each page's template and context kept as it is drawn."""
+async def _world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fleet: dict[str, Any] | None = None
+) -> AsyncIterator[World]:
+    """The service's parts as the browser job serves them, over fleet's documents (_fleet's where None), each page's
+    template and context kept as it is drawn."""
 
     async def sealed(self: holder.Holder) -> bool:
         return False
@@ -177,7 +181,7 @@ async def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
     monkeypatch.setattr(holder.Holder, "held", held)
     folder = tmp_path / "jobs"
     folder.mkdir()
-    for host, read in _fleet()["hosts"].items():
+    for host, read in (fleet or _fleet())["hosts"].items():
         _document(folder, READ_JOB, host, {**read["report"], "now": int(time.time()) - 120})
     now = [time.time()]
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
@@ -210,7 +214,7 @@ async def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
         transport = httpx2.ASGITransport(app=debugged)
         async with httpx2.AsyncClient(transport=transport, base_url="http://localhost", headers=headers) as client:
             routes = [route for route in router.routes if isinstance(route, Route)]
-            yield World(client, opened, token, expires[0], now, drawn, routes)
+            yield World(client, opened, token, expires[0], now, drawn, routes, made.page)
         await made.jobs.aclose()
         await trail.aclose()
 
@@ -391,6 +395,7 @@ async def test_a_view_posted_is_kept_by_its_cookie_alone_and_goes_back_to_a_page
     backs = {
         "/runs": "/runs",
         "/runs?show=failed": "/runs?show=failed",
+        "/search?q=a:b": "/search?q=a:b",
         "https://evil.example/": "/",
         "//x": "/",
         "/nothing": "/",

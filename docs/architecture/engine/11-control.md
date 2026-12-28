@@ -3414,8 +3414,9 @@ the theme (auto, light or dark), one of six values such as `on.dark`, and nothin
 strictly, from the request's own `Cookie` header with no unquoting, any other value being the default (off, auto) and
 never drawn, and only the server writes it, at `POST /view` (a session's form of one switch, the other kept as the
 cookie holds it, under the check below), which goes back to the page's own path, a screen drawn as a POST's answer
-its own GET, where the page routes it and to `/` otherwise; a view is no act on the fleet, so it calls no method and
-writes no audit row. A POST is taken only with the exact `Origin`, `https://`
+its own GET, where the page routes it and to `/` otherwise (`shell.BACK`: a path of the page's own with no dot
+segment, never `//`, and a query that may hold `/`, `:`, `,` and `@`, as a typed search's does); a view is no act on
+the fleet, so it calls no method and writes no audit row. A POST is taken only with the exact `Origin`, `https://`
 and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
 64 KiB. Every method the page asks is served by `Api.dispatch` under the session's caller, so admission's refusals and
 their audit rows hold for the page as for the socket. A value posted for the key holder, a secret or a job's input, is
@@ -3455,9 +3456,24 @@ shapes, by width alone: below 768 px a top bar, the tabs Fleet, New VM, Runs and
 `popover`, no script) holding the rest; from 768 px a 64 px rail of icons, each item's words hidden but its name and its
 tooltip (a `title`); from 1024 px a 232 px sidebar with the words, the Manage group (Settings, Hosts, Credentials,
 Controller, Setup, All operations) and the footer: the Show commands switch, the theme, who is signed in and for how
-long, and Sign out, which below 1024 px are in More (the rail's More from 768 px). The switches are forms; with
-`shell.js` they post by `fetch` and redraw at once, with no reload, each post after the one before, so the cookie
-keeps the last press the page shows; one the controller does not keep flips back, More closing to say so. On a phone a Manage screen marks More current. It has a skip link to the main region, two navigations named
+long, and Sign out, which below 1024 px are in More (the rail's More from 768 px). Main's first item is Search, with
+⌘K beside its words in the sidebar and its icon in the rail, and the phone's top bar holds a search icon; both link
+`/search`, and so does every road with no script. `/search?q=` (`page/search.py`) finds the machines whose name or host
+holds `q`, the Delete of each deletable one, the operations `/operations` lists and the fleet-wide settings whose name,
+group or description holds it, at most 8 a group, each linked by its screen's own maker (`settings_path` links a
+setting as `/settings?q=<name>`); `q` is one line of at most 64 characters, clipped, and goes into no log line or audit
+row. Asked with `Accept: application/json`, it answers the same groups as JSON. It lists only what the session may ask
+now: `status` and `settings` are read only where the caller is admitted to them and, while a review is owed, where the
+review holds them, as the running count is, so a search writes no refusal; Delete is offered only where `destroy` is
+admitted, and goes to the delete screen, whose typed names and approval stay. With `palette.js`, ⌘K or Ctrl-K, `/`
+where the focus is in no field, or the sidebar's Search opens the palette, a `<dialog>`: what is typed is asked of
+`/search` as JSON, debounced, a newer ask aborting the older, each row cloned from a `<template>` with its words as text
+and its link set only where it is a path of the page's own; ↑ and ↓ choose, Enter follows the row chosen (with none
+chosen, the form goes to `/search`), Escape closes it with the focus given back, and from 1024 px the chosen
+operation's line shows beside the list behind Show commands (`tests/unit/test_control_search.py`). The switches are
+forms; with `shell.js` they post by `fetch` and redraw at once, with no reload, each post after the one before, so the
+cookie keeps the last press the page shows; one the controller does not keep flips back, More closing to say so. On a
+phone a Manage screen, and `/search`, marks More current. It has a skip link to the main region, two navigations named
 apart (Main, the sidebar and rail, and Tabs), the screen's own item marked `aria-current`, an inline sprite of the
 icons, and no `<details>`; it links only what the page routes (`tests/unit/test_control_shell.py`,
 `test_control_screens.py`).
@@ -3864,7 +3880,8 @@ alone (`holder.remove`), refused `controller.held` under a retire's hold, `secre
 `secret.unremoved` where the key holder did not take it out; each spend writes one audit row whose detail names the
 road, `page` or `computer`, beside the spend's own `admitted` row, which carries the approval and no detail, and
 setup's removal of the key, which carries neither. `/operations` lists
-each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
+each operation of a verb of the persons' the caller may ask now (while a rebuild's review is owed, only those of the
+review, so that no row it lists dispatches to a refusal), marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
 verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's
 answer and its line are drawn, with the script on as off, and a listed one waits for its approval; and each verb barred

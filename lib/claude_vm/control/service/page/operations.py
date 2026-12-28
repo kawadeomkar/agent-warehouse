@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
 from claude_vm.control.service import admission, api, approvals, jobs
-from claude_vm.control.service.page import screens
+from claude_vm.control.service.page import screens, shell
 from claude_vm.schema import printer
 from claude_vm.schema.words import HOST as SHARED_HOST
 from claude_vm.schema.words import PLACEHOLDER, VERBS, Option, Verb, Words
@@ -247,11 +247,14 @@ def path(method: object) -> str:
     return SCREENS.get(method) or f"{OPERATIONS}/{urllib.parse.quote(method, safe='.')}"
 
 
-def listed(page: Page, caller: api.Caller) -> tuple[tuple[Listed, ...], tuple[Elsewhere, ...]]:
-    """The operations of a verb the caller may ask, each with its screen, and every verb the page may not ask."""
+def listed(
+    registry: Mapping[str, api.Operation], caller: api.Caller
+) -> tuple[tuple[Listed, ...], tuple[Elsewhere, ...]]:
+    """The operations of registry of a verb the caller may ask now (shell.may: within a review owed too), each with its
+    screen, and every verb the page may not ask."""
     here = []
-    for method, operation in sorted(page.api.operations.items()):
-        if operation.verb is None or method not in caller.methods:
+    for method, operation in sorted(registry.items()):
+        if operation.verb is None or not shell.may(caller, method):
             continue
         of = operation.verb
         shown = form_line(of)
@@ -295,7 +298,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted) -> list[Route]:
         caller = await caller_of(request)
         if caller is None:
             return RedirectResponse("/signin", 303)
-        here, away = listed(page, caller)
+        here, away = listed(page.api.operations, caller)
         return await shown(request, "operations.html", title="All operations", here=here, away=away)
 
     def operation_of(request: Request, caller: api.Caller) -> api.Operation | None:
