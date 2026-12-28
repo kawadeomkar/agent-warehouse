@@ -300,26 +300,6 @@ async def test_a_start_while_the_job_socket_is_stopped_is_refused_busy_before_it
 
 
 @pytest.mark.anyio
-async def test_two_exclusive_requests_for_one_machine_the_second_refused_with_the_first_s_job(tmp_path: Path) -> None:
-    async with _service(tmp_path) as service:
-        first = await service.started(request_id="r1", names=["alpha"])
-        second = await service.ask("deploy", request_id="r2", names=["alpha"])
-        held = await service.rows("SELECT job, resource, mode FROM job_locks ORDER BY resource")
-        (service.folder / first / runs.RECORD).write_text(json.dumps({"outcome": "cancelled"}))
-        living = await service.jobs.settle(first)
-        recorded = await service.ask("deploy", request_id="r4", names=["alpha"])
-        service.unit.end(first, "succeeded")
-        await service.until(first, "succeeded")
-        left = await service.rows("SELECT job FROM job_locks")
-        third = await service.ask("deploy", request_id="r3", names=["alpha"])
-    assert (_code(second), _holder(second)) == ("lock.held", first)
-    assert (living, _code(recorded), _holder(recorded)) == (None, "lock.held", first)
-    assert held == [(first, "machine:alpha", "exclusive"), (first, TEMPLATE, "shared")]
-    assert left == []
-    assert _code(third) is None
-
-
-@pytest.mark.anyio
 async def test_a_host_s_template_is_shared_by_its_clones_and_held_whole_by_a_rebuild(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:
         clones = [await service.started(request_id=f"c{n}", names=[name]) for n, name in enumerate(("alpha", "beta"))]
@@ -427,29 +407,6 @@ async def test_validate_only_says_the_locks_the_refusals_from_live_state_and_the
     assert after == before
     assert service.unit.started == [holder]
     assert [path.name for path in service.folder.iterdir()] == [holder]
-
-
-@pytest.mark.anyio
-async def test_a_service_restarted_closes_a_job_whose_unit_is_gone_and_watches_one_whose_unit_runs(
-    tmp_path: Path,
-) -> None:
-    unit = StandIn()
-    async with _service(tmp_path, unit) as service:
-        running = await service.started(request_id="r1", names=["alpha"])
-        gone = await service.started(request_id="r2", names=["beta"])
-    unit.end(gone, None)
-    await unit.units[gone]
-    async with _service(tmp_path, unit) as service:
-        states = await service.jobs.recover()
-        held = await service.rows("SELECT DISTINCT job FROM job_locks")
-        unit.end(running, "failed")
-        await service.until(running, "failed")
-        left = await service.rows("SELECT job FROM job_locks")
-        acts = await service.rows("SELECT job, outcome FROM audit WHERE device IS NULL ORDER BY seq")
-    assert states == {running: "running", gone: "lost"}
-    assert held == [(running,)]
-    assert left == []
-    assert acts == [(gone, "lost"), (running, "failed")]
 
 
 @pytest.mark.anyio

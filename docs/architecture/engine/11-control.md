@@ -179,7 +179,13 @@ set and its lock rows deleted in one transaction, only once its unit is gone, th
 its exit record, the base's `job.json` ([§16.8](8-runs.md)), `lost` where it has none. Its outcome is never taken from
 its row alone, nor from a record while its unit lives, and at the service's start each job its last run left open is
 closed so, or watched while its unit lives; a look whose unit's check, store or audit fails is said and taken again, one
-job's apart from another's, and a hook that says it and fails is passed over. What a job writes is read through its
+job's apart from another's, and a hook that says it and fails is passed over. A state machine over the real `Jobs`,
+`Units` and store (`tests/unit/test_control_jobs_lifecycle.py`) places admission, each await of a start, a cancel,
+a unit's end, the job socket's stop and a restart in any order, and holds what each observes: a job ends once, in one
+state its row, its audit, `ended` and its events agree on; its lock rows are its open plan's alone, freed only once its
+unit is gone; a cancel accepted while it ran ends it `cancelled`, one accepted before its start answered is on its
+connection before its first step, and `"sent": false` once its launch began means none reached it; and a job whose
+launch is over and whose unit is gone closes. What a job writes is read through its
 folder's own descriptor, as a regular file alone, never through a link, the folder's or the file's, never waited on, and
 at a bounded size, off the service's loop. The record's answer is `Job.read`'s, but that one past its bound (1 MiB) or
 holding a number past a float's range is none: a record that cannot be opened, is no regular file or is a link is none,
