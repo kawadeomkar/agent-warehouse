@@ -9,14 +9,16 @@ Hypothesis properties over the real code, each a row per place: the engine's nam
 Proxmox, at a computer and at a controller's job alike, and destroy's held_refusal on the targets it read); the machine
 locks (runs/locks.py's lock file, a controller's deploy, destroy and sign-in place); the approvals' list (Fleet.holds
 and stopped, the destroy's placing) and an approval's own arguments; destroy's typed names at the command line, at the
-controller's page and in its job; and the New VM form's /new/check. Card S3's new form changes typed_in_the_form alone.
-Which names are one VM is judged by _one_vm, the wiki's rule written here apart from named_vm, never by named_vm.
+controller's page and in its job; the New VM form's /new/check; and the runs listing's machine filter (card B9).
+Card S3's new form changes typed_in_the_form alone. Which names are one VM is judged by _one_vm, the wiki's rule
+written here apart from named_vm, never by named_vm.
 """
 
 from __future__ import annotations
 
 import asyncio
 import itertools
+import json
 import re
 import tempfile
 import urllib.parse
@@ -34,10 +36,11 @@ from test_control_runs import _screens
 from claude_vm.cli import habits
 from claude_vm.cli.parse import Refused as Unparsed
 from claude_vm.control.job import verbs
-from claude_vm.control.service import approvals
+from claude_vm.control.names import Role
+from claude_vm.control.service import api, approvals, listing, store
 from claude_vm.engine import destroy, fleet
 from claude_vm.runs import locks
-from claude_vm.schema import check
+from claude_vm.schema import check, patterns
 from claude_vm.schema.patterns import named_vm
 from claude_vm.schema.words import VERBS
 
@@ -448,3 +451,53 @@ def test_the_new_vm_form_takes_a_name_as_the_command_line_does_and_holds_its_vm_
 
     with tempfile.TemporaryDirectory() as folder:
         asyncio.run(run(Path(folder)))
+
+
+# --------------------------------------------------------------------------------------- the runs listing ----
+
+# Each job's stored names, spellings of a few VMs' names, and a name asked: a spelling of one of them, or one off the
+# pattern.
+RUNS = st.lists(BASE, min_size=1, max_size=3, unique_by=_one_vm).flatmap(
+    lambda bases: st.tuples(
+        st.lists(st.lists(st.sampled_from(bases).flatmap(_spelled), min_size=1, max_size=3), min_size=1, max_size=4),
+        st.sampled_from(bases).flatmap(_spelled) | st.sampled_from(bases).flatmap(_off),
+    )
+)
+
+
+@settings(max_examples=20)
+@given(case=RUNS)
+@example(case=([["alpha"], ["beta"]], "ALPHA"))
+@example(case=([["a-b"], ["ab"]], "A_B"))
+@example(case=([["k1"]], "\u212a1"))
+def test_the_runs_listing_keeps_a_vm_s_runs_for_every_spelling_of_its_name_and_no_other_s(
+    case: tuple[list[list[str]], str],
+) -> None:
+    """logs given a machine (listing.MACHINE) keeps the runs whose stored names name that VM in any spelling, and no
+    other VM's; a name off the pattern is refused."""
+    stored, asked = case
+    jobs = [(f"{index:016x}", names) for index, names in enumerate(stored)]
+    caller = api.Caller(frozenset({listing.LOGS}), role=Role.BRIDGE)
+
+    rows = [(job, job, json.dumps({"names": names, verbs.HOSTED: "lab"}), n) for n, (job, names) in enumerate(jobs)]
+
+    async def run(folder: Path) -> dict[str, object]:
+        async with await store.Store.open(folder / "store.sqlite") as opened:
+            await opened.write(
+                lambda connection: connection.executemany(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                    " VALUES (?, 'deploy', 'succeeded', ?, ?, ?)",
+                    rows,
+                )
+            )
+            served = api.Api("3.1.0", (listing.operation(opened, folder / "jobs"),))
+            return await served.dispatch(api.Request(listing.LOGS, {listing.MACHINE: asked}), caller)
+
+    with tempfile.TemporaryDirectory() as folder:
+        answer = asyncio.run(run(Path(folder)))
+    if not patterns.full("vm_name", asked):
+        assert answer["error"]["data"]["code"] == "logs.machine:value", (asked, answer)  # type: ignore[index]
+        return
+    kept = [each["id"] for each in answer["result"]["jobs"]]  # type: ignore[index]
+    mine = [job for job, names in reversed(jobs) if any(_one_vm(name) == _one_vm(asked) for name in names)]
+    assert kept == mine, (stored, asked, kept)

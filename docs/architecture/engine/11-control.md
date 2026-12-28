@@ -472,9 +472,17 @@ controller's job's alone.
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
 controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
-the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked and its
-command as the printer writes it from the job's arguments (a device of kind `agent` lists its own alone, as `job.follow`
-follows); with a job, that job's events from a byte offset of its `events.jsonl` on, 128 KiB a page at most and whole
+the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked, its
+command as the printer writes it from the job's arguments, and a verb's `host` and `machines` read from those stored
+arguments (`hosted` and `names`, never parsed from the command): no host for a run of listed machines alone, which
+has none, and of the names only those of a VM's pattern, in order, 400 characters in all at most, as the command is
+cut; `None` and none for another kind, a sign-in's among them, and for arguments out of form. A device of kind `agent`
+lists its own alone, as `job.follow` follows. Given `machine` or `host`, the operation's own arguments beside the
+verb's, held to `vm_name`'s and `current_host`'s patterns, it lists a verb's jobs alone whose stored arguments name that
+machine among their `names` (under the one fold, `patterns.named_vm`), that host as `hosted`, or both where both are
+given, chosen in the store's query before the 200, so a VM's runs are not cut by others' (card B9); with a job, both
+are held to their patterns and choose nothing. With a job, it answers that job's events from a byte offset of its
+`events.jsonl` on, 128 KiB a page at most and whole
 lines alone, with the next offset, a line longer than a page passed over, and a job past what the caller may
 follow is `logs.unknown`, as `job.follow` refuses it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
 and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
@@ -3581,7 +3589,8 @@ run's screen. A refusal that is the request's own, its `request_id` taken alread
 (`request.reused`) or its approval asked with another `then` (`approval.then_differs`), draws the form again with a
 fresh `request_id`, said to be sent as a new request. A create that waits for a person's approval is said so, with a
 link to the approval's page, a whole `approval_path(id)`, the page the approval is given on. `/runs` lists what `logs`
-answers, newest first, a command drawn only for a kind that is a verb, and a run's screen is one job the caller may
+answers, newest first, a command drawn only for a kind that is a verb (`logs` also says each verb's host and machines,
+and keeps one machine's or host's runs alone where asked, above), and a run's screen is one job the caller may
 follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
 `delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
 alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
