@@ -34,7 +34,7 @@ One run makes about 140 launches, 50 grants and 10,000 key holder answers in und
 
 ## Covered code
 
-Synced at `dc9f2ab6a867f3567e3049154b219504cde13b33` ("Merge pull request #419", on `main`). At that commit the
+Synced at `bf1da67ea2806cab76fc0351cdcdae95448e7cd3` ("Merge pull request #431", on `main`). At that commit the
 check passed and described the code below.
 
 - `lib/claude_vm/control/service/admission.py`: `table`, `ROLES`, `KINDS`, `PAGE`, `PERSONS`, `Methods`, `Kind`.

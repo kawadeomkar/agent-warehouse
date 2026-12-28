@@ -78,8 +78,8 @@ Four properties are read when a run ends: `UntakenFailsByName`, `TakeOverFailsWh
 
 ## Covered code
 
-Synced at `c25c7ae61` ("Merge pull request #421", on `main`). The model was confirmed to describe the code below at
-that commit, and brought in step with the fixes of findings 1 and 2 below (`fix/retire-ownership`).
+Synced at `bf1da67ea` ("Merge pull request #431", on `main`, which holds the fixes of findings 1 and 2 below). The
+model was confirmed to describe the code below at that commit.
 
 - `lib/claude_vm/control/bootstrap.py`: `_half.last`, `_half.imported`, `_half.vms_handed`, `_half.took`, `_handed`,
   `_imported`, `adopted_over`.
@@ -202,7 +202,7 @@ Each numbered step is one action of the model, said in the code's words. The wor
 
 ### The known findings
 
-The model found three in the code it was written against, at the sync commit below, each reported to the owner. The
+The model found three in the code it was written against, at `c25c7ae61`, each reported to the owner. The
 first two are fixed (`fix/retire-ownership`), and each fix reverted is a planted break; the third stays known.
 
 1. **Fixed: the retire's hold taken again with no drain** (`OneParty`, `NoLateJobWrite`). A lift could land between
