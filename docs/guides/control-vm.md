@@ -329,6 +329,9 @@ of a VM that is not running (as the controller's last status read found it; one 
 running), and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
 to it. Each makes one approval, which names what it does and every machine it touches; the page asks your passkey for
 it, and its job starts only once the approval verifies. An agent's device asks as any device does and never gives one.
+A request the asking device must send again once approved (an update, a reboot, a setting, a secret, a device's link,
+an agent's change at `every_change`) does not run where the passkey that approved it was removed, or its computer
+revoked, in between: ask again.
 
 The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your
 passkey (the default), or, set to `typed:<device>`, at that one computer's terminal. Then every request on the list
@@ -361,10 +364,11 @@ The Home Screen app has no address bar, so every operation is reached by the pag
 the Controller screen, All operations (`/operations`) lists each operation you may run from the page, with its form
 (a configure is `deploy` there, `/operations/deploy`), and each page links back to the Fleet.
 
-A revoke closes the device's connections to the control VM and ends its page sessions at once. Its next login over
-SSH fails once the control VM has written again the key file `sshd` reads: the key is not looked up at each login.
-Where that write fails, the revoke says so and holds all the same, and the key's line stays until the next write
-succeeds. An editor's forwards through the jump end with that write too. A device's key on the machines
+A revoke closes the device's connections to the control VM and ends its page sessions at once, and refuses every
+request it left waiting for an approval, and every approval its passkey gave that has not run yet: none of them runs.
+Its next login over SSH fails once the control VM has written again the key file `sshd` reads: the key is not looked
+up at each login. Where that write fails, the revoke says so and holds all the same, and the key's line stays until
+the next write succeeds. An editor's forwards through the jump end with that write too. A device's key on the machines
 themselves is another matter: taking a lost computer's key off each machine by a job is not built yet.
 
 ## The machine slot's way out

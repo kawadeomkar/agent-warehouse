@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from test_control_approvals import NOW, RP, Soft, _put
+from test_control_approvals import COPY, NOW, OTHER_SCALAR, RP, Soft, _put
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
@@ -478,6 +478,54 @@ async def test_an_agent_s_device_is_given_every_change_at_its_enrolment_behind_a
 
 
 ROOT = api.Caller(frozenset({controller.FIRST}), 0, Role.ROOT)
+
+
+ASKER_GONE = "UPDATE devices SET revoked_at = 1 WHERE name = 'phone1'"
+SIGNER_GONE = "UPDATE devices SET revoked_at = 1 WHERE name = 'laptop1'"
+PASSKEY_GONE = "UPDATE passkeys SET revoked_at = 1 WHERE id IN (SELECT passkey FROM approvals)"
+ASKER = api.Caller(ACTS | {approvals.READ}, 1000, Role.BRIDGE, "phone1")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("gone", "method", "given", "left"),
+    [
+        (ASKER_GONE, controller.SET, {"device": "agent1", "approve": approvals.EVERY}, approvals.PENDING),
+        (PASSKEY_GONE, controller.UPDATE, {"version": "v3.2.0"}, approvals.APPROVED),
+        (SIGNER_GONE, controller.UPDATE, {"version": "v3.2.0"}, approvals.APPROVED),
+    ],
+)
+async def test_a_request_is_never_run_once_its_asker_or_the_passkey_that_approved_it_is_revoked(
+    tmp_path: Path, gone: str, method: str, given: dict[str, object], left: str
+) -> None:
+    """phone1's request, its challenge taken by the page: phone1 revoked before the passkey signs (device.set, run at
+    its approval), or the passkey that approved it removed, laptop1's second passkey kept, or its computer revoked
+    before phone1's repeat runs it (controller.update, run at its asker's repeat), and it is refused approval.unknown,
+    unknown to phone1's read too, nothing run, the passkeys' counters kept and the approval left as it was
+    (§16.11)."""
+    async with _acts(tmp_path) as acts:
+        registration, options = await acts.approving.enrol("laptop1")
+        await acts.approving.enrolled(registration, Soft(OTHER_SCALAR, COPY).registered(options))
+        approval = _approval(await acts.ask(method, ASKER, request_id="s1", **given))
+        shown = (await acts.ask(approvals.GET, PAGE, approval=approval))["result"]
+        assert isinstance(shown, dict)
+        response = Soft().asserted(str(shown["publicKey"]["challenge"]), 1)
+        approving = approvals.RUNS[acts.approving.acts[method].reason] is approvals.Runs.APPROVAL
+        if not approving:
+            await acts.ask(approvals.APPROVE, PAGE, approval=approval, response=response)
+        before = await acts.rows("SELECT counter FROM passkeys")
+        await acts.store.write(lambda connection: connection.execute(gone))
+        if approving:
+            refused = await acts.ask(approvals.APPROVE, PAGE, approval=approval, response=response)
+        else:
+            refused = await acts.ask(method, ASKER, request_id="s1", **given)
+        read = await acts.ask(approvals.READ, ASKER, approval=approval)
+        after = await acts.rows("SELECT counter FROM passkeys")
+        kept = await acts.rows("SELECT approve FROM devices WHERE name = 'agent1'")
+        state = await acts.rows("SELECT state FROM approvals WHERE id = ?", approval)
+    assert _code(refused) == _code(read) == "approval.unknown"
+    assert kept == [(approvals.DESTRUCTIVE,)] and acts.asked == []
+    assert after == before and state == [(left,)]
 
 
 @pytest.mark.anyio
