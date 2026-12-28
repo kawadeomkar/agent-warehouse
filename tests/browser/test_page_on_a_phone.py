@@ -2,14 +2,19 @@
 tests/browser/served.py (docs/architecture/engine/11-control.md §16.11; the hosting plan's sections 17.5 and 17.7):
 its passkey ceremonies and an approval with Chromium's virtual authenticator, which sets the user-verification flag
 (X12); the policy headers, no violation of them and each refusal of Trusted Types; every form the browser posts by
-itself past the guard; each phone rule at 360, 384, 402 and 767 px, by tests/browser/rules.js; a run's stream after a
-sleep, by each way it reopens, after a fresh load while behind (X18) and while hidden; notifications' Turn on (L42); the
-installed page, its worker and its offline page, none under a one-time link; and axe-core's checks in light and dark.
-axe-core's file is held to its hash by tests/unit/test_control_phone.py.
+itself past the guard; each phone rule at 360, 384, 402 and 767 px, by tests/browser/rules.js, and each shape's, the
+tabs, the rail and the sidebar, at those and 768, 1023, 1024, 1280 and 1440 px, by tests/browser/shape.js; the footer
+in each shape, More's sheet by the keyboard, Dark kept over a reload with and without a script, and its Sign out;
+Show commands kept over a reload, the last of two presses; a run's stream after a sleep, by each way
+it reopens, after a fresh load while behind (X18) and while hidden; notifications' Turn on (L42); the installed page,
+its worker and its offline page, none under a one-time link; axe-core's checks at each shape's width in light and
+dark; and, with --shots (conftest.py), every screen's full-page shots for people's eyes. axe-core's file is held to
+its hash by tests/unit/test_control_phone.py.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import Iterator
@@ -19,15 +24,27 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
-from playwright.sync_api import Browser, BrowserContext, Page, Request, expect, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Locator, Page, Request, expect, sync_playwright
 from served import HANDLE, HIDDEN_JOB, MARKUP, NAME, ORIGIN, PHONE, PHONE2, QUIET_JOB, RUN_JOB, Served, served
 
 from claude_vm.control.service import push
+from claude_vm.control.service.api import Caller
 from claude_vm.control.service.page import ceremony, guard, session
 
 AXE = Path(__file__).with_name("axe.min.js")
 WIDTHS = (360, 384, 402, 767)
-DESKTOP = 1280
+TABLET = (
+    768,  # 767/768: the narrowest rail, where the tabs end
+    1023,  # 1023/1024: the widest rail, before the sidebar
+)
+DESKTOPS = (
+    1024,  # 1023/1024: the narrowest sidebar, after the rail
+    1280,  # the first width the screen is held to 1200 px
+    1440,  # 1280 against 1440: the 1200 px cap holds past its first width, the rest left empty
+)
+DESKTOP = DESKTOPS[1]
+# The shots' sizes: a phone's, a tablet's held upright and two computers' windows.
+SHOTS = ((390, 844), (820, 1180), (1280, 800), (1440, 900))
 POLICY = {key.decode(): value.decode() for key, value in guard.POLICY}
 SCREENS = (
     "/",
@@ -56,6 +73,64 @@ document.addEventListener("securitypolicyviolation", (event) => {
 });
 """
 RULES = (Path(__file__).parent / "rules.js").read_text()
+SHAPE = (Path(__file__).parent / "shape.js").read_text()
+DRAWN = "() => !document.querySelector('main .card') || document.querySelector('main .card:not([hidden])')"
+# A promise of the sheet's next toggle, kept on the window: once it settles and one task more has run, shell.js's
+# handler of that toggle, and whatever it queued, are done.
+TOGGLED = """(sheet) => {
+  window.__aw_toggled = new Promise((done) => sheet.addEventListener("toggle", done, { once: true }));
+}"""
+SETTLED = "() => window.__aw_toggled.then(() => new Promise((done) => setTimeout(done, 0)))"
+SHEETS = "document.querySelectorAll('[popover]:not(:popover-open)').forEach((sheet) => sheet.showPopover())"
+# Where each shape puts the footer, and the road a press of it takes.
+FOOTERS = (
+    (WIDTHS[0], True),  # the tabs' More, by the keyboard, the page's script posting
+    (TABLET[0], False),  # the rail's More, with no script: its forms alone
+    (DESKTOP, True),  # the sidebar's own footer, in no sheet
+)
+# Whether the toast's middle is the toast's own, nothing drawn over it.
+ON_TOP = """() => {
+  const toast = document.getElementById("toast");
+  const box = toast.getBoundingClientRect();
+  return toast.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+}"""
+# The contrast of the current nav item's running count with the item's own background, by WCAG's formula; None where
+# no count is drawn.
+COUNTED = """() => {
+  const live = document.querySelector('nav[aria-label="Main"] [aria-current="page"] .live');
+  if (!live || !live.offsetWidth) return null;
+  const rgb = (text) => text.match(/[\\d.]+/g).slice(0, 3).map(Number);
+  const lum = (text) => {
+    const [r, g, b] = rgb(text).map((c) => (c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [a, b] = [getComputedStyle(live).color, getComputedStyle(live.closest("a")).backgroundColor].map(lum);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}"""
+# A table of the page's own, one cell labelled and one not, put on the screen: how each cell is drawn.
+TABLED = """() => {
+  const table = document.createElement("table");
+  table.className = "table";
+  const row = table.createTBody().insertRow();
+  row.insertCell().dataset.label = "Kind";
+  row.insertCell().textContent = "Revoke";
+  document.body.append(table);
+  return [...row.cells].map((cell) => getComputedStyle(cell).display);
+}"""
+# A form.act with no method on /control, put in before the page's scripts run, posting sign-out as the browser does.
+UNMETHODED = """document.addEventListener("readystatechange", () => {
+  if (document.readyState !== "interactive" || location.pathname !== "/control") return;
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = "/signout";
+  form.className = "act";
+  form.id = "plain";
+  const go = document.createElement("button");
+  go.type = "submit";
+  go.textContent = "Sign out here";
+  form.append(go);
+  document.querySelector("main").append(form);
+});"""
 # Each policy the page makes kept, so a test can ask the worker's policy for another script's URL.
 POLICIES = """
 if (window.trustedTypes) {
@@ -148,11 +223,13 @@ def screens(page_served: Served, chromium: Browser) -> tuple[str, ...]:
     return (*SCREENS, *operations, page_served.approval(), f"/join/{HANDLE}/")
 
 
-def _context(chromium: Browser, running: Served, width: int, scheme: str = "light", **more: Any) -> Watched:
+def _context(
+    chromium: Browser, running: Served, width: int, scheme: str = "light", height: int = 800, **more: Any
+) -> Watched:
     """A context at width, a phone's below 768 px, with a session of phone1's, watched."""
     phone = width < 768
     context = chromium.new_context(
-        viewport={"width": width, "height": 800},
+        viewport={"width": width, "height": height},
         is_mobile=phone,
         has_touch=phone,
         color_scheme=scheme,
@@ -169,6 +246,31 @@ def _watched(context: BrowserContext) -> Watched:
     context.on("console", lambda message: watched.errors.append(message.text) if message.type == "error" else None)
     context.on("weberror", lambda error: watched.errors.append(str(error.error)))
     return watched
+
+
+def test_every_screen_is_shot_whole_at_a_phone_s_a_tablet_s_and_two_computers_sizes_in_light_and_dark(
+    page_served: Served, chromium: Browser, shots: Path | None
+) -> None:
+    """With --shots, each screen of SCREENS shot whole at each of SHOTS, light and dark, into the folder it names as
+    <width>x<height>-<scheme>-<screen>.png, each name its own: for people's eyes, never asserted. Each screen is loaded
+    once a size, its card drawn, then shot in each theme. First of the module's tests, so the shots show the
+    stand-in's world before any test changes it."""
+    if shots is None:
+        pytest.skip("no --shots folder")
+    named = {path: re.sub(r"[^0-9a-z]+", "-", path.lower()).strip("-") or "fleet" for path in SCREENS}
+    assert len(set(named.values())) == len(named), named
+    for width, height in SHOTS:
+        watched = _context(chromium, page_served, width, height=height)
+        page = watched.context.new_page()
+        for path, screen in named.items():
+            page.goto(f"{ORIGIN}{path}")
+            # A ceremony's screen shows its card once its script has its answer; the run's stream never idles.
+            page.wait_for_function(DRAWN)
+            for scheme in ("light", "dark"):
+                page.emulate_media(color_scheme=scheme)
+                shot = shots / f"{width}x{height}-{scheme}-{screen}.png"
+                page.screenshot(path=shot, full_page=True, animations="disabled")
+        watched.context.close()
 
 
 def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user_verification(
@@ -244,9 +346,11 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
 ) -> None:
     """The delete's, a new VM's and /setup's forms, which no script sends, and the name's check a script posts 300 ms
     after typing, let finish before Create so that it never races the create: each post carries the page's Origin,
-    which the referrer policy keeps (review 595 C1), so the guard's exact check passes it to its screen. Each Origin
-    is read from the headers sent, as Playwright's headers lack the one Chromium's network stack adds to a fetch."""
+    which the referrer policy keeps (review 595 C1), so the guard's exact check passes it to its screen; last, a
+    form.act on /control that names no method, which the page's script leaves to the browser. Each Origin is read
+    from the headers sent, as Playwright's headers lack the one Chromium's network stack adds to a fetch."""
     watched = _context(chromium, page_served, WIDTHS[0])
+    watched.context.add_init_script(UNMETHODED)
     page = watched.context.new_page()
     posts: list[Request] = []
     page.on("request", lambda request: posts.append(request) if request.method == "POST" else None)
@@ -273,9 +377,13 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
         task.locator('button[type="submit"]').click()
     assert went.value is not None and went.value.status == 200 and page.url == f"{ORIGIN}/setup"
     assert page.locator('details#first_vm a[href="/new"]').count() == 1
+    page.goto(f"{ORIGIN}/control")
+    with page.expect_navigation():
+        page.locator("#plain button").click()
+    assert page.url == f"{ORIGIN}/signin"
     sent = [(request.url.removeprefix(ORIGIN), request.all_headers().get("origin")) for request in posts]
-    natives = dict(each for each in sent if each[0] in ("/delete", "/new", "/setup"))
-    assert natives == dict.fromkeys(("/delete", "/new", "/setup"), ORIGIN)
+    natives = dict(each for each in sent if each[0] in ("/delete", "/new", "/setup", "/signout"))
+    assert natives == dict.fromkeys(("/delete", "/new", "/setup", "/signout"), ORIGIN)
     assert {origin for _, origin in sent} == {ORIGIN}, sent
     assert watched.broken(page) == []
     watched.context.close()
@@ -301,8 +409,9 @@ def test_trusted_types_hold_every_sink_and_policy_and_the_worker_s_policy_takes_
 def test_every_screen_at_a_phone_s_widths_keeps_the_phone_rules_and_every_answer_its_policy(
     page_served: Served, chromium: Browser, screens: tuple[str, ...]
 ) -> None:
-    """The plan's 17.5 at 360, 384, 402 and 767 px on every screen, its folded sections open, and 17.6's headers on each
-    document, with no console error and no violation of the policy: every rule broken is listed, by width and screen."""
+    """The plan's 17.5 at 360, 384, 402 and 767 px on every screen, its folded sections and More's sheet open, the tabs'
+    shape, and 17.6's headers on each document, with no console error and no violation of the policy: every rule broken
+    is listed, by width and screen."""
     broken: list[str] = []
     for width in WIDTHS:
         watched = _context(chromium, page_served, width)
@@ -312,10 +421,173 @@ def test_every_screen_at_a_phone_s_widths_keeps_the_phone_rules_and_every_answer
             assert answer is not None and answer.status == 200, (path, answer and answer.status)
             headers = answer.headers
             unheld = {key: headers.get(key) for key, value in POLICY.items() if headers.get(key) != value}
-            broken += [f"{width} {path}: {said}" for said in (*page.evaluate(RULES), *watched.broken(page))]
+            said = (*page.evaluate(RULES), *page.evaluate(SHAPE), *watched.broken(page))
+            broken += [f"{width} {path}: {one}" for one in said]
             broken += [f"{width} {path}: header {key} is {value}" for key, value in unheld.items()]
         watched.context.close()
     assert not broken, "\n".join(broken)
+
+
+def test_every_screen_at_a_tablet_s_and_a_computer_s_widths_keeps_its_shape_and_breaks_no_policy(
+    page_served: Served, chromium: Browser, screens: tuple[str, ...]
+) -> None:
+    """The shapes past a phone's, by shape.js, on every screen with its folded sections open: the rail at 768 and 1023
+    px, the sidebar at 1024, 1280 and 1440, the screen held to 1200 px from 1280, nothing scrolling sideways and every
+    control at least 24 px each way, with no console error and no violation of the policy, and a table of the page's
+    drawn as a table, its cells side by side: every rule broken is listed, by width and screen. The narrowest rail is
+    read in forced colours, where its current item, its label hidden, still draws apart from the others, and so is the
+    sidebar on /runs, light and dark, where the current item's running count keeps 4.5:1 on the item's Highlight."""
+    broken: list[str] = []
+    fleet: dict[str, bytes] = {}
+    for width in (*TABLET, *DESKTOPS):
+        forced = "active" if width == TABLET[0] else "none"
+        watched = _context(chromium, page_served, width, forced_colors=forced)
+        page = watched.context.new_page()
+        for path in screens:
+            answer = page.goto(f"{ORIGIN}{path}")
+            assert answer is not None and answer.status == 200, (path, answer and answer.status)
+            broken += [f"{width} {path}: {said}" for said in (*page.evaluate(SHAPE), *watched.broken(page))]
+            if forced == "active" and path in ("/", "/runs"):
+                fleet[path] = page.locator('nav[aria-label="Main"] a[href="/"]').screenshot(animations="disabled")
+        drawn = page.evaluate(TABLED)
+        broken += [] if drawn == ["table-cell"] * 2 else [f"{width}: a table's cells drawn {drawn}"]
+        watched.context.close()
+    assert not broken, "\n".join(broken)
+    assert fleet["/"] != fleet["/runs"], "in forced colours the rail's current item draws as the others"
+    for scheme in ("light", "dark"):
+        watched = _context(chromium, page_served, DESKTOP, scheme, forced_colors="active")
+        page = watched.context.new_page()
+        page.goto(f"{ORIGIN}/runs")
+        counted = page.evaluate(COUNTED)
+        assert counted is not None and counted >= 4.5, f"{scheme}: the sidebar's running count at {counted}:1"
+        watched.context.close()
+
+
+@pytest.mark.parametrize(("width", "scripted"), FOOTERS)
+def test_the_footer_opens_by_its_shape_s_control_keeps_dark_over_a_reload_and_its_sign_out_ends_the_session(
+    page_served: Served, chromium: Browser, width: int, scripted: bool
+) -> None:
+    """The footer where each shape puts it, reached by the control a person sees: below 1024 px More, the tabs' then
+    the rail's, whose sheet takes the keyboard's focus and gives it back to its control on Escape; from 1024 px the
+    sidebar's own; its every control 24 px each way or more (shape.js). Dark pressed on a light system draws the dark
+    tokens at once, by the script or by its form's post, and again after a reload and on the bare pages (sign-in and
+    an approval); a press the controller does not keep flips back and says so above any sheet. Its Sign out ends the
+    session: the page goes to /signin, and the session's old cookie given back opens nothing."""
+    watched = _context(chromium, page_served, width, java_script_enabled=scripted)
+    page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/")
+    body, sheet = page.locator("body"), page.locator("#more")
+
+    def openers() -> list[Locator]:
+        return [one for one in page.locator('[popovertarget="more"]').all() if one.is_visible()]
+
+    def footer() -> Locator:
+        if width >= 1024:
+            return page.get_by_role("navigation", name="Main")
+        if not sheet.is_visible():
+            opener()[0].click()
+        return sheet
+
+    def opener() -> list[Locator]:
+        shown = openers()
+        assert len(shown) == 1, f"{width} px: {len(shown)} controls a person sees open More"
+        return shown
+
+    if width >= 1024:
+        assert openers() == []
+    elif scripted:
+        (more,) = opener()
+        more.focus()
+        sheet.evaluate(TOGGLED)
+        page.keyboard.press("Enter")
+        page.evaluate(SETTLED)
+        expect(sheet).to_be_visible()
+        expect(sheet.locator(":focus")).to_have_count(1)
+        sheet.evaluate(TOGGLED)
+        page.keyboard.press("Escape")
+        page.evaluate(SETTLED)
+        expect(sheet).to_be_hidden()
+        expect(more).to_be_focused()
+    shown = footer()
+    for role, name in (("switch", "Show commands"), ("button", "Light"), ("button", "Dark"), ("button", "Sign out")):
+        expect(shown.get_by_role(role, name=name, exact=True)).to_be_visible()
+    assert page.evaluate(SHAPE) == []
+    themed = "() => getComputedStyle(document.body).backgroundColor"
+    page.emulate_media(color_scheme="dark")
+    dark = page.evaluate(themed)
+    page.emulate_media(color_scheme="light")
+    light = page.evaluate(themed)
+    assert light != dark
+    expect(body).to_have_css("background-color", light)
+    if scripted:
+        page.route(f"{ORIGIN}/view", lambda route: route.abort(), times=1)
+        footer().get_by_role("button", name="Dark").click()
+        expect(page.locator("#toast")).not_to_be_empty()
+        assert page.evaluate(ON_TOP), "the toast is drawn under the sheet"
+        expect(body).to_have_css("background-color", light)
+    with page.expect_response(f"{ORIGIN}/view") if scripted else page.expect_navigation():
+        footer().get_by_role("button", name="Dark").click()
+    expect(body).to_have_css("background-color", dark)
+    for path in ("/", "/signin", page_served.approval()):
+        page.goto(f"{ORIGIN}{path}")
+        expect(body).to_have_css("background-color", dark)
+    page.goto(f"{ORIGIN}/")
+    (kept,) = [one for one in watched.context.cookies() if one["name"] == session.COOKIE]
+    footer().get_by_role("button", name="Sign out").click()
+    page.wait_for_url(f"{ORIGIN}/signin")
+    assert [one for one in watched.context.cookies() if one["name"] == session.COOKIE] == []
+    watched.context.add_cookies([{key: value for key, value in kept.items() if key != "partitionKey"}])
+    page.goto(f"{ORIGIN}/")
+    assert page.url == f"{ORIGIN}/signin"
+    # With no script the page's watch of its own errors never ran, but the browser's console still says what it refused.
+    assert _cut(watched, page) == [] if scripted else watched.errors == []
+    watched.context.close()
+
+
+def test_show_commands_switched_on_in_the_sidebar_shows_the_command_lines_and_stays_on_after_a_reload(
+    page_served: Served, chromium: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The footer's Show commands, F3's view cookie: switched on, the screen's command lines show at once, and the
+    controller keeps the choice for the device, so a reload draws it on again; pressed twice before the controller
+    answers the first, it keeps the last, so a reload draws what the page showed."""
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/operations")
+    switch = page.get_by_role("navigation", name="Main").get_by_role("switch", name="Show commands")
+    lines = page.locator("main .ifcmd").first
+    expect(switch).to_have_attribute("aria-checked", "false")
+    expect(lines).to_be_hidden()
+    with page.expect_response(f"{ORIGIN}/view"):
+        switch.click()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(lines).to_be_visible()
+    page.reload()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    expect(lines).to_be_visible()
+    admitted = page_served.parts.admission.page
+    slow: list[asyncio.Event] = []
+
+    async def slow_once(held: bytes, node: str) -> Caller | None:
+        if not slow:
+            slow.append(asyncio.Event())
+            await slow[0].wait()
+        return await admitted(held, node)
+
+    def posted(value: str) -> Any:
+        return page.expect_response(lambda answer: f"cmd={value}" in str(answer.request.post_data))
+
+    monkeypatch.setattr(page_served.parts.admission, "page", slow_once)
+    with posted("on"), posted("off"):
+        switch.click()
+        switch.click()
+        expect(switch).to_have_attribute("aria-checked", "true")
+        while not slow:
+            page.wait_for_timeout(50)
+        page_served.loop.call_soon_threadsafe(slow[0].set)
+    page.reload()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    assert watched.broken(page) == []
+    watched.context.close()
 
 
 def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
@@ -400,6 +672,10 @@ def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stal
     page.goto(f"{ORIGIN}/runs/{RUN_JOB}")
     expect(page.locator("#log")).to_contain_text("line 15")
     assert _logged(page) == [f"line {at}" for at in range(1, 16)]
+    page_served.said(RUN_JOB, {"kind": "stage", "machine": None, "text": "provision", "data": {"outcome": "skipped"}})
+    skipped = page.locator("#steps > li.skip")
+    expect(skipped).to_have_count(1)
+    assert skipped.evaluate("(step) => { step.scrollIntoView(); return step.getBoundingClientRect().top >= 0; }")
     page_served.write("UPDATE jobs SET state = 'succeeded', ended_at = 1 WHERE id = ?", RUN_JOB)
     page_served.said(RUN_JOB, {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}})
     page.locator("#cancel").wait_for(state="hidden")
@@ -540,6 +816,7 @@ def test_the_page_installs_and_its_worker_serves_the_offline_page_alone_never_a_
     files = {name: (ceremony.STATIC / name).read_bytes() for name in ceremony.FILES}
     named = re.search(r'^const CACHE = "(page-shell-[0-9a-f]{16})";$', ceremony.worker(files).decode(), re.MULTILINE)
     assert named is not None and page.evaluate("caches.keys()") == [named.group(1)]
+    page.goto(f"{ORIGIN}/offline")
     styled = page.evaluate("getComputedStyle(document.body).backgroundColor")
     assert styled != "rgba(0, 0, 0, 0)"
     page_served.cut(True)
@@ -576,15 +853,16 @@ def test_a_one_time_link_s_page_registers_no_worker(page_served: Served, chromiu
         page_served.forwarding.address = PHONE
 
 
-def test_axe_core_finds_nothing_on_any_screen_at_a_phone_s_width_and_the_desktop_s_in_light_and_dark(
+def test_axe_core_finds_nothing_on_any_screen_at_a_phone_s_a_tablet_s_and_a_computer_s_width_in_light_and_dark(
     page_served: Served, chromium: Browser, screens: tuple[str, ...]
 ) -> None:
-    """axe-core's WCAG 2.2 A and AA rules on every screen, its folded sections open; its one file injected in a context
-    that bypasses the page's policy, which holds the page's own scripts alone."""
+    """axe-core's WCAG 2.2 A and AA rules on every screen at 360, 768 and 1280 px, its folded sections open and, below
+    1024 px, More's sheet with the footer; its one file injected in a context that bypasses the page's policy, which
+    holds the page's own scripts alone."""
     source = AXE.read_text()
     tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"]
     found: list[str] = []
-    for width in (WIDTHS[0], DESKTOP):
+    for width in (WIDTHS[0], TABLET[0], DESKTOP):
         for scheme in ("light", "dark"):
             watched = _context(chromium, page_served, width, scheme, bypass_csp=True)
             watched.context.add_init_script(source)
@@ -592,6 +870,9 @@ def test_axe_core_finds_nothing_on_any_screen_at_a_phone_s_width_and_the_desktop
             for path in screens:
                 page.goto(f"{ORIGIN}{path}")
                 page.evaluate("document.querySelectorAll('details').forEach((folded) => { folded.open = true; })")
+                if width < 1024:
+                    # Below the sidebar a control opens More, whose sheet holds the footer: axe reads it open.
+                    page.evaluate(SHEETS)
                 answer = page.evaluate("(tags) => axe.run(document, {runOnly: {type: 'tag', values: tags}})", tags)
                 for violation in answer["violations"]:
                     targets = [str(node["target"]) for node in violation["nodes"]][:3]

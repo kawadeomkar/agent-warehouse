@@ -458,14 +458,17 @@ jobs:
           path: ${{ runner.temp }}/trials
           if-no-files-found: warn
 
-  # The controller's page in a real Chromium at a phone's widths: its passkey
-  # ceremonies with the browser's virtual authenticator, the phone rules, the
-  # stream after a sleep, the offline page and axe-core's checks
-  # (docs/development/testing.md). The browser group is synced into the job's
-  # environment beside the control group `just install` synced, and the
-  # Chromium is Playwright's own download, the release its lock pins.
+  # The controller's page in a real Chromium at a phone's, a tablet's and a
+  # computer's widths: its passkey ceremonies with the browser's virtual
+  # authenticator, the phone rules, each shape's, the stream after a sleep, the
+  # offline page and axe-core's checks (docs/development/testing.md). The
+  # browser group is synced into the job's environment beside the control
+  # group `just install` synced, and the Chromium is Playwright's own download,
+  # the release its lock pins. Every screen's full-page shots, light and dark
+  # at four sizes, are kept as the artifact `shots` for 7 days, a failed run's
+  # too: for people's eyes, never asserted.
   browser:
-    name: Browser (the page on a phone)
+    name: Browser (the page at every width)
     if: >-
       !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)
@@ -481,7 +484,15 @@ jobs:
           export UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')"
           tools/env-run uv sync --locked --inexact --group control --group browser
           tools/env-run playwright install --with-deps --only-shell chromium
-          tools/env-run pytest tests/browser
+          tools/env-run pytest tests/browser --shots "$RUNNER_TEMP/shots"
+      - name: Keep the shots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+          if-no-files-found: warn
 
   # The controller's protocols, model-checked: TLC over
   # tests/formal/ControlUpdate.tla (the update against the jobs it runs, both

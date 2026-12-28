@@ -1,9 +1,19 @@
-// The phone rules of the hosting plan's 17.5 a page can be measured by, every folded section opened first: nothing
-// wider than the viewport, controls at least 44 px each way, text fields at 16 px, a name field nothing a phone's
-// keyboard changes, and one column: no two cards, sections, machines, grid cells or sign-ins side by side. Each rule
-// broken, said.
+// The phone rules of the hosting plan's 17.5 a page can be measured by, every folded section and every popover (More's
+// sheet) opened first: nothing wider than the viewport, controls at least 44 px each way, text fields at 16 px, a name
+// field nothing a phone's keyboard changes, one column: no two cards, sections, machines, grid cells or sign-ins side
+// by side, and each control and link focused in turn, as the keyboard reaches it forwards and then backwards (which
+// brings one in at the top edge), never whole under a bar fixed or stuck to the window's edge (WCAG 2.2's 2.4.11). Each rule broken, said. Each popover opened is closed again, of the
+// kind it was, and the page scrolled back to its top.
 (() => {
   for (const folded of document.querySelectorAll("details")) folded.open = true;
+  // A manual popover opens beside another; an auto one would close the one before it.
+  const opened = [];
+  for (const sheet of document.querySelectorAll("[popover]")) {
+    if (sheet.matches(":popover-open")) continue;
+    opened.push([sheet, sheet.popover]);
+    sheet.popover = "manual";
+    sheet.showPopover();
+  }
   const out = [];
   const seen = (el) => {
     const box = el.getBoundingClientRect();
@@ -18,7 +28,8 @@
   const wide = document.documentElement.scrollWidth;
   const viewport = document.documentElement.clientWidth;
   if (wide > viewport) out.push(`the page is ${wide} px wide in ${viewport} px`);
-  for (const el of document.querySelectorAll("button, select, textarea, summary, a.btn, input:not([type=hidden])")) {
+  const controls = "button, select, textarea, summary, a.btn, nav a, input:not([type=hidden])";
+  for (const el of document.querySelectorAll(controls)) {
     if (!seen(el)) continue;
     const ticked = el.type === "checkbox" || el.type === "radio";
     const box = (ticked && el.closest("label") ? el.closest("label") : el).getBoundingClientRect();
@@ -51,5 +62,28 @@
       if (level && beside) out.push(`${named(one)} and ${named(other)} side by side`);
     }
   }
+  for (const [sheet, kind] of opened) {
+    sheet.hidePopover();
+    sheet.popover = kind;
+  }
+  const edge = (el) => ["fixed", "sticky"].includes(getComputedStyle(el).position);
+  const bars = [...document.querySelectorAll("body *")].filter((el) => edge(el) && seen(el));
+  const under = (bar, box) => {
+    const hit = (x, y) => bar.contains(document.elementFromPoint(x, y));
+    const left = Math.max(box.left + 1, 0), right = Math.min(box.right - 1, viewport - 1);
+    return hit((left + right) / 2, (box.top + box.bottom) / 2) && hit(left, box.top + 1) && hit(right, box.bottom - 1);
+  };
+  const focusable = [...document.querySelectorAll(`${controls}, a[href]`)];
+  for (const el of [...focusable, ...[...focusable].reverse()]) {
+    if (!seen(el) || bars.some((bar) => bar.contains(el))) continue;
+    el.focus();
+    if (document.activeElement !== el) continue;
+    const box = el.getBoundingClientRect();
+    for (const bar of bars.filter((one) => under(one, box))) {
+      out.push(`${named(el)} is focused whole under ${named(bar)}`);
+    }
+  }
+  document.activeElement?.blur?.();
+  window.scrollTo(0, 0);
   return out;
 })();
