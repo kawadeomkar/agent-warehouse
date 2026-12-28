@@ -355,16 +355,9 @@ def test_under_the_github_app_opt_in_a_change_to_what_a_machine_s_token_reaches_
     assert inspect.signature(approvals.listed).parameters["fleet"].default is inspect.Parameter.empty
 
 
-STATED = approvals.Fleet(
-    True, frozenset({"alpha", "beta"}), {"alpha": "running", "beta": "stopped", "Ga_mma": "running"}
-)
+STATED = approvals.Fleet(True, frozenset({"alpha", "beta"}), {"alpha": "running", "beta": "stopped"})
 STARTS = [
     ({"names": ["alpha"], "start": True}, STATED, None),
-    ({"names": ["Ga_mma"], "start": True}, STATED, None),
-    ({"names": ["ga-mma"], "start": True}, STATED, None),
-    ({"names": ["ALPHA"], "start": True}, STATED, None),
-    ({"names": ["BETA", "alpha"], "start": True}, STATED, START),
-    ({"names": ["Alpha"], "start": True}, approvals.Fleet(True, None, {"alpha": "running", "Alpha": "stopped"}), START),
     ({"names": ["beta"], "start": True}, STATED, START),
     ({"names": ["alpha", "beta"], "start": True}, STATED, START),
     ({"names": ["delta"], "start": True}, STATED, START),
@@ -383,9 +376,9 @@ STARTS = [
 def test_a_start_waits_only_where_a_machine_it_names_is_not_running() -> None:
     """X29: the list's start keys on the machine's state, never on --start given: a start of machines each found running
     waits for nothing, and goes on to the list's other rows; one of a machine found in another state, one not found,
-    none named (the default VM) or with the states unread waits as a start. A name is read as the VM it names, in any
-    case and with _ as - (patterns.named_vm, finding 17), and where two VMs' names are one VM's, either one not
-    running waits. The list reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
+    none named (the default VM) or with the states unread waits as a start; each spelling of a name is
+    test_control_name_identity.py's. The list reads the fleet for a start; a whole-fleet change is a nameless configure
+    or roles."""
     said = [approvals.listed("deploy", arguments, fleet) for arguments, fleet, _ in STARTS]
     assert said == [why for *_, why in STARTS]
     assert approvals.reads("deploy", {"names": ["alpha"], "start": True})

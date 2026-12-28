@@ -21,7 +21,6 @@ import contextlib
 import dataclasses
 import functools
 import io
-import itertools
 import json
 import os
 import re
@@ -1075,27 +1074,6 @@ def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base
     assert verbs.grant(names.DEPLOY, {verbs.HOSTED: "nuc"}) == (names.DEPLOY, "nuc")
     assert [verbs.grant(names.DEPLOY, {}), verbs.grant(names.DEPLOY, {verbs.HOSTED: "-"})] == [None, None]
     assert verbs.grant(names.BUILD_IMAGES, {verbs.HOSTED: "lab"}) is None
-
-
-def test_every_spelling_of_one_vm_holds_its_one_lock_at_a_controller_and_at_a_computer() -> None:
-    """Finding 17: a VM's name has one identity (patterns.named_vm) wherever it is locked, so two runs naming one VM
-    in two spellings never run at once: a deploy's, a destroy's and a sign-in's place's lock at a controller, and a
-    computer's lock file, each the same for every spelling of a-b, each letter in either case and - as _, and another
-    for c-d."""
-    from claude_vm.runs import locks
-
-    def held(name: str) -> tuple[object, ...]:
-        named = {verbs.HOSTED: "lab", "names": [name]}
-        return (
-            dict(verbs.plan().locks(named)),
-            dict(verbs.destroying().locks(named)),
-            dict(verbs.placed({verbs.HOST: "lab", "name": name})),
-            locks.machine_lock("lab", name),
-        )
-
-    spellings = ["".join(chars) for chars in itertools.product("aA", "-_", "bB")]
-    assert len(spellings) == 8 and {repr(held(name)) for name in spellings} == {repr(held("a-b"))}
-    assert held("c-d") != held("a-b")
 
 
 def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_them_alone() -> None:
