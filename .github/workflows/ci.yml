@@ -487,17 +487,22 @@ jobs:
   # tests/formal/ControlUpdate.tla (the update against the jobs it runs, both
   # settings of systemd's late start) and tests/formal/FleetOwnership.tla (who
   # may change the fleet's machines) with just formal, then each planted break
-  # must fail its property (just formal --breaks). TLC reads the models and
-  # their runner alone, so a pull request runs it only where it changes those,
-  # the quote tests and their kit, the justfile or this file: a change to the
-  # code a model describes is its quote test's to see, which every unit run
-  # takes. A push, the weekly run and a manual run always run it.
-  # The job decides at its first step rather than by a job-level if:, so that
-  # it runs and passes under CI result either way. tools/formal.py fetches TLC
-  # and its Java at their pins, each held to its SHA256 again wherever it is
-  # used, and the files fetched are cached by those pins. On four CPUs just
-  # formal and --breaks take about twelve minutes each, the ownership model's
-  # take-over over time five of them alone, hence the limit.
+  # must fail its property (just formal --breaks). A pull request runs it only
+  # where it changes what TLC and its runner read, the quote tests and their
+  # kit, the justfile or this file, or a file a model quotes: the quote tests
+  # see a quoted line gone, but not a change in what the code around it does.
+  # The files quoted are the models' own code: comments, as the quote tests
+  # read them, printed by tools/formal.py --covers from the project's
+  # environment, so the setup comes first, skipped run or not. It reads the
+  # checkout, the pull request's head merged onto its base, so a file the base
+  # came to quote after the branch point counts too. A push, the weekly run
+  # and a manual run always run it.
+  # The job decides at the step after the setup rather than by a job-level
+  # if:, so that it runs and passes under CI result either way. tools/formal.py
+  # fetches TLC and its Java at their pins, each held to its SHA256 again
+  # wherever it is used, and the files fetched are cached by those pins. On
+  # four CPUs just formal and --breaks take about twelve minutes each, the
+  # ownership model's take-over over time five of them alone, hence the limit.
   formal:
     name: Formal (the controller's protocols)
     if: >-
@@ -511,7 +516,8 @@ jobs:
           # All of it, so that the pull request's base and their merge base are here.
           fetch-depth: 0
           persist-credentials: false
-      - name: Whether the change touches the model or what runs it
+      - uses: ./.github/actions/setup
+      - name: Whether the change touches a model, the code it quotes or what runs it
         id: touched
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -528,14 +534,15 @@ jobs:
             echo "::notice::The pull request's base or head is not in the clone; running the check"
             run=true
           else
-            # Each word of $paths is a pathspec of its own.
-            changed=$(git diff --name-only "$PR_BASE...$PR_HEAD" -- $paths)
+            covered=$(tools/env-run python tools/formal.py --covers)
+            # Each word of $paths and $covered is a pathspec of its own.
+            changed=$(git diff --name-only "$PR_BASE...$PR_HEAD" -- $paths $covered)
             if [ -n "$changed" ]; then
               echo "The pull request changes:"
               echo "$changed"
               run=true
             else
-              echo "The pull request changes neither the model nor what runs it: the check is not run"
+              echo "The pull request changes neither a model, the code it quotes nor what runs it: the check is not run"
               run=false
             fi
           fi
@@ -553,8 +560,6 @@ jobs:
         with:
           path: ${{ steps.pins.outputs.path }}
           key: formal-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.pins }}
-      - uses: ./.github/actions/setup
-        if: steps.touched.outputs.run == 'true'
       - name: Every property of each model, under its settings
         if: steps.touched.outputs.run == 'true'
         run: just formal

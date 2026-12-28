@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -852,11 +853,12 @@ def _formal_paths() -> list[str]:
 
 
 def test_the_formal_check_runs_the_model_and_its_breaks_on_linux_where_the_change_touches_it():
-    # Checked out whole (the pull request's merge base must be there) and with no token left behind, it decides at its
-    # first step, then caches the tools, sets up and runs both commands only where that step says so: a job-level if:
-    # on a filter would stand skipped, which CI result takes too, but this keeps every job under the one gate alone.
+    # Checked out whole (the pull request's merge base must be there) and with no token left behind, it sets up (the
+    # files the models quote are printed from the project's environment), decides, then caches the tools and runs both
+    # commands only where that step says so: a job-level if: on a filter would stand skipped, which CI result takes
+    # too, but this keeps every job under the one gate alone.
     assert FORMAL["if"] == STACK_GATE and FORMAL["runs-on"] == "ubuntu-latest"
-    checkout, touched, pins, cache, setup, model, breaks = FORMAL["steps"]
+    checkout, setup, touched, pins, cache, model, breaks = FORMAL["steps"]
     assert PINNED.fullmatch(checkout["uses"]) and checkout["uses"].startswith("actions/checkout@"), checkout
     assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}, checkout
     assert touched is FORMAL_TOUCHED and "if" not in touched
@@ -864,16 +866,15 @@ def test_the_formal_check_runs_the_model_and_its_breaks_on_linux_where_the_chang
     assert PINNED.fullmatch(cache["uses"]) and cache["uses"].startswith("actions/cache@"), cache
     assert cache["if"] == TOUCHED and cache["with"]["path"] == "${{ steps.pins.outputs.path }}", cache
     assert cache["with"]["key"].endswith("-${{ steps.pins.outputs.pins }}"), cache
-    assert setup == {"uses": "./.github/actions/setup", "if": TOUCHED}, setup
+    assert setup == {"uses": "./.github/actions/setup"}, setup
     assert (model["run"], model["if"]) == ("just formal", TOUCHED), model
     assert (breaks["run"], breaks["if"]) == ("just formal --breaks", TOUCHED), breaks
 
 
-def test_the_formal_check_reads_the_files_tlc_and_its_runner_read_and_no_other():
-    # TLC reads the models and tools/formal.py alone, so a change to the code a model describes runs it to no end:
-    # that change is its quote test's to see, in every unit run, and a green check here would read as a model checked
-    # against it. The quote tests, their kit and the justfile that runs the check are read too, and this workflow. Each
-    # path is one that exists, so a move is seen here.
+def test_the_formal_check_reads_the_files_tlc_and_its_runner_read_beside_those_the_models_quote():
+    # The fixed paths: what TLC reads (the models, tools/formal.py), the quote tests, their kit, the justfile that runs
+    # the check and this workflow. The files the models quote come from tools/formal.py --covers, never a list here,
+    # which the step's own runs below hold. Each path is one that exists, so a move is seen here.
     paths = _formal_paths()
     quotes = ("formal_kit", "test_control_update_model", "test_fleet_ownership_model")
     own = ["tests/formal", "tools/formal.py", *(f"tests/unit/{each}.py" for each in quotes), "justfile"]
@@ -897,12 +898,16 @@ def test_the_formal_tools_are_cached_by_their_pins_where_the_runner_keeps_what_i
 
 def _formal_touched(tmp_path: Path, event: str, changed: str | None, base_known: bool = True) -> tuple[str, str]:
     """The formal job's first step, run as GitHub runs a step, for a pull request (or another event) whose head
-    changes the file changed on a scratch repository, its base meanwhile changing the model: what it wrote to
-    GITHUB_OUTPUT, and what it printed."""
+    changes the file changed on a scratch repository holding the runner and the models, its base meanwhile changing
+    a model: what it wrote to GITHUB_OUTPUT, and what it printed."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     (repo / "README.md").write_text("first\n")
+    tla = [str(model.relative_to(REPO)) for model in (REPO / "tests" / "formal").glob("*.tla")]
+    for each in ("tools/env-run", "tools/formal.py", *tla):
+        (repo / each).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO / each, repo / each)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "first")
     _git(repo, "switch", "-q", "-c", "change")
@@ -914,14 +919,15 @@ def _formal_touched(tmp_path: Path, event: str, changed: str | None, base_known:
     head = _git(repo, "rev-parse", "HEAD").strip()
     _git(repo, "switch", "-q", "main")
     moved = repo / "tests" / "formal" / "ControlUpdate.tla"
-    moved.parent.mkdir(parents=True, exist_ok=True)
-    moved.write_text("main moved on\n")
+    moved.write_text(moved.read_text() + "\\* main moved on\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "main moves on")
     base = _git(repo, "rev-parse", "HEAD").strip() if base_known else "1" * 40
     output = tmp_path / "output"
     env = {**GIT_ENV, "PATH": os.environ["PATH"], "HOME": str(tmp_path), "GITHUB_OUTPUT": str(output)}
     env |= {"EVENT_NAME": event, "PR_BASE": base if event == "pull_request" else "", "PR_HEAD": head}
+    # The project's environment, as the setup action's activated one is in CI: this test's own.
+    env["PYTHON"] = sys.executable
     run = subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", FORMAL_TOUCHED["run"]],
         cwd=repo,
@@ -942,8 +948,13 @@ def _formal_touched(tmp_path: Path, event: str, changed: str | None, base_known:
         ("pull_request", "tests/unit/test_control_update_model.py", True, True),
         ("pull_request", "justfile", True, True),
         ("pull_request", ".github/workflows/ci.yml", True, True),
-        # The code the model describes is the quote test's to see: TLC reads none of it.
-        ("pull_request", "lib/claude_vm/control/service/starter.py", True, False),
+        # A file only the first model quotes: what its code does now is TLC's to check, past the lines the quote test
+        # holds, and a runner that read the last model alone would miss it.
+        ("pull_request", "lib/claude_vm/control/service/starter.py", True, True),
+        # A file only the second model quotes: a runner that read the first model alone would miss it.
+        ("pull_request", "lib/claude_vm/control/retire.py", True, True),
+        # A file beside the quoted ones that no model can quote: the quoted files are named one by one, not a folder.
+        ("pull_request", "lib/claude_vm/control/ruff.toml", True, False),
         # The base's own change to the model is not the pull request's: it is read from their merge base.
         ("pull_request", "docs/README.md", True, False),
         ("pull_request", None, True, False),
@@ -954,7 +965,7 @@ def _formal_touched(tmp_path: Path, event: str, changed: str | None, base_known:
         ("workflow_dispatch", None, True, True),
     ],
 )
-def test_the_formal_check_runs_on_a_pull_request_only_where_it_changes_what_the_model_describes(
+def test_the_formal_check_runs_on_a_pull_request_only_where_it_changes_a_model_the_code_it_quotes_or_what_runs_it(
     tmp_path, event, changed, base_known, runs
 ):
     written, printed = _formal_touched(tmp_path, event, changed, base_known)

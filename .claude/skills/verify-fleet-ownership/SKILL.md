@@ -157,11 +157,12 @@ take-over's the longest.
 
 `just test unit` and `just test engine` run the quote test too. CI runs both commands in its `formal` job,
 `Formal (the controller's protocols)`, on Linux: on every push to `main`, the weekly run and a manual run, and on a
-pull request that changes a model, `tools/formal.py`, a quote test or their kit, the justfile or `ci.yml`. TLC reads
-the model alone, never the covered code above, so a pull request that changes only that code does not run the job,
-and a green `Formal` check never means the change was model-checked. What sees a change to the covered code is the
-quote test, in every unit run: a quoted line or block gone fails it. A change to a step that leaves every quote
-standing passes it, which is why this skill says to read the diff and bring the model in step by hand.
+pull request that changes a model, `tools/formal.py`, a quote test or their kit, the justfile or `ci.yml`, or a file
+a model quotes (`tools/formal.py --covers` prints them, from the models' own quotes). TLC reads the model alone, never
+the covered code above: a green `Formal` check on a change to that code says the model as it stands still holds, not
+that the model still describes the code. The quote test, in every unit run, fails on a quoted line or block gone; a
+change to a step that leaves every quote standing passes it, which is why this skill says to read the diff and bring
+the model in step by hand.
 
 Exit codes:
 
