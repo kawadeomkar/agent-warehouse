@@ -236,14 +236,20 @@ def test_the_login_makes_every_object_a_second_run_writes_nothing_and_the_reads_
         assert not any(secret in shown for secret in secrets), shown
 
 
+def _stored(base: str, subject: str) -> list[dict]:
+    """The fake's ACL entries for subject as user.cfg stores them, those Proxmox's reads leave out among them."""
+    return [entry for entry in _pve(base, "GET", "fake/stored-acl")["data"] if entry["ugid"] == subject]
+
+
 def test_every_write_is_refused_to_the_engine_s_tokens_and_a_regenerated_secret_ends_the_old_one(
     tmp_path: Path, pki: dict
 ) -> None:
     """Each write and each read of the access lists, sent by either of the engine's two tokens, is refused (403) and
     changes nothing, a token regenerating itself among them; each is a call no row of the engine's table names,
     recorded as unmatched; regenerated through the login, the change token's old secret is refused (401), the
-    new one reads, and its permissions on every path it is granted are kept; a token deleted leaves its grants, as
-    Proxmox leaves them in user.cfg (card L43's finding 34), which acl_delete takes away."""
+    new one reads, and its permissions on every path it is granted are kept; a token deleted leaves its grants stored
+    in user.cfg, as Proxmox does (card L43's finding 34), which the access list's read leaves out and the token's
+    making again drops; acl_delete takes one away."""
     pinned = pin.kept(pki["ca"])
     for base in _host(tmp_path, pki):
         with _login(base, pki) as admin:
@@ -266,13 +272,17 @@ def test_every_write_is_refused_to_the_engine_s_tokens_and_a_regenerated_secret_
             renewed = admin.token_regenerate(USER, CHANGE)
             granted = [(entry.path, entry.role) for entry in admin.acl() if entry.subject == f"{USER}!{READ}"]
             admin.token_delete(USER, READ)
-            left = [(entry.path, entry.role) for entry in admin.acl() if entry.subject == f"{USER}!{READ}"]
-            assert granted and left == granted, (granted, left)
-            admin.token_make(USER, READ, "")
-            for path, role in left:
-                admin.acl_delete(path, role, f"{USER}!{READ}")
-            admin.token_delete(USER, READ)
+            stored = [(entry["path"], entry["roleid"]) for entry in _stored(base, f"{USER}!{READ}")]
+            assert granted and stored == granted, (granted, stored)
             assert f"{USER}!{READ}" not in {entry.subject for entry in admin.acl()}
+            admin.token_make(USER, READ, "")
+            assert f"{USER}!{READ}" not in {entry.subject for entry in admin.acl()}
+            assert _stored(base, f"{USER}!{READ}") == []
+            path, role = granted[0]
+            admin.acl_set(path, role, f"{USER}!{READ}")
+            admin.acl_delete(path, role, f"{USER}!{READ}")
+            admin.token_delete(USER, READ)
+            assert _stored(base, f"{USER}!{READ}") == []
             assert [token.id for token in {u.userid: u for u in admin.users()}[USER].tokens] == [made[CHANGE].id]
         assert renewed.id == made[CHANGE].id and renewed.secret.reveal() != made[CHANGE].secret.reveal()
         with pytest.raises(Denied) as old, Proxmox(base, pinned, made[CHANGE]) as stale:

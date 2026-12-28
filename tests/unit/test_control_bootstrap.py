@@ -3868,7 +3868,8 @@ def _minted(host) -> list[dict]:
 
 def test_a_held_audit_token_is_deleted_and_made_again_with_separation_and_its_one_grant(host, pki) -> None:
     """M2 of review 574: a token named so, made without separation and granted more, is never taken as it is; each
-    method the call sends is a row of CONTROL_CALLS, whose privileges lacking checks."""
+    method the call sends is a row of CONTROL_CALLS, whose privileges lacking checks. Its grant is taken away before
+    it is deleted, which Proxmox leaves in user.cfg (card L43's finding 34): none is stored when it is made again."""
     token = f"{FIELDS.token_user}!{outside.AUDIT}"
     with _admin(host, pki) as admin:
         if token in {each.id for user in admin.users() for each in user.tokens}:
@@ -3876,7 +3877,15 @@ def test_a_held_audit_token_is_deleted_and_made_again_with_separation_and_its_on
         held = admin.token_make(FIELDS.token_user, outside.AUDIT, "made by hand", False)
         admin.acl_set("/", "Administrator", token)
         before = len(_pve_requests(host[1]))
+        made, stored = admin.token_make, []
+
+        def make(*args, **kwargs):
+            stored.extend(each for each in _pve(host[0], "GET", "fake/stored-acl")["data"] if each["ugid"] == token)
+            return made(*args, **kwargs)
+
+        admin.token_make = make  # type: ignore[method-assign]
         secret = outside.audit_token(admin, FIELDS.token_user, FIELDS.token_id)
+        assert stored == []
         sent = {each["method"] for each in _pve_requests(host[1])[before:]}
         assert sent == {call.method for call in privileges.CONTROL_CALLS if call.name == "audit_token"}
         [user] = [each for each in admin.users() if each.userid == FIELDS.token_user]

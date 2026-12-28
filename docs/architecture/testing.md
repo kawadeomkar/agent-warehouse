@@ -1059,7 +1059,10 @@ outside the tailnet, so a step after the tailnet's dialled at the LAN address is
 - Users, roles, ACL entries and tokens are made as pve-access-control's API answers: `POST /access/users`,
   `POST /access/roles`, `PUT /access/roles/<roleid>` (`append=1` adds, else replaces), `PUT /access/acl` (no
   groups), and `POST /access/users/<userid>/token/<tokenid>`, with `privsep` 1 unless given, answering `info`, `value` and `full-tokenid`; `PUT` on the same path changes it, and with
-  `regenerate=1` makes a new secret, the old one refused from then on. Such a token is accepted with its own secret
+  `regenerate=1` makes a new secret, the old one refused from then on; `DELETE` takes the token alone, its ACL
+  entries kept in `user.cfg` but left out of `GET /access/acl`, as `parse_user_config` leaves them out, and dropped by
+  the next write under `/access` or `/pools` that takes (`GET /api2/json/fake/stored-acl` lists what is stored). Such
+  a token is accepted with its own secret
   alone, until its `expire`, and `GET /access/permissions` answers it from the ACL entries as Proxmox computes them:
   the deepest entries of the path win, one above it only where it propagates, and `NoAccess` among them stands alone;
   a pool member (a storage of every pool that holds it) takes the roles held on its pools without propagate, never
