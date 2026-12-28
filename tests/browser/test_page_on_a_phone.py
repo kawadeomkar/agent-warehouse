@@ -540,13 +540,15 @@ def test_the_page_installs_and_its_worker_serves_the_offline_page_alone_never_a_
     files = {name: (ceremony.STATIC / name).read_bytes() for name in ceremony.FILES}
     named = re.search(r'^const CACHE = "(page-shell-[0-9a-f]{16})";$', ceremony.worker(files).decode(), re.MULTILINE)
     assert named is not None and page.evaluate("caches.keys()") == [named.group(1)]
+    styled = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    assert styled != "rgba(0, 0, 0, 0)"
     page_served.cut(True)
     try:
         for path in ("/", "/vm/pve/alpha"):
             page.goto(f"{ORIGIN}{path}")
             assert page.locator("h1").text_content() == "Cannot reach the control VM", path
             assert "alpha" not in str(page.locator("body").text_content())
-            assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(231, 235, 239)"
+            assert page.evaluate("getComputedStyle(document.body).backgroundColor") == styled
     finally:
         page_served.cut(False)
     page.get_by_role("link", name="Try again").click()
