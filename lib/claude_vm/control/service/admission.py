@@ -38,6 +38,7 @@ from claude_vm.control.service.controls import (
     RUNNING,
     TRAIL,
 )
+from claude_vm.control.service.credentials import REMOVE as SECRET_REMOVE
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.inbox import READ as INBOX
@@ -124,7 +125,8 @@ ROLES: Final = MappingProxyType(
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
-            | {names.LIST_GITHUB},
+            | {names.LIST_GITHUB}
+            | {SECRET_REMOVE},
             persons=True,
         ),
     }
@@ -140,7 +142,8 @@ KINDS: Final = MappingProxyType(
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
-            | {names.LIST_GITHUB},
+            | {names.LIST_GITHUB}
+            | {SECRET_REMOVE},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST, ATTEMPT}), persons=True),
@@ -159,6 +162,7 @@ PAGE: Final = Methods(
         | {APPROVALS, REFUSE}
         | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
         | {INBOX}
+        | {SECRET_REMOVE}
     ),
     persons=True,
 )

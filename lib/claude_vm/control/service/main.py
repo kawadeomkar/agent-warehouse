@@ -691,6 +691,7 @@ def parts(
         road.operation(opened, read.road, keys.host_key),
         *settings.operations(opened, approving, read.layer),
         credentials.operation(approving, keys.approved),
+        credentials.removal(approving, keys.remove),
         *kinds,
         *approving.operations(made),
         *ceremonies.operations(),
@@ -726,6 +727,7 @@ def parts(
         joins=acting,
         ready=credentials.ready(approving),
         streams=streams,
+        renewed=listing.renewal(opened, folder),
         push_key=push.public(key) if key is not None and told.on else None,
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, told, watching)

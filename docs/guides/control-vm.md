@@ -348,6 +348,12 @@ device that asked reads it as refused, never by whom, and its command, a termina
 one line saying so and does not wait again. The page's Refuse button comes with its new approval screen; until then,
 an approval nobody approves ends unsigned at its expiry, five minutes after it was asked.
 
+A secret is replaced behind your passkey too, on the page's Credentials or with `aw vault <name>` at a computer, and the
+one secret the controller's key holder takes out, `anthropic_api_key`, is removed with `aw vault anthropic_api_key
+--remove`, which waits for your passkey and sends the name alone; every other `--remove` is refused, nothing asked.
+Credentials lists the fleet's secrets, set or not set and never a value, with each host's read-only API token, which the
+controller's status reads use, and GitHub's sign-in where the controller keeps one.
+
 The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your
 passkey (the default), or, set to `typed:<device>`, at that one computer's terminal. Then every request on the list
 that computer asks through its own terminal is admitted with no passkey, a destroy with the names you typed there; but

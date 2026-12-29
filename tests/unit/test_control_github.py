@@ -509,7 +509,7 @@ async def test_a_run_with_nothing_to_refresh_writes_nothing_and_delivers_nothing
     async with _context(tmp_path, keys) as ctx:
         assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(untouchable))(ctx) == "succeeded"
     assert keys.puts == puts
-    assert _events(tmp_path)[-1]["data"] == {"refreshed": False}
+    assert _events(tmp_path)[-1]["data"] == {"refreshed": False, "expires": keys.kept[store.GITHUB_EXPIRES]}
     assert sorted(str(path.relative_to(tmp_path / "private")) for path in (tmp_path / "private").rglob("*")) == [
         ".config",
         ".config/git",

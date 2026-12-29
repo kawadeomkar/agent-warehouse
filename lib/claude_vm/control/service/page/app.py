@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.service.admission import Admission
     from claude_vm.control.service.jobs import Jobs
+    from claude_vm.control.service.listing import Renewal
     from claude_vm.control.service.passkeys import Passkeys
     from claude_vm.control.service.signins import Signins
 
@@ -71,8 +72,8 @@ class Page:
     """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the trail's act
     for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
     streams open, the passkeys, the attention list, a run's sign-in attempts, how soon its card says to paste Claude's
-    code, the hosts, the key holder's names, the one-time links, whether a secret's replace waits approved, the key a
-    push subscription names (push.public), each None not served; and the clock its routes and the shell read."""
+    code, the hosts, the key holder's names, the one-time links, whether a secret's replace waits approved, the push
+    key, the newest renewal of GitHub's login, each None not served; and the clock its routes and the shell read."""
 
     name: str
     api: api.Api
@@ -93,6 +94,7 @@ class Page:
     joins: ceremony.Joins | None = None
     ready: credentials.Ready | None = None
     push_key: str | None = None
+    renewed: Callable[[], Awaitable[Renewal | None]] | None = None
     clock: Callable[[], float] = time.time
 
 

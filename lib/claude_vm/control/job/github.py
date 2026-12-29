@@ -63,6 +63,7 @@ BROKERED: Final = ("read:public_key",)
 SCOPE: Final = re.compile(r"[a-z][a-z_:]{0,63}")
 ASKED: Final = ("signin", "deliver", "names")
 WORD: Final = re.compile(r"[!-~]{1,255}")
+RENEWED: Final = "github.renewed"
 EXPIRY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z")
 
 
@@ -315,9 +316,9 @@ class Renew:
         due = [each for each in listed if not app and (deliver or each.identity not in settled)]
         left = frozenset[str]() if app else settled
         if not (changed or fresh or due or left != settled or unlisted):
-            ctx.emit("github.renewed", CONTROLLER, "nothing to refresh", refreshed=False)
+            ctx.emit(RENEWED, CONTROLLER, "nothing to refresh", refreshed=False, expires=expires)
             return "succeeded"
-        ctx.emit("github.renewed", CONTROLLER, f"token kept, expiring {expires}", refreshed=changed, expires=expires)
+        ctx.emit(RENEWED, CONTROLLER, f"token kept, expiring {expires}", refreshed=changed, expires=expires)
         called = {each.identity: each.name for each in listed}
         found, unreached = await reached(ctx, due, called)
         if ctx.stopping.is_set():

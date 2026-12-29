@@ -727,7 +727,7 @@ class Run:
             if listing.get("unread"):
                 self.unread(listing["unread"], "", listing["way"])
             elif status in (401, 403):
-                self.unread(f"Proxmox refused the token: {listing['msg']}", "", "proxmox_token")
+                self.unread(f"{model.TOKEN_REFUSED}: {listing['msg']}", "", "proxmox_token")
             else:
                 self.unread(f"Proxmox did not answer: {listing['msg'] or 'no response'}", "", "proxmox_address")
             return

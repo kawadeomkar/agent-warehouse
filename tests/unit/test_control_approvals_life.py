@@ -70,6 +70,7 @@ from claude_vm.control.service import (
     audit,
     controller,
     controls,
+    credentials,
     inbox,
     jobs,
     settings,
@@ -108,7 +109,12 @@ UNKNOWN = "approval.unknown"
 GIVES = {approvals.GET, approvals.APPROVE, approvals.WAITING, approvals.REFUSE, inbox.READ}
 APPROVALS = {approvals.GET, approvals.APPROVE, approvals.READ, approvals.WAITING, approvals.REFUSE, inbox.READ}
 IN_REVIEW = {approvals.GET, approvals.APPROVE, approvals.WAITING, approvals.REFUSE}
-ACTS = {controller.ADD: approvals.Reason.ENROL, controller.SET: approvals.Reason.DEVICE}
+ACTS = {
+    controller.ADD: approvals.Reason.ENROL,
+    controller.SET: approvals.Reason.DEVICE,
+    credentials.REMOVE: approvals.Reason.SECRET,
+}
+SPENT_BY_ASKER = (settings.SET, controller.ADD, credentials.REMOVE)
 DESTROYS = st.tuples(st.just(DESTROY), st.sampled_from(("alpha", "beta", "gamma")))
 CHANGES = [(approvals.CLI, value) for value in ("page", "typed:laptop1", "typed:phone1", "typed:agent1")]
 ACT_ASKS = st.tuples(st.sampled_from(sorted(ACTS)), st.none())
@@ -588,7 +594,7 @@ class Life(RuleBasedStateMachine):
             assert _code(reply) == UNKNOWN, reply
             return None
         if kept is not None:
-            spends = kept.state == APPROVED and method in (settings.SET, controller.ADD)
+            spends = kept.state == APPROVED and method in SPENT_BY_ASKER
             if spends and (kept.method, kept.given) == (method, given):
                 kept.state = CONSUMED
                 self.spent(kept, reply)
@@ -607,12 +613,12 @@ class Life(RuleBasedStateMachine):
             assert made not in self.model.asked, made
             self.model.asked[made] = Asked(made, device, seat[0], method, given, request, PENDING, now + approvals.TTL)
             return self.model.asked[made]
-        if method == settings.SET:
+        if method in SPENT_BY_ASKER:
             query = "SELECT approvals.id FROM approvals JOIN devices ON devices.id = device"
             query += " WHERE name = ? AND request_id = ?"
             [(made,)] = await self.rows(query, device, request)
             typed = Asked(made, device, seat[0], method, given, request, CONSUMED, now + approvals.TTL, typed=True)
-            typed.detail = str(approvals.Reason.SETTING)
+            typed.detail = str(ACTS.get(method, approvals.Reason.SETTING))
             self.model.asked[made] = typed
             self.spent(typed, reply)
             return None
@@ -764,7 +770,7 @@ class Life(RuleBasedStateMachine):
         asked.passkey, asked.signer = KEYS[signed.device].credential, signed.device
         result = reply.get("result")
         assert isinstance(result, dict) and result[approvals.APPROVAL] == asked.id, reply
-        if asked.method in (settings.SET, controller.ADD):
+        if asked.method in SPENT_BY_ASKER:
             asked.state, asked.expires = APPROVED, self.clock[0] + approvals.TTL
             assert result == {approvals.APPROVAL: asked.id, "state": APPROVED}, result
         elif asked.method == controller.SET:

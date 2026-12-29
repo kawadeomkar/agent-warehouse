@@ -1,28 +1,50 @@
-"""A fleet secret replaced by a person, at the page or a computer's vault <name>: REPLACE asks the passkey's approval
-for its entry alone, never its value, and its asker's repeat spends that approval, its audit row naming the entry; the
-page then hands the value to the key holder's secret.put, and for a computer's bridge the key holder is told to take
-that entry from its device once (docs/architecture/engine/11-control.md §16.11)."""
+"""A fleet secret replaced or removed by a person, at the page or a computer's vault <name>: REPLACE asks the passkey's
+approval for its entry alone, never its value, and its asker's repeat spends that approval, its audit row naming the
+entry; the page then hands the value to the key holder's secret.put, and for a computer's bridge the key holder is told
+to take that entry from its device once. REMOVE asks it for a name the key holder takes out, then has it taken out
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import sqlite3
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Final
 
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, approvals, jobs
+from claude_vm.control.service import api, approvals, jobs, lists
+from claude_vm.control.service.audit import ADMITTED
 from claude_vm.fleet import secrets
 
 REPLACE: Final = "secret.replace"
+REMOVE: Final = "secret.remove"
 NAME: Final = "name"
 UNTOLD: Final = "secret.untold"
+KEPT: Final = "secret.kept"
+UNSET: Final = "secret.unset"
+UNREMOVED: Final = "secret.unremoved"
+PAGE: Final = "page"
+COMPUTER: Final = "computer"
 REFUSALS: Final = {
     UNTOLD: api.Error(
         api.LIVE, "the approval is spent, but the controller's key holder was not told of it, so nothing can be put"
     ),
 }
+REMOVALS: Final = {
+    KEPT: api.Error(
+        api.LIVE,
+        "the controller's key holder never takes that secret out, and puts a new one over the one it keeps: no approval"
+        " was asked",
+    ),
+    UNSET: api.Error(api.LIVE, "the approval is spent, but that secret is not set, so nothing was removed"),
+    UNREMOVED: api.Error(
+        api.LIVE, "the approval is spent, but the controller's key holder did not take the secret out: ask again"
+    ),
+}
 
 Approved = Callable[[str, str], Awaitable[None]]
+Remove = Callable[[str], Awaitable[None]]
 Ready = Callable[[api.Caller, str, str], Awaitable[bool]]
 
 
@@ -68,3 +90,56 @@ def operation(approving: approvals.Approvals, approved: Approved) -> api.Operati
 
     act = approvals.Act(_free, named, approvals.Reason.SECRET, subject=NAME)
     return approving.act(REPLACE, act, {NAME: api.Own("value", entries().__contains__, True)}, REFUSALS)
+
+
+def removal(approving: approvals.Approvals, remove: Remove) -> api.Operation:
+    """REMOVE, the service's API method, the page's and a computer's: a name of the vault's list, with a request_id;
+    KEPT before any approval is asked where the key holder's REMOVABLE has it not; else approval.required until a
+    passkey approves it, then at the asker's repeat taken out through remove (the key holder's own method of that
+    name, the service's alone), one audit row saying the road (PAGE or COMPUTER) and outcome; api.HELD under a hold."""
+
+    async def removed(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        entry, approval = str(given[NAME]), str(given[approvals.APPROVAL])
+        outcome = ADMITTED
+        if await approving.store.read(jobs.holder) is not None:
+            outcome = api.HELD
+        else:
+            try:
+                await remove(entry)
+            except api.Refused as refused:
+                outcome = UNSET if refused.code == UNSET else UNREMOVED
+            except OSError:
+                outcome = UNREMOVED
+        road = PAGE if caller.role is Role.SERVICE else COMPUTER
+        said = functools.partial(_said, approving.audit, caller, approval, entry, outcome, road)
+        await approving.store.write(said)
+        if outcome != ADMITTED:
+            raise api.Refused(outcome)
+        return {NAME: entry, "removed": True}
+
+    act = approvals.Act(_free, removed, approvals.Reason.SECRET, named=True, subject=NAME)
+    asked = approving.act(REMOVE, act, {NAME: api.Own("value", lists.listed, True)}, REMOVALS)
+
+    async def removable(given: Mapping[str, object], caller: api.Caller) -> object:
+        from claude_vm.control.keys.service import REMOVABLE
+
+        if str(given.get(NAME)) not in REMOVABLE:
+            raise api.Refused(KEPT)
+        return await asked.handler(given, caller)
+
+    return dataclasses.replace(asked, handler=removable)
+
+
+def _said(
+    audit: jobs.Audit,
+    caller: api.Caller,
+    approval: str,
+    entry: str,
+    outcome: str,
+    road: str,
+    connection: sqlite3.Connection,
+) -> None:
+    found = connection.execute("SELECT id FROM devices WHERE name = ?", (caller.device,)).fetchone()
+    device = None if found is None else int(found[0])
+    role = None if caller.role is None else str(caller.role)
+    audit(connection, jobs.Act(device, role, REMOVE, None, outcome, approval, entry, road))

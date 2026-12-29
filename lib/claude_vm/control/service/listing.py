@@ -1,14 +1,16 @@
 """aw logs at a controller (§16.11): LOGS, the operation of the verb logs. With no job, the jobs its caller may follow,
 newest first, LISTED_MOST at most, each with its kind, state, start, end, the device that asked, its command, and a
 verb's host and machines read from its stored arguments, those of one MACHINE or HOST alone where given; with a job,
-its events from a byte of its events file on, PAGE_MOST bytes at most, whole lines alone, and its state."""
+its events from a byte of its events file on, PAGE_MOST bytes at most, whole lines alone, and its state. renewal reads
+when GitHub's login ends, as the newest renewal that said it wrote it."""
 
 from __future__ import annotations
 
 import functools
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -28,6 +30,7 @@ AT: Final = "at"
 MACHINE: Final = "machine"
 HOST: Final = "host"
 LISTED_MOST: Final = 200
+RENEWALS_MOST: Final = 8
 PAGE_MOST: Final = 1 << 17
 COMMAND_MOST: Final = 400
 HERE: Final = "logs.here"
@@ -36,6 +39,50 @@ REFUSALS: Final[Mapping[str, api.Error]] = {
     HERE: api.Error(api.LIVE, "--follow and --save are the computer's own: a job is followed by job.follow"),
     UNKNOWN: api.Error(api.LIVE, "no job of that ID"),
 }
+
+
+@dataclass(frozen=True)
+class Renewal:
+    """What a renewal of GitHub's login said of it: when the login ends, as gh wrote it, and when it was said."""
+
+    expires: str
+    said_at: float
+
+
+def renewal(opened: Store, folder: Path | str = names.JOBS_STATE) -> Callable[[], Awaitable[Renewal | None]]:
+    """The newest of opened's last RENEWALS_MOST succeeded names.RENEW_GITHUB jobs whose events, each file under
+    folder, say when the login ends (github.RENEWED's expires): None where none does. Dates alone, never a value."""
+
+    async def newest() -> Renewal | None:
+        import asyncio
+
+        found = await opened.read(_renewals)
+        return await asyncio.to_thread(_renewed, Path(folder), found)
+
+    return newest
+
+
+def _renewals(connection: sqlite3.Connection) -> list[str]:
+    query = "SELECT id FROM jobs WHERE kind = ? AND state = ? ORDER BY ended_at DESC, id DESC LIMIT ?"
+    return [str(row[0]) for row in connection.execute(query, (names.RENEW_GITHUB, jobs.SUCCEEDED, RENEWALS_MOST))]
+
+
+def _renewed(folder: Path, found: list[str]) -> Renewal | None:
+    from claude_vm.control.job import github
+
+    for job in found:
+        if not patterns.full("job_id", job):
+            continue
+        lines = jobs._tail(folder / job, 0, PAGE_MOST).split(b"\n")
+        for notice in filter(None, map(jobs._notice, reversed(lines))):
+            event = notice.event
+            data, said_at = event.get("data"), event.get("time")
+            expires = data.get("expires") if isinstance(data, Mapping) else None
+            if event.get("kind") != github.RENEWED or not isinstance(expires, str):
+                continue
+            if github.EXPIRY.fullmatch(expires) and isinstance(said_at, (int, float)) and not isinstance(said_at, bool):
+                return Renewal(expires, float(said_at))
+    return None
 
 
 def operation(opened: Store, folder: Path | str = names.JOBS_STATE) -> api.Operation:

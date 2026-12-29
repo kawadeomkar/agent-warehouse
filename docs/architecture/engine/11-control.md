@@ -596,13 +596,16 @@ typed (card L33) the one typed computer's `secret.replace` from its terminal is 
 other listed requests are, the owner's opt-in for that computer, and the key holder is told as after a passkey;
 the value is on that session's standard input alone, never on a command line, and no line says it back. A send whose
 answer is lost or stopped is said unknown: `--list` says set or not set, never which value, so it says to put it again.
-A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are refused with what each is at a
-controller, and a name with the shape of a secret's value is refused without being said.
+`vault <name> --remove` of a name the key holder lets go (`keys/service.py`'s `REMOVABLE`, `anthropic_api_key` alone)
+asks the service's `secret.remove` with the name alone and waits for its approval as a put does, then says it is
+removed; a host's token (renewed by `init --host` at a computer), any other `--remove`, which names the one it takes,
+and `--rotate` are refused with what each is at a controller, nothing asked, and a name with the shape of a secret's
+value is refused without being said.
 `host` asks the controller's `host`, the hosts its `Fleet` reads (`host.unread` where it reads none), and lists them by
 name with how a run reaches one; a name made current, `--remove` and the hosts' document (`--json`, `--for`, `--host`)
 are refused, nothing asked. Admission gives both methods to a device of kind `computer` alone (`ROLES`, `KINDS`), never
 to the page. Not built: the report's approval before a put (the key holder takes a computer's put as it takes its
-unlock), a removal at a client, and a device's default host (`tests/unit/test_control_client.py`,
+unlock), a host's removal at a client, and a device's default host (`tests/unit/test_control_client.py`,
 `tests/unit/test_control_logs.py`, `tests/unit/test_control_settings.py`, `tests/unit/test_control_vault.py`).
 
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
@@ -1795,7 +1798,7 @@ job (L25's step 2, review 673's L6), and names its machine in its answer, which 
 would be refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the
 scheduler starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is neither
 replaced (`secret.replace` refused `controller.held`, review 673's M5) nor taken out by a setup answer (`setup.answer`
-refused `controller.held` where it would remove one, review 681's L4), since the retire has taken the hand-back's
+refused `controller.held` where it would remove one, review 681's L4) or by `secret.remove` (card B8), since the retire has taken the hand-back's
 digest. An answer the computer does not get (a lost session, one it cannot read) is read again once over a new session
 (`retire.drained`, which writes nothing), as is any refusal but another computer's hold, none, or this computer not
 admitted (review 681's M1: a hold refused `internal` may have landed), and the run stops saying what it found: the hold
@@ -2498,7 +2501,8 @@ refusal of the spent refresh token, after which gh deletes the
 credential from its copy, puts nothing of that copy back: the refused login's digest is kept, and every later renewal
 ends saying to sign in to GitHub again without presenting it; a gh that fails otherwise, its copy as it was, fails the
 job and keeps nothing as refused. A run with nothing to refresh and no machine to offer it to writes nothing and
-delivers nothing, unless asked to deliver. A machine's gh records no expiry for a delivered token, and its status JSON
+delivers nothing, unless asked to deliver; its `github.renewed` event still says when the token it holds ends, which
+Credentials reads (card B8). A machine's gh records no expiry for a delivered token, and its status JSON
 exits 0 on a dead one, so a machine's dead token is read from gh's `state`, and its line and attention item name a
 renewal that delivers, or under the opt-in a mint now (`mint_said`), never gh's own refresh, which starts a sign-in outside the controller. The first sign-in is gh's
 device flow on the controller, a renewal with `signin`, its code and GitHub's page events of an observed sign-in whose
@@ -3781,7 +3785,22 @@ the value, which the script sends only once it is approved, at the asker's repea
 titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
 in place; an empty value never asks, one of another kind than its entry's is said not taken before the approval is
 spent, and one sent under a request whose approval is not approved and unspent is refused and makes none (card L21j),
-as on `/secret`; a host's API token has no road at the controller and says so. `/operations` lists
+as on `/secret`; a host's API token has no road at the controller and says so. Each row also carries what jobs already
+said of its credential (`fleetwide.health`, card B8), states and dates alone, no value read from the key holder or
+anywhere: each host's audit token (`audit_token@<host>`, a row of its own beside the host's token) `read` at its
+newest document's time where that document was read, `refused` where its unread line is Proxmox's refusal of the token
+(`status/model.py`'s `TOKEN_REFUSED`), there or in a read failed since; GitHub's login (`github_login`, a row where the
+key holder keeps it) `ends` when the newest succeeded `credentials.renew` job's `github.renewed` event says
+(`listing.renewal`, which reads that job's events file as `logs` does, a `Page` callback; a date gh wrote that is no
+real date is `unchecked`); every other, the hosts'
+change tokens among them, `unchecked`. A secret the key holder lets go (`REMOVABLE`) is taken out by the service's
+`secret.remove` (`credentials.removal`, the page's and a computer's, never an agent's, reason `secret`): a name outside
+`REMOVABLE` is refused `secret.kept` before any approval is made; else its approval is asked for the name alone, and
+the asker's repeat that spends it asks the key holder's own method of the same name, which admits the service's role
+alone (`holder.remove`), refused `controller.held` under a retire's hold, `secret.unset` where nothing is set, and
+`secret.unremoved` where the key holder did not take it out; each spend writes one audit row whose detail names the
+road, `page` or `computer`, beside the spend's own `admitted` row, which carries the approval and no detail, and
+setup's removal of the key, which carries neither. `/operations` lists
 each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
 verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's

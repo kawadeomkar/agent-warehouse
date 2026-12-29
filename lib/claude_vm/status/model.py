@@ -89,6 +89,8 @@ CONFIG_KEYS = (
 # place, as status/inputs.py's PLACEHOLDER is.
 LINE_NAME = "status_placeholder.vm"
 
+TOKEN_REFUSED = "Proxmox refused the token"
+
 
 def printed_line(settings: Part, key: str, default: str, name: object = "") -> str:
     """The line key names: the one the settings give under "lines", printed whole with its host's flag by aw's printer

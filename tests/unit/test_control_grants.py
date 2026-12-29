@@ -88,6 +88,7 @@ ADMITTED: Mapping[str, frozenset[Seat]] = {
         frozenset({COMPUTER, PAGE}),
     ),
     "github.repos": frozenset({COMPUTER, PAGE}),
+    "secret.remove": frozenset({COMPUTER, PAGE}),
     **_each(
         "controller.update credentials.app credentials.app.complete device.set devices.reviewed"
         " machine.prove machine.released machine.road machine.scan machine.take machines.listed retire.drained"
