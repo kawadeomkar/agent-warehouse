@@ -249,9 +249,9 @@ class Opened:
 
     async def fresh(self) -> Mapping[str, Mapping[str, object]]:
         """Each host's settings for a status read, by the host, as status_given.settings works them out with no vault
-        (card L46j), the listed machines' too where machines.yml lists one, each with the run's options; a host whose
-        cannot be worked out handed its refusal, which its read says as its one line; main.UNOPENED while home holds
-        no fleet's record."""
+        (card L46j), the listed machines' too where machines.yml lists one, each with the run's options and the names
+        of its VMs another host holds too as held last (twins); a host whose cannot be worked out handed its refusal,
+        which its read says as its one line; main.UNOPENED while home holds no fleet's record."""
         import asyncio
 
         from claude_vm.control.service import main
@@ -271,10 +271,12 @@ class Opened:
         if hosts is None:
             return None
         listed = (status_inputs.LISTED,) if status_inputs.lists(self.home) else ()
+        named = [name for each in self.held.values() for name in {one.name for one in each}]
         found: dict[str, Mapping[str, object]] = {}
         for host in (*hosts, *listed):
+            twins = {one.name for one in self.held.get(host, ()) if named.count(one.name) > 1}
             try:
-                settings = status_given.settings(self.home, host, environ=self.environ)
+                settings = status_given.settings(self.home, host, environ=self.environ, twins=twins)
             except (status_inputs.Refused, layout.Refused, overrides.Refused, paths.Refused) as refused:
                 settings = status_given.refused(str(refused))
             found[host] = {**settings, status_read.OPTS: status_given.opts("")}

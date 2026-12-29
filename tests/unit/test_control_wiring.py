@@ -672,14 +672,15 @@ async def test_the_key_job_is_asked_by_a_vm_s_name_and_started_for_the_one_vm_of
 ) -> None:
     """retire.keyed asked by the VM's name, as Bridged asks it (review 697's L1): its job started under the grant of
     the one machine of that name, by identity, placed where it is; a name no machine has refused signin.no_machine, no
-    job started."""
+    job started. The renewal narrowed to a name two machines hold is refused the same (S1-1's P3), and one machine's
+    name given twice started once."""
     held, fleet = Keyholder(), _Aliased()
     fleet.placed = {ALIAS: PLACE}
 
     async def stood(ctx: job.Context) -> str:
         raise job.Refused("the stand-in keys nothing")
 
-    units = Units(short, held, {**job.works(Reach()), names.RETIRE_KEYED: stood})
+    units = Units(short, held, {**job.works(Reach()), names.RETIRE_KEYED: stood, names.RENEW_GITHUB: stood})
     async with (
         _serving(short / "keys.sock", held.connected),
         _service(tmp_path, short, units, fleet, monkeypatch) as made,
@@ -691,23 +692,39 @@ async def test_the_key_job_is_asked_by_a_vm_s_name_and_started_for_the_one_vm_of
         ended = await _ended(made, str(result.get("id")))
         nobody = {"machine": "nobody", jobs.REQUEST_ID: "r-nobody"}
         refused = await made.api.dispatch(api.Request(names.RETIRE_KEYED, nobody), _caller(made))
-        started = await made.store.read(
-            lambda connection: connection.execute(
-                "SELECT arguments FROM jobs WHERE kind = ?", (names.RETIRE_KEYED,)
-            ).fetchall()
-        )
+        twinned = {"names": "twin", "deliver": True, jobs.REQUEST_ID: "r-twin"}
+        unrenewed = await made.api.dispatch(api.Request(names.RENEW_GITHUB, twinned), _caller(made))
+        assert unrenewed.get("error", {}).get("data") == {"code": signins.NO_MACHINE}, unrenewed
+        again = {"names": "alpha,alpha", "deliver": True, jobs.REQUEST_ID: "r-again"}
+        replied = await made.api.dispatch(api.Request(names.RENEW_GITHUB, again), _caller(made))
+        renewed = replied.get("result")
+        assert isinstance(renewed, dict), replied
+        await _ended(made, str(renewed.get("id")))
+        started, renewals = [await _kinds(made, kind) for kind in (names.RETIRE_KEYED, names.RENEW_GITHUB)]
     await units.aclose()
     assert ended == "failed" and refused["error"]["data"] == {"code": signins.NO_MACHINE}, refused
+    assert [json.loads(each)["names"] for (each,) in renewals] == ["alpha,alpha"]
     keyed = [(json.loads(each)["machine"], json.loads(each)[signins.PLACE]) for (each,) in started]
     assert keyed == [(ALIAS, PLACE)]
-    assert units.opened == [(names.RETIRE_KEYED, (names.RETIRE_KEYED, ALIAS))]
+    keyed_opened = [each for each in units.opened if each[0] == names.RETIRE_KEYED]
+    assert keyed_opened == [(names.RETIRE_KEYED, (names.RETIRE_KEYED, ALIAS))]
+
+
+async def _kinds(made: main.Parts, kind: str) -> list[tuple[str]]:
+    return await made.store.read(
+        lambda connection: connection.execute("SELECT arguments FROM jobs WHERE kind = ?", (kind,)).fetchall()
+    )
 
 
 class _Aliased(Fleet):
-    """The fleet, its machine alpha known by an identity of a VM's form, as a key job's grant takes it."""
+    """The fleet, its machine alpha known by an identity of a VM's form, as a key job's grant takes it, and twin a name
+    two hosts hold; each name asked found again, as the opened fleet finds it (Opened.machines)."""
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
-        return [approvals.Machine("alpha", ALIAS, 100)] if arguments.get("names") == ["alpha"] else []
+        held = {"alpha": [("alpha", ALIAS)], "twin": [("twin", "e" * 40), ("twin", "f" * 40)]}
+        named = arguments.get("names")
+        asked = named if isinstance(named, list) else []
+        return [approvals.Machine(name, ident, 100) for each in asked for name, ident in held.get(each, [])]
 
 
 async def _locked(made: main.Parts, resource: str) -> int:

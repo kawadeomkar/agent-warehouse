@@ -75,7 +75,8 @@ handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `approval.list`,
 `approval.refuse`, `job.follow` (its stream's, below), `job.cancel`, `status.refresh` (a status read asked for now,
 below), `inbox.read` (what waits for a person, below), `push.unsubscribe` (its own device's subscription taken out,
-below), `github.repos` (a computer's too, never an agent's; below), and Tailscale's web login and GitHub's renewal
+below), `github.repos` (a computer's too, never an agent's; below), `secret.remove` (a computer's too, behind a
+passkey's approval; below, card B8), and Tailscale's web login and GitHub's renewal
 (`tailscale.start`, `tailscale.check` and `credentials.renew`, below, card B6), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
@@ -371,7 +372,9 @@ another, comes GitHub (card L21l): one `credentials.renew` with `deliver`, narro
 joined by commas; a computer's to ask over the bridge, or the page's, card B6, never an agent's), gives the
 controller's token to those VMs
 alone, each said by its name from its `github.delivered` event, each machine's marker as the delivery writes it; a name
-the fleet holds no running VM of fails that name alone (`NOT_RUNNING`), after the others took it; under the GitHub App
+the fleet holds no running VM of fails that name alone (`NOT_RUNNING`), after the others took it, and a name two hosts
+hold is refused `signin.no_machine` before the job starts, as Tailscale's are (`main._narrowing`; S1-1's P3), since
+its delivery would reach both VMs; under the GitHub App
 opt-in, where each VM's token is minted, each VM named is said not given (`MINTS`, a mint gives it one) and the renewal
 fails. GitHub's code and page in the renewal's `signin` event reach every device of the person's that follows the
 renewal, and the page, whole: unlike Tailscale's page, withheld from all but the computer whose own start it is, it
@@ -394,7 +397,10 @@ owner's word: the page adds no sign-in the command line lacks) is Claude's sign-
 as its `host`, so a name two hosts hold is signed in on that host's VM, and each line the run says that names a VM
 names the host by `host_flag`; with no `--only` it asks neither Tailscale's web login nor GitHub's renewal, which take
 no host, and says so (`UNHOSTED`), leaving their `aw login <names> --only tailscale` and `--only github` lines, with no
-`--host`, under NEXT STEPS; beside `--only tailscale` or `--only github` it is refused with nothing asked. A client is not a
+`--host`, under NEXT STEPS; beside `--only tailscale` or `--only github` it is refused with nothing asked. So a status
+read at a controller (`status_given.settings`) gives those two lines no `--host` either, the one exception to
+`host_flag`'s rule, and a VM of a name two hosts hold none: its GitHub and Tailscale lines say why instead
+(`status_inputs.TWIN`), from the names the controller last held on more than one host. A client is not a
 computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
 (Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a
 forward: where the read gives the full page (card L21k) and the run is not itself over SSH (`SSH_CONNECTION`, where the

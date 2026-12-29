@@ -145,8 +145,10 @@ nothing records where a VM is, and every run is the current host's. `aw deploy n
 records, first asks every other host whether its pool has a VM of that name, and refuses one that does; a host that
 does not answer is said, and the run goes on. The default VM, `vm_default_name`, is one name for the whole fleet, so
 on a second host give each VM you make a name of its own. Two VMs of one name, made while the aliases were off, still
-answer `aw status`, `aw login` and `aw destroy` with `--host`; the alias stays with the host that recorded it, and an
-`aw deploy` or `aw code` that would point it at the other is refused until one of them has another name.
+answer `aw status`, `aw login` and `aw destroy` with `--host`, though at a controller's computers `aw login --host`
+reaches Claude's sign-in alone, and GitHub's renewal and Tailscale's web login refuse that name
+([The control VM](control-vm.md)); the alias stays with the host that recorded it, and an `aw deploy` or `aw code`
+that would point it at the other is refused until one of them has another name.
 
 ## Status
 
@@ -198,7 +200,9 @@ With more than one host, every run says which host it is against, where a mistak
 - `aw destroy`'s question, which names the host beside the VMs it deletes;
 - a run that a VM's alias sends to another host than the current one, before anything starts;
 - every line a run prints that tells you what to run - NEXT STEPS, a retry, the session notes' commands, `aw status`'s
-  ATTENTION - ends with `--host <name>`, so a line pasted later reaches that VM whichever host is current;
+  ATTENTION - ends with `--host <name>`, so a line pasted later reaches that VM whichever host is current; at a
+  controller's computers, `aw status`'s GitHub and Tailscale sign-in lines, whose jobs take no host, carry none, and a
+  VM of a name two hosts hold gets none, its line saying why ([The control VM](control-vm.md));
 - through [MCP](agents.md), the `hosts` tool lists the hosts and every run tool takes `host`; no tool changes the
   current host, a deploy that may create a VM on one of several hosts must name one, and `destroy`'s dialog names the
   host, which its code holds.

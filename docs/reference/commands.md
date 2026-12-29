@@ -193,7 +193,7 @@ launcher.
 | &emsp;`--update <version>` | Update the controller to that release, once a person approves it [a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them, e.g. v3.0.0], held to `(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?` |
 | &emsp;`--reboot` | Reboot the controller, once a person approves it |
 | &emsp;`--replace` | With app: replace the GitHub App the controller keeps, one deleted at GitHub or whose key is lost, once a person approves it as a secret's replace |
-| &emsp;`--approval <approval>` | Read an approval this device asked for, by its ID: whether it waits, and its job once approved [an approval's ID: thirty-two lower-case hex digits, e.g. 3f9a0c1e7b2d4a583f9a0c1e7b2d4a58], held to `[0-9a-f]{32}` |
+| &emsp;`--approval <approval>` | Read an approval this device asked for, by its ID: whether it waits or was refused, and its job once approved [an approval's ID: thirty-two lower-case hex digits, e.g. 3f9a0c1e7b2d4a583f9a0c1e7b2d4a58], held to `[0-9a-f]{32}` |
 | &emsp;`--rebuild <file>` | Make the controller again on a new control VM from its export, read with this computer's key, once the old one answers no more: its devices are reviewed at its page, and GitHub's sign-in is asked again [a file's path, with no control character, e.g. ~/controller.age], held to `[^\x00-\x1f\x7f]*` |
 | &emsp;`--retire` | Give the fleet back to this computer and remove the control VM, once you type the fleet's ID and a person approves the hand-back; run again, it goes on from where it stopped |
 | &emsp;`--give-up` | With --retire: give the retire under way up before its record, the controller's hold lifted, or kept for the re-key its hand-back owes (control rekey) |

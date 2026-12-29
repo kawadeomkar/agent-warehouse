@@ -612,7 +612,7 @@ def parts(
     kinds = (
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
-        made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
+        _narrowing(made.operation(names.RENEW_GITHUB, None, renewal(read), renew), read),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
         _taking(
             _placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place),
@@ -833,6 +833,26 @@ def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
         if len(found) != 1:
             raise api.Refused(signins.NO_MACHINE)
         return await operation.handler({**given, MACHINE: found[0].identity}, caller)
+
+    return dataclasses.replace(operation, handler=asked)
+
+
+def _narrowing(operation: api.Operation, read: Fleet) -> api.Operation:
+    """operation, the renewal (names.RENEW_GITHUB), narrowed by its names (card L21l) to one machine of each name or
+    none: refused signin.no_machine, as _naming refuses, where the fleet holds several machines of a name it gives
+    (S1-1's P3), whose delivery would reach each."""
+    import dataclasses
+
+    from claude_vm.control.service import signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        named = given.get("names")
+        if isinstance(named, str):
+            listed = list(dict.fromkeys(named.split(",")))
+            found = [one.name for one in await read.machines("login", {"names": listed})]
+            if any(found.count(name) > 1 for name in listed):
+                raise api.Refused(signins.NO_MACHINE)
+        return await operation.handler(given, caller)
 
     return dataclasses.replace(operation, handler=asked)
 

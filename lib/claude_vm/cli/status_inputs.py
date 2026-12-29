@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import dataclasses
 import shlex
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -108,6 +108,10 @@ TAILSCALE_FOREIGN: Final = (
     "/snap/bin/tailscale",
 )
 TAILSCALE_ADMIN: Final = "https://login.tailscale.com/admin/machines"
+TWIN: Final = (
+    "two hosts hold a VM of this name, and at a controller GitHub's token and Tailscale's web login are asked of no"
+    " host, so no line here signs this one in"
+)
 KNOWN_HOSTS: Final = "agent-warehouse.known_hosts"
 # The machines this computer reaches by a name of its own, which no VM may be named after: the run's host and the
 # fleet's other hosts are added to it.
@@ -295,20 +299,27 @@ def ways(name: str, host: str) -> dict[str, str]:
     }
 
 
-def _commands(name: str, host: str, *, listed: bool = False) -> dict[str, str]:
+def _commands(
+    name: str, host: str, *, listed: bool = False, controlled: bool = False, twin: bool = False
+) -> dict[str, str]:
     """The lines a VM's report says to run, in aw's words: each the printer's whole line,
     ending --host <host> where the fleet has more than one host (host "" where it has one); listed, of a machine
-    machines.yml lists, whose configure is its whole one, never one role's (§16.3)."""
+    machines.yml lists, whose configure is its whole one, never one role's (§16.3); controlled, read at a controller,
+    whose GitHub and Tailscale sign-ins take no host (§16.11), so their lines end with none, and twin, of a name two
+    hosts hold there, which neither line can name alone, so each is ""."""
 
-    def line(verb: str, values: Mapping[str, object]) -> str:
-        return printer.line(verb, {"names": [name], **values}, refused=False, host_flag=host)
+    def line(verb: str, values: Mapping[str, object], flag: str = host) -> str:
+        return printer.line(verb, {"names": [name], **values}, refused=False, host_flag=flag)
+
+    def unhosted(only: str) -> str:
+        return "" if twin and controlled else line("login", {"only": only}, "" if controlled else host)
 
     configure = line("deploy", {"only": "configure"})
     return {
         "claude_login": line("login", {"only": "claude"}),
-        "github_login": line("login", {"only": "github"}),
+        "github_login": unhosted("github"),
         "github_configure": configure if listed else line("deploy", {"tags": "github_projects"}),
-        "tailscale_login": line("login", {"only": "tailscale"}),
+        "tailscale_login": unhosted("tailscale"),
         "tailscale_configure": configure if listed else line("deploy", {"tags": "tailscale"}),
         "reconfigure": configure,
     }
@@ -361,14 +372,17 @@ def _vm(
     controller: str | None = None,
     controllers: Sequence[str] = (),
     read: Mapping[str, object] | None = None,
+    controlled: bool = False,
+    twin: bool = False,
 ) -> dict[str, object]:
-    """What is known of the VM called name, whose tailnet name is hostname: status's VM block, from the settings and
-    what is held (None: its inputs kept under UNFILLED for filled), never a secret; its lines end --host <host> where
-    host is not ""; listed, of a machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias
-    (§16.3); controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
-    controllers, the record's controllers' keys (J13a); read, the IDs that name the read job's lines (card L84)."""
+    """What is known of the VM called name, tailnet name hostname: status's VM block, from the settings and what is held
+    (None: inputs kept under UNFILLED), never a secret; lines as _commands makes them, a twin's blocks saying why under
+    "unhosted"; listed, of a machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias;
+    controller, the record's (None: no record), on which the GitHub App's opt-in waits; controllers, the record's
+    controllers' keys (J13a); read, the IDs that name the read job's lines (card L84)."""
     value = {key: one.value for key, one in values.items()}
-    lines = _commands(name, host, listed=listed)
+    lines = _commands(name, host, listed=listed, controlled=controlled, twin=twin)
+    unhosted = {"unhosted": TWIN} if twin and controlled else {}
     vpn = str(value["vpn"])
     tailscale = vpn == "tailscale"
     tags = _listed(value["tailscale_advertise_tags"])
@@ -416,6 +430,7 @@ def _vm(
             "app": github_app_on(value.get("github_app"), controller),
             "app_waits": value.get("github_app") is True and not github_app_on(True, controller),
             **({"alias": alias} if alias else {}),
+            **unhosted,
         },
         "tailscale": {
             "wanted": tailscale,
@@ -431,6 +446,7 @@ def _vm(
             "admin_page": "your control server" if value["tailscale_login_server"] else TAILSCALE_ADMIN,
             "configure_command": lines["tailscale_configure"],
             "login_command": lines["tailscale_login"],
+            **unhosted,
             "reconfigure_command": lines["reconfigure"],
             "key_name": "tailscale_auth_key",
             "vault_command": printer.line("vault", {"name": "tailscale_auth_key"}, refused=False),
@@ -833,12 +849,14 @@ def load(
     noted: Callable[[model.Note], None] | None = None,
     key: Secret | None = None,
     unvaulted: bool = False,
+    controlled: bool = False,
+    twins: Collection[str] = (),
 ) -> dict[str, object]:
     """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as status's engine takes them, for a
-    run against host (None: fleet/hosts.py's reach picks) of the fleet at fleet, opts' --set values on top; each note
-    on choosing the host handed to noted; key the vault's where another run opened it; unvaulted (L46j): no vault, no
-    client, no digest, each VM's block unfilled. Refused in one sentence before anything is sent: a --set word refused,
-    the fleet's files not what they may be, no host, the vault that does not open or holds no token for the host."""
+    run against host (None: reach picks) of the fleet at fleet, opts' --set on top; notes on the host handed to noted;
+    key the vault's where another run opened it; unvaulted (L46j): no vault, client or digest, blocks unfilled;
+    controlled and twins, each twin a block of its own, as _vm takes them. Refused in one sentence before anything is
+    sent: a --set word, the fleet's files not as they may be, no host, a vault that does not open or lacks the token."""
     # Typed before any file is read: a refused word is said first, and no value of it is said.
     run = _run_values(opts, (), environ)
     layout = hosts.Layout(fleet, environ)
@@ -891,14 +909,24 @@ def load(
         )
     per_vm = {}
     controller = ours.controller if ours else None
-    for machine in machines:
+    for machine in sorted({*machines, *twins}) if controlled else machines:
         try:
             own = overrides.resolve(fleet, name, run, machine=machine, environ=environ)
         except overrides.Refused as error:
             raise Refused(_words(error)) from None
         hostname = own["tailscale_hostname"].value or registry.tailnet_label(machine=machine)
         per_vm[machine] = {
-            "vm": _vm(own, machine, str(hostname), host_named, held, controller=controller, controllers=controllers),
+            "vm": _vm(
+                own,
+                machine,
+                str(hostname),
+                host_named,
+                held,
+                controller=controller,
+                controllers=controllers,
+                controlled=controlled,
+                twin=machine in twins,
+            ),
             "reach": _reach(own, known_hosts, control_dir),
         }
     password = found.get(("vm_password", None))
@@ -930,6 +958,7 @@ def load(
             held,
             controller=controller,
             controllers=controllers,
+            controlled=controlled,
         ),
         "reach": _reach(values, known_hosts, control_dir),
         "hop": _hop(reached, values, control_dir),

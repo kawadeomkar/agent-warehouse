@@ -101,6 +101,8 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         line = own_refused(facts["account"] or "?", facts["configure_command"])
     elif facts.get("app"):
         line = f"{out} {GITHUB_APP_MINTS}"
+    elif not facts["login_command"]:
+        line = f"{out} {_capital(facts['unhosted'])}."
     else:
         line = (
             f"{out} Run {facts['login_command']} to sign in by the device flow; that run clones the private"
@@ -256,6 +258,18 @@ def _tailscale_case(facts: Facts) -> str:
     return backend
 
 
+def _capital(said: str) -> str:
+    return said[:1].upper() + said[1:]
+
+
+def _login(facts: Facts, does: str, *, start: bool = False) -> str:
+    """The facts' login_command and what it does; where they give none (a name two hosts hold, read at a controller:
+    §16.11), unhosted, theirs, which says why no line signs the VM in, in its place, a capital first where it starts a
+    sentence (start): never a command's, which is pasted as it stands."""
+    login = facts["login_command"]
+    return f"{login} {does}" if login else _capital(str(facts["unhosted"])) if start else str(facts["unhosted"])
+
+
 def _key(facts: Facts) -> str:
     """The name the caller's vault keeps the key under (key_name), else the fleet's secret store's."""
     return str(facts.get("key_name") or "tailscale_auth_key")
@@ -263,7 +277,7 @@ def _key(facts: Facts) -> str:
 
 def _tailscale_refused(facts: Facts) -> str:
     configure, or_browser, key = facts["configure_command"], "", _key(facts)
-    if facts["auth_method"] != "key":
+    if facts["auth_method"] != "key" and facts["login_command"]:
         or_browser = f", or sign in by the browser: {facts['login_command']}"
     why = facts["refused_why"]
     if facts["key_refused_locally"]:
@@ -287,7 +301,7 @@ def _tailscale_expired(facts: Facts) -> str:
             " is: sign it in again on the VM, the way it was signed in."
         )
     if facts["auth_method"] != "key":
-        return f"signed out of Tailscale (its key expired). {facts['login_command']} signs it in again."
+        return f"signed out of Tailscale (its key expired). {_login(facts, 'signs it in again', start=True)}."
     tag = ", delete the line joined: tailscale from its notes in Proxmox" if facts["joined_before"] else ""
     return (
         "signed out of Tailscale (its key expired), and tailscale_auth_method key never signs a VM in by the browser"
@@ -309,32 +323,37 @@ def _tailscale_needs_login(facts: Facts, program: str) -> str:
     """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
     named as joining the VM only where one is filed and the VM never joined, and never on a listed machine
     (key_not_allowed, which 2.x never sets), which no key joins (§16.10)."""
-    configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
+    configure, method = facts["configure_command"], facts["auth_method"]
     filed, key = facts["key_wanted"], _key(facts)
+    browser = _login(facts, "signs it in from your browser")
+
+    def alternative(lead: str) -> str:
+        return f"{lead}{browser}." if facts["login_command"] else f". {_capital(facts['unhosted'])}."
+
     if facts["sign_in_follows"] and method != "key":
         return f"Tailscale is installed; {program} deploy signs it in next, in this run."
     if method == "key" and facts.get("key_not_allowed"):
         return (
             f"Tailscale is installed but not signed in, and tailscale_auth_method is key, but {key} is never sent to a"
-            " machine machines.yml lists, so no key joins it; set tailscale_auth_method to auto or web, and"
-            f" {login} signs it in from your browser."
+            " machine machines.yml lists, so no key joins it; set tailscale_auth_method to auto or web"
+            + alternative(", and ")
         )
     if method == "key" and facts["key_held_back"]:
         return (
-            f"Tailscale is installed but not signed in, and {key} is not sent again to a VM that"
-            f" joined before; with tailscale_auth_method auto, {login} signs it in from your browser."
+            f"Tailscale is installed but not signed in, and {key} is not sent again to a VM that joined before"
+            + alternative("; with tailscale_auth_method auto, ")
         )
     if method == "key" and facts["joined_before"]:
         return (
             "Tailscale is installed but not signed in, and tailscale_auth_method key sends no key to a VM that joined"
-            f" before, filed or not; with tailscale_auth_method auto, {login} signs it in from your browser."
+            " before, filed or not" + alternative("; with tailscale_auth_method auto, ")
         )
     if method == "key" and not filed:
         vault = _vault(facts, program)
         return (
             f"Tailscale is installed but not signed in, and tailscale_auth_method is key with no {key} filed: put"
-            f" one in the vault ({vault}), then {configure} joins it; or, with tailscale_auth_method auto, {login}"
-            " signs it in from your browser."
+            f" one in the vault ({vault}), then {configure} joins it"
+            + alternative("; or, with tailscale_auth_method auto, ")
         )
     if method == "key":
         return (
@@ -345,7 +364,8 @@ def _tailscale_needs_login(facts: Facts, program: str) -> str:
         after = f"; {key} is not sent again to a VM that joined before."
     elif method == "auto" and filed:
         after = f"; {key} joins it on the next {program} deploy --only configure."
-    return f"Tailscale is installed but not signed in. {login} signs it in from your browser{after}"
+    signs = _login(facts, "signs it in from your browser", start=True)
+    return f"Tailscale is installed but not signed in. {signs}{after}"
 
 
 def _again(facts: Facts, program: str) -> str:
@@ -371,7 +391,7 @@ def _tailscale_line(case: str, facts: Facts, program: str) -> str:
         f"in the tailnet {plain_text(facts['tailnet'])} " if facts["tailnet"] and not facts["login_server"] else ""
     )
     where = f"{tailnet}as {shown} ({facts['ipv4'] or 'no IPv4 address yet'})"
-    configure, login, admin = facts["configure_command"], facts["login_command"], facts["admin_page"]
+    configure, admin = facts["configure_command"], facts["admin_page"]
     if case == "check-no-package":
         return f"Tailscale is not installed, and check mode installs nothing; {_again(facts, program)} installs it."
     if case == "check-daemon-down":
@@ -429,7 +449,7 @@ def _tailscale_line(case: str, facts: Facts, program: str) -> str:
     if case == "page-pending":
         return (
             f"not signed in to Tailscale yet - the page stays valid for 7 days and {vm} joins by itself once you"
-            f" approve it; {login} gives a fresh page."
+            f" approve it; {_login(facts, 'gives a fresh page')}."
         )
     if case == "NeedsLogin":
         return _tailscale_needs_login(facts, program)

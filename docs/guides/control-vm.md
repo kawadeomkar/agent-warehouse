@@ -117,7 +117,8 @@ controller to keep a sign-in going between jobs, which it does not have.
 The page starts the same sign-ins for a VM that exists: Claude's, naming the VM's host where two hosts hold a VM of
 that name, as `aw login <name> --host <host>` does at your computer (Claude's sign-in alone); Tailscale's web login, whose page it shows whole only on your computer's own page that started it, never on
 your phone's, another device's or an agent's; and GitHub's renewal, which gives the controller's GitHub login to the
-VMs you name, or starts GitHub's first sign-in where it keeps none, as `aw login <names> --only github` does.
+VMs you name, or starts GitHub's first sign-in where it keeps none, as `aw login <names> --only github` does; like
+Tailscale's, it refuses a name two hosts hold, whose token would reach both.
 
 ## Making one
 

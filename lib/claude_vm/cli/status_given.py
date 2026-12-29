@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -58,11 +58,14 @@ class Refused(Exception):
         self.command = command
 
 
-def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dict[str, object]:
+def settings(
+    fleet: paths.Home, host: str, *, environ: Mapping[str, str], twins: Collection[str] = ()
+) -> dict[str, object]:
     """host's settings as a read job's arguments carry them, LISTED's the listed machines': status_inputs.load's dict
-    (hostless's) as data, worked out with no vault (card L46j), so no secret and no function in it; each VM's block
-    unfilled, the vault's host keys none and desired none, which the child works out from what the job hands it, and
-    the control VM's own ID as fleet keeps it (record.own_id), which the pool's mark is judged by."""
+    (hostless's) as data, worked out with no vault (card L46j) at a controller, twins the names of host's VMs another
+    host holds too, so no secret and no function in it; each VM's block unfilled, the vault's host keys none and
+    desired none, which the child works out from what the job hands it, and the control VM's own ID as fleet keeps it
+    (record.own_id), which the pool's mark is judged by."""
     from claude_vm.fleet import record as records
     from claude_vm.pve import outside
 
@@ -74,7 +77,7 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dic
         assert isinstance(listed, dict)
         config["listed"] = {**listed, "home": None}
         return config
-    config = status_inputs.load(fleet, host, opts, environ=environ, unvaulted=True)
+    config = status_inputs.load(fleet, host, opts, environ=environ, unvaulted=True, controlled=True, twins=twins)
     config.pop("password")
     nothing_listed: dict[str, object] = {"home": None, "known_hosts": "", "machines": [], "refused": ""}
     config["listed"] = nothing_listed

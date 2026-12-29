@@ -20,6 +20,8 @@ this process, one VM reached through layer 1 and one left stopped, each report f
 from __future__ import annotations
 
 import ast
+import json
+import os
 from collections.abc import Iterator
 
 import pytest
@@ -30,6 +32,7 @@ from pki import proxmox_pki
 from test_aw_configure import Swapped, _aw, _configured, _fed, _provisioned
 from test_aw_create import Made, _making, _ok
 
+from claude_vm.cli import status_given, status_inputs
 from claude_vm.engine import configure, report
 from claude_vm.fleet import paths, secrets
 from claude_vm.run import next_steps as todays
@@ -38,7 +41,7 @@ from claude_vm.runs import model, rundir
 from claude_vm.runs.stages import DEPLOY
 from claude_vm.runs.view import View
 from claude_vm.schema import printer
-from claude_vm.status import lines
+from claude_vm.status import found, lines
 
 LIB = REPO / "lib" / "claude_vm"
 # The folders whose every report is said through `say`, and the one module that emits them.
@@ -472,6 +475,33 @@ def test_a_provision_that_leaves_a_vm_stopped_records_its_line_with_its_host_whe
     ran = made.deploy("delta")
     _ok(ran)
     assert _block(ran.stdout) == ["aw deploy delta --start --host pve"], ran.stdout
+
+
+def test_at_a_controller_status_s_github_and_tailscale_lines_name_no_host_and_a_name_two_hosts_hold_none(made) -> None:
+    """host_flag's one exception (B6, S1-1's P3): at a controller GitHub's token and Tailscale's web login take no
+    host, so a read there leaves --host off those two lines alone, and gives a name two hosts hold none, saying why;
+    this computer's own read keeps --host on both."""
+    with_port(int(made.base.rsplit(":", 1)[1]), "nuc")
+    home, opts = paths.home(REPO), status_inputs.Opts(emit=True, json=True)
+    own = status_inputs.load(home, "pve", opts, environ=os.environ, unvaulted=True)["vm"]
+    there = status_given.settings(home, "pve", environ=os.environ, twins={"alpha"})
+    vm, twin = there["vm"], there["per_vm"]["alpha"]["vm"]
+    for part in ("github", "tailscale"):
+        line = f"aw login {status_inputs.PLACEHOLDER} --only {part}"
+        assert (own[part]["login_command"], vm[part]["login_command"]) == (f"{line} --host pve", line), part
+    assert vm["claude"]["login_command"].endswith("--only claude --host pve"), vm["claude"]
+    assert (twin["github"]["login_command"], twin["tailscale"]["login_command"]) == ("", "")
+    assert twin["claude"]["login_command"] == "aw login alpha --only claude --host pve"
+    unsigned = {**twin["github"], "auth": True, "auth_method": "auto", "token_wanted": False, "app": False}
+    said = [str(found.github_found({"found": True, "status": {"rc": 0, "stdout": "{}"}}, unsigned, "pve")["line"])]
+    signed_out = json.dumps({"BackendState": "NeedsLogin", "Self": {}})
+    part = {"package": "installed", "marker": "x", "status": {"rc": 0, "stdout": signed_out}}
+    for way in ("auto", "key"):
+        wanted = {**twin["tailscale"], "wanted": True, "auth_method": way}
+        said.append(str(found.tailscale_found(part, wanted, "alpha", False)["line"]))
+    why = status_inputs.TWIN
+    for line in said:
+        assert f"{why[:1].upper()}{why[1:]}" in line and "aw login" not in line, line
 
 
 @pytest.fixture

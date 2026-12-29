@@ -1066,7 +1066,7 @@ def test_the_review_admits_no_change_but_its_own_and_each_of_its_methods_is_a_de
 
     seats, acts = asyncio.run(registry())
     devices = set().union(*(methods for (role, _), methods in seats.items() if role in (Role.BRIDGE, Role.SERVICE)))
-    assert not admission.REVIEWING & set(names.JOB_KINDS)
+    assert not admission.REVIEWING & {*names.JOB_KINDS, jobs.CANCEL}
     assert admission.REVIEWING & acts == {"device.revoke", "passkey.remove"}
     assert [method for method in admission.REVIEWING if method in VERBS and VERBS[method].changes] == []
     assert admission.REVIEWING <= devices
