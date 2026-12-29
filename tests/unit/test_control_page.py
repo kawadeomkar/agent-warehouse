@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import html
 import inspect
 import json
@@ -41,6 +42,7 @@ from hypothesis import strategies as st
 from test_control_approvals import BY_COMPUTER
 from test_control_keys import CODE, OWN, _listening
 
+from claude_vm.control import names
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.names import Role
@@ -53,6 +55,12 @@ NAME = "control.stand-in.ts.net"
 ORIGIN = f"https://{NAME}"
 PHONE = "100.64.0.7"
 JOB = "3f9a0c1e7b2d4a58"
+TAILED = "5d0b7e2a9c4f1836"
+TAILSCALE = {
+    "kind": "tailscale",
+    "text": "alpha: sign in at https://login.tailscale.com/a/0123456789ab now",
+    "data": {"page": "https://login.tailscale.com/a/0123456789ab"},
+}
 CANNED = "canned-L34-secret-9f2c"
 ENTRIES = ("github_token", "tailscale_auth_key", "anthropic_api_key")
 DEVICES = {
@@ -607,6 +615,8 @@ def _frames(body: str) -> list[tuple[str | None, str, object]]:
 
 @pytest.mark.anyio
 async def test_a_job_s_events_stream_from_the_cursor_with_heartbeats_until_its_end(tmp_path: Path) -> None:
+    """The stream from a cursor to the job's end; a Tailscale start's page streamed whole to the computer's own page
+    whose start it is alone (card B6's D1), struck for every other device's (jobs._whole)."""
     async with _shell(tmp_path, heartbeat=0.05) as shell:
         await shell.store.write(
             lambda connection: connection.execute(
@@ -635,6 +645,21 @@ async def test_a_job_s_events_stream_from_the_cursor_with_heartbeats_until_its_e
             for path in (f"/jobs/{JOB}/events?after=x", "/jobs/0000000000000000/events", "/jobs/x/events")
         }
         unsigned = await shell.client.get(f"/jobs/{JOB}/events")
+        laptop = api.Caller(frozenset(), None, Role.SERVICE, "laptop1")
+        admit = functools.partial(jobs._admit, shell.page.jobs.audit, TAILED, names.START_TAILSCALE, "{}", "r2", {})
+        await shell.store.write(functools.partial(admit, laptop, NOW))
+        (shell.folder / TAILED).mkdir()
+        (shell.folder / TAILED / jobs.EVENTS).write_bytes(_events({"seq": 1, **TAILSCALE}))
+        await shell.store.write(lambda c: c.execute("UPDATE jobs SET state = 'succeeded' WHERE id = ?", (TAILED,)))
+        token = await shell.token("laptop1", "nLAPTOP1")
+        own = {"cookie": f"{session.COOKIE}={token}", "x-forwarded-for": "100.64.0.8"}
+        tailed = {
+            device: [frame[2] for frame in _frames(answer.text) if frame[1] == "event"]
+            for device, answer in (
+                ("laptop1", await shell.client.get(f"/jobs/{TAILED}/events", headers=own)),
+                ("phone1", await shell.client.get(f"/jobs/{TAILED}/events", headers=headers)),
+            )
+        }
     frames = _frames(streamed.text)
     said = [frame for frame in frames if frame[1] != stream.BEAT]
     assert streamed.headers["content-type"].startswith(page_app.EVENTS)
@@ -652,6 +677,8 @@ async def test_a_job_s_events_stream_from_the_cursor_with_heartbeats_until_its_e
         "/jobs/x/events": 404,
     }
     assert unsigned.status_code == 401
+    struck = {"kind": "tailscale", "text": f"alpha: sign in at {jobs.WITHHELD} now", "data": {}}
+    assert tailed == {"laptop1": [TAILSCALE], "phone1": [struck]}
 
 
 async def _job(shell: Shell) -> Path:

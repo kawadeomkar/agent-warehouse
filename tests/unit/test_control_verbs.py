@@ -1729,6 +1729,10 @@ def test_the_repair_s_host_is_opened_with_the_administrator_s_login_once_its_poo
 
 @pytest.fixture(autouse=True)
 def _no_threads_left() -> object:
-    before = threading.active_count()
+    before, had = threading.active_count(), set(threading.enumerate())
     yield
-    assert threading.active_count() <= before
+    # A store's thread ends just after its close (shutdown(wait=False)), maybe after the test on a loaded host: joined
+    # here for at most a second, where a thread left running still fails.
+    for thread in set(threading.enumerate()) - had:
+        thread.join(1)
+    assert threading.active_count() <= before, [thread.name for thread in threading.enumerate()]

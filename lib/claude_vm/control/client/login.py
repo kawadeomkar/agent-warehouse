@@ -52,7 +52,7 @@ GITHUB_AUTH: Final = "github_auth"
 QUIET: Final = 2.0
 BACK: Final = "Claude Code's sign-in goes on in the terminal that asked for it. This page can be closed."
 NOT_OURS: Final = "Not this sign-in's address."
-TAKEN: Final = frozenset({NAMES, ONLY, "verbosity"})
+TAKEN: Final = frozenset({NAMES, ONLY, printer.HOST, "verbosity"})
 GITHUB: Final = "github"
 GIVES: Final = "Giving the controller's GitHub token to {names}."
 GIVE_FIRST: Final = (
@@ -118,6 +118,10 @@ LEFT: Final = (
     " itself at its deadline."
 )
 NOT_BEGUN: Final = "{names}: not begun: the run is stopping."
+UNHOSTED: Final = (
+    "Tailscale's web login and GitHub's token were not asked: at a controller their jobs take no host, so --host asks"
+    " Claude's sign-in alone. {tailscale} and {github} ask them."
+)
 HELD_HERE: Final = (
     "{name}: port {port} is held on this computer, so the browser cannot come back here: paste the code below instead."
 )
@@ -184,7 +188,7 @@ def asked(
     code typed hidden after its prompt, and answers whether anyone is there to ask (a terminal the run holds where
     None); an agent's device starts each attempt and says its link, never asking a code; each VM's Claude sign-in, then
     its Tailscale web login, then GitHub's token given to them all, each where the fleet uses it, or the one provider
-    --only names; --detach is refused."""
+    --only names; with --host, Claude's alone, on that host's VM of each name; --detach is refused."""
     from claude_vm.control.client import control
     from claude_vm.runs import ask
 
@@ -193,8 +197,11 @@ def asked(
     given = values.get(NAMES)
     names = [str(name) for name in given] if isinstance(given, (list, tuple)) else []
     only = values.get(ONLY)
-    command = Line(LOGIN, {NAMES: names, **({"only": only} if isinstance(only, str) else {})}, host_flag="")
+    host = values.get(printer.HOST)
+    flag = host if isinstance(host, str) else ""
+    command = Line(LOGIN, {NAMES: names, **({"only": only} if isinstance(only, str) else {})}, host_flag=flag)
     extra = sorted(key for key, value in values.items() if key not in TAKEN and value not in (None, False, "", ()))
+    extra += [printer.HOST] if flag and isinstance(only, str) and only != claude.MATTER else []
     if detach or extra:
         option = "--detach" if detach else f"--{extra[0].replace('_', '-')}"
         print(printer.said(OPTION, {**named, "command": command, "option": option}), file=err)
@@ -207,14 +214,15 @@ def asked(
     queue = _Queue(controller, control_dir, connect or transport.connect, out, err, read or control._hidden)
     queue.agent, queue.answers, queue.browse = agent, there, browse or control.browse
     queue.desk, queue.typing = not os.environ.get("SSH_CONNECTION"), ask.terminal()
-    queue.wants = (only,) if isinstance(only, str) else (claude.MATTER, TAILSCALE, GITHUB)
-    queue.narrowed = not isinstance(only, str)
+    queue.wants = (only,) if isinstance(only, str) else (claude.MATTER,) if flag else (claude.MATTER, TAILSCALE, GITHUB)
+    queue.narrowed, queue.flag = not isinstance(only, str) and not flag, flag
+    queue.unhosted = bool(flag) and not isinstance(only, str)
     return queue.signed(names)
 
 
-def _again(name: str, only: str = claude.MATTER) -> str:
-    """name's NEXT STEPS line: its sign-in of only (Claude's, else Tailscale's) asked again."""
-    return printer.line(LOGIN, {NAMES: [name], "only": only}, refused=False, host_flag="")
+def _again(name: str, only: str, flag: str) -> str:
+    """name's NEXT STEPS line: its sign-in of only (Claude's, else Tailscale's) asked again, on the host flag names."""
+    return printer.line(LOGIN, {NAMES: [name], "only": only}, refused=False, host_flag=flag)
 
 
 class _Drawn:
@@ -268,7 +276,7 @@ class _Queue:
         self.controller, self.control_dir, self.connect = controller, control_dir, connect
         self.out, self.err, self.read = out, err, read
         self.agent, self.answers, self.interrupted, self.reached = False, True, False, False
-        self.desk, self.narrowed = True, False
+        self.desk, self.narrowed, self.flag, self.unhosted = True, False, "", False
         self.typing: int | None = None
         self.left: list[str] = []
         self.made: list[transport.Session] = []
@@ -294,7 +302,7 @@ class _Queue:
             return EXITS["cancelled"]
         except _Unreached as gone:
             print(remote._unreached(self.controller, gone.lost), file=self.err)
-            line = printer.line(LOGIN, {NAMES: list(names)}, refused=False, host_flag="")
+            line = printer.line(LOGIN, {NAMES: list(names)}, refused=False, host_flag=self.flag)
             print(banner([line], live.NEXT_STEPS), file=self.out, end="")
             return EXITS["refused"]
         for index, name in enumerate(names):
@@ -304,11 +312,11 @@ class _Queue:
                 stopped = True
             except (KeyboardInterrupt, _Left):
                 print(printer.said(LEFT, {"name": name}), file=self.err)
-                self.left.append(_again(name, self.at))
+                self.left.append(_again(name, self.at, self.flag))
                 stopped = True
             except _Unreached as gone:
                 print(remote._unreached(self.controller, gone.lost), file=self.err)
-                self.left.append(_again(name, self.at))
+                self.left.append(_again(name, self.at, self.flag))
                 unreached = True
             if (stopped or unreached) and names[index + 1 :]:
                 print(NOT_BEGUN.format(names=", ".join(names[index + 1 :])), file=self.err)
@@ -322,8 +330,12 @@ class _Queue:
                 stopped = True
             except _Unreached as gone:
                 print(remote._unreached(self.controller, gone.lost), file=self.err)
-                self.left.append(_again(", ".join(names), GITHUB))
+                self.left.append(_again(", ".join(names), GITHUB, self.flag))
                 unreached = True
+        if self.unhosted and not unreached:
+            unasked = {one: Line(LOGIN, {NAMES: list(names), "only": one}, host_flag="") for one in (TAILSCALE, GITHUB)}
+            print(printer.said(UNHOSTED, unasked), file=self.out)
+            self.left += [printer.line(LOGIN, line.values, refused=False, host_flag="") for line in unasked.values()]
         if self.left:
             print(banner(self.left, live.NEXT_STEPS), file=self.out, end="")
         if unreached:
@@ -366,7 +378,7 @@ class _Queue:
         each Enter until tailscale_login_timeout; whether it ended without a failure. A Ctrl-C stops the run."""
         from claude_vm.guest.signin import tailscale as web
 
-        line = _again(name, TAILSCALE)
+        line = _again(name, TAILSCALE, self.flag)
         if self.agent or not self.answers:
             print(printer.said(JOIN_AGENT if self.agent else JOIN_NOBODY, {"name": name, "line": line}), file=self.out)
             self.left.append(line)
@@ -411,7 +423,7 @@ class _Queue:
         """The controller's GitHub token given to names by one renewal that delivers (card L21l), each VM said; where
         no login is kept there, under --only github at a terminal, its first sign-in, which waits for the person;
         whether it ended without a failure. A Ctrl-C cancels the renewal and stops the run."""
-        line = printer.line(LOGIN, {NAMES: list(names), "only": GITHUB}, refused=False, host_flag="")
+        line = printer.line(LOGIN, {NAMES: list(names), "only": GITHUB}, refused=False, host_flag=self.flag)
         if self.agent:
             print(printer.said(GIVE_AGENT, {"line": line}), file=self.out)
             self.left.append(line)
@@ -485,13 +497,14 @@ class _Queue:
     def _one(self, name: str) -> bool:
         """name's sign-in: whether it ended without a failure (signed in, skipped, or left waiting for a person); any
         failure after its start cancels its attempt, and so does a Ctrl-C, which stops the run."""
-        line = _again(name)
+        line = _again(name, claude.MATTER, self.flag)
         if not (self.agent or self.answers):
             print(printer.said(NOBODY, {"name": name}), file=self.out)
             self.left.append(line)
             return True
         try:
-            begun = self._call(methods.START_SIGNIN, {MACHINE: name, **self._id()})
+            hosted = {printer.HOST: self.flag} if self.flag else {}
+            begun = self._call(methods.START_SIGNIN, {MACHINE: name, **hosted, **self._id()})
         except (transport.Answered, transport.Lost, transport.Skewed) as error:
             return self._failed(name, "", line, error)
         attempt = str(begun.get(ATTEMPT, "")) if isinstance(begun, Mapping) else ""
@@ -508,7 +521,7 @@ class _Queue:
         """A refusal or a lost connection at name said, and its attempt, where one began, cancelled: whether it signed
         in all the same."""
         if isinstance(error, transport.Answered):
-            command = Line(LOGIN, {NAMES: [name]}, host_flag="")
+            command = Line(LOGIN, {NAMES: [name]}, host_flag=self.flag)
             message = one_line(error.message, 400)
             refused = printer.said(remote.REFUSED, {"command": command, "message": message})
             print(remote.awaits(error, command, self.controller) or refused, file=self.err)

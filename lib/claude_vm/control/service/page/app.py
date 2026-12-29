@@ -282,7 +282,7 @@ def application(page: Page) -> guard.App:
         await page.act(caller, method, outcome, given["name"] if outcome == ADMITTED else None)
         return JSONResponse({"result": {}} if outcome == ADMITTED else {"error": refusal(outcome)})
 
-    async def streamed(request: Request, device: str, job: str, after: int) -> AsyncGenerator[bytes]:
+    async def streamed(request: Request, device: str, job: str, after: int, whole: bool) -> AsyncGenerator[bytes]:
         holding = page.streams.open(device, job)
         if holding is None:
             return
@@ -292,7 +292,7 @@ def application(page: Page) -> guard.App:
             return await caller_of(request) is not None
 
         state = functools.partial(page.jobs.state, job)
-        frames = stream.frames(page.jobs.follow(job, after, False), state, admitted, holding.closed, page.heartbeat)
+        frames = stream.frames(page.jobs.follow(job, after, whole), state, admitted, holding.closed, page.heartbeat)
         try:
             async for chunk in frames:
                 yield chunk
@@ -316,7 +316,8 @@ def application(page: Page) -> guard.App:
             return refused(404 if why == UNKNOWN else 403)
         if page.streams.held(caller.device) >= page.streams.most:
             return refused(BUSY)
-        return StreamingResponse(streamed(request, caller.device, job, after), media_type=EVENTS)
+        whole = await page.jobs.whole(job, caller)
+        return StreamingResponse(streamed(request, caller.device, job, after, whole), media_type=EVENTS)
 
     routes = [
         Route("/call/{method}", call, methods=["POST"]),

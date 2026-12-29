@@ -20,8 +20,8 @@ order a person, an agent or systemd can make, and after every step checks what e
 
 A card that changes this lifecycle adds a rule, a gate or a clause here, never a rewrite: the run-end push on
 `Jobs.ended` (B4) a clause of `the_store_agrees` over `self.told`; capacity as a wrapper in main.py (B5) another bound
-beside `MOST`; a sign-in started from the page (B6) another kind in `KINDS` with its own plan and admission path beside
-`admit`.
+beside `MOST`; the page's sign-ins (B6) nothing, as they are admitted and launched by `_admit` and `launch` as any
+caller's.
 """
 
 from __future__ import annotations

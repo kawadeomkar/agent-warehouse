@@ -1133,7 +1133,7 @@ ANSWERS: dict[str, dict[str, object]] = {
 # test: the options a client refuses by design, each saying so, nothing asked: card L92 found login's --only among
 # them, refused at once as "not built yet", as the handler read it by another name than its field.
 REFUSED = {
-    ("login", "host"), ("login", "take_over"), ("login", "set"), ("login", "detach"), ("settings", "host"),
+    ("login", "take_over"), ("login", "set"), ("login", "detach"), ("settings", "host"),
     ("vault", "host"), ("vault", "remove"), ("vault", "rotate"), ("host", "remove"), ("host", "json"), ("host", "for_"),
     ("host", "host"),
 }  # fmt: skip

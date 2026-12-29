@@ -35,7 +35,10 @@ to a browser), and `web` is the web login only, with a key in the vault left unu
   a line of its own) and waits up to five minutes
   (`tailscale_login_timeout`) for you to sign in and approve the VM. A VM you approve later joins by itself: the page
   stays valid for 7 days, and the next configure records the login. `aw deploy` leaves out a VM whose Claude sign-in
-  you skipped, and says so, with `aw login alpha --only tailscale` to sign it in later.
+  you skipped, and says so, with `aw login alpha --only tailscale` to sign it in later. With a
+  [control VM](control-vm.md), its page starts the web login too; the sign-in page is shown whole only on your
+  computer's own page that started it, never on your phone's, another device's or an agent's, since whoever holds it
+  can join the VM to their own tailnet.
 
 Each run says each VM's name and address on the tailnet, and the tailnet itself - so a VM that someone
 else's approval put in their tailnet shows:

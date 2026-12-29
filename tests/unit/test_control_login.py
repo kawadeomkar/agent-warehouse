@@ -270,6 +270,7 @@ def test_a_ctrl_c_at_the_code_cancels_the_attempt_and_stops_the_run_and_an_agent
     [
         ({}, "aw login names no VM"),
         ({"names": ["alpha"], "take_over_past": "1h"}, "--take-over-past is not built yet"),
+        ({"names": ["alpha"], "host": "lab", "only": "tailscale"}, "--host is not built yet"),
         ({"names": ["alpha"]}, "--detach is not built yet"),
     ],
 )
@@ -946,13 +947,17 @@ def test_only_github_where_github_auth_is_off_is_refused_naming_the_setting_and_
     assert (got, err) == (EXITS["done"], "") and f"b: {TOOK}" in out
 
 
-@pytest.mark.parametrize("only", ["claude", "github", "tailscale"])
+@pytest.mark.parametrize("only", ["claude", "github", "tailscale", "claude --host lab", "--host lab"])
 def test_a_login_s_only_as_the_parser_reads_it_asks_that_one_sign_in_alone_at_a_client(
     tmp_path: Path, only: str
 ) -> None:
     """Card L92, found live at L43's sitting: `aw login alpha --only <one>` as the parser reads it is that one sign-in
     alone at a client, never refused "--only is not built yet": login.ONLY is the schema's field (only), not its
-    pattern's name (sign_in)."""
+    pattern's name (sign_in). Card B6: --host is Claude's sign-in alone, its host given to signin.start, which then
+    finds a name two hosts hold on that host's VM (test_control_signins.py); with none, the controller refuses it.
+    With no --only, the two it leaves unasked are said and left under NEXT STEPS."""
+    import shlex
+
     from claude_vm.cli import parse
 
     reads = [_attempt("alpha", "waiting"), _attempt("alpha", "signed_in")]
@@ -960,14 +965,18 @@ def test_a_login_s_only_as_the_parser_reads_it_asks_that_one_sign_in_alone_at_a_
     renewal, renewed = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
     answers = {START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads}
     controller = Controller({**answers, JOIN: joining[JOIN], RENEW: [renewal]}, events={**joined, **renewed})
-    values = parse.read(["login", "alpha", "--only", only]).values
-    got, out, err, _ = _login(tmp_path, values, controller, [CODE] if only == "claude" else [])
-    asked = {
-        "claude": [START, "signin.read", COMPLETE, "signin.read"],
-        "github": [SETTINGS, RENEW],
-        "tailscale": [JOIN],
-    }
-    assert (got, err, controller.methods()) == (EXITS["done"], "", asked[only]), (out, err)
+    words = only.split() if only.startswith("--") else ["--only", *only.split()]
+    values = parse.read(["login", "alpha", *words]).values
+    got, out, err, _ = _login(tmp_path, values, controller, [CODE] if "claude" in only or "--host" in only else [])
+    claude_alone = [START, "signin.read", COMPLETE, "signin.read"]
+    asked = {"github": [SETTINGS, RENEW], "tailscale": [JOIN]}.get(only, claude_alone)
+    assert (got, err, controller.methods()) == (EXITS["done"], "", asked), (out, err)
+    started = [params for method, params in controller.calls if method == START]
+    assert [params.get("host") for params in started] == (["lab"] if "--host" in only else [None] * len(started))
+    unasked = [line for line in out.splitlines() if line.split()[1:2] == ["login"]]
+    left = [parse.read(shlex.split(line)[1:]).values for line in unasked]
+    wanted = [("tailscale", None), ("github", None)] if only == "--host lab" else []
+    assert [(values.get(login.ONLY), values.get("host")) for values in left] == wanted, out
 
 
 def test_every_login_line_status_and_next_steps_say_with_only_is_one_a_client_s_login_takes() -> None:
@@ -981,13 +990,13 @@ def test_every_login_line_status_and_next_steps_say_with_only_is_one_a_client_s_
 
     kinds = [word for word in ("claude", "github", "tailscale") if patterns.full("sign_in", word)]
     lines = [printer.line(login.LOGIN, {"names": ["alpha"], "only": one}, refused=False, host_flag="") for one in kinds]
-    lines += [login._again("alpha", one) for one in kinds]
+    lines += [login._again("alpha", one, flag) for one in kinds for flag in ("", "lab")]
     taken = []
     for line in lines:
         values = parse.read(shlex.split(line)[1:]).values
         given = {key for key, value in values.items() if value not in (None, False, "", ())}
         taken.append((given <= login.TAKEN, values.get(login.ONLY)))
-    assert len(kinds) == 3 and taken == [(True, one) for one in kinds * 2], (lines, taken)
+    assert len(kinds) == 3 and taken == [(True, one) for one in kinds + [one for one in kinds for _ in "ab"]], taken
 
 
 @pytest.mark.parametrize("case", ["neither", "both", "unread"])

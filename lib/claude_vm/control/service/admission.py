@@ -156,6 +156,7 @@ PAGE: Final = Methods(
         | {REFRESH}
         | {names.LIST_GITHUB}
         | {APPROVALS, REFUSE}
+        | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
     ),
     persons=True,
 )

@@ -64,6 +64,10 @@ aw deploy alpha                  # ... the GitHub page opens, the code is on you
 aw login alpha --only github     # the same, later, for a VM left signed out
 ```
 
+With a [control VM](control-vm.md), the controller keeps one GitHub login and gives it to the VMs; its page renews it
+for the VMs you name, or starts GitHub's first sign-in where it keeps none, as `aw login <names> --only github` does
+there.
+
 ### Signing VMs in by the device flow
 
 `aw login` with no name only reports how each VM is signed in; given several names, it signs them in one after

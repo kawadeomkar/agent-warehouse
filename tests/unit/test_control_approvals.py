@@ -1545,7 +1545,8 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
     """X30's case 4 and review 575's H2 (card L30b): the same requests from two agents' devices answer differently. At
     every_change a create, a named configure, a sign-in's start and each setting changed wait for a person, the reason
     change, and a dry run and a read for none; at destructive_only, the default, only the list's wait. A person's
-    passkey lets each through once: the create's job admitted at the approval, the start run by its repeat."""
+    passkey lets each through once: the create's job admitted at the approval, the start run by its repeat, never by
+    one naming another host (card B6)."""
     async with _service(tmp_path, signing=True) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -1567,7 +1568,7 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
                 ("deploy", {"names": [f"new-{seat.device}"]}),
                 ("deploy", {"names": [f"old-{seat.device}"], "only": "configure"}),
                 ("deploy", {"names": [f"dry-{seat.device}"], "check": True}),
-                (signins.START, {"machine": f"in-{seat.device}"}),
+                (signins.START, {"machine": f"in-{seat.device}", **({"host": "lab"} if seat is every else {})}),
                 ("deploy", {"only": "configure"}),
                 ("vm.destroy", {"names": ["alpha"]}),
                 ("status", {}),
@@ -1588,8 +1589,9 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
         shown = (await service.ask(approvals.GET, PAGE, approval=configure))["result"]
         admitted = await _approve(service, create, soft.asserted(await _challenge(service, create), 0))
         marked = await _approve(service, start, soft.asserted(await _challenge(service, start), 1))
-        started = await service.ask(signins.START, every, request_id="r3", machine="in-agent2")
-        again = await service.ask(signins.START, every, request_id="r3", machine="in-agent2")
+        elsewhere = await service.ask(signins.START, every, request_id="r3", machine="in-agent2", host="far")
+        started = await service.ask(signins.START, every, request_id="r3", machine="in-agent2", host="lab")
+        again = await service.ask(signins.START, every, request_id="r3", machine="in-agent2", host="lab")
         repeated = await service.ask(signins.START, plain, request_id="r3", machine="in-agent1")
         kept = await service.rows("SELECT name, value FROM settings ORDER BY name")
     required = approvals.REQUIRED
@@ -1602,6 +1604,7 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
     ]
     assert isinstance(admitted["result"], dict) and admitted["result"]["state"] == "running", admitted
     assert marked["result"] == {"approval": start, "state": approvals.APPROVED}
+    assert _code(elsewhere) == "request.reused", elsewhere
     assert isinstance(started["result"], dict) and started["result"]["state"] == "starting", started
     assert _code(again) == _code(repeated) == signins.TAKEN, (again, repeated)
 

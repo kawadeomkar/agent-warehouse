@@ -74,7 +74,8 @@ since card L44), written as data beside the table and refused by the one dispatc
 handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `approval.list`,
 `approval.refuse`, `job.follow` (its stream's, below), `job.cancel`, `status.refresh` (a status read asked for now,
-below) and `github.repos` (a computer's too, never an agent's; below), and the bridge's
+below), `github.repos` (a computer's too, never an agent's; below), and Tailscale's web login and GitHub's renewal
+(`tailscale.start`, `tailscale.check` and `credentials.renew`, below, card B6), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
 so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
@@ -338,7 +339,9 @@ controller that cannot be reached there is said once, as at a start, and the run
 a sign-in's by its `job_id`, and the client follows each by the one it gives. After a VM's Claude sign-in, or alone under
 `--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
 one, each reaching the machine by its identity (the service resolves the name asked, as a sign-in's start does,
-`signin.no_machine` for none, and places it, `machine.no_address`), each a computer's alone, never an agent's, under the
+`signin.no_machine` for none, and places it, `machine.no_address`; neither takes a host, so a name two hosts hold is
+refused `signin.no_machine` at the page as at a terminal), each a computer's or the page's (card B6), never an
+agent's, under the
 VM's lock, granted the hop key and its host's change token (`Allowed.hosted`, the place's host): each first reads the VM
 by a changing read of its host, as a computer's login does, for what Tailscale's join reads of its record
 (`configure.tailscale_of`: its name, whether its record names Tailscale, and that the key may reach it), and writes the
@@ -346,8 +349,14 @@ record's `joined` once a login is seen or a sign-in is under way, as a computer'
 where that write fails, `UNRECORDED` with the deploy line that records it fails the job). `tailscale.start`, where
 `web.possible` holds, runs one keyless `tailscale up` with a short timeout, reads the page `tailscaled` keeps, held to
 Tailscale's own (`OURS`) or under `tailscale_login_server`, marks the sign-in pending as a computer's run does and ends,
-its `tailscale` event carrying the page and `tailscale_login_timeout` (the page, in its data and its words, relayed to
-the person's computer whose own start the job is alone, `jobs.withheld` as a sign-in's full page is); a page of
+its `tailscale` event carrying the page and `tailscale_login_timeout` (the page, in its data and its words, relayed
+whole only to the person's computer whose own start the job is, `jobs.withheld` as a sign-in's full page is: at that
+computer's terminal for any start of its own, the page's included, and on its own page, by the page's stream, only for
+a start that page made, D1 of card B6, since whoever holds Tailscale's page can join the VM to their own tailnet. The
+jobs keep no role, so a page's start is told from the same computer's terminal start by the job's `admitted` audit
+row, whose account is the service's (`ROLE_ACCOUNTS`), and a row folded away fails closed: a phone (a device with no
+key), another computer's page, an agent, a revoked device and the page following a terminal's start never read it
+whole, `jobs._whole`); a page of
 another's is said to nobody and fails the job; Tailscale off or not installed, and a node it may not sign in (a
 Tailscale not the role's, an expired login made by hand, the method key), are said as a computer's run reports them, the
 line left for NEXT STEPS in the event's `left`, which the client keeps. The client says the page, opens it in this
@@ -358,7 +367,8 @@ reported and left, never marked, so that `aw destroy` never takes it for the pro
 it stops asking, the VM left under NEXT STEPS (`aw login <name> --only tailscale`), no failure, and a Ctrl-C stops the
 run, the page still valid. The auth key at a controller stays the deploy's (card L46k). Last, unless `--only` names
 another, comes GitHub (card L21l): one `credentials.renew` with `deliver`, narrowed by its `names` (the VMs named,
-joined by commas; a computer's and the bridge's to ask, never an agent's), gives the controller's token to those VMs
+joined by commas; a computer's to ask over the bridge, or the page's, card B6, never an agent's), gives the
+controller's token to those VMs
 alone, each said by its name from its `github.delivered` event, each machine's marker as the delivery writes it; a name
 the fleet holds no running VM of fails that name alone (`NOT_RUNNING`), after the others took it; under the GitHub App
 opt-in, where each VM's token is minted, each VM named is said not given (`MINTS`, a mint gives it one) and the renewal
@@ -378,7 +388,12 @@ why on its line and in the job's log, and the machine's settings layer 2's step 
 configure's do (`reach.step_settings`: `vm_name`, `host_flag`, and `vm_repos` and `vm_push` from the record as the
 place carries them; card L21l). An `--only` with no name (`aw status --only
 sign-ins` reads
-every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
+every VM's), and `--set`, `--take-over-past` or `--detach` are refused with nothing asked. `--host` (card B6, the
+owner's word: the page adds no sign-in the command line lacks) is Claude's sign-in alone, given to each `signin.start`
+as its `host`, so a name two hosts hold is signed in on that host's VM, and each line the run says that names a VM
+names the host by `host_flag`; with no `--only` it asks neither Tailscale's web login nor GitHub's renewal, which take
+no host, and says so (`UNHOSTED`), leaving their `aw login <names> --only tailscale` and `--only github` lines, with no
+`--host`, under NEXT STEPS; beside `--only tailscale` or `--only github` it is refused with nothing asked. A client is not a
 computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
 (Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a
 forward: where the read gives the full page (card L21k) and the run is not itself over SSH (`SSH_CONNECTION`, where the
@@ -3047,8 +3062,11 @@ the client's typing and the service (`setting.not_built`) refuse it (`tests/unit
 `tests/unit/test_control_settings.py`, `tests/unit/test_control_client.py`).
 
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
-`signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
-machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
+`signin.start` names a machine and, where it gives one, its host (`host`, card B6): the machines of that name are then
+the opened fleet's on that host alone (`verbs.HOSTED`, as `Opened.machines` reads them), and with none a name two hosts
+hold finds two and is refused as one no machine has. In one transaction of the store, once the caller is checked, it
+refuses a name no machine has, or several do (`signin.no_machine`), and a machine whose attempt is still starting,
+waiting or completing (`signin.taken`,
 naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the lock a
 sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in) and, from its place,
 the VM as a deploy naming it holds it (`verbs.placed`: `vms:<host>` shared, `vm:<host>/<name>` exclusively; card

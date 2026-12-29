@@ -35,7 +35,7 @@ from aw_signins import CLAUDE_RELEASE
 from harness import REPO
 from test_aw_signin_claude import REFUSED, SHORT, _calls, _credentials, _settings, _state
 from test_aw_signin_keeper import _claude, _file, _pid
-from test_control_approvals import RP, Soft
+from test_control_approvals import RP, Soft, _Loop
 from test_control_job import _handed, _serving
 from test_control_jobs import DEPLOY, REBUILD, _audit, _line, _notices, _put
 from test_processes import _until
@@ -44,7 +44,7 @@ from claude_vm.control import names
 from claude_vm.control.job import main
 from claude_vm.control.job import signin as work
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, jobs, listing, signins, store
+from claude_vm.control.service import admission, api, approvals, audit, jobs, listing, opened, signins, store
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.signin import claude, keeper
@@ -255,10 +255,11 @@ async def _service(
     made: Machine | None,
     kinds: Mapping[str, main.Work] | None = None,
     approving: bool = False,
+    machines: approvals.Machines | None = None,
 ) -> AsyncIterator[Service]:
     """The service's sign-ins over a store of their own, their jobs run by the units stand-in: on made, the stand-in
-    machine, through the two kinds' own work, else kinds alone, alpha's identity HELD's; with approving, a listed
-    request waits for an approval at RP."""
+    machine, through the two kinds' own work, else kinds alone, alpha's identity HELD's, or the machines given; with
+    approving, a listed request waits for an approval at RP."""
     folder = tmp_path / "jobs"
     folder.mkdir()
     keys, runs, now, faults = Keyholder(), list[base.Job](), [NOW], list[str]()
@@ -271,7 +272,8 @@ async def _service(
     try:
         async with _serving(short / "keys.sock", keys.connected), await store.Store.open(tmp_path / "s.sqlite") as kept:
             await kept.write(_put)
-            machines = _machines(made.identity if made is not None else str(HELD["identity"]))
+            if machines is None:
+                machines = _machines(made.identity if made is not None else str(HELD["identity"]))
             gate = approvals.Approvals(kept, _audit, machines, RP, lambda: now[0]) if approving else None
             waits = None if gate is None else gate.gate
             made_jobs = jobs.Jobs(kept, units, _audit, folder, STEP, fault=fault, gate=waits)
@@ -1181,19 +1183,56 @@ def test_returner_sends_the_return_to_claude_s_callback_on_the_machine_s_loopbac
 
 
 def test_tailscale_s_page_reaches_the_computer_whose_start_it_is_alone() -> None:
-    """Card L21m with review 674's H1: a tailscale.start job's page, in its event's data and its words, is relayed
-    whole to the person's computer whose own start it is, and struck for another computer, an agent and the page."""
+    """Card L21m with review 674's H1, and card B6's D1: a tailscale.start job's page, in its event's data and its
+    words, is relayed whole to the person's computer whose own start it is, and to that computer's page for a start its
+    page made, as the job's admitted row says; struck for another computer, an agent, a revoked device, the page for a
+    terminal's start or a Claude sign-in's, a phone's page (a joined device with no key) for its own, and the page once
+    that row is folded away."""
     connection = _kept("waiting")
-    ids = dict(connection.execute("SELECT name, id FROM devices").fetchall())
+    _another(connection)
     connection.execute(
-        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES ('t1', ?, 'succeeded', ?,"
-        " 't1', '{}', 0)",
-        (names.START_TAILSCALE, ids["laptop1"]),
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES ('laptop3', 'computer',"
+        " 'ssh-ed25519 laptop3', 'SHA256:laptop3', 0)"
     )
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) VALUES ('phone1', ?, NULL, NULL,"
+        " 'nPHONE1', 0)",
+        (approvals.APPROVER,),
+    )
+    phone = api.Caller(frozenset(), None, Role.SERVICE, "phone1")
+    clock = [NOW]
+    trail = audit.Trail(store=None, sent=0, loop=_Loop(), clock=lambda: clock[0])
+
+    def admitted(job: str, caller: api.Caller, kind: str = names.START_TAILSCALE) -> None:
+        taken = jobs._admit(trail.job, job, kind, "{}", job, {}, caller, clock[0], connection)
+        assert isinstance(taken, jobs._Taken), taken
+
+    admitted("folded", PAGE)
+    clock[0] = NOW + 1
+    admitted("t1", LAPTOP)
+    admitted("p1", PAGE)
+    admitted("s1", PAGE, names.START_SIGNIN)
+    admitted("p3", api.Caller(frozenset(), None, Role.SERVICE, "laptop3"))
+    admitted("ph", phone)
+    audit.mark(connection.execute("SELECT max(seq) FROM audit").fetchone()[0], connection)
+    assert audit.fold(connection, NOW + 1, NOW + 1, 1) == (1, None)
+    connection.execute("UPDATE devices SET revoked_at = 1 WHERE name = 'laptop3'")
     page = "https://login.tailscale.com/a/0123456789ab"
     event = {"kind": "tailscale", "text": f"alpha: sign in to Tailscale at {page} now", "data": {"page": page}}
-    callers = (LAPTOP, AGENT, api.Caller(METHODS, 1000, Role.BRIDGE, "agent1", agent=True), PAGE)
-    assert [jobs._whole("t1", caller, connection) for caller in callers] == [True, False, False, False]
+    rows = [
+        ("t1", LAPTOP, True),
+        ("t1", AGENT, False),
+        ("t1", api.Caller(METHODS, 1000, Role.BRIDGE, "agent1", agent=True), False),
+        ("t1", PAGE, False),
+        ("p1", PAGE, True),
+        ("p1", api.Caller(frozenset(), None, Role.SERVICE, "laptop2"), False),
+        ("p1", AGENT, False),
+        ("p3", api.Caller(frozenset(), None, Role.SERVICE, "laptop3"), False),
+        ("folded", PAGE, False),
+        ("s1", PAGE, False),
+        ("ph", phone, False),
+    ]
+    assert [jobs._whole(job, caller, connection) for job, caller, _ in rows] == [whole for _, _, whole in rows]
     struck = jobs.withheld(jobs.Notice(1, {**event, "data": {**event["data"], "state": "waiting"}})).event
     assert struck["data"] == {"state": "waiting"}
     assert struck["text"] == f"alpha: sign in to Tailscale at {jobs.WITHHELD} now"
@@ -1225,6 +1264,34 @@ def test_tailscale_s_jobs_are_asked_by_a_vm_s_name_and_given_its_one_machine_s_i
         return
     assert asyncio.run(named.handler({"machine": "alpha", "request_id": "r"}, LAPTOP)) == {"job_id": "j"}
     assert given == [{"machine": "0" * 40, "request_id": "r"}]
+
+
+@pytest.mark.anyio
+async def test_a_name_two_hosts_hold_is_signed_in_on_the_host_its_start_names_alone(
+    tmp_path: Path, short: Path
+) -> None:
+    """Card B6: signin.start finds a name two hosts hold on the host it names (HOSTED, as the opened fleet reads its
+    machines); with no host, or a host that holds no such name, it answers signin.no_machine and starts nothing."""
+    fleet = opened.Opened(None, None, None)  # type: ignore[arg-type]
+    placed = (("lab", "alpha", "e"), ("far", "alpha", "f"), ("spare", "beta", "0"))
+    held = {host: (opened.Found(host, name, n * 40, 100, "running", ""),) for host, name, n in placed}
+
+    async def refresh() -> dict[str, tuple[opened.Found, ...]]:
+        return held
+
+    fleet.refresh = refresh  # type: ignore[method-assign]
+    gated = Gated()
+    async with _service(tmp_path, short, None, gated.works(), machines=fleet.machines) as service:
+        try:
+            unnamed = await service.ask(signins.START, machine="alpha", request_id="start-1")
+            hosted = await service.ask(signins.START, machine="alpha", host="far", request_id="start-2")
+            elsewhere = await service.ask(signins.START, machine="alpha", host="spare", request_id="start-3")
+            started = await service.rows("SELECT identity FROM signins")
+        finally:
+            gated.opened()
+    refused = {"code": signins.NO_MACHINE}
+    assert (_code(unnamed), _code(elsewhere)) == (refused, refused)
+    assert "result" in hosted and started == [("f" * 40,)], (hosted, started)
 
 
 def test_a_cancel_s_job_shows_the_attempt_it_cancels() -> None:

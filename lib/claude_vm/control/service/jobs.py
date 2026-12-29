@@ -822,16 +822,24 @@ def withheld(notice: Notice) -> Notice:
 
 
 def _whole(job: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
-    """Whether caller reads job's events whole: a person's bridge as the computer, not revoked, whose own job it is,
-    of OWN_KINDS; never an agent, another device or the page."""
-    if caller.role is not names.Role.BRIDGE or caller.agent or caller.device is None:
+    """Whether caller reads job's events whole, as the computer with a key, not revoked, whose own job it is: its
+    bridge for OWN_KINDS, or its page for a Tailscale start its page made, as the job's admitted row says by the
+    service's account (D1), a row folded away failing closed; never an agent, a phone, another device, or the page
+    for a terminal's start."""
+    if caller.role not in (names.Role.BRIDGE, names.Role.SERVICE) or caller.agent or caller.device is None:
         return False
     row = connection.execute(
-        "SELECT jobs.kind FROM jobs JOIN devices ON devices.id = jobs.device WHERE jobs.id = ? AND devices.name = ?"
-        " AND devices.kind = 'computer' AND devices.revoked_at IS NULL",
-        (job, caller.device),
+        "SELECT jobs.kind, EXISTS (SELECT 1 FROM audit WHERE audit.job = jobs.id AND audit.device = jobs.device"
+        " AND audit.outcome = 'admitted' AND audit.account = ?) FROM jobs JOIN devices ON devices.id = jobs.device"
+        " WHERE jobs.id = ? AND devices.name = ? AND devices.kind = 'computer' AND devices.public_key IS NOT NULL"
+        " AND devices.revoked_at IS NULL",
+        (names.ROLE_ACCOUNTS[names.Role.SERVICE], job, caller.device),
     ).fetchone()
-    return row is not None and row[0] in OWN_KINDS
+    if row is None:
+        return False
+    if caller.role is names.Role.BRIDGE:
+        return row[0] in OWN_KINDS
+    return row[0] == names.START_TAILSCALE and bool(row[1])
 
 
 def _followable(job: str, caller: api.Caller, connection: sqlite3.Connection) -> str | None:

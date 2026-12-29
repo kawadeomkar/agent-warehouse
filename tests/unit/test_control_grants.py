@@ -68,8 +68,9 @@ NO_ONE: frozenset[Seat] = frozenset()
 # its kind, and the page. A method no seat asks for is the service's own (its scheduler's, or a chain's step). A Claude
 # sign-in is started by a computer, an agent or the page, and completed by a computer or the page alone (card L27), and
 # cancelled so too (card L21e). The saves a destroy sealed are listed and collected by a computer alone (card L23). The
-# GitHub App's making is a computer's alone, through the bridge (card L46f), and so are Tailscale's web login (card
-# L21m), GitHub's renewal (card L21l) and the retire's hand-back and key job (cards L68, L68b).
+# GitHub App's making is a computer's alone, through the bridge (card L46f), and so are the retire's hand-back and key
+# job (cards L68, L68b). Tailscale's web login (card L21m) and GitHub's renewal (card L21l) are a computer's or the
+# page's (card B6), the page reading Tailscale's login page only for its own start on its own computer (D1).
 def _each(methods: str, seats: frozenset[Seat]) -> dict[str, frozenset[Seat]]:
     return dict.fromkeys(methods.split(), seats)
 
@@ -82,15 +83,16 @@ ADMITTED: Mapping[str, frozenset[Seat]] = {
     ),
     **_each("approval.read host", frozenset({COMPUTER, AGENT})),
     **_each(
-        "controller.reboot device.add device.enrol retire.lift secret.replace signin.cancel signin.complete",
+        "controller.reboot credentials.renew device.add device.enrol retire.lift secret.replace signin.cancel"
+        " signin.complete tailscale.check tailscale.start",
         frozenset({COMPUTER, PAGE}),
     ),
     "github.repos": frozenset({COMPUTER, PAGE}),
     **_each(
-        "controller.update credentials.app credentials.app.complete credentials.renew device.set devices.reviewed"
+        "controller.update credentials.app credentials.app.complete device.set devices.reviewed"
         " machine.prove machine.released machine.road machine.scan machine.take machines.listed retire.drained"
         " retire.given_up retire.handed retire.hold retire.keyed retire.told save.collected save.list store.rekey"
-        " tailscale.check tailscale.start taken.read vault",
+        " taken.read vault",
         frozenset({COMPUTER}),
     ),
     **_each(

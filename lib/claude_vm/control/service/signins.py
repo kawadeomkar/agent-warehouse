@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 from claude_vm.control import names
+from claude_vm.control.job.verbs import HOSTED
 from claude_vm.control.service import api, approvals, jobs
 from claude_vm.fleet.secrets import KINDS
 from claude_vm.guest.signin.claude import PAGE_PATTERN, URL
@@ -43,6 +44,7 @@ CODE: Final = "code"
 ATTEMPT: Final = "attempt"
 JOB: Final = "job_id"
 MACHINE: Final = "machine"
+HOST: Final = "host"
 IDENTITY: Final = "identity"
 HELD: Final = "held"
 PLACE: Final = "place"
@@ -286,14 +288,17 @@ class Signins:
         self._chain: dict[str, dict[str, tuple[str, str]]] = {}
 
     def operations(self) -> tuple[api.Operation, ...]:
-        """The start, a machine's name; the complete, an attempt's ID and its code; the cancel, an attempt's ID; each
-        with a request_id, the start's never in a chain's form (chain), which the chain alone gives; and the read, an
-        attempt's ID, which starts nothing. The read and the cancel refuse in the start's and the complete's codes."""
+        """The start, a machine's name and, where given, its host's; the complete, an attempt's ID and its code; the
+        cancel, an attempt's ID; each with a request_id, the start's never in a chain's form (chain), which the chain
+        alone gives; and the read, an attempt's ID, which starts nothing. The read and the cancel refuse in the start's
+        and the complete's codes."""
         request = api.Own("value", api._ID.fullmatch, True)
         asked = api.Own("value", _asked, True)
         machine = api.Own("value", functools.partial(patterns.full, "vm_name"), True)
+        host = api.Own("value", functools.partial(patterns.full, "current_host"))
         attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", coded, True)
-        start = api.Operation(START, None, self._start, STARTS, {MACHINE: machine, jobs.REQUEST_ID: asked})
+        own = {MACHINE: machine, HOST: host, jobs.REQUEST_ID: asked}
+        start = api.Operation(START, None, self._start, STARTS, own)
         own = {ATTEMPT: attempt, CODE: code, jobs.REQUEST_ID: request}
         complete = api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
         read = api.Operation(READ, None, self._read, {}, {ATTEMPT: attempt})
@@ -396,10 +401,12 @@ class Signins:
         await asyncio.gather(*watching, return_exceptions=True)
 
     async def _start(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        name, request = str(arguments[MACHINE]), str(arguments[jobs.REQUEST_ID])
+        name, request, host = str(arguments[MACHINE]), str(arguments[jobs.REQUEST_ID]), arguments.get(HOST)
+        hosted = {HOST: host} if isinstance(host, str) else {}
         if self.hold is not None:
-            await self.hold({MACHINE: name}, request, caller)
-        found = [one for one in await self.machines("login", {"names": [name]}) if one.name == name]
+            await self.hold({MACHINE: name, **hosted}, request, caller)
+        asked = {"names": [name], **({HOSTED: host} if isinstance(host, str) else {})}
+        found = [one for one in await self.machines("login", asked) if one.name == name]
         return await self.start(name, found[0].identity if len(found) == 1 else None, request, caller)
 
     async def _complete(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
