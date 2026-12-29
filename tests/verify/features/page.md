@@ -2,8 +2,8 @@
 
 The control VM's web page, served to a person's devices over the tailnet by Tailscale Serve: the fleet's view, a new
 device's sign-in by its one-time link and a passkey, approvals of what an agent or another device asked, the runs and
-the setup. It is being redesigned (the UI plan's cards B2 to B7): the journeys below drive today's page and hold a
-place for each of the redesign's, which turns from pending to driven when its control appears.
+the setup, the Inbox and the other screens, in one shell (tabs and More on a phone, a rail of icons from 768 px, a
+sidebar from 1024 px). Every journey below drives a control the page draws: none is pending.
 
 ## Sub-features
 
@@ -56,8 +56,8 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
 
 1. `fleet-390`, `fleet-1280`: phone1's session, `/`. Checks: 200, heading Fleet, a link named alpha, a link New VM,
    nothing broken (no console error, no policy violation). Heading Fleet and link New VM are each looked for once
-   inside the page's main region: the shell's navigation names Fleet and New VM too (the sidebar from 768 px, the
-   tabs below it).
+   inside the page's main region: the shell's navigation links Fleet and New VM too (the tabs below 768 px, the rail
+   from 768, the sidebar from 1024).
 2. `sign-in-link`, `sign-in-saved`, `sign-in-again`: phone2's link opened, the code checked against the computer's, the
    address stripped of the link's secret (`/enrol`), button "Same code: create a passkey", text "Passkey saved", the
    cookie's flags, one resident passkey for the control VM's name, one row in the store's `passkeys`; then cookies
@@ -72,18 +72,18 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
    as is the dialog's "Refuse this request", since a name matches by substring), the dialog's button visible, then
    clicked; the card's `data-state` is `refused`, the count of `jobs` unchanged, nothing broken; the approval's page
    loaded again answers 404 and says "No approval waits under that ID".
-5. `new-vm`, `signins-run`, `inbox`: the redesign's places. `signins-run` at 390: `/runs/<WAIT_JOB>`, the browser
-   job's create of app whose sign-in waits; `#signin` visible, holding textbox "Code" and link "Open claude.ai
-   sign-in" with target `_blank` and rel `noopener noreferrer`. `new-vm` at 390: `/new`, Change opens the sheet; the
-   group "Repositories" holds one checkbox per name of the browser job's list (`served.REPOSITORIES`, in its order,
-   each ticked, waited for up to 5 s), says "Listed N min ago", and unticking my-app makes the next `/new/check` line
-   hold `--repos` with the other four. `inbox` at 390 (the check `signins-waiting`): `/inbox` answers 200, its region
+5. `new-vm`, `signins-run`, `inbox` (the entry `redesign`). `signins-run` at 390: `/runs/<WAIT_JOB>`, the browser job's
+   create of app whose sign-in waits; `#signin` visible, holding textbox "Code" and link "Open claude.ai sign-in" with
+   target `_blank` and rel `noopener noreferrer`. `new-vm` at 390: `/new`, Change opens the sheet; the group
+   "Repositories" holds one checkbox per name of the browser job's list (`served.REPOSITORIES`, in its order, each
+   ticked, waited for up to 5 s), says "Listed N min ago", and unticking my-app makes the next `/new/check` line hold
+   `--repos` with the other four. `inbox` at 390 (the check `signins-waiting`): `/inbox` answers 200, its region
    "Waiting for you" holds the list item "app waits for its Claude sign-in", whose link Open goes to
    `/runs/<WAIT_START>`, the seeded start whose attempt waits (`inbox.read`'s `job_id`), and nothing broke.
-6. `setup`, `setup-not-now`, `setup-phone2`: phone1 answers "Not now" in `details#notifications` at `/setup` (radio
-   "Not now", button Save). Checks: the store keeps it as phone1's own answer alone,
-   `setup.notifications.<phone1's row ID>` (card B4, decision D3); then `/setup` opened as phone2, whose task still
-   says "Not started". With no phone2 (the sign-in entry not run) that is a failure, said.
+6. `setup`, `setup-not-now`, `setup-phone2` (the entry `redesign`): phone1 answers "Not now" in `details#notifications`
+   at `/setup` (radio "Not now", button Save). Checks: the store keeps it as phone1's own answer alone,
+   `setup.notifications.<phone1's row ID>` (card B4, decision D3); then `/setup` opened as phone2, whose task still says
+   "Not started". With no phone2 (the sign-in entry not run) that is a failure, said.
 
 ## Gotchas
 
@@ -97,7 +97,7 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
 - Refuse is a form posted to `/approvals/<id>/refuse`; with the page's script it first opens the dialog `#refuse`, so
   the journey clicks Refuse, then "Refuse this request". A refused approval is never shown again: its page answers 404,
   so the refused state is the post's answer alone, read by its card's `data-state`, never its words.
-- A pending check is neither a pass nor a finding; a check that fails on a control the page does draw is a finding.
+- The journey holds no pending check: a check that fails is a finding, on a control the page draws.
 - Some controls have ids and no distinct name (`#done`, `#code`): the journey reads them by id where the page gives no
   role and name, as the browser job does.
 - The page's script is checked against its policy: `console.txt` keeps every violation the page's document saw.

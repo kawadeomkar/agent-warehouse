@@ -373,6 +373,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   service/retiring.py, the retire's hold: an export, the holder's hand-back and key job admitted, nothing else (L25a);
                                   its lift, and the sign-ins waiting cancelled (L62);
                                   service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
+                                  its shell (shell.py, shell.js), search and its palette (search.py, palette.js), the
+                                  inbox's screen (inbox.py) and the dialogs (dialog.js);
                                   service/setup.py, the first run's task list the page draws at /setup (L40);
                                   service/credentials.py, a fleet secret replaced at the page behind its approval (L39);
                                   service/capacity.py, each host's room from the status read's newest documents (B5);
@@ -432,9 +434,12 @@ tests/
                                   take, the export, the retire, the take-over and the re-key
                                   (tests/unit/test_fleet_ownership_model.py; formal_kit.py reads both models' quotes)
   browser/                        the browser job (docs/development/testing.md): the controller's page in a real Chromium
-                                  at a phone's widths, served in-process by served.py; axe.min.js, axe-core vendored
-                                  whole, its SHA-256 held by tests/unit/test_control_phone.py; verify_page.py, the
-                                  verify-aw skill's page journeys over served.py, run on a lane, their evidence kept
+                                  at a phone's, a tablet's and a computer's widths, served in-process by served.py:
+                                  test_page_on_a_phone.py, every screen and behaviour, under rules.js below 768 px and
+                                  shape.js from it, and test_push_on_a_phone.py, the worker's push; axe.min.js,
+                                  axe-core vendored whole, its SHA-256 held by tests/unit/test_control_phone.py;
+                                  verify_page.py, the verify-aw skill's page journeys over served.py, run on a lane,
+                                  their evidence kept
   verify/                         the verify-aw skill's helpers (.claude/skills/verify-aw/SKILL.md): drive.py, run on a
                                   lane, aw's journeys through tools/aw against the fake PVE API with the kit's
                                   stand-ins first on PATH, its doctor, cleanup and evidence; fetch, run here, the

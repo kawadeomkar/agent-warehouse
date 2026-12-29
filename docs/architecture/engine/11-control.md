@@ -3049,16 +3049,6 @@ status of each setup task not started or with a problem; `counts`, each section'
 `counts.approvals` stops at `approvals.LISTED_MOST` (50) as the list does, so that more may wait; and `capped`, true
 when it stopped there, which the page draws as "50+". It is the page's alone, never in a review's set
 (`tests/unit/test_control_approvals_life.py`, `tests/unit/test_control_inbox.py`).
-`/inbox` (card S6, `page/inbox.py`) draws that one read: Approvals, each titled by its operation (an agent's typed
-delete as the agent asking), its asker's device and kind and its minutes left, with Review to its approval's page and
-Refuse posting to its refusal behind a dialog; Waiting for you, each sign-in by its machine and minutes left, with Open
-to its start's run (the waiting item's `job_id`); To do, each line's machine, linked where it is in the fleet, its
-words and its road, S1's `screens.road` on the line's `--host` or the fleet's one host, or else a Copy of its command;
-and Setup, each task left with Set up to `/setup`; a section with nothing is left out, and with nothing at all it says
-that nothing needs you. Under it, the reading device's notifications switch, the one form `/setup` draws
-(`taskform.html`), posting to `/setup`. While a rebuild's review is owed, which `inbox.read` is outside, it reads
-`approval.list` alone, as the caller through `shell.read` so that no refusal is written, and draws Approvals alone, with
-no switch (`tests/unit/test_control_inbox.py`).
 `approval.get`, `approval.approve`, `approval.list` and `approval.refuse` answer a computer's page alone. A passkey is
 registered for a computer alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
 that device's own passkeys alone, never another device's, each device being its own user (`user.id`), so a passkey
@@ -3498,7 +3488,9 @@ and the scope the request's `?host=` names, held to one of them (`Shell.hosts`, 
 and, on the fleet, a chip in the phone's top bar open the scope, a popover outside the navigations listing All hosts
 and each host by `fleet_path(host)`, the one shown marked; with one host there is no scope control. It has a skip link
 to the main region, two navigations named apart (Main, the sidebar and rail, and Tabs), the screen's own item marked
-`aria-current`, an inline sprite of the icons, and no `<details>`; it links only what the page routes
+`aria-current`, an inline sprite of the icons, and no `<details>` of its own (a screen may fold its own sections in
+`main`: `/settings`' groups and editors, `/control`'s cards and Advanced, `/setup`'s tasks, `/operations`' two
+groups, a run's output, a credential's Replace); it links only what the page routes
 (`tests/unit/test_control_shell.py`, `test_control_screens.py`).
 
 On a phone (card L41, the hosting plan's 17.5) the page is one column below 768 px, scrolls sideways at no width from
@@ -3632,6 +3624,17 @@ Overview, Runs and About, which hide nothing, with a bar above the tabs holding 
 it folds nothing in a `details`. Its forms post only to `/operations/deploy`, `/vm/<host>/<name>` and `/delete`
 (`tests/unit/test_control_screens.py`, `tests/browser/test_page_on_a_phone.py`).
 
+`/inbox` (card S6, `page/inbox.py`) draws `inbox.read`, the page's one read of what waits (above): Approvals, each
+titled by its operation (an agent's typed delete as the agent asking), its asker's device and kind and its minutes left,
+with Review to its approval's page and Refuse posting to its refusal behind a dialog; Waiting for you, each sign-in by
+its machine and minutes left, with Open to its start's run (the waiting item's `job_id`); To do, each line's machine,
+linked where it is in the fleet, its words and its road, S1's `screens.road` on the line's `--host` or the fleet's one
+host, or else a Copy of its command; and Setup, each task left with Set up to `/setup`; a section with nothing is left
+out, and with nothing at all it says that nothing needs you. Under it, the reading device's notifications switch, the
+one form `/setup` draws (`taskform.html`), posting to `/setup`. While a rebuild's review is owed, which `inbox.read` is
+outside, it reads `approval.list` alone, as the caller through `shell.read` so that no refusal is written, and draws
+Approvals alone, with no switch (`tests/unit/test_control_inbox.py`).
+
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in
 `lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone, and a fourth, `saves.kept`
@@ -3649,8 +3652,8 @@ sub line of the release, the up time and whether the store is unlocked ("not rea
 Restart's summary), and the health card with its warnings, Unlock
 and a retire hold's Lift, the page draws four cards, two columns from 1024 px: Devices, a table of each device's name,
 its kind (a computer with no SSH key is a phone, the one rule `/setup`'s approvers read), which one is the session's
-own, and its live page session (`seen_at`, the start of its newest page session the store keeps; none once it signs out
-or the session is swept), with Revoke and
+own, and when its newest page session began (`seen_at`, the start of the newest one the store keeps; none once it
+signs out or the session is swept), with Revoke and
 Add a device, folded in place; Passkeys and recovery, one card; Running now, each job's row linked to its run's screen
 by `run_path`, called only on an ID `_job` has held to a job's pattern, so a malformed one is drawn with no link; and
 the trail. Last, Advanced, one `<details>` drawn folded, holds the agents' cap, the retire hold and the restart, each

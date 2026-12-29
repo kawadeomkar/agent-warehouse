@@ -12,13 +12,12 @@ Run on a lane whose checkout environment has the browser group and Chromium (pag
 The entries, in order: fleet (the fleet's view at a phone's width and a desktop's), sign-in (phone2's first passkey by
 its one-time link, then a sign-in by it, a sign-out and a sign-in again), approval (phone1's delete of alpha approved
 by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved, then
-one refused by its Refuse and dialog, nothing run) and redesign (the controls of the redesign's journeys: a new VM's
-repositories, the sign-ins waiting on a run and in the Inbox; notifications per device, a check since card B4).
+one refused by its Refuse and dialog, nothing run) and redesign (the controls the redesign added: a new VM's
+repositories and the sign-ins waiting on a run and in the Inbox, then notifications per device on /setup).
 
 Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
 screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
-the scratch store and its count of rows). A redesign control not on the page yet is a pending check, never a pass;
-once its card lands, the same check drives it.
+the scratch store and its count of rows). Every control the journey looks for is one the page draws: none is pending.
 """
 
 from __future__ import annotations
@@ -236,9 +235,9 @@ def approval(d: Driven, context: Any) -> None:
 
 
 def redesign(d: Driven) -> None:
-    """The redesign's journeys, each driven where its control is on the page and pending where it is not yet: a new
-    VM's repositories, the fresh list ticked into its command (S3, B7), the sign-ins waiting (the run's card, S4; the
-    Inbox, S6 and B3) and notifications per device (B4)."""
+    """The controls the redesign added, each driven: a new VM's repositories, the fresh list ticked into its command
+    (S3, B7), the sign-ins waiting (the run's card, S4; the Inbox, S6 and B3), then notifications per device on /setup
+    (B4)."""
     from playwright.sync_api import Error as PlaywrightError
     from served import ORIGIN, PHONE, REPOSITORIES, WAIT_JOB, WAIT_START
 

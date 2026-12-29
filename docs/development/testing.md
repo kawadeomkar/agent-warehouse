@@ -135,7 +135,9 @@ and a proxy that plays Tailscale Serve, so the browser reaches `https://<name>` 
 and nothing leaves the machine. The key holder and the updater are stand-ins too, and a test fails where anything of
 the page tries a socket of the machine's own, the real key holder's or updater's above all. It is a job of its own, never the unit suite's: Playwright is the `browser` dependency
 group, which no install syncs, and its Chromium is Playwright's own download. On Linux (it needs Chromium's system
-libraries and installs them with `sudo apt`, so a disposable machine or a container, never your own):
+libraries and installs them with `sudo apt`, so a disposable machine or a container, never your own; on a test lane
+whose libraries are installed already, as the page journey's are, leave `--with-deps` out, as
+`tests/verify/features/page.md` says):
 
 ```bash
 UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')" tools/env-run uv sync --locked --inexact --group control --group browser
@@ -144,18 +146,21 @@ tools/env-run pytest tests/browser
 tools/env-run pytest tests/browser --shots "$(mktemp -d)"   # and every screen's full-page shots, into that folder
 ```
 
-What it holds:
+What it holds, in `tests/browser/test_page_on_a_phone.py` (the push's worker in `test_push_on_a_phone.py`, below):
 
 - the passkey ceremonies, with Chromium's virtual authenticator, which sets the user-verification flag: a first passkey
   made from its link, the code compared and the fragment dropped from the address, a sign-in by it, one the browser
   refuses where the user is not verified, the unlock, and an approval of a delete signed by it;
-- every form the browser posts by itself (the delete's, a new VM's, `/setup`'s, and a form of the controller's screen
-  that names no method, which the page's script leaves alone), and the new VM name's check its script posts, past the
-  guard with the page's own `Origin`, which the referrer policy, `same-origin`, keeps;
+- every form the browser posts by itself (the delete's, an approval's Refuse through its dialog, a new VM's,
+  `/setup`'s, and a form of the controller's screen that names no method, which the page's script leaves alone), and
+  the new VM name's check its script posts, past the guard with the page's own `Origin`, which the referrer policy,
+  `same-origin`, keeps; on the way, New VM's repositories are the list `github.repos` answered, each a checkbox in the
+  phone's sheet, a name typed before the list came drawn as a ticked box of its own, and the boxes ticked the check's
+  `--repos`;
 - Trusted Types: no policy but the worker's, made once, no default, no markup or worker by a string, and the worker's
   policy refusing any other script's URL;
-- every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: the fleet, each
-  machine, a new VM, the runs and a run, the delete and its approval's page, the settings, hosts, credentials, every
+- every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: the fleet, the inbox,
+  each machine, a new VM, the runs and a run, the delete and its approval's page, the settings, hosts, credentials, every
   operation `/operations` lists, search with and without a query, the controller with an editor's machines,
   `/setup` with its later tasks open, the sign-in, unlock and first-passkey screens, a one-time link's page and
   the offline page: nothing scrolls sideways
@@ -177,6 +182,14 @@ What it holds:
   dark tokens at once, by the script or by its form, and again after a reload and on the sign-in and approval pages;
   a press the controller does not keep flips back and says so above any sheet; and its Sign out ends the session: the
   page goes to `/signin`, and the old cookie given back opens nothing;
+- the dialogs and the menu, each opened by the keyboard: a VM's ⋯ menu is a sheet along the foot at a phone's width
+  and a popover beside its button at a computer's; a VM's Delete opens its dialog the screen's height with the names
+  field focused, Continue going once the names are typed, and with no script goes to `/delete`; an approval's Refuse
+  opens its dialog in place of its post, and on a short phone its names field, focused, stays above the sticky bar, and
+  Approve with passkey keeps its 44 px; Escape closes each with the focus back on what opened it, and nothing refused;
+- the inbox's badge: a shown page asks `inbox.read` at each poll, its clock run short, and a sign-in that came to wait
+  raises the badge with no reload; a read refused leaves it as it was, one capped says "N+" and one past 99 "99+", the
+  setup tasks never counted; hidden, nothing is asked, and shown again it is asked at once;
 - the palette: ⌘K (Ctrl-K) opens it with the focus in its field, a VM's name typed draws its row chosen, held to
   `tests/browser/shape.js` open, and Enter goes to that machine's page; `/` outside a field opens it, Escape closes it
   with the focus back where it was, and at a phone's width it holds `tests/browser/rules.js`;
@@ -184,7 +197,8 @@ What it holds:
   keeps them on over a reload, and keeps the last of two presses made before the controller answered the first;
 - the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, markup in a value shown
   as text, the settings' filter hiding a row the typed text doesn't name with no navigation, and one setting's
-  editor open at a time;
+  editor open at a time; a run's steps the script draws are the server's, a sign-in whose job closed says so in its
+  own words, and a run chosen on a computer's Runs opens beside the list;
 - a run's stream: one left open but silent while the page sleeps reopens by the 35 s stale rule, one cut reopens by
   its error within seconds, a fresh load while behind draws from the start, and a page hidden holds no stream, shown
   again reopening it from its cursor: every event once; a skipped step is drawn in its place;
@@ -207,23 +221,36 @@ test's `SCREENS` at 390×844, 820×1180, 1280×800 and 1440×900, light and dark
 asserted. CI's `browser` job takes them and keeps the folder as the artifact `shots` for 7 days, a failed run's too
 ([§12](../architecture/ci.md)). They show the stand-in's world alone: no address, host or secret.
 
-What only a phone settles stays a list checked by hand for each release, on an iPhone on the tailnet, and on an
-Android phone where one is at hand (optional, never a release's gate):
+What only a real phone and a real browser settle stays a list checked by hand for each release, on an iPhone on the
+tailnet, and on an Android phone where one is at hand (optional, never a release's gate):
 
 1. The page added to the home screen opens standalone, with its icon and name, and its status bar keeps to the
    page's colours, light and dark.
 2. A first passkey made from a link on the phone, saved to the phone's own keychain or password manager, then a
    sign-in and an unlock by it, with the phone's own face or fingerprint check.
-3. The page left in the background through a run, then brought back: the run's lines go on with none lost.
-4. With Tailscale off, the page added to the home screen shows the offline page, then the screen asked for once it
-   is back on.
-5. Each screen at the phone's own width with the keyboard up: nothing hidden behind the keyboard or the notch, and a
-   name field never capitalised or corrected.
+3. The tabs at the foot reach Fleet, Inbox, New VM and Runs, More's sheet the rest and the footer, and the Inbox's
+   badge and the running count are drawn on their tabs.
+4. Each sheet opens from the foot and closes, the focus back where it was: More, a VM's ⋯ menu, a VM's Delete and
+   New VM's Change.
+5. Each screen at the phone's own width with the keyboard up: nothing hidden behind the keyboard or the notch, the
+   sticky bars (a VM's, New VM's Create, an approval's Refuse and Approve with passkey) above the keyboard and clear of
+   the field typed in, and a name field never capitalised or corrected.
 6. Copy on a command puts it on the phone's clipboard, and the Claude app link opens the app.
+7. Notifications turned on in the home-screen app: a run the phone started that ends, and an approval another device
+   asked, each arrive as a push that opens the page it names; Not now on the phone leaves another device's answer as
+   it was.
+8. The page left in the background through a run, then brought back: the run's lines go on with none lost.
+9. With Tailscale off, the page added to the home screen shows the offline page, then the screen asked for once it
+   is back on.
 
-On a computer, by hand for each release too: Safari and Chrome at 1024 px and wider, the sidebar's shape, and a
-window narrowed below 1024 px, where the sidebar gives way to the rail of icons and every screen stays whole, each
-rail icon naming its screen when pointed at.
+On a computer, by hand for each release too:
+
+1. Safari and Chrome at 1024 px and wider: the sidebar's shape, its labels and footer, every screen whole.
+2. A window narrowed below 1024 px: the sidebar gives way to the rail of icons, each naming its screen when pointed
+   at, and every screen stays whole.
+3. ⌘K (Ctrl-K) and `/` open the palette, and Enter goes to the row chosen.
+4. A dialog (a VM's Delete, an approval's Refuse) opens, holds the focus and gives it back on Escape.
+5. Show commands switched on shows the command lines, and stays on after a reload and in a new window.
 
 ## Continuous integration
 
