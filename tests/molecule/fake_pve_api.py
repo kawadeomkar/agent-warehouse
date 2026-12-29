@@ -93,9 +93,15 @@ user's unless given; comment), which answers info, value - the token's
 secret, a UUID - and full-tokenid; PUT on the same path changes privsep,
 expire and comment, deletes the comment, and with regenerate=1 makes a new
 secret, answering the token's info with value and full-tokenid; DELETE takes
-the token alone, every ACL entry naming it kept, as Proxmox keeps it in user.cfg
-and warns of it on every read (X77a's sitting, card L43's finding 34), so GET
-/access/acl still lists it. A token made
+the token alone, every ACL entry naming it kept in user.cfg (X77a's sitting,
+card L43's finding 34), where every read of the file leaves it out, as
+parse_user_config warns of it and drops it: GET /access/acl lists it no more,
+and the next write under /access or /pools that takes, the same token's making
+again among them, drops it for good, as Proxmox's next write of user.cfg does
+from what its read parsed. Proxmox writes the file on other calls too (a VM's
+pool changed by its create, clone or deletion), which the fake does not count
+as such a write. GET
+/api2/json/fake/stored-acl lists the entries as user.cfg stores them. A token made
 so is accepted with its own secret alone, until its expire if it has one.
 What exists is listed whole to whoever asks, as an administrator sees it:
 GET /access/roles (roleid, privs comma-joined, special for Proxmox's own),
@@ -924,6 +930,13 @@ def pool_names():
     return set(POOLS) | {vm["pool"] for vm in VMS.values() if vm.get("pool")}
 
 
+def standing(entry):
+    """Whether an ACL entry, (path, kind, who, role), is one a read of user.cfg keeps: a user's, or a token's while that
+    token is there (parse_user_config's check_token_exist)."""
+    _path, kind, who, _role = entry
+    return kind != "token" or who in TOKENS
+
+
 def acl_roles(kind, who, path):
     """The roles who holds at path from the ACL entries, each with its propagate flag, as Proxmox reads them
     (PVE::AccessControl::roles): from / down to path, the entries naming who at the deepest level that has any win, one
@@ -1533,6 +1546,7 @@ class Handler(BaseHTTPRequestHandler):
         # so the fake has to say what Proxmox says. A parameter it refuses is
         # named in the answer's errors, with why; and a refusal's body says it
         # again as its message, with a newline but for a 501's (experiment 6).
+        self.replied = status
         said = {"message": reason + ("" if status == 501 else "\n")} if status >= 400 and reason else {}
         counted = {"total": total} if total is not None else {}
         payload = json.dumps({"data": data, **({"errors": errors} if errors else {}), **said, **counted}).encode()
@@ -1833,6 +1847,19 @@ class Handler(BaseHTTPRequestHandler):
         save_state()
         return self._reply(200, None)
 
+    def _user_cfg(self, method, handle):
+        """A request on what Proxmox keeps in user.cfg, handled: a write that takes writes the file back from what its
+        read parsed, which left out each ACL entry naming a token that was gone (standing), so those are dropped then;
+        a token deleted by this write keeps its own until the next."""
+        # upstream: pve-access-control src/PVE/AccessControl.pm, parse_user_config ("ignore invalid acl token") and
+        # src/PVE/API2/User.pm, remove_token (the token alone out of user.cfg, its ACL entries written back)
+        gone = [entry for entry in ACL if not standing(entry)]
+        self.replied = 0
+        handle()
+        if method != "GET" and self.replied == 200:
+            for entry in gone:
+                ACL.pop(entry, None)
+
     def _access(self, method, rest, params):
         """Users, roles, ACL entries and a user's tokens, as pve-access-control's API2 modules answer them. Every other
         path under /access is unknown here, as before."""
@@ -1903,6 +1930,7 @@ class Handler(BaseHTTPRequestHandler):
             listed = [
                 {"path": path, "type": kind, "ugid": who, "roleid": role, "propagate": flag}
                 for (path, kind, who, role), flag in sorted(ACL.items())
+                if standing((path, kind, who, role))
             ]
             return self._reply(200, listed)
         if len(rest) == 4 and rest[0] == "users" and rest[2] == "token" and method in ("POST", "PUT", "DELETE"):
@@ -1984,7 +2012,7 @@ class Handler(BaseHTTPRequestHandler):
         if made is None:
             return self._refused("updating token info failed", f"no such token '{tokenid}' for user '{userid}'")
         if method == "DELETE":
-            # As delete_token: the token alone, its ACL entries left behind (card L43's finding 34).
+            # As remove_token: the token alone, its ACL entries left in user.cfg (card L43's finding 34; _user_cfg).
             del TOKENS[full_id]
             return self._reply(200, None)
         deleted = split_list(params.get("delete"))
@@ -2289,6 +2317,13 @@ class Handler(BaseHTTPRequestHandler):
             LOGINS[params["userid"]] = {"password": params["password"], "code": params.get("code", "")}
             ACL[("/", "user", params["userid"], "Administrator")] = 1
             return self._reply(200, None)
+        if parts[:2] == ["fake", "stored-acl"] and method == "GET":
+            # Not a PVE endpoint: the ACL entries as user.cfg stores them, those naming a deleted token among them.
+            listed = [
+                {"path": path, "type": kind, "ugid": who, "roleid": role, "propagate": flag}
+                for (path, kind, who, role), flag in sorted(ACL.items())
+            ]
+            return self._reply(200, listed)
         if parts[:2] == ["fake", "privileges"] and method == "PUT":
             # Not a PVE endpoint: a fixture's privileges for one token at one path.
             PRIVILEGES[(params["token"], params["path"])] = [p for p in params.get("privs", "").split(",") if p]
@@ -2494,9 +2529,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, {"vmid": int(params["vmid"]), "pool": params["pool"]})
         if parts[:1] == ["pools"] and len(parts) <= 2:
             deprecated = len(parts) == 2
-            return self._pools(method, parts[1] if deprecated else params.get("poolid"), params, token, deprecated)
+            poolid = parts[1] if deprecated else params.get("poolid")
+            return self._user_cfg(method, lambda: self._pools(method, poolid, params, token, deprecated))
         if parts[:1] == ["access"]:
-            return self._access(method, parts[1:], params)
+            return self._user_cfg(method, lambda: self._access(method, parts[1:], params))
         if parts == ["cluster", "resources"]:
             for vmid, listed in list(VANISH.items()):
                 VANISH[vmid] = True

@@ -740,7 +740,10 @@ steps, each shown as the call it sends; on `y` alone it sends them in the plan's
 is made. The token is recorded in `host.yml`'s `made` before it is asked for, and its secret sealed in the vault the
 moment it is answered (`_keep`); where the vault cannot take it, the token is deleted again and taken out of `made`,
 and a token a run ended before its secret was sealed is found there by the next run, recorded and held nowhere, and
-deleted and made again. A ticket lasts two hours: one older than `RENEW_AFTER` at the `y` is renewed, the ticket sent
+deleted and made again. Either deletion takes each grant naming the token away first, each sent as its own call and
+said among the calls sent (`outside.token_deleted`), and the stale token's question shows them: Proxmox's token delete
+leaves a token's grants in `user.cfg`.
+A ticket lasts two hours: one older than `RENEW_AFTER` at the `y` is renewed, the ticket sent
 as the password, and one Proxmox no longer takes stops the run with nothing made. A refused login is one sentence, and
 nothing is made or written. With nobody there `--api-login` is refused, and init.9 refuses it beside `--no-prompt`,
 `--print-commands`, `--check` and `--machines`; an agent's tool never takes it (`API_LOGIN_REFUSED`).

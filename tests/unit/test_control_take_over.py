@@ -570,7 +570,7 @@ def test_a_take_over_runs_over_two_hosts_at_the_fake_proxmox_and_keeps_the_contr
     # test: finding 34 of card L43: the audit token's grants go before it, as Proxmox's token delete leaves them
     users = _pve(pve.base, "GET", "access/users", full="1")["data"]
     assert audit not in {f"{each['userid']}!{one['tokenid']}" for each in users for one in each.get("tokens") or ()}
-    assert [entry for entry in _pve(pve.base, "GET", "access/acl")["data"] if entry["ugid"] == audit] == []
+    assert [entry for entry in _pve(pve.base, "GET", "fake/stored-acl")["data"] if entry["ugid"] == audit] == []
     found = records.read(where)
     assert found is not None and found.retiring is not None
     assert sorted(found.retiring.machines) == ["alpha", "beta", "gamma"]

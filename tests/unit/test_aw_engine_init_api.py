@@ -38,7 +38,7 @@ from test_aw_engine_init import (  # noqa: F401
 from claude_vm import trust
 from claude_vm.engine import init as engine_init
 from claude_vm.engine import init_api
-from claude_vm.fleet import hosts, mark, overrides, record, sealed
+from claude_vm.fleet import hosts, mark, overrides, record, sealed, vaultkey
 from claude_vm.pve import access as pve_access
 from claude_vm.pve import pin
 from claude_vm.pve.client import Refused as ProxmoxRefused
@@ -348,6 +348,24 @@ def test_a_token_not_kept_is_deleted_and_one_an_ended_run_left_is_deleted_by_the
     [question] = person.question(engine_init.SET_UP)
     assert "deleted and made again" in question
     assert "token@pve" in _opened()
+    # Its secret held nowhere again: the next run deletes it, each grant first, since Proxmox's token delete leaves them
+    # in user.cfg (card L43's finding 34). A refused removal is the call named; a refused delete leaves no grant stored,
+    # and the lines sent name each removal taken, as the question showed them.
+    sealed.remove(_home(), vaultkey.open(_home(), key_file="", key_command=()), "token", host=HOST)
+    refusals = (
+        ({"suffix": "access/acl", "methods": "PUT", "param": "delete"}, "PUT /access/acl /"),
+        ({"suffix": f"/token/{ENGINE_TOKEN}", "methods": "DELETE"}, "DELETE /access/users/"),
+    )
+    for refused, call in refusals:
+        _pve(bare.base, "PUT", "fake/refuse", **refused)
+        person = _Person(_answers(login))
+        with pytest.raises(engine_init.Refused, match=f"did not take {call}"):
+            _api(bare, person)
+    [question] = person.question(engine_init.SET_UP)
+    removals = [line.strip() for line in question.splitlines() if line.endswith(" delete")]
+    sent = [line.removeprefix("+ ") for line in person.said().splitlines() if line.startswith("+ ")]
+    assert removals and sorted(sent) == sorted(removals), (removals, sent)
+    assert [entry for entry in _pve(bare.base, "GET", "fake/stored-acl")["data"] if entry["ugid"] == FULL_ID] == []
 
 
 def test_a_ticket_older_than_renew_after_is_renewed_and_one_that_ended_makes_nothing(bare, monkeypatch) -> None:
