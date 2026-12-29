@@ -47,7 +47,9 @@ VIEWS: Final = {made.value: made for made in (View(one, other) for one in COMMAN
 class Shell:
     """The shell of one screen: the nav item it is under, marked aria-current, the session's device, the view chosen,
     the page's own path the view's forms go back to, the session's minutes left and whether so few that the footer
-    warns (None, False: not known), and the count of jobs running where the caller may read it (0: none or unread)."""
+    warns (None, False: not known), the count of jobs running where the caller may read it (0: none or unread), the
+    fleet's hosts where it has two or more (none: no scope is offered), and the one the request's ?host= names ("":
+    every host)."""
 
     active: Nav
     device: str
@@ -57,6 +59,8 @@ class Shell:
     left: int | None
     warn: bool
     running: int
+    hosts: tuple[str, ...] = ()
+    scope: str = ""
 
 
 def view(value: str | None) -> View:

@@ -7,7 +7,8 @@ that holds the page's path, marked current, one named Tabs (the phone's), and th
 that extends `base.html` itself, has none of them and is drawn with no Shell built. The screens are read from the
 application's own GET routes, through the service's parts as the browser job serves them, each route reached by a link a
 page drew where it takes a value. The shell draws the view a device keeps in `__Host-aw-view`, read strictly and set
-by `POST /view` alone; the session's time left by the page's clock; and the jobs open, unread while a review is owed.
+by `POST /view` alone; the session's time left by the page's clock; the jobs open, unread while a review is owed; and,
+where the fleet has two hosts or more, the fleet's scope, every host and all of them, the one shown marked.
 """
 
 from __future__ import annotations
@@ -503,3 +504,54 @@ async def test_the_footer_s_time_left_is_the_session_s_by_the_page_s_clock_and_w
             left.append((drawn.context["shell"].left, drawn.context["shell"].warn, _shelled(drawn.body).warned))
     whole, mark = session.LIFE // 60, shell.WARN // 60
     assert left == [(whole, False, [False] * 2), (mark, False, [False] * 2), (mark - 1, True, [True] * 2)]
+
+
+class _Scoped(HTMLParser):
+    """The scope's links on a page, each with whether it is marked the one shown."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[tuple[str, bool]] = []
+        self.inside = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = dict(attrs)
+        if given.get("id") == "scope":
+            self.inside = 1
+        elif tag == "div" and self.inside:
+            self.inside += 1
+        if tag == "a" and self.inside:
+            self.links.append((str(given.get("href")), given.get("aria-current") == "true"))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "div" and self.inside:
+            self.inside -= 1
+
+
+def _scoped(body: str) -> list[tuple[str, bool]]:
+    scoped = _Scoped()
+    scoped.feed(body)
+    scoped.close()
+    return scoped.links
+
+
+@pytest.mark.anyio
+async def test_the_fleet_s_scope_is_drawn_with_two_hosts_or_more_and_marks_the_one_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = [("nuc", "pve")]
+
+    async def hosts(self: Standing) -> tuple[str, ...]:
+        return held[0]
+
+    monkeypatch.setattr(Standing, "hosts", hosts)
+    async with _world(tmp_path, monkeypatch) as world:
+        every, one, odd = [await world.get(href) for href in ("/", "/?host=pve", "/?host=mars")]
+        held[0] = ("pve",)
+        alone = await world.get("/")
+    assert every is not None and one is not None and odd is not None and alone is not None
+    links = ["/", "/?host=nuc", "/?host=pve"]
+    assert _scoped(every.body) == [(href, href == "/") for href in links] == _scoped(odd.body)
+    assert _scoped(one.body) == [(href, href == "/?host=pve") for href in links]
+    assert one.context["shell"].scope == "pve" and [group.host for group in one.context["fleet"].groups] == ["pve"]
+    assert _scoped(alone.body) == [] and alone.context["shell"].hosts == ()

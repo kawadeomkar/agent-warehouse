@@ -4,6 +4,7 @@
 <header class="ph"><h1>{{ machine.name }}</h1>{% if machine.adopted %}<span class="tag">adopted</span>{% endif %}<span class="pill {{ machine.pill }}">{{ machine.state }}</span></header>
 <p class="sub muted small">On {{ machine.host }}{% if machine.vmid %} · VM {{ machine.vmid }}{% endif %} · <span class="age{% if machine.age.old %} old{% endif %}" title="job {{ machine.age.job }}">{{ machine.age.words }}</span>{% if machine.age.clock %} <time class="small muted" datetime="{{ machine.age.at }}">{{ machine.age.clock }}</time>{% endif %}</p>
 {% if machine.age.missed %}<p class="warnline">{{ machine.age.missed }}</p>{% endif %}
+{% if said %}<p class="warnline bad" role="alert">{{ said }}</p>{% endif %}
 {% if machine.warnings or machine.action %}
 <div class="card">
   {% for w in machine.warnings %}<p class="warnline">{{ w.text }}</p>{% endfor %}

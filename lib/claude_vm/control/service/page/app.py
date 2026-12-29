@@ -109,9 +109,9 @@ def refusal(code: str) -> dict[str, object]:
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     """The one template environment: autoescape on for every template, whatever its name, an undefined value an error,
-    and machine_path, delete_path, run_path, runs_path, approval_path, refuse_path, operation_path, settings_path,
-    icon_href and group_href, the only ways a template names a path of the page's, a fragment of the shell's sprite or
-    a section of /settings, that holds a value."""
+    and machine_path, delete_path, fleet_path, run_path, runs_path, approval_path, refuse_path, operation_path,
+    settings_path, icon_href and group_href, the only ways a template names a path of the page's, a fragment of the
+    shell's sprite or a section of /settings, that holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -122,6 +122,7 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     )
     cast("dict[str, object]", made.globals)["machine_path"] = screens.path
     cast("dict[str, object]", made.globals)["delete_path"] = screens.delete_path
+    cast("dict[str, object]", made.globals)["fleet_path"] = screens.fleet_path
     cast("dict[str, object]", made.globals)["run_path"] = runs.path
     cast("dict[str, object]", made.globals)["runs_path"] = runs.runs_path
     cast("dict[str, object]", made.globals)["approval_path"] = runs.approval_path
@@ -157,7 +158,8 @@ async def render(
 
 async def shelled(request: Request, active: shell.Nav, seen: shell.View, back: str | None) -> shell.Shell:
     """request's Shell in the view seen: the page to go back to, back or the request's own path, and, of the caller
-    caller_of found, the session's time left by the page's clock and the jobs running where it may read them."""
+    caller_of found, the session's time left by the page's clock and the jobs running where it may read them; the
+    fleet's hosts, from the fleet the deploy reads, where it has two or more, and the one of them ?host= names."""
     page: Page = request.app.state.page
     caller = request.scope["state"].get(CALLER)
     query = request.url.query
@@ -166,7 +168,11 @@ async def shelled(request: Request, active: shell.Nav, seen: shell.View, back: s
     minutes, warn = shell.left(None if caller is None else caller.expires_at, page.clock())
     running = await shell.counted(page.api, caller, controls.RUNNING, "jobs")
     device = request.scope["state"][guard.DEVICE]
-    return shell.Shell(active, device, seen.commands == "on", seen.theme, here, minutes, warn, running)
+    found = None if page.hosts is None else await page.hosts()
+    hosts = tuple(found) if found is not None and len(found) > 1 else ()
+    scope = screens.scope(request.query_params.get("host"), hosts)
+    commands = seen.commands == "on"
+    return shell.Shell(active, device, commands, seen.theme, here, minutes, warn, running, hosts, scope)
 
 
 def routed(request: Request, path: str) -> bool:
@@ -338,7 +344,7 @@ def application(page: Page) -> guard.App:
     ]
     if page.passkeys is not None:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
-    routes.extend(screens.routes(page, caller_of, page.clock))
+    routes.extend(screens.routes(page, caller_of, posted, page.clock))
     routes.extend(control.routes(page, caller_of, page.clock))
     routes.extend(tasks.routes(page, caller_of, posted, refused))
     routes.extend(deleting.routes(page, caller_of, posted, page.clock))

@@ -399,7 +399,12 @@ operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow
 or a setting by name, use Search: on a computer press ⌘K (Ctrl-K) or `/`, type, and press Enter to go to the result
 chosen (↑ and ↓ choose another, Escape closes it); on a phone tap the search icon at the top. All operations
 (`/operations`) lists each operation you may run from the page, with its form (a configure is `deploy` there,
-`/operations/deploy`). The sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the
+`/operations/deploy`). With two Proxmox hosts or more, the sidebar's host button (on a phone, the chip at the top of
+the fleet) shows one host's VMs alone, or All hosts. The fleet puts what needs you first, then a table of each host's
+VMs with their CPU and memory as the last status read found them; Refresh asks for a read now and draws the fleet
+again when it ends. A VM's ⋯ menu signs it in to Claude, GitHub or Tailscale, configures it again, restarts Remote
+Control, dry-runs its deploy, starts it where it is stopped (after your passkey's approval), copies its `aw code` line,
+or deletes it. The sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the
 command line a form stands for beside it, and the theme (Auto follows the system's; the sign-in, unlock, enrol and
 approval pages follow it too), each remembered on this device for a year; it says how long this sign-in has left
 (twelve hours from it, in amber under the last 15 minutes), and holds Sign out. Runs counts the jobs running. Its list

@@ -7,9 +7,10 @@ place for each of the redesign's, which turns from pending to driven when its co
 
 ## Sub-features
 
-- The fleet's view, `/`: the heading Fleet, each host's machines, a link per VM, the links New VM, Runs, Controller,
-  All operations; at a phone's width (390) and a desktop's (1280), inside the shell (the tabs and More on a phone,
-  the sidebar on a desktop).
+- The fleet's view, `/` (screen S1): the heading Fleet, Refresh and the link New VM, what needs you, each host's
+  machines (a table on a desktop, cards on a phone), a link per VM and its menu (⋯); Runs, Controller and All
+  operations are the shell's; at a phone's width (390) and a desktop's (1280), inside the shell (the tabs and More on
+  a phone, the sidebar on a desktop).
 - A device's sign-in by its link: `aw control`'s one-time link opened on the new device, its code compared with the
   computer's ("Same code: create a passkey"), the passkey made (resident, for the control VM's name), the session's
   cookie set (secure, httpOnly, SameSite Strict); then a sign-in by that passkey ("Sign in with passkey"); then a

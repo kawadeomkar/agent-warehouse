@@ -28,3 +28,24 @@
 <p class="session">Signed in · {{ shell.device }}{% if shell.left is not none %} · <span class="left{% if shell.warn %} warn{% endif %}">{% if shell.left >= 60 %}{{ shell.left // 60 }} h{% else %}{{ shell.left }} min{% endif %} left</span>{% endif %}</p>
 <form method="post" action="/signout"><button class="btn" type="submit">Sign out</button></form>
 {%- endmacro %}
+{% macro road(r, kind) -%}
+{% if r.name %}<form class="asks road" method="post" action="{{ machine_path(r.host, r.name) }}">{% else %}<form class="asks road" method="post" action="{{ operation_path(r.method) }}">{% endif %}
+{%- for field in r.fields %}<input type="hidden" name="{{ field[0] }}" value="{{ field[1] }}">{% endfor -%}
+<input type="hidden" name="request_id" value="{{ r.request_id }}"><button class="{{ kind }}" type="submit">{{ r.words }}</button>
+<p class="warnline said" role="status" hidden></p>
+</form>
+{%- endmacro %}
+{% macro menu(m, group, row) -%}
+<div class="pop" id="{{ group }}-{{ row }}" popover>
+  <p class="pop-head"><b>{{ m.name }}</b> <span class="small muted">on {{ m.host }}</span></p>
+  <div class="menu acts" role="group" aria-label="What to do with {{ m.name }}">
+  {%- for act in m.menu %}
+    <div class="act-item">{% if act.road %}{{ road(act.road, "item") }}{% else %}<button class="item" type="button" data-copy="{{ act.line }}">{{ act.words }}</button>{% endif %}<code class="aline ifcmd">{{ act.line }}</code></div>
+  {%- endfor %}
+  {%- if m.deletable %}
+    <a class="item danger" href="{{ delete_path(m.name, m.host) }}">Delete…</a>
+  {%- endif %}
+    <button class="item cancel" type="button" popovertarget="{{ group }}-{{ row }}" popovertargetaction="hide">Cancel</button>
+  </div>
+</div>
+{%- endmacro %}

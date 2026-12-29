@@ -617,7 +617,7 @@ def test_the_footer_opens_by_its_shape_s_control_keeps_dark_over_a_reload_and_it
         page.keyboard.press("Enter")
         page.evaluate(SETTLED)
         expect(sheet).to_be_visible()
-        expect(sheet.locator(":focus")).to_have_count(1)
+        expect(sheet.get_by_role("link", name="Settings")).to_be_focused()
         sheet.evaluate(TOGGLED)
         page.keyboard.press("Escape")
         page.evaluate(SETTLED)
@@ -657,6 +657,48 @@ def test_the_footer_opens_by_its_shape_s_control_keeps_dark_over_a_reload_and_it
     # With no script the page's watch of its own errors never ran, but the browser's console still says what it refused.
     assert _cut(watched, page) == [] if scripted else watched.errors == []
     watched.context.close()
+
+
+def test_a_machine_s_menu_is_a_sheet_on_a_phone_and_beside_its_button_on_a_computer_and_escape_gives_focus_back(
+    page_served: Served, chromium: Browser, shots: Path | None
+) -> None:
+    """S1's menu of a VM, opened by its button from the keyboard with the focus on its first item: at a phone's width
+    a sheet along the viewport's foot; at a computer's a popover under its button, or over it where the window has no
+    room below, across its column, where the browser anchors one. Escape closes it with the focus back on the button.
+    No console error and no policy violation. With --shots, each open on the fleet."""
+    broken: list[str] = []
+    for width, height in (SHOTS[0], SHOTS[2]):
+        watched = _context(chromium, page_served, width, height=height)
+        page = watched.context.new_page()
+        page.goto(f"{ORIGIN}/")
+        button = page.get_by_role("button", name="Actions for alpha")
+        menu = page.locator(f"[id='{button.get_attribute('popovertarget')}']")
+        button.focus()
+        menu.evaluate(TOGGLED)
+        page.keyboard.press("Enter")
+        page.evaluate(SETTLED)
+        expect(menu).to_be_visible()
+        expect(menu.get_by_role("button", name="Sign in to Claude")).to_be_focused()
+        box, at = menu.bounding_box(), button.bounding_box()
+        assert box is not None and at is not None
+        if width < TABLET[0]:
+            assert abs(box["y"] + box["height"] - height) <= 1 and abs(box["width"] - width) <= 1, (width, box)
+        else:
+            under = at["y"] + at["height"] - 1 <= box["y"] <= at["y"] + at["height"] + 16
+            over = at["y"] - 16 <= box["y"] + box["height"] <= at["y"] + 1
+            assert under or over, (width, box, at)
+            assert box["x"] <= at["x"] + at["width"] and box["x"] + box["width"] >= at["x"], (width, box, at)
+        for scheme in ("light", "dark") if shots is not None else ():
+            page.emulate_media(color_scheme=scheme)
+            page.screenshot(path=shots / f"{width}x{height}-{scheme}-fleet-menu.png", animations="disabled")
+        menu.evaluate(TOGGLED)
+        page.keyboard.press("Escape")
+        page.evaluate(SETTLED)
+        expect(menu).to_be_hidden()
+        expect(button).to_be_focused()
+        broken += [f"{width}: {said}" for said in watched.broken(page)]
+        watched.context.close()
+    assert not broken, "\n".join(broken)
 
 
 def test_the_palette_opens_by_its_keys_goes_to_the_row_chosen_on_enter_and_gives_the_focus_back_on_escape(
@@ -775,9 +817,11 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     watched.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=ORIGIN)
     page = watched.context.new_page()
     page.goto(f"{ORIGIN}/")
-    assert MARKUP in str(page.locator("main").text_content()) and page.locator('img[src="/x"]').count() == 0
+    assert page.locator('img[src="/x"]').count() == 0
     page.locator('a.mname[href="/vm/pve/alpha"]').click()
     page.wait_for_url(f"{ORIGIN}/vm/pve/alpha")
+    # S1: a step with no command is the VM's page's alone, as the fleet lists warnings and steps with a command.
+    assert MARKUP in str(page.locator("main").text_content()) and page.locator('img[src="/x"]').count() == 0
     copy = page.locator("button[data-copy]").first
     copy.click()
     assert page.evaluate("navigator.clipboard.readText()") == copy.get_attribute("data-copy")

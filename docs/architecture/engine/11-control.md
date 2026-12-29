@@ -3474,10 +3474,13 @@ chosen, the form goes to `/search`), Escape closes it with the focus given back,
 operation's line shows beside the list behind Show commands (`tests/unit/test_control_search.py`). The switches are
 forms; with `shell.js` they post by `fetch` and redraw at once, with no reload, each post after the one before, so the
 cookie keeps the last press the page shows; one the controller does not keep flips back, More closing to say so. On a
-phone a Manage screen, and `/search`, marks More current. It has a skip link to the main region, two navigations named
-apart (Main, the sidebar and rail, and Tabs), the screen's own item marked `aria-current`, an inline sprite of the
-icons, and no `<details>`; it links only what the page routes (`tests/unit/test_control_shell.py`,
-`test_control_screens.py`).
+phone a Manage screen, and `/search`, marks More current. Where the fleet has two hosts or more, the shell carries them
+and the scope the request's `?host=` names, held to one of them (`Shell.hosts`, `Shell.scope`): the sidebar's button
+and, on the fleet, a chip in the phone's top bar open the scope, a popover outside the navigations listing All hosts
+and each host by `fleet_path(host)`, the one shown marked; with one host there is no scope control. It has a skip link
+to the main region, two navigations named apart (Main, the sidebar and rail, and Tabs), the screen's own item marked
+`aria-current`, an inline sprite of the icons, and no `<details>`; it links only what the page routes
+(`tests/unit/test_control_shell.py`, `test_control_screens.py`).
 
 On a phone (card L41, the hosting plan's 17.5) the page is one column below 768 px, scrolls sideways at no width from
 360 px, keeps a control at 44 px each way below 768 px (from there at least 24 px, for a computer's pointer: a button
@@ -3564,6 +3567,31 @@ the link to a machine's Remote Control session is the constant list in the Claud
 never a URL a machine printed. A link that holds a value is a whole `machine_path(host, name)`, the environment's one
 maker of such a path, which holds both to their patterns and makes each one segment, and the scan refuses any other
 (`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
+
+The fleet (card S1) is a heading with the count of machines and hosts and the newest read's age, Refresh where
+`status.refresh` is admitted, and New VM; what needs you, the machines' warnings and then their steps with a command,
+three at most (the first alone on a phone), each with its button or Copy; then a table per host, cards below 768 px
+from the same markup: each VM's state, its time up, CPU and memory as meters and its disk's size, each said as at the
+read (`cpu`, `mem`, `uptime` and `maxdisk` of the document, never drawn as current, and none for a VM that does not
+run), its sign-ins as a dot and the vendor's word, its suggested step and its menu; and a line per host of its room,
+`capacity.rooms` as `/hosts` reads it. A VM's menu, a popover anchored to its button by CSS alone from 768 px where the
+browser anchors one (a sheet on a phone, centred elsewhere), its ID made of the loop's indexes and never a name, holds
+the sign-ins to Claude, GitHub and Tailscale (GitHub's left out where the settings hand its login to no machine: the
+App's opt-in or `github_auth` off), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
+fleet's, Open on your computer (the `code` line, Copy) and Delete…, each item's line behind Show commands. A line is
+run from the page only on a road read back from that line, and only where the session is admitted to its method,
+otherwise it keeps its Copy: a deploy whose values are names, host, only, tags, check and start alone posts them to its
+operation's form (`/operations/deploy`, where Start waits for its approval as any deploy does), and a login of one VM
+with `--only` posts `signin` and a `request_id` to `POST /vm/<host>/<name>`, which takes those two fields exactly,
+asks `signin.start` with the machine and its host for Claude, `tailscale.start` with the machine, or GitHub's renewal
+delivered to the running VMs of that name, and answers 303 to the run, or the machine's page at 422 with the refusal's
+words. GitHub's and Tailscale's lines never carry `--host`, which the controller's login refuses them, so where two
+hosts hold a VM's name its menu leaves both out and keeps Claude's. Only the items the session is offered are drawn,
+and every line names its host where the fleet has two hosts or more, read or not. `POST /refresh`,
+with no field, asks `status.refresh` and answers 303 to the read's run, or to the fleet; with `shell.js` Refresh asks
+it by `/call`, follows the read's events to their end and draws the fleet again, asks once more where the answer is
+`due`, and draws at once where it is `recent`. `?host=` holds the fleet to one of its hosts, and says so where no read
+of that host has landed yet; any other value shows them all (`tests/unit/test_control_screens.py`, `tests/unit/test_control_shell.py`).
 
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in

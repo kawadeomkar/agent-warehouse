@@ -406,7 +406,7 @@ class _Drawn(html.parser.HTMLParser):
             self.pills.append((self.pill, ""))
         elif tag == "a" and given.get("href") is not None:
             self.hrefs.append(str(given["href"]))
-        elif tag == "article":
+        elif tag in ("article", "table"):
             self.cards.append(set(classes))
 
     def handle_data(self, data: str) -> None:
@@ -648,7 +648,7 @@ async def test_a_store_that_did_not_open_by_itself_draws_the_unlock_card_over_th
     assert locked.status_code == 200
     assert 'data-ceremony="unlock"' in locked.text and 'id="passphrase"' in locked.text and 'id="go"' in locked.text
     assert "The store is locked" in locked.text and "Read 2 m ago, before the restart" in locked.text
-    assert {"mc", "faded"} in _drawn(locked.text).cards and 'href="/unlock"' not in locked.text
+    assert any({"fleet", "faded"} <= card for card in _drawn(locked.text).cards) and 'href="/unlock"' not in locked.text
     assert "0 of 5 setup tasks done." in locked.text and 'href="/setup"' in _main(locked.text)
     assert (
         'data-ceremony=""' in unknown.text

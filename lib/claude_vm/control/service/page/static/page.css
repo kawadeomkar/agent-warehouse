@@ -262,7 +262,6 @@ details.more > summary {
 }
 details.more > summary::-webkit-details-marker { display: none; }
 details.more > summary b { color: var(--ink); font-weight: 600; }
-details.more[open] > summary .summarks { display: none; }
 .morebody { display: flex; flex-direction: column; gap: var(--s3); padding: 2px 0 14px; }
 
 .signins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); flex-wrap: wrap; }
@@ -373,17 +372,8 @@ body[data-cmd="on"] .ifcmd { display: flex; }
 .gh { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: 0 2px; }
 .gh h2 { font-size: var(--fs-h2); }
 .gh .age { margin-left: auto; }
-.mc {
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px;
-  display: flex; flex-direction: column; gap: 10px; min-width: 0;
-}
-.mc.faded { opacity: .62; }
-.mc-top { display: flex; flex-direction: column; align-items: stretch; gap: var(--s3); justify-content: space-between; min-width: 0; }
-.mc-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.mc-act { display: flex; align-items: flex-start; gap: var(--s2); min-width: 0; }
 .mname { font-weight: 700; font-size: calc(var(--fs) + 1px); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .mname:hover { text-decoration: underline; }
-.summarks { display: flex; gap: 6px; flex-wrap: wrap; }
 
 .step { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
 
@@ -525,6 +515,101 @@ details.edit[open] > summary { background: var(--chip); }
   .set-groups > details.sect::details-content { display: block; content-visibility: visible; }
   .set-groups > details.sect:not([open]) { padding-bottom: var(--s3); }
   .set-groups > details.sect > summary { cursor: default; }
+}
+
+/* S1 the fleet: the header's Refresh and New VM; what needs you, its first item alone on a phone; a table per host,
+   a card per VM on a phone from the same markup (the row a grid, its figures one meta line, its button full width);
+   each VM's menu and the hosts' scope a bottom sheet on a phone and, from 768 px, a popover anchored to its button
+   where the browser anchors one (centred where it does not); and a line per host of its room. */
+.fleet-head .grow { gap: 2px; }
+.needs h2 { font-size: var(--fs-h2); }
+.need-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.need { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--line); }
+.need:first-child { border-top: 0; padding-top: 0; }
+.need-said { overflow-wrap: anywhere; }
+.fleet.faded { opacity: .62; }
+.vm-id { min-width: 0; overflow-wrap: anywhere; }
+.vm-id > span { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.vm-id > .vm-name { flex-wrap: nowrap; }
+.vm-act { min-width: 0; }
+.vm-act form { display: flex; flex-direction: column; gap: var(--s1); }
+.why { display: none; }
+.aline { font: var(--fs-meta)/1.4 var(--mono); color: var(--ink3); overflow-wrap: anywhere; }
+.marks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.marks .prov { min-height: 28px; }
+.fig meter { min-width: 4em; }
+.more-btn {
+  display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap);
+  border: 1px solid transparent; border-radius: var(--r-btn); background: transparent; color: var(--ink2); cursor: pointer;
+}
+.more-btn:hover { background: var(--chip); color: var(--ink); }
+.pop-head { padding: var(--s2) var(--s3); overflow-wrap: anywhere; }
+.pop .menu { gap: 2px; }
+.pop .act-item, .pop .act-item form { display: flex; flex-direction: column; }
+.pop .item {
+  display: flex; align-items: center; width: 100%; min-height: var(--tap); padding: 0 var(--s3); border: 0;
+  border-radius: var(--r-btn); background: transparent; color: var(--ink); font: inherit; text-align: left;
+  text-decoration: none; cursor: pointer;
+}
+.pop .item:hover { background: var(--chip); }
+.pop .item[aria-current] { background: var(--chip); font-weight: 600; }
+.pop .danger { color: var(--bad); }
+.pop .cancel { justify-content: center; border-top: 1px solid var(--line); border-radius: 0; color: var(--ink2); }
+.pop .aline { padding: 0 var(--s3) var(--s2); }
+.pop .said { margin: 0 var(--s3) var(--s2); }
+.scope-chip { margin-left: auto; }
+.scope-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; margin-bottom: var(--s2);
+  padding: 0 10px; border: 1px solid var(--line2); border-radius: var(--r-btn); background: var(--bg);
+  color: var(--ink2); font: inherit; cursor: pointer;
+}
+.scope-btn:hover { background: var(--chip); color: var(--ink); }
+.scope-chip ~ .bar-find { margin-left: 0; }
+.rooms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.room {
+  display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4); min-width: 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card);
+}
+@media (max-width: 767.98px) {
+  .need:nth-child(n+2), .need-act { display: none; }
+  .fleet tr.vm {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "id more" "signs signs" "act act";
+    gap: var(--s2) var(--s3);
+  }
+  .fleet td.vm-id { grid-area: id; display: flex; flex-direction: column; gap: 2px; }
+  .fleet td.vm-more { grid-area: more; }
+  .fleet td.signs { grid-area: signs; }
+  .fleet td.vm-act { grid-area: act; }
+  .fleet td.vm-act:empty { display: none; }
+  .fleet td.wide, .fleet td.fig { display: none; }
+  .vm-act .btn, .vm-act .copy { width: 100%; }
+  .marks .prov[data-s="ok"] { border: 0; padding: 0; background: none; }
+}
+@media (min-width: 768px) {
+  .need { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); }
+  .need .cline { grid-column: 1 / -1; }
+  .vm-id > .meta { display: none; }
+  .fleet td.wide, .fleet td.fig .small { white-space: nowrap; }
+  .fleet td.vm-more { width: 1%; text-align: right; }
+  .fleet td.vm-id { min-width: 8em; }
+  .vm-act .btn { white-space: nowrap; }
+  .pop .cancel { display: none; }
+  .room { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); }
+  .room .stat { flex: 1; min-width: 12em; }
+  @supports (position-area: block-end) {
+    .pop[popover] {
+      inset: auto; margin: var(--s1) 0; width: max-content; min-width: 240px; max-width: min(380px, calc(100vw - 32px));
+      max-height: 70dvh; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline;
+    }
+    .pop[popover]::backdrop { background: transparent; }
+  }
+}
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .fleet th.wide, .fleet td.wide { display: none; }
+}
+@media (min-width: 1024px) {
+  .why { display: block; max-width: 18em; }
+  .scope-btn { justify-content: flex-start; }
 }
 
 /* S3 a new VM: the form, then on a computer the plan, the line and Create beside it; host cards and sizes as radio
@@ -688,7 +773,6 @@ dialog.palette { padding: 0; }
   .signins { flex-direction: row; }
   .signins .prov { width: auto; }
   .r { flex-wrap: nowrap; }
-  .mc-top { flex-direction: row; align-items: center; }
   .table { display: table; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); }
   .table thead {
     display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip-path: none;

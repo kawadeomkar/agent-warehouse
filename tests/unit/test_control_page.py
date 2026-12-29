@@ -868,6 +868,9 @@ CALLS = st.sampled_from(MAKERS).flatmap(
 @example(drawn=("group_href", ("deleting",), None))
 @example(drawn=("group_href", ("../x",), None))
 @example(drawn=("group_href", (None,), None))
+@example(drawn=("fleet_path", ("pve",), "/?host=pve"))
+@example(drawn=("fleet_path", ("pve&show=x",), None))
+@example(drawn=("fleet_path", (None,), "/"))
 def test_every_maker_the_environment_holds_makes_a_path_of_the_page_s_own_or_refuses_with_value_error(
     drawn: tuple[str, tuple[object, ...], str | None | EllipsisType],
 ) -> None:
