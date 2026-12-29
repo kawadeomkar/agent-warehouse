@@ -525,6 +525,48 @@ details.edit[open] > summary { background: var(--chip); }
   .set-groups > details.sect > summary { cursor: default; }
 }
 
+/* S3 a new VM: the form, then on a computer the plan, the line and Create beside it; host cards and sizes as radio
+   cards, Custom's fields by :has(); on a phone the choices a sheet behind the summary's Change, Create kept above the
+   tabs. */
+.newcols, .newmain, .newside, .newchoices { flex-direction: column; gap: var(--s4); min-width: 0; }
+.newcols, .newmain, .newside, .newchoices:popover-open { display: flex; }
+.choice:has(input:checked) { border-color: var(--ink); background: var(--chip); }
+.hostcard b, .repolist .ck span { overflow-wrap: anywhere; }
+.sizes:not(:has(input[value="custom"]:checked)) .custom { display: none; }
+.namesaid:empty { display: none; }
+.newsum { flex-direction: row; align-items: center; }
+.newchoices[popover] { gap: var(--s3); background: var(--bg); }
+.repolist {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14em), 1fr)); gap: 0 var(--s3);
+  max-height: 22rem; overflow-y: auto; min-width: 0;
+}
+.repolist .ck { min-width: 0; }
+.plan { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); }
+.newvm:not(:has(#signin:checked)) .plansign { display: none; }
+.newbar { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.clines { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.clines code { overflow-wrap: anywhere; }
+.repolist .typed { font-style: italic; }
+@media (max-width: 767.98px) {
+  .newside { display: contents; }
+  .newbar {
+    position: sticky; bottom: calc(60px + var(--s2) + env(safe-area-inset-bottom, 0px)); z-index: 4;
+    padding: var(--s2) 0; background: var(--bg);
+  }
+}
+@media (min-width: 768px) {
+  .newbar .ifcmd { display: flex; }
+  .newsum, .newdone { display: none; }
+  .newchoices[popover] {
+    position: static; inset: auto; display: flex; width: auto; height: auto; max-height: none; margin: 0; padding: 0;
+    overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none;
+  }
+}
+@media (min-width: 1024px) {
+  .newcols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s5); align-items: start; }
+  .newside { position: sticky; top: var(--s5); }
+}
+
 /* S4 a run, S5 the runs: the header's own gap (no .sub pulled into the h1), the steps' times, the sign-in card's
    bar, the Ready card, the filters, the rows and the split view. */
 .run { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }

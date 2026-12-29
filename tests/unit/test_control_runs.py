@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import html.parser
 import json
 import re
+import urllib.parse
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,9 +35,21 @@ import pytest
 from test_control_approvals import Unit
 from test_control_screens import VMIDS, Standing, _words
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.job import verbs
-from claude_vm.control.service import admission, api, approvals, audit, jobs, listing, settings, signins, store
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    capacity,
+    jobs,
+    listing,
+    main,
+    settings,
+    signins,
+    store,
+)
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import runs, session, stream
 from claude_vm.fleet import overrides, registry
@@ -186,10 +200,16 @@ async def _screens(
     folder.mkdir()
     starter = Starter()
     answers: list[object] = []
-    fleet, reported = ["nuc", "pve"], {"pve": {}, "nuc": {}}
+    fleet, reported = ["nuc", "pve"], {"pve": _pve(), "nuc": {}}
 
     async def status(given: Mapping[str, object], caller: api.Caller) -> object:
         return {"now": NOW, "hosts": dict(reported), "read_job": "0" * 16}
+
+    async def documents() -> object:
+        return {"hosts": dict(reported)}
+
+    async def sizes(host: str) -> Mapping[str, object]:
+        return capacity.sized(layer.of(None, {}), host)
 
     async def logs(given: Mapping[str, object], caller: api.Caller) -> object:
         if answers:
@@ -225,11 +245,13 @@ async def _screens(
         made = jobs.Jobs(opened, starter, trail.job, folder=folder, step=0.01, gate=_gate)
         listed = listing.operation(opened, folder)
         held = signins.Signins(opened, made, trail.job, machines, put=put, wait=2.0)
-        deploy, differs = held.then(verbs.operation(made, hosts)), approvals.REFUSALS[approvals.THEN_DIFFERS]
+        sized = main._sizing(verbs.operation(made, hosts), hosts, lambda identity: None, documents, sizes)
+        deploy, differs = held.then(sized), approvals.REFUSALS[approvals.THEN_DIFFERS]
         operations = (
             made.follower(),
             made.canceller(starter.cancel),
             api.Operation("status", "status", status),
+            api.Operation(settings.SHOWN, "settings", functools.partial(settings._shown, opened, settings.alone)),
             dataclasses.replace(listed, handler=logs),
             dataclasses.replace(deploy, refusals={**deploy.refusals, approvals.THEN_DIFFERS: differs}),
             *held.operations(),
@@ -248,6 +270,16 @@ async def _screens(
         await held.aclose()
         await made.aclose()
         await trail.aclose()
+
+
+def _pve() -> dict[str, object]:
+    """pve's newest document as its read wrote it: its one node, pve (16 threads, 64 GiB, 20 GiB in use), read whole by
+    the read's own capacity rows, and alpha on it."""
+    from claude_vm.status import model
+
+    node = {"node": "pve", "status": "online", "maxcpu": 16, "cpu": 0.25, "maxmem": 64 << 30, "mem": 20 << 30}
+    rows = model.status_clean(model.status_capacity([node], [], "", ""))
+    return {"read_job": "0" * 16, "read_at": NOW - 120, "report": {"vms": [{"name": "alpha"}], "capacity": rows}}
 
 
 class Keys:
@@ -269,19 +301,56 @@ def _hrefs(body: str) -> list[str]:
 
 
 class _Drawn(html.parser.HTMLParser):
-    """A drawn form's fields said refused (each small class="err", by its data-for) and its open sections' classes."""
+    """A drawn form's fields said refused (each small class="err", by its data-for), each input's name, value and
+    whether it is checked, in order, each host's room as its card says it (data-room), and the text of the elements
+    SAID names by their id, and which of them are hidden."""
+
+    SAID: Final = frozenset({"summary", "sizeheld", "login", "repos-default"})
 
     def __init__(self) -> None:
         super().__init__()
         self.refused: set[str] = set()
-        self.opened: set[str] = set()
+        self.inputs: list[tuple[str, str, bool]] = []
+        self.rooms: dict[str, str] = {}
+        self.said: dict[str, str] = {}
+        self.hidden: set[str] = set()
+        self.into: dict[str, str] | None = None
+        self.key = ""
+        self.form: dict[str, str | None] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         given = dict(attrs)
         if tag == "small" and given.get("class") == "err":
             self.refused.add(str(given.get("data-for")))
-        elif tag == "details" and "open" in given:
-            self.opened.add(str(given.get("class")))
+        elif tag == "input" and given.get("name"):
+            self.inputs.append((str(given["name"]), str(given.get("value") or ""), "checked" in given))
+        elif tag == "form" and given.get("id") == "new":
+            self.form = given
+        elif given.get("data-room") is not None:
+            self.into, self.key = self.rooms, str(given["data-room"])
+            self.rooms[self.key] = ""
+        elif given.get("id") in self.SAID:
+            self.into, self.key = self.said, str(given["id"])
+            self.said[self.key] = ""
+            if "hidden" in given:
+                self.hidden.add(self.key)
+
+    def handle_data(self, data: str) -> None:
+        if self.into is not None:
+            self.into[self.key] += data
+
+    def handle_endtag(self, tag: str) -> None:
+        self.into = None
+
+    def offered(self, name: str) -> list[str]:
+        """The values of the inputs of that name, in order."""
+        return [value for each, value, _ in self.inputs if each == name]
+
+    def value(self, name: str) -> str | None:
+        """The value of the input of that name that a post sends: the checked one of a group, else the one."""
+        found = [(value, checked) for each, value, checked in self.inputs if each == name]
+        chosen = [value for value, checked in found if checked]
+        return chosen[0] if chosen else found[0][0] if len(found) == 1 else None
 
 
 def _drawn(body: str) -> _Drawn:
@@ -387,11 +456,11 @@ async def test_the_new_vm_form_offers_the_hosts_the_deploy_takes_never_the_liste
         async with _screens(tmp_path, read=fleet.hosts) as screens:
             screens.reported.clear()
             screens.reported.update(dict.fromkeys(sorted(read), {}))
-            shown = await screens.get("/new")
-            offered = re.findall(r'<option value="([^"]*)"( selected)?>', shown.text)
-            request = re.search(r'name="request_id" value="([0-9a-f]{32})"', shown.text)
-            assert [host for host, _ in offered] == hosts and offered[0][1] == " selected" and request, offered
-            created = await screens.post("/new", _form(name="delta", host=offered[0][0], request_id=request[1]))
+            shown = _drawn((await screens.get("/new")).text)
+            request = shown.value("request_id")
+            assert shown.offered("host") == hosts and shown.value("host") == hosts[0], shown.inputs
+            assert request is not None and re.fullmatch("[0-9a-f]{32}", request), request
+            created = await screens.post("/new", _form(name="delta", host=hosts[0], request_id=request))
     assert "No host of the fleet" not in created.text and created.status_code == 303, created.text
 
 
@@ -405,10 +474,9 @@ async def test_a_create_s_sign_in_no_status_read_finds_its_vm_for_is_said_on_the
     monkeypatch.setattr(signins, "CHAINED_EVERY", 0.02)
     monkeypatch.setattr(signins, "CHAINED_MOST", 0.2)
     async with _screens(tmp_path) as screens:
-        opened = await screens.get("/new")
-        request = re.search(r'name="request_id" value="([0-9a-f]{32})"', opened.text)
+        request = _drawn((await screens.get("/new")).text).value("request_id")
         assert request is not None
-        created = await screens.post("/new", _form(name="zulu", host="pve", signin="on", request_id=request[1]))
+        created = await screens.post("/new", _form(name="zulu", host="pve", signin="on", request_id=request))
         job = created.headers["location"].removeprefix("/runs/")
         said = await screens.attempts(job, signins.UNSTARTED)
     (shown,) = said["attempts"]
@@ -424,14 +492,11 @@ async def test_three_taps_make_a_vm_and_reach_the_sign_in_on_the_run_s_one_scree
         assert "/new" in _hrefs(fleet.text)
         opened = await screens.get("/new")
         assert opened.status_code == 200
-        assert "Empty: the fleet&#39;s default VM." in opened.text and "with no sign-in after it" in runs.UNNAMED
-        request = re.search(r'name="request_id" value="([0-9a-f]{32})"', opened.text)
-        assert (
-            request is not None
-            and '<option value="pve"' in opened.text
-            and 'name="signin" value="on" checked' in opened.text
-        )
-        created = await screens.post("/new", _form(name="delta", host="pve", signin="on", request_id=request[1]))
+        assert "Empty: the fleet's default VM." in _words(opened.text) and "with no sign-in after it" in runs.UNNAMED
+        shown = _drawn(opened.text)
+        request = shown.value("request_id")
+        assert request is not None and "pve" in shown.offered("host") and shown.value("signin") == "on", shown.inputs
+        created = await screens.post("/new", _form(name="delta", host="pve", signin="on", request_id=request))
         assert created.status_code == 303, created.text
         job = created.headers["location"].removeprefix("/runs/")
         assert created.headers["location"] == runs.path(job)
@@ -444,7 +509,7 @@ async def test_three_taps_make_a_vm_and_reach_the_sign_in_on_the_run_s_one_scree
         assert attempt["machine"] == "delta" and attempt["page"] == PAGE and attempt["offered"] is False
         assert said["paste"] == "2 minutes" and attempt["login"] == "aw login delta --only claude --host pve"
         assert 0 < attempt["left"] <= 600
-        again = await screens.post("/new", _form(name="delta", host="pve", signin="on", request_id=request[1]))
+        again = await screens.post("/new", _form(name="delta", host="pve", signin="on", request_id=request))
         assert again.headers["location"] == created.headers["location"]
         other = await screens.post("/new", _form(name="echo", host="nuc", request_id="r-echo"))
         echo = other.headers["location"].removeprefix("/runs/")
@@ -523,18 +588,188 @@ async def test_the_form_is_held_by_the_deploy_operation_s_own_validate_only_befo
         assert await screens.rows("SELECT id FROM jobs") == [("1111222233334444",)]
         refused = await screens.post("/new", _form(name="delta", host="pve", cores="0", request_id="r1"))
         drawn = _drawn(refused.text)
-        assert refused.status_code == 400 and drawn.refused == {"cores"} and drawn.opened == {"more"}
-        assert 'name="cores" value="0"' in refused.text and 'value="r1"' in refused.text
+        assert refused.status_code == 400 and drawn.refused == {"cores"}, drawn.refused
+        assert (drawn.value("cores"), drawn.value("request_id"), drawn.value("size")) == ("0", "r1", "custom")
         locked = await screens.post("/new", _form(name="delta", host="pve", request_id="r2"))
         assert locked.status_code == 400
-        assert runs.HELD.format(holder="1111222233334444", kind="deploy", resource="vm:pve/delta") in locked.text
+        assert runs.HELD.format(holder="1111222233334444", kind="deploy", resource="vm:pve/delta") in _words(
+            locked.text
+        )
         waits = await screens.post("/new", _form(name="delta", host="nuc", repos="needs-approval", request_id="r3"))
-        assert waits.status_code == 400 and runs.WAITING in waits.text.replace("&#39;", "'")
-        assert f'href="{approvals.PAGE}{WAITED}"' in waits.text and runs.approval_path(WAITED) == f"/approvals/{WAITED}"
+        assert waits.status_code == 400 and runs.WAITING in _words(waits.text)
+        assert (
+            f"{approvals.PAGE}{WAITED}" in _hrefs(waits.text) and runs.approval_path(WAITED) == f"/approvals/{WAITED}"
+        )
         assert await screens.rows("SELECT id FROM jobs") == [("1111222233334444",)]
         assert screens.starter.started == []
         assert (await screens.post("/new/check", "name=a&name=b")).status_code == 400
         assert (await screens.post("/new/check", "name=a&else=b")).status_code == 400
+
+
+@pytest.mark.anyio
+async def test_new_vm_takes_its_name_as_the_command_line_says_the_host_s_room_and_holds_a_size_no_node_could_hold(
+    tmp_path: Path,
+) -> None:
+    """Card S3: the form's name is taken as `aw deploy` takes it (a_b made a-b, a word of two names refused, never
+    half asked) and said free on its host or there already by that host's newest read, which Create configures at
+    its own size, and said of no host whose names were not read; the host's room comes from the deploy's own
+    validate_only, at its read; a size past the node's
+    totals is refused under Size in deploy.too_large's words, Create held; nothing is asked of any of them. A list of
+    the repositories running is followed, never asked again; the default a deploy with no --repos clones is
+    github_projects' names, or every repository where the controller keeps none; and a redraw for a VM its host holds
+    says its own size and no size sent, the sign-in's line, and the repositories uncut."""
+    pve = runs.ROOM.format(free=12, threads=16, memory="44", total="64")
+    too_large = runs.TOO_LARGE.format(host="pve", node="pve", threads="16", memory="64")
+    rows = [
+        (_form(name="delta", host="pve", size="large"), {}, runs.FREE.format(name="delta", host="pve")),
+        (_form(name="alpha", host="pve", size="large"), {}, runs.THERE.format(name="alpha", host="pve")),
+        (_form(name="ALPHA", host="pve"), {}, runs.THERE.format(name="ALPHA", host="pve")),
+        (
+            _form(name="a_b", host="pve"),
+            {},
+            f"{runs.HYPHENED.format(name='a-b')} {runs.FREE.format(name='a-b', host='pve')}",
+        ),
+        (_form(name="a,b", host="pve"), {"name": runs.SEVERAL}, ""),
+        (_form(name="delta", host="pve", size="custom", cores="32", memory="8G"), {"size": too_large}, None),
+        (_form(name="delta", host="pve", size="custom", cores="4", memory="96G"), {"size": too_large}, None),
+        (_form(name="delta", host="nuc"), {}, ""),
+    ]
+    async with _screens(tmp_path) as screens:
+        drawn = _drawn((await screens.get("/new")).text)
+        assert drawn.offered("size") == list(runs.PRESETS) and drawn.value("size") == runs.SETTINGS, drawn.inputs
+        assert drawn.rooms["pve"] == pve and drawn.rooms["nuc"] == runs.UNROOMED, drawn.rooms
+        for body, refused, said in rows:
+            answer = (await screens.post("/new/check", body)).json()
+            assert (answer["refused"], answer["said"]) == (refused, []), body
+            if said is not None:
+                assert answer["name"] == said, (body, answer["name"])
+            if "pve" in body and not refused:
+                room = answer["room"]
+                assert (room["host"], room["room"]) == ("pve", pve) and room["age"].startswith("read "), room
+                assert answer["capacity"]["fits"] is True and answer["capacity"]["node"] == "pve", answer
+            elif not refused:
+                assert answer["room"] == {"host": "nuc", "room": runs.UNROOMED, "age": ""}, answer
+        assert (await screens.post("/new/check", _form(name="delta", size="huge"))).status_code == 400
+        read = runs.room(capacity.rooms({"hosts": {"pve": _pve()}})["pve"], NOW)
+        assert read == runs.Place("pve", pve, "read 2 m ago"), read
+        several = await screens.post("/new", _form(name="a,b", host="pve", request_id="r1"))
+        assert several.status_code == 400 and _drawn(several.text).refused == {"name"}, several.text
+        assert runs.SEVERAL in _words(several.text)
+        assert await screens.rows("SELECT id FROM jobs") == [] and screens.starter.started == []
+        assert drawn.form["data-list"] == names.LIST_GITHUB and drawn.form["data-following"] == "", drawn.form
+        listing = "abcd000000000001"
+        await screens.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
+                " VALUES (?, ?, 'running', 'r-list', '{}', ?, 1)",
+                (listing, names.LIST_GITHUB, NOW - 5),
+            )
+        )
+        following = _drawn((await screens.get("/new")).text).form
+        assert following["data-following"] == listing, following
+        assert (following["data-projects"], following["data-default"]) == ("", runs.DEFAULT_ALL), following
+        listed = ["my-app", "web"]
+        await screens.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 0)", (runs.PROJECTS, json.dumps(listed))
+            )
+        )
+        named = runs.DEFAULT_NAMED.format(count="2 repositories")
+        projected = _drawn((await screens.get("/new")).text)
+        assert (projected.form["data-projects"], projected.form["data-default"]) == ("my-app,web", named), (
+            projected.form
+        )
+        assert projected.said["summary"] == f"The host's settings · the default, {named} · signs in to Claude"
+        assert {"sizeheld", "login"} <= projected.hidden, projected.hidden
+        many = ",".join([*(f"repository-{number:02}" for number in range(45)), "-led"])
+        body = _form(name="alpha", host="pve", size="large", repos=many, signin="on", request_id="r-held")
+        held = _drawn((await screens.post("/new", body)).text)
+        assert held.refused == {"repos"} and held.value("repos") == many, (held.refused, held.value("repos"))
+        assert held.said["summary"] == f"{runs.HELD_SIZE} · 46 repositories · signs in to Claude", held.said
+        assert "sizeheld" not in held.hidden and held.said["login"] == "aw login alpha --only claude --host pve"
+
+
+@pytest.mark.anyio
+async def test_new_vm_s_line_is_the_aw_deploy_the_form_asks_for_whole(tmp_path: Path) -> None:
+    """Card S3: each form's command, whole, as the printer writes it, and the create it posts the same command: a
+    preset's size, Custom's own, none for the host's settings or for a VM its host holds already, the repositories
+    given exactly, the host given, the name as the command line takes it, and the sign-in's own line beside it while
+    its box is ticked. A name that is a stage of deploy, which aw deploy at no terminal refuses, is refused under Name
+    with no line and asks for nothing; a repository led by a hyphen, which --repos's pattern refuses, is refused under
+    its field and makes no line."""
+    login = "aw login delta --only claude --host pve"
+    rows = [
+        (_form(name="delta", host="pve", size="settings", signin="on"), "aw deploy delta --host pve", login),
+        (_form(name="delta", host="pve", size="settings"), "aw deploy delta --host pve", ""),
+        (
+            _form(name="delta", host="pve", size="medium"),
+            "aw deploy delta --cores 4 --memory 8G --disk 64G --host pve",
+            "",
+        ),
+        (
+            _form(name="delta", host="pve", size="large"),
+            "aw deploy delta --cores 8 --memory 16G --disk 128G --host pve",
+            "",
+        ),
+        (
+            _form(name="delta", host="pve", size="medium", cores="2"),
+            "aw deploy delta --cores 4 --memory 8G --disk 64G --host pve",
+            "",
+        ),
+        (
+            _form(name="delta", host="pve", size="custom", cores="2", memory="4G", disk="32G"),
+            "aw deploy delta --cores 2 --memory 4G --disk 32G --host pve",
+            "",
+        ),
+        (_form(name="delta", host="pve", size="custom", cores="2"), "aw deploy delta --cores 2 --host pve", ""),
+        (_form(name="delta", host="pve", repos="my-app"), "aw deploy delta --repos my-app --host pve", ""),
+        (
+            _form(name="delta", host="pve", repos="my-app,my-lib,web"),
+            "aw deploy delta --repos my-app,my-lib,web --host pve",
+            "",
+        ),
+        (
+            _form(name="delta", host="nuc", size="medium"),
+            "aw deploy delta --cores 4 --memory 8G --disk 64G --host nuc",
+            "",
+        ),
+        (_form(name="a_b", host="pve"), "aw deploy a-b --host pve", ""),
+        (
+            _form(name="alpha", host="pve", size="large", signin="on"),
+            "aw deploy alpha --host pve",
+            login.replace("delta", "alpha"),
+        ),
+        (_form(name="", host="pve", size="large"), "aw deploy --cores 8 --memory 16G --disk 128G --host pve", ""),
+    ]
+    staged = [_form(name=name, host="pve") for name in ("configure", "check", "ssh-config")]
+    async with _screens(tmp_path) as screens:
+        for number, (body, made, signs) in enumerate(rows):
+            answer = (await screens.post("/new/check", body)).json()
+            assert (answer["line"], answer["login"], answer["refused"]) == (made, signs, {}), body
+            created = await screens.post("/new", f"{body}&request_id=r-line-{number}")
+            assert created.status_code == 303, (body, created.text)
+            job = created.headers["location"].removeprefix("/runs/")
+            stored = json.loads(str((await screens.rows(f"SELECT arguments FROM jobs WHERE id = '{job}'"))[0][0]))
+            asked = {
+                name: value for name, value in stored.items() if name in ("names", "cores", "memory", "disk", "repos")
+            }
+            assert runs.line({**asked, "host": stored.get(verbs.HOSTED, "pve")}) == made, (body, stored)
+            await screens.store.write(
+                lambda connection: (
+                    connection.execute("UPDATE jobs SET state = 'succeeded', ended_at = 1"),
+                    connection.execute("DELETE FROM job_locks"),
+                )
+            )
+        jobs_made = await screens.rows("SELECT count(*) FROM jobs")
+        for body in staged:
+            answer = (await screens.post("/new/check", body)).json()
+            name = urllib.parse.parse_qs(body)["name"][0]
+            assert (answer["line"], answer["refused"]) == ("", {"name": runs.stage_named(name)}), answer
+            again = await screens.post("/new", f"{body}&request_id=r-{name}")
+            assert again.status_code == 400 and _drawn(again.text).refused == {"name"}, again.text
+        assert await screens.rows("SELECT count(*) FROM jobs") == jobs_made
+        hyphened = (await screens.post("/new/check", _form(name="delta", host="pve", repos="-x,y"))).json()
+        assert hyphened["line"] == "" and set(hyphened["refused"]) == {"repos"}, hyphened
 
 
 @pytest.mark.anyio

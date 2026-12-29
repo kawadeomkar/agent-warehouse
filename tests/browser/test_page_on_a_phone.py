@@ -36,12 +36,14 @@ from served import (
     PHONE2,
     QUIET_JOB,
     READY_JOB,
+    REPOSITORIES,
     RUN_JOB,
     WAIT_JOB,
     Served,
     served,
 )
 
+from claude_vm.control import names
 from claude_vm.control.service import jobs, push, signins
 from claude_vm.control.service.api import Caller
 from claude_vm.control.service.page import ceremony, guard, session
@@ -286,8 +288,8 @@ def test_every_screen_is_shot_whole_at_a_phone_s_a_tablet_s_and_two_computers_si
 ) -> None:
     """With --shots, each screen of SCREENS shot whole at each of SHOTS, light and dark, into the folder it names as
     <width>x<height>-<scheme>-<screen>.png, each name its own: for people's eyes, never asserted. Each screen is loaded
-    once a size, its card drawn, then shot in each theme. First of the module's tests, so the shots show the
-    stand-in's world before any test changes it."""
+    once a size, its card drawn (New VM's list of repositories too), then shot in each theme. First of the module's
+    tests, so the shots show the stand-in's world before any test changes it."""
     if shots is None:
         pytest.skip("no --shots folder")
     named = {path: re.sub(r"[^0-9a-z]+", "-", path.lower()).strip("-") or "fleet" for path in (*SCREENS, *SHOT)}
@@ -304,6 +306,8 @@ def test_every_screen_is_shot_whole_at_a_phone_s_a_tablet_s_and_two_computers_si
             # A ceremony's screen shows its card once its script has its answer; the run's stream never idles; a
             # run's sign-in card once its attempts are read, the frame after their answer.
             page.wait_for_function(DRAWN)
+            if path == "/new":
+                page.locator("#repolist input").first.wait_for(state="attached")
             page.evaluate(FRAME)
             for scheme in ("light", "dark"):
                 page.emulate_media(color_scheme=scheme)
@@ -387,7 +391,11 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
     after typing, let finish before Create so that it never races the create: each post carries the page's Origin,
     which the referrer policy keeps (review 595 C1), so the guard's exact check passes it to its screen; last, a
     form.act on /control that names no method, which the page's script leaves to the browser. Each Origin is read
-    from the headers sent, as Playwright's headers lack the one Chromium's network stack adds to a fetch."""
+    from the headers sent, as Playwright's headers lack the one Chromium's network stack adds to a fetch. New VM's
+    repositories (card S3) are the fresh list github.repos answers, each a checkbox in the phone's sheet, a name typed
+    before the list came and not in it drawn as a ticked box of its own, marked typed; the ticked are the check's
+    --repos, and none ticked sends none (a deploy with repositories waits for an approval where the fleet's GitHub App
+    is on, as the browser job's is)."""
     watched = _context(chromium, page_served, WIDTHS[0])
     watched.context.add_init_script(UNMETHODED)
     page = watched.context.new_page()
@@ -399,10 +407,35 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
     page.wait_for_url(re.compile(r"/approvals/[0-9a-zA-Z_-]+$"))
     expect(page.locator("h2").first).to_contain_text("alpha")
     expect(page.locator("#go")).to_have_text("Approve with passkey")
+    held: list[Route] = []
+    asked = f"{ORIGIN}/call/{names.LIST_GITHUB}"
+    page.route(asked, lambda route: held.append(route))
     page.goto(f"{ORIGIN}/new")
     with page.expect_response(f"{ORIGIN}/new/check") as checked:
         page.locator('#new input[name="name"]').fill("delta2")
     assert checked.value.status == 200, checked.value.status
+    page.get_by_role("button", name="Change").click()
+    page.locator('#new input[name="repos"]').fill("zz-typo,my-app")
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    held[0].continue_()
+    page.unroute(asked)
+    group = page.get_by_role("group", name="Repositories")
+    listed = group.get_by_role("checkbox")
+    expect(listed).to_have_count(len(REPOSITORIES) + 1)
+    drawn = listed.evaluate_all("(boxes) => boxes.map((box) => [box.value, box.checked])")
+    assert drawn == [*([name, name == "my-app"] for name in REPOSITORIES), ["zz-typo", True]], drawn
+    expect(group.locator(".typed")).to_have_text("zz-typo (typed, not in the list)")
+    with page.expect_response(f"{ORIGIN}/new/check") as unticked:
+        group.locator('input[value="zz-typo"]').uncheck()
+    assert "--repos my-app " in unticked.value.json()["line"], unticked.value.json()
+    with page.expect_response(f"{ORIGIN}/new/check") as unticked:
+        group.get_by_role("checkbox", name="my-app", exact=True).uncheck()
+    assert "--repos" not in unticked.value.json()["line"], unticked.value.json()
+    expect(page.locator("#repos-default")).to_contain_text("None ticked")
+    page.get_by_role("button", name="Done").click()
     with page.expect_navigation() as went:
         page.locator("#create").click()
     created = went.value
@@ -641,9 +674,18 @@ def test_show_commands_switched_on_in_the_sidebar_shows_the_command_lines_and_st
 ) -> None:
     """The footer's Show commands, F3's view cookie: switched on, the screen's command lines show at once, and the
     controller keeps the choice for the device, so a reload draws it on again; pressed twice before the controller
-    answers the first, it keeps the last, so a reload draws what the page showed."""
+    answers the first, it keeps the last, so a reload draws what the page showed. New VM's own aw deploy line (card
+    S3) shows from 768 px whatever the switch says, and on a phone only with it."""
+    for width, shown in ((WIDTHS[2], False), (820, True)):
+        other = _context(chromium, page_served, width)
+        new = other.context.new_page()
+        new.goto(f"{ORIGIN}/new")
+        assert new.locator("#line").is_visible() is shown, width
+        other.context.close()
     watched = _context(chromium, page_served, DESKTOP)
     page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/new")
+    expect(page.locator("#line")).to_be_visible()
     page.goto(f"{ORIGIN}/operations")
     switch = page.get_by_role("navigation", name="Main").get_by_role("switch", name="Show commands")
     lines = page.locator("main .ifcmd").first

@@ -40,9 +40,9 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api, approvals, listing, store
 from claude_vm.engine import destroy, fleet
 from claude_vm.runs import locks
-from claude_vm.schema import check, patterns
+from claude_vm.schema import check, patterns, printer
 from claude_vm.schema.patterns import named_vm
-from claude_vm.schema.words import VERBS
+from claude_vm.schema.words import VERBS, Line
 
 # Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
 EACH_WORKER = {"worker_fleet"}
@@ -407,10 +407,8 @@ def typed_in_the_form(name: str) -> str:
 
 
 HOLDER = "1111222233334444"
-# test: card S3 makes the form and the job agree on a name with _, which the form takes and the job refuses
-# (fleet.NOT_PROXMOX_S, where aw deploy takes it with - for _): left out until then.
 FORM_NAMES = st.lists(
-    (TYPED | st.sampled_from(MEMBERS).flatmap(_spelled).map(lambda name: f" {name} ")).filter(lambda n: "_" not in n),
+    TYPED | st.sampled_from(MEMBERS).flatmap(_spelled).map(lambda name: f" {name} "),
     max_size=6,
 )
 
@@ -422,8 +420,8 @@ def test_the_new_vm_form_takes_a_name_as_the_command_line_does_and_holds_its_vm_
     held: str, typed: list[str]
 ) -> None:
     """/new/check, the form held by the deploy's own validate_only: a name the command line refuses the form refuses,
-    and one it takes the form takes; and while a job holds a VM, the form says so for every spelling of it and for no
-    other VM's name."""
+    and one it takes the form takes, its line naming the VMs the command line names; and while a job holds a VM, the
+    form says so for every spelling of it and for no other VM's name."""
     resource = f"vm:pve/{_one_vm(held)}"
 
     async def run(folder: Path) -> None:
@@ -446,6 +444,7 @@ def test_the_new_vm_form_takes_a_name_as_the_command_line_does_and_holds_its_vm_
                 assert ("name" not in answer["refused"]) == taken, (name, answer)
                 if "name" in answer["refused"]:
                     continue
+                assert answer["line"] == printer.as_aw(Line("deploy", {"names": computer}, "pve")), (name, answer)
                 said = " ".join(answer["said"])
                 assert (resource in said) == (_one_vm(name.strip()) == _one_vm(held)), (name, held, answer)
 

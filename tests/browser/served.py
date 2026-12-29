@@ -58,6 +58,9 @@ RUN_JOB, QUIET_JOB, HIDDEN_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e", "7e8f9a
 # that ended well and one of web that failed at configure, each with its events: the run screen's three ends.
 WAIT_JOB, WAIT_START = "8f9a0b1c2d3e4f50", "9f0a1b2c3d4e5f60"
 READY_JOB, FAILED_JOB = "a0b1c2d3e4f50617", "b1c2d3e4f5061728"
+# A list of the fleet's repositories made four minutes before (github.repos), so New VM's list is answered at once.
+LIST_JOB = "d3e4f5061728394a"
+REPOSITORIES = ("agent-warehouse", "dotfiles", "my-app", "my-lib", "web")
 ATTEMPT = "5a" * 16
 CLAUDE_PAGE = "https://claude.ai/oauth/authorize?code=true&client_id=stand-in&state=" + "s" * 43
 HANDLE = "9e1f" * 8
@@ -286,7 +289,8 @@ def _certificate(folder: Path) -> str:
 def _put(connection: Any) -> None:
     """phone1, a computer on its node with an SSH key, so no link's device, and editor1, an editor; phone1's live link
     for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy the streams' tests follow; and
-    the run screen's three: a failed create, a good one, and one whose sign-in waits (its start's attempt waiting)."""
+    the run screen's three: a failed create, a good one, and one whose sign-in waits (its start's attempt waiting); and
+    a list of the repositories made four minutes before."""
     for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None)):
         connection.execute(
             "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at, enrolled_by)"
@@ -320,6 +324,7 @@ def _put(connection: Any) -> None:
         (READY_JOB, names.DEPLOY, "succeeded", {"names": ["beta"], **placed}, 600, 450),
         (WAIT_JOB, names.DEPLOY, "running", {"names": ["app"], **placed, "then": "signin"}, 90, None),
         (WAIT_START, names.START_SIGNIN, "succeeded", {"attempt": ATTEMPT, "machine": "app"}, 60, 55),
+        (LIST_JOB, names.LIST_GITHUB, "succeeded", {}, 250, 240),
     ):
         asked = f"signin:{WAIT_JOB}:1" if job == WAIT_START else f"r-{job}"
         connection.execute(
@@ -346,8 +351,8 @@ def _stage(key: str, at: float, outcome: str = "", **more: object) -> dict[str, 
 
 
 def _runs(folder: Path) -> None:
-    """The three runs' events, each its time its own: half seconds and a skipped stage among the good run's, so the
-    script's rule and the server's are seen to agree on what rounds and what draws no time."""
+    """The three runs' events and the list's, each its time its own: half seconds and a skipped stage among the good
+    run's, so the script's rule and the server's are seen to agree on what rounds and what draws no time."""
     began = time.time() - 600
     ended = {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}}
     failed = {**ended, "text": "configure failed on web", "data": {"outcome": "failed"}}
@@ -376,6 +381,21 @@ def _runs(folder: Path) -> None:
             _stage("configure", began + 41),
             _stage("configure", began + 145, "done"),
             _stage("signin", began + 146),
+        ],
+        LIST_JOB: [
+            {
+                "kind": names.LIST_GITHUB,
+                "machine": None,
+                "text": f"{len(REPOSITORIES)} repositories listed.",
+                "data": {
+                    "names": list(REPOSITORIES),
+                    "private": True,
+                    "listed": len(REPOSITORIES),
+                    "used": "login",
+                    "refused": [],
+                },
+            },
+            {**ended, "time": began + 2},
         ],
     }
     for job, events in said.items():

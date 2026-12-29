@@ -85,7 +85,10 @@ go on after a reboot with no device connected. GitHub's renewal runs only where 
 and the controller keeps a GitHub login, or setup's GitHub way is the sign-in.
 The list of repositories the page's New VM form offers is a short job that reaches GitHub alone, with the
 controller's GitHub login, else `github_token`, else no token, and says the repositories' names and nothing else; a
-list under an hour old is answered again without a job. An agent's device cannot ask for it.
+list under an hour old is answered again without a job. An agent's device cannot ask for it. New VM ticks from it the
+repositories to clone, ticked at first as `github_projects` (or all of them, where it names none), says whether the
+name is on the host already and each host's room at its last read, and shows the `aw deploy` line it asks for; with no
+script the names are typed.
 The files a run writes go to the job's own folder and go with it. A deploy at the control VM opens its host the same
 way, and the service hands it the control VM's machines.yml and SSH aliases as text, so it refuses what a deploy at a
 computer refuses; machines.yml is never written. Two things it cannot see yet refuse the deploy, naming them: a new VM's

@@ -226,19 +226,32 @@ def approval(d: Driven, context: Any) -> None:
 
 def redesign(d: Driven) -> None:
     """The redesign's journeys, each driven where its control is on the page and pending where it is not yet: a new
-    VM with repositories (S3, B7), the sign-ins waiting (the run's card, S4; the Inbox, S6 and B3) and notifications
-    per device (B4)."""
-    from served import ORIGIN, PHONE, WAIT_JOB
+    VM's repositories, the fresh list ticked into its command (S3, B7), the sign-ins waiting (the run's card, S4; the
+    Inbox, S6 and B3) and notifications per device (B4)."""
+    from playwright.sync_api import Error as PlaywrightError
+    from served import ORIGIN, PHONE, REPOSITORIES, WAIT_JOB
 
     d.served.forwarding.address = PHONE
     context = d.context(PHONE_PX)
     page = context.new_page()
     page.goto(f"{ORIGIN}/new")
-    repositories = page.get_by_role("group", name=re.compile("Repositor"))
-    if repositories.count() == 0:
-        d.evidence.pending(d.feature, "new-vm-repos", "New VM offers repositories to clone", "UI plan B7, screen S3")
-    else:
-        d.check("new-vm-repos", "each repository is a checkbox", repositories.get_by_role("checkbox").count() >= 1)
+    page.get_by_role("button", name="Change").click()
+    repositories = page.get_by_role("group", name="Repositories")
+    boxes = repositories.get_by_role("checkbox")
+    try:
+        boxes.first.wait_for(timeout=5000)
+    except PlaywrightError:
+        pass
+    offered = boxes.evaluate_all("(found) => found.map((box) => [box.value, box.checked])")
+    every = [[name, True] for name in REPOSITORIES]
+    d.check("new-vm-repos", "each repository listed is a checkbox, ticked as the default", offered == every, offered)
+    listed = re.search(r"Listed \d+ min ago", repositories.inner_text())
+    d.check("new-vm-repos", "it says when the list was made", listed is not None, repositories.inner_text())
+    with page.expect_response(f"{ORIGIN}/new/check") as ticked:
+        repositories.get_by_role("checkbox", name="my-app", exact=True).uncheck()
+    line = ticked.value.json().get("line", "")
+    rest = ",".join(name for name in REPOSITORIES if name != "my-app")
+    d.check("new-vm-repos", "the ones still ticked are the command's --repos", f"--repos {rest} " in line, line)
     d.keep("new-vm", page, PHONE_PX)
     page.goto(f"{ORIGIN}/runs/{WAIT_JOB}")
     card = page.locator("#signin")

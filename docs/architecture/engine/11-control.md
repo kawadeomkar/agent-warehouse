@@ -3699,7 +3699,39 @@ A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. `validate_only` of an ask that may create a
+the command the form makes is shown as the printer writes it, with Copy. New VM (card S3) takes its name as `aw deploy`
+takes its words (`habits.names`, imported where it is asked): `a_b` is made `a-b`, and said so, and a word that comes
+to two names is refused under Name ("one VM at a time"), the deploy never asked for half of it, as is a stage of deploy
+(`habits.STAGES`), which `aw deploy` at no terminal refuses (`habits.stage`): neither draws a line. The name is said
+free on the chosen host, or there by that host's newest read (folded by `patterns.named_vm`), which Create configures
+at its own size: a taken name is no refusal, and the form then asks no size, as a deploy never resizes, the check
+saying so (`held`) and the summary and Size with it. Each host is a
+card with its room at its read, CPU threads and memory free of its nodes' totals and the read's age, from one `status`
+read through `capacity.rooms` on opening and from `validate_only`'s `capacity` block at each check, never drawn as
+now. Size is the host's settings (no flag, the default), two larger presets (4 cores, 8 GiB, 64 GiB; 8, 16, 128) or
+Custom, whose three fields CSS shows by `:has()`; a `size` off those four is a 400, and one with none is Custom, as a
+form posted before S3 was. `deploy.too_large` is said under Size, in the node's totals, never what is free. The
+repositories are the list `github.repos` makes (card B7): the script asks it, draws a list under its hour at once and
+otherwise follows its job's stream to the list's event, or follows a list's job already running that the form names
+(the newest admitted or running that `logs` lists to the caller) and starts none. Each name is held to `--repos`'s own
+pattern again and drawn as a checkbox by property and `textContent`, at most `MOST`, with "Listed N min ago", ticked at
+first as the default a deploy with no `--repos` clones: `github_projects`' names, read from `settings` as the caller,
+or every name where the controller keeps none. A name typed before the list came that it lacks is a ticked box of its
+own, marked typed, so it is seen and can be unticked. The boxes carry no field: the ticked names are the one `repos`
+field, held by `validate_only` and by the create as typed text is, and drawn again uncut. Ticks that are the default
+leave `--repos` out; any other set is exactly those, all of them as well where `github_projects` names some, since the
+list is `github_username`'s whole. None ticked leaves `--repos` out too, as `--repos` cannot ask to clone none, and
+the words under the list and the summary say the default is cloned. The page cannot read the GitHub App's opt-in
+(`settings` gives the store's rows, not the fleet's layer), so the list is offered there too, as `aw deploy --repos` is,
+and the words under it say that a deploy naming repositories may wait for an approval where the App is on. A list that fails for want of `github_username` says that the fleet names no GitHub account, with
+that setting's link, not a fault of the page's; any other failure says why, and with no script or no list the typed
+field stays, the road with no script. The plan beside it is the stages a whole deploy declares at a controller
+(`deploy.CHAIN`, with no editor's stage and no quiet one, the golden template's said as where golden images are on),
+with no time, and "Sign in to Claude" while its box is ticked, when the command bar adds that run's own line,
+`aw login <name> --only claude --host <host>`, beside the deploy's, Copy taking both. The bar shows from 768 px
+whatever Show commands says, and on a phone with it. From 1024 px the form is two columns, the plan, the line and
+Create kept in view; on a phone Size and Repositories are a sheet behind a summary's Change, and Create stays above
+the tabs. `validate_only` of an ask that may create a
 VM on a host (the whole chain or `--only provision`, not listed machines alone) carries the host's room, `capacity`
 (`service/capacity.py`, the one reader `/hosts` draws from too, whose `stored` beside `rooms` reads the same
 document's storage rows, template and count of the VMs not the fleet's, each string one line and a row with a figure
