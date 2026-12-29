@@ -2966,7 +2966,12 @@ synced to the same password manager by another device never refuses it (L43's fo
 holds one already is said in words on the page (`ceremony.js`'s `HELD`), never as the browser's error's name. The weaker point of item 8,
 approvals, in the design's review: the process that verifies is the one that serves the page, so a bug in the page's
 request handling could reach the check; the check computes nothing from the page but the string it relays and the names
-a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group
+a person typed (`tests/unit/test_control_approvals.py`). The approvals' life, whoever asks, approves, reads or waits
+through the bridge and the page, through expiry, a revoke, a passkey removed, the job socket stopped, a rebuild's
+device review and `approvals_cli` changed, is one property over the real service and store
+(`tests/unit/test_control_approvals_life.py`): each approval given once, by its own row's check, for the one job or act
+asked, and none once its asker is revoked or the passkey that approved it for its asker's repeat is gone. fido2 comes
+with the group
 `control`, which `just install` syncs
 ([§13](../toolchain.md)), so the cases that verify run wherever the add-on lands.
 
