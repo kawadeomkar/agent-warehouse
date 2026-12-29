@@ -13,16 +13,22 @@ an observed sign-in.
 gh is tests/molecule/fake_gh.sh, answering as GitHub did in X34 from a folder that stands for GitHub, with a clock the
 test owns; the machines are F30's stand-ins (tests/unit/aw_machine.py), reached through B3's runner; the key holder is
 stood in, held to the kind's grant and each name's rule.
+
+The kind github.repos, lib/claude_vm/control/job/github_repos.py (card B7), lists the fleet's account's repositories
+for the New VM form, by name alone: GitHub is stood in in process, answering by token, the key holder by the kind's
+grant; its start's hour rule runs on the scheduler's clock over a store of the test's own.
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -33,19 +39,24 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
+import hypothesis
 import pytest
 from aw_machine import Machine, filed, machine, says, ssh_stand_in, target
 from harness import REPO
+from hypothesis import strategies as st
 
 from claude_vm.control import layer, names
-from claude_vm.control.job import github, main, reach, units
+from claude_vm.control.job import github, github_app, github_repos, main, reach, units
 from claude_vm.control.keys import service, store
-from claude_vm.control.service import api, jobs, schedule
+from claude_vm.control.service import api, jobs, schedule, signins
+from claude_vm.control.service import main as service_main
+from claude_vm.control.service import store as service_store
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import github as layer2
 from claude_vm.guest.layer2 import step
 from claude_vm.runs import job as runs
 from claude_vm.secret import MARK, Secret
+from claude_vm.vendors.github import Account, Denied, Listing, Repository
 
 FAKE = REPO / "tests" / "molecule" / "fake_gh.sh"
 JOB = "0123456789abcdef"
@@ -866,3 +877,229 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
     off = SimpleNamespace(settings=lambda: {"github_app": "yes"})
     assert asyncio.run(github.opted_in(off)) is False  # type: ignore[arg-type]
     assert re.fullmatch(store.GH_EXPIRES.pattern, "2026-12-11T17:28:57.655501869Z")
+
+
+# -------------------------------------------------------------- github.repos, the New VM form's list (card B7) ----
+
+LOGIN_TOKEN, FLEET_TOKEN = "gho_login0token" + "0" * 25, "ghp_fleet0token" + "0" * 25
+OWNED = (("app", False), ("lib", False), ("notes", True), (".github", False))
+
+
+class _Hub:
+    """GitHub's API, stood in for a listing and answering by token: each token's account, a refused one Denied (a 401),
+    and every repository of an account to its own token, the public ones to any other or none; each client closed."""
+
+    def __init__(self, accounts: Mapping[str, str], refused: frozenset[str] = frozenset(), **owned: object) -> None:
+        self.accounts, self.refused, self.owned = accounts, refused, owned
+        self.asked: list[tuple[str, str | None]] = []
+        self.opened = self.closed = 0
+
+    def __call__(self, settings: Mapping[str, object]) -> _Hub:
+        self.opened += 1
+        return self
+
+    def account(self, token: Secret) -> Account:
+        self.asked.append(("account", token.reveal()))
+        if token.reveal() in self.refused:
+            raise Denied("GET /user")
+        return Account(self.accounts[token.reveal()], None, 1, "User")
+
+    def repositories(
+        self, name: str, token: Secret | None = None, include_forks: bool = False, include_archived: bool = False
+    ) -> Listing:
+        own = token is not None and self.account(token).login == name
+        self.asked.append(("repositories", name))
+        found = cast("Sequence[tuple[str, bool]]", self.owned.get(name, OWNED))
+        made = [Repository(each, f"{name}/{each}", *(None,) * 3, False, False, hidden, False) for each, hidden in found]
+        shown = tuple(each for each in made if own or not each.private)
+        return Listing(shown, len(shown), None)
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+class _Listing:
+    """A listing's context, stood in: the fleet's settings, the secrets the key holder keeps (each asked held to the
+    kind's grant, an unkept one secret.unset), and the events it emits."""
+
+    def __init__(self, settings: Mapping[str, object], kept: Mapping[str, str]) -> None:
+        self.given, self.kept = {"github_username": "octo", **settings}, kept
+        self.events: list[dict[str, object]] = []
+        self.asked: list[str] = []
+
+    def settings(self) -> dict[str, object]:
+        return dict(self.given)
+
+    async def secret(self, name: str) -> Secret:
+        self.asked.append(name)
+        if name not in service.GRANTS[names.LIST_GITHUB].get:
+            raise api.Refused("grant.refused")
+        if name not in self.kept:
+            raise api.Refused("secret.unset")
+        return Secret(self.kept[name])
+
+    def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
+        self.events.append({"kind": kind, "machine": machine, "text": text, "data": data})
+        return len(self.events)
+
+
+def _listed(hub: _Hub, settings: Mapping[str, object], kept: Mapping[str, str]) -> tuple[str, list[dict[str, object]]]:
+    """The work run over hub with settings and the secrets kept: its outcome, or the one line it failed with, and its
+    events, each secret it asked for the last of them as {"asked": [...]}."""
+    ctx = _Listing(settings, kept)
+    try:
+        outcome = asyncio.run(github_repos.Lister(client=hub)(ctx))  # type: ignore[arg-type]
+    except github.Failed as failed:
+        outcome = str(failed)
+    return outcome, [*ctx.events, {"asked": ctx.asked}]
+
+
+BOTH = {store.GITHUB_ACCESS: LOGIN_TOKEN, "github_token": FLEET_TOKEN}
+OCTO = {LOGIN_TOKEN: "octo", FLEET_TOKEN: "octo"}
+PUBLIC = ["app", "lib"]
+EVERY = ["app", "lib", "notes"]
+ENTERPRISE = {"github_projects_api_url": "https://ghe.example.test/api/v3"}
+# (settings, kept, refused, accounts) -> the token used, whether private, those refused first, the names; or the line
+TOKEN_ORDER = (
+    ({}, BOTH, frozenset(), OCTO, ("login", True, [], EVERY)),
+    ({}, BOTH, frozenset({LOGIN_TOKEN}), OCTO, ("token", True, ["login"], EVERY)),
+    ({}, BOTH, frozenset({LOGIN_TOKEN, FLEET_TOKEN}), OCTO, ("none", False, ["login", "token"], PUBLIC)),
+    ({}, {"github_token": FLEET_TOKEN}, frozenset(), OCTO, ("token", True, [], EVERY)),
+    ({}, {}, frozenset(), OCTO, ("none", False, [], PUBLIC)),
+    # the login is github.com's, so it is never sent to another API's address
+    (ENTERPRISE, BOTH, frozenset(), OCTO, ("token", True, [], EVERY)),
+    # every token lists github_username's, the account a deploy clones from: one not that account's, its public ones
+    ({"github_username": "other"}, BOTH, frozenset(), OCTO, ("login", True, [], PUBLIC)),
+    ({"github_username": "other"}, BOTH, frozenset({LOGIN_TOKEN}), OCTO, ("token", True, ["login"], PUBLIC)),
+    ({"github_projects_exclude": ["lib"]}, BOTH, frozenset(), OCTO, ("login", True, [], ["app", "notes"])),
+    # no account named: refused before any secret is asked, whatever is kept
+    ({"github_username": ""}, {}, frozenset(), OCTO, github_repos.UNNAMED),
+    ({"github_username": ""}, BOTH, frozenset(), OCTO, github_repos.UNNAMED),
+    ({"github_projects_exclude": "lib"}, BOTH, frozenset(), OCTO, "github_projects_exclude"),
+)
+
+
+def test_the_list_takes_the_login_then_github_token_then_none_a_refused_one_passing_for_the_next() -> None:
+    """github.repos's token order (D4): the controller's GitHub login, then github_token, then no token, each GitHub
+    refuses (a 401) passed for the next and said by its state, never its value, in the one event, which holds
+    github_username's names alone; no account named fails the job in one line before a secret is asked or GitHub
+    reached, and the login is never asked for another API's address. Each client is closed. The kind's grant is for the
+    controller, and the job's table holds its work."""
+    for settings, kept, refused, accounts, expected in TOKEN_ORDER:
+        hub = _Hub(accounts, refused)
+        outcome, said = _listed(hub, settings, kept)
+        events, asked = said[:-1], said[-1]["asked"]
+        row = (settings, sorted(kept), sorted(refused))
+        assert hub.opened == hub.closed, row
+        if isinstance(expected, str):
+            assert expected in outcome and events == [] and asked == [] and hub.opened == 0, (row, outcome)
+            continue
+        assert (store.GITHUB_ACCESS in asked) == (settings is not ENTERPRISE), row
+        assert outcome == "succeeded" and [event["kind"] for event in events] == [github_repos.EVENT], row
+        data = events[0]["data"]
+        assert isinstance(data, dict) and set(data) == {"names", "private", "listed", "used", "refused"}, row
+        assert (data["used"], data["private"], data["refused"], data["names"]) == expected, row
+        assert data["listed"] == len(expected[3]) and events[0]["machine"] is None, row
+        assert not any(token in json.dumps(events) for token in (LOGIN_TOKEN, FLEET_TOKEN)), row
+    assert github_repos.grant(names.LIST_GITHUB, {}) == (names.LIST_GITHUB, github_repos.TARGET)
+    assert github_repos.grant(names.READ_STATUS, {}) is None
+    assert main.WORK[names.LIST_GITHUB] is github_repos.work
+    assert main.works(cast("main.Reach", None))[names.LIST_GITHUB] is github_repos.work
+
+
+def _repository_names() -> st.SearchStrategy[str]:
+    shaped = st.text(alphabet="abcXYZ019._-", min_size=1, max_size=101)
+    return st.one_of(shaped, st.sampled_from([".", "..", "a/b", "", "é", "x\n", "a" * 100, "a" * 101]), st.text())
+
+
+@hypothesis.example(([".", "..", ".github", "app"], []))
+@hypothesis.example((["a/b", "app"], []))
+@hypothesis.example((["app", "lib"], ["lib"]))
+@hypothesis.example(([f"r{each}" for each in range(github_repos.MOST + 1)], []))
+@hypothesis.given(st.tuples(st.lists(_repository_names(), max_size=40), st.lists(_repository_names(), max_size=5)))
+def test_the_list_holds_names_alone_each_of_the_pattern_none_excluded_and_every_fit_one_kept_up_to_the_cap(
+    drawn: tuple[list[str], list[str]],
+) -> None:
+    """Both ways, over a listing GitHub gives: every name the event holds is of github_app.NAME's form, no leading dot,
+    none github_projects_exclude names, at most MOST; and every listed name that fits and is not excluded is held, in
+    GitHub's order, up to MOST, listed saying how many fit. The service reads back exactly those (github_repos.said)."""
+    listed, exclude = drawn
+    hub = _Hub(OCTO, octo=tuple((each, False) for each in listed))
+    outcome, events = _listed(hub, {"github_projects_exclude": exclude}, {})
+    events = events[:-1]
+    assert outcome == "succeeded" and len(events) == 1
+    data = events[0]["data"]
+    assert isinstance(data, dict)
+    shown = data["names"]
+    assert isinstance(shown, list) and len(shown) <= github_repos.MOST
+    for name in shown:
+        assert github_app.NAME.fullmatch(name) and not name.startswith(".") and name not in exclude, name
+    fit = [each for each in listed if github_app.NAME.fullmatch(each) and each[0] != "." and each not in exclude]
+    assert shown == fit[: github_repos.MOST] and data["listed"] == len(fit)
+    assert github_repos.said(events[0]) == tuple(shown)
+
+
+async def _listing_answered(tmp_path: Path, rows: Sequence[tuple[str, str, int, object]], now: int) -> list[object]:
+    """What github.repos's start answers at now by the scheduler's clock over the jobs rows (id, state, ended_at,
+    the names its event holds), then with validate_only, and how many starts reached the job's own operation."""
+    started: list[object] = []
+
+    async def start(given: Mapping[str, object], caller: api.Caller) -> object:
+        started.append(dict(given))
+        return {"id": "started"}
+
+    async with await service_store.Store.open(tmp_path / "store.sqlite") as opened:
+        for job, state, ended, listed in rows:
+            (tmp_path / job).mkdir()
+            data = {"names": listed, "private": True, "listed": 0, "used": "login", "refused": []}
+            event = {"seq": 1, "time": ended, "kind": github_repos.EVENT, "machine": None, "text": "", "data": data}
+            (tmp_path / job / jobs.EVENTS).write_text(json.dumps(event) + "\n")
+            await opened.write(functools.partial(_ended_job, (job, names.LIST_GITHUB, state, job, ended)))
+        made = jobs.Jobs(opened, None, None, tmp_path)  # type: ignore[arg-type]
+        inner = api.Operation(names.LIST_GITHUB, None, start)
+        clock = SimpleNamespace(clock=lambda: now)
+        wrapped = service_main._listing(inner, made, clock)  # type: ignore[arg-type]
+        caller = api.Caller(frozenset(), role=names.Role.SERVICE)
+        answers = [await wrapped.handler({jobs.REQUEST_ID: "r"}, caller)]
+        answers.append(await wrapped.handler({jobs.REQUEST_ID: "v", jobs.VALIDATE_ONLY: True}, caller))
+    return [*answers, len(started)]
+
+
+def _ended_job(values: tuple[str, str, str, str, int], connection: sqlite3.Connection) -> None:
+    columns = "id, kind, state, request_id, arguments, created_at, ended_at"
+    connection.execute(f"INSERT INTO jobs ({columns}) VALUES (?, ?, ?, ?, '{{}}', 0, ?)", values)
+
+
+ENDED = 1_800_000_000
+OLD, NEW, BAD, FAILED = "0123456789abcdef", "0123456789abcde0", "0123456789abcde1", "0123456789abcde2"
+STARTED = {"id": "started"}
+# (rows, seconds past the newest end) -> the first answer
+HOUR = (
+    ([(OLD, "succeeded", ENDED, ["app"])], 10, {"names": ["app"], "job": OLD}),
+    ([(OLD, "succeeded", ENDED, ["app"])], service_main.FRESH - 1, {"names": ["app"], "job": OLD}),
+    ([(OLD, "succeeded", ENDED, ["app"])], service_main.FRESH, STARTED),
+    ([(OLD, "succeeded", ENDED - 60, ["old"]), (NEW, "succeeded", ENDED, ["new"])], 10, {"names": ["new"], "job": NEW}),
+    ([(OLD, "succeeded", ENDED - 60, ["old"]), (FAILED, "failed", ENDED, [])], 10, {"names": ["old"], "job": OLD}),
+    ([(BAD, "succeeded", ENDED, ["app", ".."])], 10, STARTED),
+    ([], 10, STARTED),
+)
+
+
+@pytest.mark.anyio
+async def test_a_list_under_an_hour_old_is_answered_with_its_names_and_starts_no_job(tmp_path: Path) -> None:
+    """github.repos's start, by the scheduler's clock (the seam): the newest job of the kind that succeeded under FRESH
+    seconds ago answers recent with its names, its job and when it ended, nothing started; past the hour, with none, or
+    with an event whose names are not the listing's form, the job is started. A failed job is passed over, and an ask
+    with validate_only is always the job's own operation's."""
+    for each, (rows, past, expected) in enumerate(HOUR):
+        folder = tmp_path / str(each)
+        folder.mkdir()
+        first, validated, started = await _listing_answered(folder, rows, ENDED + past)
+        assert validated == STARTED, each
+        if expected is STARTED:
+            assert first == STARTED and started == 2, each
+        else:
+            assert isinstance(expected, dict) and started == 1, each
+            ended = next(row[2] for row in rows if row[0] == expected["job"])
+            said = {"state": service_main.RECENT, "listed_at": ended, "names": expected["names"]}
+            assert first == {**said, signins.JOB: expected["job"]}, each

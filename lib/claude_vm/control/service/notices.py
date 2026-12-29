@@ -32,7 +32,7 @@ FIELDS: Final = ("endpoint", "p256dh", "auth")
 GONE: Final = frozenset({404, 410})
 WAIT: Final = 30.0
 DECLARATIVE: Final = 8030
-LEFT_OUT: Final = frozenset({names.CHECK_API_KEY})
+LEFT_OUT: Final = frozenset({names.CHECK_API_KEY, names.LIST_GITHUB})
 TITLES: Final = {
     "succeeded": "A run is done",
     "failed": "A run failed",

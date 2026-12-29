@@ -85,6 +85,7 @@ ADMITTED: Mapping[str, frozenset[Seat]] = {
         "controller.reboot device.add device.enrol retire.lift secret.replace signin.cancel signin.complete",
         frozenset({COMPUTER, PAGE}),
     ),
+    "github.repos": frozenset({COMPUTER, PAGE}),
     **_each(
         "controller.update credentials.app credentials.app.complete credentials.renew device.set devices.reviewed"
         " machine.prove machine.released machine.road machine.scan machine.take machines.listed retire.drained"
@@ -138,6 +139,7 @@ TAILSCALE_API = _of("tailscale_api_token", "tailscale_oauth_client_id", "tailsca
 GRANTED: Mapping[str, Granted] = {
     "status.read": Granted(REACHED, get=_of("audit_token", "probe_key", "hop_key"), flags=_of("facts")),
     "apikey.check": Granted(NONE),
+    "github.repos": Granted(NONE, get=_of("github_access", "github_token")),
     "signin.start": SIGNIN,
     "signin.complete": SIGNIN,
     "signin.cancel": SIGNIN,

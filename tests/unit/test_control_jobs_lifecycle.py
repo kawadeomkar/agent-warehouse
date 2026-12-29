@@ -47,13 +47,14 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, 
 from test_control_jobs import DEPLOY, LAPTOP, REBUILD, _audit, _put
 
 from claude_vm.control import names
+from claude_vm.control.job import github_repos
 from claude_vm.control.job import main as job_main
 from claude_vm.control.service import api, capacity, jobs, main, starter, store
 from claude_vm.runs import job as runs
 from claude_vm.status import model
 
-KINDS = ("deploy", "rebuild")
-PLANS = {"deploy": DEPLOY, "rebuild": REBUILD}
+KINDS = ("deploy", "rebuild", names.LIST_GITHUB)
+PLANS = {"deploy": DEPLOY, "rebuild": REBUILD, names.LIST_GITHUB: github_repos.PLAN}
 NAMES = ("alpha", "beta", "gamma")
 OUTCOMES = ("succeeded", "failed", "declined", None)
 # the open deploys' cap, small so that the machine reaches it (jobs.DEPLOYS_MOST, X17's twenty)

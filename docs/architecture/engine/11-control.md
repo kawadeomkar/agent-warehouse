@@ -73,7 +73,8 @@ enrolment and an export's import, what carries a secret or a code, the computer'
 since card L44), written as data beside the table and refused by the one dispatch, so that a bug in the page's
 handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
-stream's, below), `job.cancel` and `status.refresh` (a status read asked for now, below), and the bridge's
+stream's, below), `job.cancel`, `status.refresh` (a status read asked for now, below) and `github.repos` (a computer's
+too, never an agent's; below), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
 so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
@@ -2509,6 +2510,32 @@ identity, fixed in the grant as the service opens it (`github.handed`, `Plan.rea
 `Allowed.handed`), never for every machine nor for one outside those facts. The dead token's lines are not built
 (`tests/unit/test_control_github.py`, `tests/unit/test_control_opened.py`).
 
+The New VM form's list of repositories is the kind `github.repos`, `lib/claude_vm/control/job/github_repos.py` (card B7,
+decision D4), asked by a computer or the page, never an agent's device. It holds two of the store's names to get, the
+controller's GitHub login's access token (`github_access`) and `github_token`, and nothing to put, sign or file, no host
+and no machine: it reaches GitHub's API alone, at `github_projects_api_url`, through the proxy `network_proxy` chooses
+and with `tls_ca_file`'s certificates, as a VM lists its repositories. It tries the login first, only where that address
+is GitHub's own (`https://api.github.com`), since the login is github.com's; then `github_token`; then no token. A token
+GitHub refuses (a 401) passes to the next, and one not kept is passed over. Each lists `github_username`'s
+repositories, the account a deploy clones from, so the list offers only what a deploy can clone: private ones too where
+the token is that account's own, else its public ones. Where `github_username` is empty the job fails in one line before
+it asks for a secret, as a deploy refuses a list of repositories with no account to compare it with. Forks and archived
+repositories are left out unless `github_projects_include_forks` or `github_projects_include_archived` asks for them, and
+`github_projects_exclude`'s names are always left out. The job says one event, `github.repos`, with the names alone:
+each one `github_app.NAME`'s form with no leading dot (which a VM never clones; `.` and `..` among them), at most
+1000, the first by name. Beside them are whether a token was
+used (`private`), how many fit before the cap (`listed`), and which token was used and which were refused, by state
+(`login`, `token`, `none`), never a token's value. No address, owner, visibility or description goes in the event.
+A failure other than a refused token, such as GitHub's 404 for an account it has none of, fails the job in one
+line. Its end is told to no device by a push, as a key's check is not (below).
+
+Its start answers without a job where a list is fresh (`main._listing`, beside `_taking`): where a `github.repos` job
+succeeded under an hour ago (`FRESH`) by the scheduler's clock, the start answers
+`{"state": "recent", "job_id", "names", "listed_at"}` from that job's event and starts nothing. Otherwise, or where that
+event's names are not of the listing's form, it starts the job. Every job of the kind is admitted by `jobs._admit`
+alone, so a retire's hold, a re-key or a retired controller refuses it as it refuses any other
+(`tests/unit/test_control_github.py`, `tests/unit/test_control_grants.py`).
+
 A job's work may write a file of its own into its folder, `Context.write(name, text)`, by the same atomic replace, a
 name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit file; and may start a child whose
 standard input and output are pipes it holds (`start(..., piped=True)`).
@@ -3638,7 +3665,7 @@ refuses; a refused code leaves the attempt `failed` with claude's own words and 
 Notifications (card L42) are `service/notices.py` over `service/push.py`. A run a device started that ends (each state
 `jobs.settle` closes it in) while `/setup`'s notifications are on and no page of that device's holds the run's stream is
 told to that device by one push, the store sealed or not: no secret of the key holder's is read. A run of the
-scheduler's (no device), a key's check (`apikey.check`), a revoked device or one with no subscription is told nothing,
+scheduler's (no device), a key's check (`apikey.check`), a repositories list (`github.repos`), a revoked device or one with no subscription is told nothing,
 and a push says the words of its state (A run is done, failed, was cancelled, declined, lost) and opens the run's page,
 never a word of the run's: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
 lang}}`, which the iPhone shows with no worker's code (experiment X18). `push.py`, about 120 lines over `cryptography`,

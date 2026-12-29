@@ -82,6 +82,7 @@ JOBS = {
     "failing": "0b2b3c4d5e6f7a8b",
     "other": "1b2b3c4d5e6f7a8b",
     "seen": "2b2b3c4d5e6f7a8b",
+    "repos": "3b2b3c4d5e6f7a8b",
 }
 
 
@@ -343,6 +344,7 @@ async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_anot
         await made.parts.store.write(lambda connection: connection.execute(query, given))
         await made.ended(JOBS["read"], names.READ_STATUS, None)
         await made.ended(JOBS["check"], names.CHECK_API_KEY, "phone1", "failed")
+        await made.ended(JOBS["repos"], names.LIST_GITHUB, "phone1", "failed")
         holding = made.parts.page.streams.open("phone1", JOBS["shown"])
         await made.ended(JOBS["shown"], names.DEPLOY, "phone1")
         await made.ended(JOBS["unsubscribed"], names.DEPLOY, "laptop1")

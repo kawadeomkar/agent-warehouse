@@ -74,6 +74,8 @@ TOO_LARGE_ERROR: Final = api.Error(
     ("host", "node", "threads", "memory"),
 )
 LEFT: Final = "left"
+FRESH: Final = 3600
+RECENT: Final = "recent"
 PAUSE: Final = 1.0
 
 
@@ -370,6 +372,7 @@ def granting() -> Mapping[str, Granting]:
         github,
         github_app,
         github_manifest,
+        github_repos,
         images,
         keyed,
         prove,
@@ -403,6 +406,7 @@ def granting() -> Mapping[str, Granting]:
         names.PROVE_MACHINE: prove.grant,
         names.START_TAILSCALE: tailscale.grant,
         names.CHECK_TAILSCALE: tailscale.grant,
+        names.LIST_GITHUB: github_repos.grant,
     }
 
 
@@ -480,6 +484,7 @@ def parts(
         github,
         github_app,
         github_manifest,
+        github_repos,
         images,
         keyed,
         prove,
@@ -616,6 +621,7 @@ def parts(
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
+        _listing(made.operation(names.LIST_GITHUB, None, github_repos.PLAN), made, scheduler),
         *(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES, names.READ_POOLS)
@@ -851,6 +857,44 @@ def _taking(
         return answer
 
     return dataclasses.replace(operation, handler=asked, refusals={**operation.refusals, take.GONE: GONE_ERROR})
+
+
+def _listing(operation: api.Operation, made: Jobs, scheduler: Scheduler) -> api.Operation:
+    """operation, names.LIST_GITHUB's start (card B7): answered RECENT with the names of the newest job of the kind that
+    succeeded under FRESH seconds ago by the scheduler's clock, that job and when it ended, nothing started, where its
+    event holds names (github_repos.said); else the job started."""
+    import dataclasses
+
+    from claude_vm.control.service import jobs, signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        if given.get(jobs.VALIDATE_ONLY) is not True:
+            found = await made.store.read(functools.partial(_newest, names.LIST_GITHUB, scheduler.clock() - FRESH))
+            listed = None if found is None else await _names_said(made, found[0])
+            if found is not None and listed is not None:
+                return {"state": RECENT, signins.JOB: found[0], "names": list(listed), "listed_at": found[1]}
+        return await operation.handler(given, caller)
+
+    return dataclasses.replace(operation, handler=asked)
+
+
+def _newest(kind: str, since: int, connection: sqlite3.Connection) -> tuple[str, int] | None:
+    query = (
+        "SELECT id, ended_at FROM jobs WHERE kind = ? AND state = 'succeeded' AND ended_at > ?"
+        " ORDER BY ended_at DESC, rowid DESC LIMIT 1"
+    )
+    row = connection.execute(query, (kind, since)).fetchone()
+    return None if row is None else (str(row[0]), int(row[1]))
+
+
+async def _names_said(made: Jobs, job: str) -> tuple[str, ...] | None:
+    """The names the job's last event of names.LIST_GITHUB holds; a loop of its own (test_aw_back_edges.py)."""
+    from claude_vm.control.job import github_repos
+
+    listed = None
+    async for notice in made.follow(job):
+        listed = github_repos.said(notice.event) if notice.event.get("kind") == github_repos.EVENT else listed
+    return listed
 
 
 def _sizing(

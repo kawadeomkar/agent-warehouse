@@ -36,7 +36,7 @@ import test_control_keyfiles
 from test_control_job import _handed, _serving
 
 from claude_vm.control import layer, names
-from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+from claude_vm.control.job import apikey, github, github_app, github_manifest, github_repos, images, status_read, verbs
 from claude_vm.control.job import main as job
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import service as keys
@@ -469,6 +469,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.PROVE_MACHINE: {"machine": LISTED, "key": "ssh-ed25519 AAAA"},
         names.START_TAILSCALE: {"machine": ALIAS},
         names.CHECK_TAILSCALE: {"machine": ALIAS},
+        names.LIST_GITHUB: {},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
@@ -494,6 +495,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.DESTROY: (names.DESTROY, "lab"),
         names.START_TAILSCALE: (names.START_TAILSCALE, ALIAS),
         names.CHECK_TAILSCALE: (names.CHECK_TAILSCALE, ALIAS),
+        names.LIST_GITHUB: (names.LIST_GITHUB, github_repos.TARGET),
     }
     assert main.grants("deploy", {"names": ["alpha"]}) is None and main.grants(signins.START, {}) is None
     signed = {kind for kind, allowed in keys.GRANTS.items() if allowed.agent}
@@ -576,6 +578,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),
             (names.SCAN_MACHINE, {"machine": LISTED, jobs.REQUEST_ID: "r-scan"}),
             (names.PROVE_MACHINE, {"machine": LISTED, "key": HOST_KEY, jobs.REQUEST_ID: "r-prove"}),
+            (names.LIST_GITHUB, {jobs.REQUEST_ID: "r-repos"}),
         )
         attempt, marked, app_locks = "", list[int](), -1
         replacing = {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-replace"}
@@ -637,6 +640,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.DEPLOY, (names.DEPLOY, "lab")),
         (names.SCAN_MACHINE, (names.SCAN_MACHINE, LISTED)),
         (names.PROVE_MACHINE, (names.PROVE_MACHINE, LISTED)),
+        (names.LIST_GITHUB, (names.LIST_GITHUB, github_repos.TARGET)),
     ]
     # the renewal's grant opened with the machines of its facts alone, by identity, and no other's (review 640's H1)
     # (an identity of no VM's form, which no key is filed under, left out, and one read twice named once)
@@ -657,6 +661,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     said[names.RENEW_GITHUB] = github.UNKEPT
     said[names.MAKE_GITHUB_APP] = "input.none"
     said[names.COMPLETE_GITHUB_APP] = "no state with GitHub's code was handed"
+    said[names.LIST_GITHUB] = github_repos.UNNAMED
     assert app_locks == 0 and unattended["error"]["data"]["code"] == approvals.UNATTENDED
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
 

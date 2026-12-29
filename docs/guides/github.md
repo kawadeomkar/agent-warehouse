@@ -21,6 +21,15 @@ dot is never cloned, and is named in the report: in the projects folder, `.claud
 `CLAUDE.md` of every Claude Code session started there, Remote Control's included, and `.vscode` or `.zed` the tasks
 and settings of the window `aw code` opens.
 
+At a [control VM](control-vm.md), the list of repositories a new VM may take is read by a short job of the
+controller's, `github.repos`, which a computer or the page asks for and an agent cannot. It lists
+`github_username`'s repositories, the account a deploy clones from, and with `github_username` empty it lists none. It
+uses the controller's GitHub login where it keeps one and lists at GitHub's own API, else `github_token`, else no
+token. A token GitHub refuses is passed over for the next. Private repositories are listed where the token is that
+account's own; otherwise only the public ones. Forks, archived repositories, names with a leading dot and `github_projects_exclude`'s names are left
+out as a deploy leaves them out, and at most 1000 names are kept. The job says the names alone and which token it
+used, never the token. A list under an hour old is answered again without a new job.
+
 ## Private repositories, and pushing from the VM
 
 A private repository takes two credentials: a token to *list* it and one for `git` to *clone* it, and a

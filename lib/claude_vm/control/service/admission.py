@@ -121,7 +121,8 @@ ROLES: Final = MappingProxyType(
             | {GIVEN_UP, retiring.REKEY}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
-            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
+            | {names.LIST_GITHUB},
             persons=True,
         ),
     }
@@ -136,7 +137,8 @@ KINDS: Final = MappingProxyType(
             | {GIVEN_UP, retiring.REKEY}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
-            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
+            | {names.LIST_GITHUB},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST, ATTEMPT}), persons=True),
@@ -151,6 +153,7 @@ PAGE: Final = Methods(
         | {REPLACE, FREE}
         | {KEPT, UNKEEP, LIFT}
         | {REFRESH}
+        | {names.LIST_GITHUB}
     ),
     persons=True,
 )

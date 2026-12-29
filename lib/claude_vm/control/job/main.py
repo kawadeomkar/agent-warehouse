@@ -31,6 +31,7 @@ from claude_vm.control.job import (
     github,
     github_app,
     github_manifest,
+    github_repos,
     images,
     keyed,
     opening,
@@ -1158,6 +1159,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.PROVE_MACHINE: prove.Prove(),
                 names.START_TAILSCALE: tailscale.Web(machine=found.machine, opened=fleet.opened, starts=True),
                 names.CHECK_TAILSCALE: tailscale.Web(machine=found.machine, opened=fleet.opened, starts=False),
+                names.LIST_GITHUB: github_repos.work,
             }
         )
 
@@ -1186,6 +1188,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.PROVE_MACHINE: prove.Prove(),
             names.START_TAILSCALE: tailscale.Web(machine=reach.machine, opened=reach.opened, starts=True),
             names.CHECK_TAILSCALE: tailscale.Web(machine=reach.machine, opened=reach.opened, starts=False),
+            names.LIST_GITHUB: github_repos.work,
         }
     )
 

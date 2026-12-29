@@ -51,7 +51,7 @@ check passed and described the code below.
 - `lib/claude_vm/control/job/main.py`: `Job._named`, `Context`.
 - Each kind's grant and plan: `control/job/status_read.py` (`grant`, `reached`, `PLAN`), `keyed.py`, `tailscale.py`
   (`grant`, `hosted`, `PLAN`), `verbs.py`, `images.py`, `take.py`, `prove.py`, `github.py`, `github_app.py`,
-  `github_manifest.py`, `apikey.py`, `control/service/backup.py`, `control/service/signins.py`;
+  `github_manifest.py`, `github_repos.py`, `apikey.py`, `control/service/backup.py`, `control/service/signins.py`;
   `control/names.py`'s `JOB_KINDS`.
 
 ### Does my change touch it?
