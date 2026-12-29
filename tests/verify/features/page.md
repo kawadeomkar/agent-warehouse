@@ -24,12 +24,12 @@ place for each of the redesign's, which turns from pending to driven when its co
 - Notifications set per device (B4, decision D3): phone1's Not now at `/setup` is its own answer, and phone2's task
   still says Not started.
 - A sign-in waiting, on its run's screen (screen S4): the seeded create of app waiting for its code shows its card,
-  with the link "Open claude.ai sign-in" in a new tab and the field "Code".
+  with the link "Open claude.ai sign-in" in a new tab and the field "Code"; and in the Inbox (B3, screen S6), `/inbox`'s
+  section "Waiting for you" lists it as "app waits for its Claude sign-in", its link Open going to the sign-in's run.
 - A new VM's repositories (screen S3, B7): `/new` lists the fleet's repositories from the fresh list `github.repos`
   answers (the browser job's, made four minutes before), each a checkbox in the Repositories group, ticked at first as
   the default a deploy with no `--repos` clones (every one, as the browser job keeps no `github_projects`), says when
   the list was made, and the ones still ticked after one is unticked are the command's `--repos`.
-- The redesign's, pending until each lands: the sign-ins waiting in the Inbox (B3, screen S6).
 
 ## How to get to it (user POV)
 
@@ -77,7 +77,9 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
    sign-in" with target `_blank` and rel `noopener noreferrer`. `new-vm` at 390: `/new`, Change opens the sheet; the
    group "Repositories" holds one checkbox per name of the browser job's list (`served.REPOSITORIES`, in its order,
    each ticked, waited for up to 5 s), says "Listed N min ago", and unticking my-app makes the next `/new/check` line
-   hold `--repos` with the other four. `inbox` pending while `/inbox` does not answer.
+   hold `--repos` with the other four. `inbox` at 390 (the check `signins-waiting`): `/inbox` answers 200, its region
+   "Waiting for you" holds the list item "app waits for its Claude sign-in", whose link Open goes to
+   `/runs/<WAIT_START>`, the seeded start whose attempt waits (`inbox.read`'s `job_id`), and nothing broke.
 6. `setup`, `setup-not-now`, `setup-phone2`: phone1 answers "Not now" in `details#notifications` at `/setup` (radio
    "Not now", button Save). Checks: the store keeps it as phone1's own answer alone,
    `setup.notifications.<phone1's row ID>` (card B4, decision D3); then `/setup` opened as phone2, whose task still

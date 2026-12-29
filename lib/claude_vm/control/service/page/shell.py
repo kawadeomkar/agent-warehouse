@@ -8,22 +8,38 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final, Literal, TypeIs
 
 from claude_vm.control.service import api
 from claude_vm.control.service.page import session
 
-Nav = Literal["fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "search"]
+Nav = Literal[
+    "fleet", "inbox", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "search"
+]
 Commands = Literal["off", "on"]
 Theme = Literal["auto", "light", "dark"]
 ICONS: Final = frozenset(
-    {"fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "more", "search"}
+    {
+        "fleet",
+        "inbox",
+        "new",
+        "runs",
+        "settings",
+        "hosts",
+        "credentials",
+        "control",
+        "setup",
+        "operations",
+        "more",
+        "search",
+    }
 )
 COMMANDS: Final[tuple[Commands, ...]] = ("off", "on")
 THEMES: Final[tuple[Theme, ...]] = ("auto", "light", "dark")
 VIEW: Final = f"{session.COOKIE}-view"
 VIEW_LIFE: Final = 365 * 86400
 WARN: Final = 15 * 60
+BADGE_MOST: Final = 99
 BACK: Final = re.compile(r"/[A-Za-z0-9._~/-]*(?:\?[A-Za-z0-9._~%=&+/:,@-]*)?")
 
 
@@ -45,11 +61,10 @@ VIEWS: Final = {made.value: made for made in (View(one, other) for one in COMMAN
 
 @dataclass(frozen=True)
 class Shell:
-    """The shell of one screen: the nav item it is under, marked aria-current, the session's device, the view chosen,
-    the page's own path the view's forms go back to, the session's minutes left and whether so few that the footer
-    warns (None, False: not known), the count of jobs running where the caller may read it (0: none or unread), the
-    fleet's hosts where it has two or more (none: no scope is offered), and the one the request's ?host= names ("":
-    every host)."""
+    """The shell of one screen: its nav item, the session's device, the view, the path the view's forms go back to,
+    the session's minutes left and whether the footer warns (None, False: not known), the jobs running (0: unread),
+    the fleet's hosts where two or more, the one ?host= names ("": every host), and the Inbox's count where read,
+    whether capped, and the seconds between the page's reads of it (0: unread, and never read again)."""
 
     active: Nav
     device: str
@@ -61,6 +76,16 @@ class Shell:
     running: int
     hosts: tuple[str, ...] = ()
     scope: str = ""
+    inbox: int = 0
+    capped: bool = False
+    poll: float = 0
+
+    @property
+    def badge(self) -> str:
+        """The Inbox's badge: its count, "N+" where capped, "99+" past BADGE_MOST; "" at 0."""
+        if self.inbox > BADGE_MOST:
+            return f"{BADGE_MOST}+"
+        return f"{self.inbox}+" if self.inbox and self.capped else str(self.inbox or "")
 
 
 def view(value: str | None) -> View:
@@ -130,6 +155,29 @@ async def counted(served: api.Api, caller: api.Caller | None, method: str, membe
     answer = (await read(served, caller, method)).get("result")
     listed = answer.get(member) if isinstance(answer, Mapping) else None
     return len(listed) if isinstance(listed, list) else 0
+
+
+async def tallied(served: api.Api, caller: api.Caller | None, method: str) -> tuple[int, bool]:
+    """The total of the counts of method's answer and whether it says capped, read as read does and only where caller
+    is admitted to method; (0, False) where it is not, or the answer is an error or counts no whole number."""
+    if caller is None or method not in caller.methods:
+        return 0, False
+    return totalled(await read(served, caller, method))
+
+
+def totalled(answer: Mapping[str, object]) -> tuple[int, bool]:
+    """What needs the person in an answer of inbox.read's shape, counts.total but its setup tasks, and whether it says
+    capped; (0, False) where it is an error or either count is no whole number."""
+    result = answer.get("result")
+    counts = result.get("counts") if isinstance(result, Mapping) else None
+    total, setup = (counts.get("total"), counts.get("setup", 0)) if isinstance(counts, Mapping) else (None, None)
+    if not isinstance(result, Mapping) or not _whole(total) or not _whole(setup):
+        return 0, False
+    return max(0, total - setup), result.get("capped") is True
+
+
+def _whole(value: object) -> TypeIs[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def icon_href(name: object) -> str:

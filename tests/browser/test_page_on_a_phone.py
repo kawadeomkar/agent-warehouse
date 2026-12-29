@@ -7,9 +7,10 @@ tabs, the rail and the sidebar, at those and 768, 1023, 1024, 1280 and 1440 px, 
 in each shape, More's sheet by the keyboard, Dark kept over a reload with and without a script, and its Sign out; an
 approval's Refuse dialog by the keyboard; the palette by its keys, Enter and Escape; Show commands kept over a reload,
 the last of two presses; a run's stream after a sleep, by each way it reopens, after a fresh load while behind (X18)
-and while hidden; notifications' Turn on (L42); the installed page, its worker and its offline page, none under a
-one-time link; axe-core's checks at each shape's width in light and dark; and, with --shots (conftest.py), every
-screen's full-page shots for people's eyes. axe-core's file is held to its hash by tests/unit/test_control_phone.py.
+and while hidden; the Inbox's badge polled while shown, with no reload; notifications' Turn on (L42); the installed
+page, its worker and its offline page, none under a one-time link; axe-core's checks at each shape's width in light
+and dark; and, with --shots (conftest.py), every screen's full-page shots for people's eyes. axe-core's file is held
+to its hash by tests/unit/test_control_phone.py.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,6 +68,7 @@ SHOTS = ((390, 844), (820, 1180), (1280, 800), (1440, 900))
 POLICY = {key.decode(): value.decode() for key, value in guard.POLICY}
 SCREENS = (
     "/",
+    "/inbox",
     "/vm/pve/alpha",
     "/vm/pve/beta",
     "/vm/nuc/web",
@@ -1098,6 +1101,67 @@ def test_a_run_s_page_hidden_holds_no_stream_of_its_run_and_shown_again_reopens_
     assert opened == [f"{ORIGIN}/jobs/{HIDDEN_JOB}/events?after={at}" for at in (0, 6)]
     assert _logged(page) == [f"line {at}" for at in range(1, 11)] and _held(page_served, HIDDEN_JOB)
     assert _cut(watched, page) == []
+    watched.context.close()
+
+
+def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_and_not_read_while_hidden(
+    page_served: Served, chromium: Browser
+) -> None:
+    """S6: a shown page asks inbox.read each poll, its clock run the page's interval, and a sign-in that came to
+    wait raises the badge with no reload; a read refused leaves the badge as it was; one capped says "N+" and one past
+    99 "99+", the setup tasks never counted; hidden, nothing is asked, and shown again it is asked at once."""
+    poll = int(page_served.parts.page.poll * 1000)
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url) if request.url.endswith("/inbox.read") else None)
+    page.clock.install()
+    page.goto(f"{ORIGIN}/runs")
+    badge = page.locator('nav[aria-label="Main"] [data-inbox]')
+    before = int(badge.text_content() or "0")
+    held = json.dumps({"id": "6c" * 16, "machine": "beta", "state": "waiting"})
+    page_served.write(
+        "INSERT INTO signins (id, machine, identity, state, job, held, said, created_at, expires_at)"
+        " VALUES (?, 'beta', ?, 'waiting', ?, ?, 'claude waits for its code', ?, ?)",
+        "6c" * 16,
+        "agent-warehouse-" + "b2" * 16,
+        READY_JOB,
+        held,
+        int(time.time()),
+        int(time.time()) + 3600,
+    )
+    try:
+        with page.expect_response(f"{ORIGIN}/call/inbox.read"):
+            page.clock.run_for(poll)
+        expect(badge).to_have_text(str(before + 1))
+        refused = {"code": -32001, "message": "Not admitted.", "data": {"code": "devices.review"}}
+        answers = [
+            {"error": refused},
+            {"result": {"counts": {"total": 53, "setup": 3}, "capped": True}},
+            {"result": {"counts": {"total": 1203, "setup": 3}, "capped": False}},
+        ]
+        page.route(
+            f"{ORIGIN}/call/inbox.read",
+            lambda route: route.fulfill(content_type="application/json", body=json.dumps(answers.pop(0))),
+        )
+        with page.expect_response(f"{ORIGIN}/call/inbox.read"):
+            page.clock.run_for(poll)
+        page.evaluate(FRAME)
+        expect(badge).to_have_text(str(before + 1))
+        for said in ("50+", "99+"):
+            with page.expect_response(f"{ORIGIN}/call/inbox.read"):
+                page.clock.run_for(poll)
+            expect(badge).to_have_text(said)
+        page.unroute(f"{ORIGIN}/call/inbox.read")
+        page.evaluate(SHOWN, "hidden")
+        hidden = len(asked)
+        page.clock.run_for(3 * poll)
+        assert len(asked) == hidden
+        with page.expect_response(f"{ORIGIN}/call/inbox.read"):
+            page.evaluate(SHOWN, "visible")
+    finally:
+        page_served.write("DELETE FROM signins WHERE id = ?", "6c" * 16)
+    assert watched.broken(page) == []
     watched.context.close()
 
 

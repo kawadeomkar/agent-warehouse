@@ -13,7 +13,7 @@ The entries, in order: fleet (the fleet's view at a phone's width and a desktop'
 its one-time link, then a sign-in by it, a sign-out and a sign-in again), approval (phone1's delete of alpha approved
 by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved, then
 one refused by its Refuse and dialog, nothing run) and redesign (the controls of the redesign's journeys: a new VM's
-repositories, the sign-ins waiting; notifications per device, a check since card B4).
+repositories, the sign-ins waiting on a run and in the Inbox; notifications per device, a check since card B4).
 
 Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
 screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
@@ -240,7 +240,7 @@ def redesign(d: Driven) -> None:
     VM's repositories, the fresh list ticked into its command (S3, B7), the sign-ins waiting (the run's card, S4; the
     Inbox, S6 and B3) and notifications per device (B4)."""
     from playwright.sync_api import Error as PlaywrightError
-    from served import ORIGIN, PHONE, REPOSITORIES, WAIT_JOB
+    from served import ORIGIN, PHONE, REPOSITORIES, WAIT_JOB, WAIT_START
 
     d.served.forwarding.address = PHONE
     context = d.context(PHONE_PX)
@@ -274,11 +274,17 @@ def redesign(d: Driven) -> None:
     broken = d.keep("signins-run", page, PHONE_PX)
     d.check("signins-run", "nothing broke", broken == [], broken)
     answer = page.goto(f"{ORIGIN}/inbox")
-    if answer is None or answer.status == 404:
-        d.evidence.pending(d.feature, "signins-waiting", "the Inbox lists the sign-ins waiting", "UI plan B3, S6")
-    else:
-        d.check("signins-waiting", "/inbox answers 200", answer.status == 200, answer.status)
-        d.keep("inbox", page, PHONE_PX)
+    status = answer and answer.status
+    d.check("signins-waiting", "/inbox answers 200", status == 200, status)
+    waiting = page.get_by_role("region", name=re.compile(r"^Waiting for you"))
+    row = waiting.get_by_role("listitem").filter(has_text="app waits for its Claude sign-in")
+    opens = row.get_by_role("link", name=re.compile(r"^Open"))
+    said = waiting.inner_text() if waiting.count() == 1 else "no Waiting for you section"
+    d.check("signins-waiting", "its Waiting section lists app's sign-in that waits", row.count() == 1, said)
+    went = opens.get_attribute("href") if opens.count() == 1 else None
+    d.check("signins-waiting", "its Open goes to the sign-in's run", went == f"/runs/{WAIT_START}", went)
+    broken = d.keep("inbox", page, PHONE_PX)
+    d.check("signins-waiting", "nothing broke", broken == [], broken)
     page.goto(f"{ORIGIN}/setup")
     d.keep("setup", page, PHONE_PX)
     notifications(d, page)

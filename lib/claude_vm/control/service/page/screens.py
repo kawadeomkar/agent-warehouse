@@ -756,6 +756,38 @@ def offers(caller: api.Caller) -> frozenset[str]:
     return frozenset(method for method in OFFERED if shell.may(caller, method))
 
 
+async def offered_to(page: Page, caller: api.Caller) -> frozenset[str]:
+    """What caller is offered: GitHub's renewal dropped where the settings hand its login to no machine, and FIRST, not
+    a method, in its place where the key holder keeps no GitHub login, which a renewal cannot deliver (main.renews) and
+    only the terminal's aw login --only github makes by GitHub's device flow, so that its line is kept to copy, never a
+    button."""
+    from claude_vm.control.service.settings import SHOWN as SETTINGS
+
+    offered = offers(caller)
+    if names.RENEW_GITHUB in offered and shell.may(caller, SETTINGS):
+        if _unhanded(await page.api.dispatch(api.Request(SETTINGS, {}), caller)):
+            offered -= {names.RENEW_GITHUB}
+    if names.RENEW_GITHUB in offered and await _unkept(page):
+        offered = (offered - {names.RENEW_GITHUB}) | {FIRST}
+    return offered
+
+
+async def _unkept(page: Page) -> bool:
+    """Whether the key holder says it keeps no GitHub login; False where what it keeps cannot be read, as main.renews
+    keeps the renewal then."""
+    from claude_vm.control.keys.store import GITHUB_LOGIN
+
+    if page.held is None:
+        return False
+    try:
+        held = await page.held()
+    except Exception as error:
+        if page.fault is not None:
+            page.fault(names.RENEW_GITHUB, error)
+        return False
+    return held is not None and GITHUB_LOGIN not in held.kept
+
+
 def _unhanded(answer: Mapping[str, object]) -> bool:
     """Whether the settings the controller keeps say GitHub's login is handed to no machine: the App's opt-in on, or
     github_auth off, where aw login --only github gives nothing."""
@@ -780,42 +812,14 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
-    from claude_vm.control.keys.store import GITHUB_LOGIN
     from claude_vm.control.service import listing
     from claude_vm.control.service.page import deleting, fleetwide, runs
     from claude_vm.control.service.page.app import FORM, form, render
-    from claude_vm.control.service.settings import SHOWN as SETTINGS
 
     started = clock()
 
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
-
-    async def unkept() -> bool:
-        """Whether the key holder says it keeps no GitHub login; False where what it keeps cannot be read, as
-        main.renews keeps the renewal then."""
-        if page.held is None:
-            return False
-        try:
-            held = await page.held()
-        except Exception as error:
-            if page.fault is not None:
-                page.fault(names.RENEW_GITHUB, error)
-            return False
-        return held is not None and GITHUB_LOGIN not in held.kept
-
-    async def offered_to(caller: api.Caller) -> frozenset[str]:
-        """What caller is offered: GitHub's renewal dropped where the settings hand its login to no machine, and FIRST,
-        not a method, in its place where the key holder keeps no GitHub login, which a renewal cannot deliver
-        (main.renews) and only the terminal's aw login --only github makes by GitHub's device flow, so that its line is
-        kept to copy, never a button."""
-        offered = offers(caller)
-        if names.RENEW_GITHUB in offered and shell.may(caller, SETTINGS):
-            if _unhanded(await page.api.dispatch(api.Request(SETTINGS, {}), caller)):
-                offered -= {names.RENEW_GITHUB}
-        if names.RENEW_GITHUB in offered and await unkept():
-            offered = (offered - {names.RENEW_GITHUB}) | {FIRST}
-        return offered
 
     async def read(request: Request, locked: bool = False) -> Read | Response:
         caller = await caller_of(request)
@@ -823,7 +827,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return RedirectResponse("/signin", 303)
         answer = await page.api.dispatch(api.Request(STATUS, {}), caller)
         listed = await page.attention.items() if page.attention is not None else []
-        offered = await offered_to(caller)
+        offered = await offered_to(page, caller)
         hosts = tuple((None if page.hosts is None else await page.hosts()) or ())
         at = started if locked else None
         seen = fleet(answer, clock(), listed, at, offered=offered, several=len(hosts) > 1)

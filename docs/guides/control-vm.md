@@ -349,7 +349,8 @@ revoked, in between: ask again.
 You can also refuse a request, from a computer's page and with no passkey, since a refusal only ends it and never
 starts anything. The approval's page has Refuse beside Approve with passkey; it asks you once more, then says the
 request is refused and that nothing ran. A refused approval ends there and then, and its page then says no approval
-waits. The controller lists the approvals that wait for a computer's page to show. The device that asked reads it as
+waits. The controller lists the approvals that wait for a computer's page to show, in its Inbox, each with Review,
+which opens its page, and Refuse, which asks you once more. The device that asked reads it as
 refused, never by whom, and its command, a terminal's, an agent's or MCP's, stops with one line saying so and does
 not wait again. An approval nobody approves or refuses ends unsigned at its expiry, five minutes after it was asked.
 
@@ -397,8 +398,12 @@ about. A one-time link is spent by one load of its page, so it is never reloaded
 `aw control --add-device phone` again.
 
 The Home Screen app has no address bar, so every screen is reached by the page's own navigation: on a phone, the tabs
-at the foot (Fleet, New VM, Runs) and More for the rest (Settings, Hosts, Credentials, Controller, Setup, All
-operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow window. To find a VM, an operation
+at the foot (Fleet, Inbox, New VM, Runs) and More for the rest (Settings, Hosts, Credentials, Controller, Setup, All
+operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow window. The Inbox (`/inbox`) holds
+what waits for you: the approvals, the Claude sign-ins waiting for their code (Open goes to the sign-in's run), the
+problems and to-dos of the last status read with the button that fixes each, and the setup tasks left, then this
+device's notifications switch; its badge counts what needs you, the setup tasks left aside, checked again every 30
+seconds while the page is shown. To find a VM, an operation
 or a setting by name, use Search: on a computer press ⌘K (Ctrl-K) or `/`, type, and press Enter to go to the result
 chosen (↑ and ↓ choose another, Escape closes it); on a phone tap the search icon at the top. All operations
 (`/operations`) lists each operation you may run from the page, with its form (a configure is `deploy` there,

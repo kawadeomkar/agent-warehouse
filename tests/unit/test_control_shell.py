@@ -13,6 +13,7 @@ where the fleet has two hosts or more, the fleet's scope, every host and all of 
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import json
@@ -160,12 +161,20 @@ class World:
 
 @contextlib.asynccontextmanager
 async def _world(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fleet: dict[str, Any] | None = None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fleet: dict[str, Any] | None = None,
+    tally_wait: float = 0.5,
+    hung: bool = False,
 ) -> AsyncIterator[World]:
-    """The service's parts as the browser job serves them, over fleet's documents (_fleet's where None), each page's
-    template and context kept as it is drawn."""
+    """The service's parts as the browser job serves them, over fleet's documents (_fleet's where None), the shell
+    waiting tally_wait at most on the Inbox's count, a key holder that never says whether it is sealed where hung, each
+    page's template and context kept as it is drawn."""
+    never = asyncio.Event()
 
     async def sealed(self: holder.Holder) -> bool:
+        if hung:
+            await never.wait()
         return False
 
     async def held(self: holder.Holder) -> holder.Names | None:
@@ -190,7 +199,8 @@ async def _world(
         trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
         made = main.parts(opened, trail, NAME, "3.1.0", Standing(), lambda grants: Unit(), folder=folder)
         made.health.report = health.Cached(unreported, health.REPORT_FOR, time.monotonic)
-        app: Any = page_app.application(dataclasses.replace(made.page, whois=whois, clock=lambda: now[0]))
+        served = dataclasses.replace(made.page, whois=whois, clock=lambda: now[0], tally_wait=tally_wait)
+        app: Any = page_app.application(served)
         drawn: dict[str, tuple[str, dict[str, Any]]] = {}
 
         async def debugged(scope: MutableMapping[str, Any], receive: Any, send: Any) -> None:
@@ -303,8 +313,9 @@ async def test_every_screen_is_drawn_in_the_shell_under_its_own_item_and_a_bare_
 
 
 class _Shelled(HTMLParser):
-    """What of the view and the session a page marks: the root's theme, the body's commands, the theme colours with
-    their media, each badge's count, whether each time left is marked a warning, and where its view's forms go back."""
+    """What of the view and the session a page marks: the root's theme, the body's commands and poll, the theme colours
+    with their media, each badge shown's count, whether each time left is marked a warning, and where its view's forms
+    go back."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -315,6 +326,7 @@ class _Shelled(HTMLParser):
         self.warned: list[bool] = []
         self.counting = False
         self.back: str | None = None
+        self.poll: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         given = dict(attrs)
@@ -323,9 +335,10 @@ class _Shelled(HTMLParser):
             self.theme = given.get("data-theme")
         if tag == "body":
             self.commands = given.get("data-cmd")
+            self.poll = given.get("data-poll")
         if tag == "meta" and given.get("name") == "theme-color":
             self.colours.append((given.get("content"), given.get("media")))
-        self.counting = "badge" in classes
+        self.counting = "badge" in classes and "hidden" not in given
         if "left" in classes:
             self.warned.append("warn" in classes)
         if tag == "input" and given.get("name") == "back":
@@ -467,15 +480,21 @@ async def test_a_view_posted_is_kept_by_its_cookie_alone_and_goes_back_to_a_page
 
 
 @pytest.mark.anyio
-async def test_the_running_badge_counts_the_open_jobs_and_a_review_owed_reads_none_and_writes_no_row(
+async def test_the_badges_count_the_open_jobs_and_what_waits_and_a_review_owed_reads_none_and_writes_no_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """job.list read as the caller where it may: its count on Runs; while a rebuild's review is owed, which job.list is
-    outside, no read, no badge and no audit row (§16.11)."""
+    """job.list read as the caller where it may: its count on Runs; inbox.read's counts.total but its setup tasks on
+    Inbox, the number the poll's own read of /call/inbox.read gives, polled at the page's interval; while a rebuild's
+    review is owed, which both are outside, no read, no badge, no poll and no audit row; and with a key holder that
+    does not answer, the page drawn past the shell's wait with the Inbox's badge hidden, its poll kept (§16.11)."""
     async with _world(tmp_path, monkeypatch) as world:
         states = f"({', '.join('?' * len(jobs.OPEN))})"
         query = f"SELECT count(*) FROM jobs WHERE state IN {states}"
         running = (await world.store.read(lambda connection: connection.execute(query, jobs.OPEN).fetchone()))[0]
+        calling = {**POSTING, "content-type": page_app.JSON}
+        polled = await world.client.post("/call/inbox.read", content=b"{}", headers=world.headers(**calling))
+        counts = polled.json()["result"]["counts"]
+        waits = counts["total"] - counts["setup"]
         shown = await world.get("/control")
         before = await world.audited()
         await world.store.write(
@@ -485,9 +504,18 @@ async def test_the_running_badge_counts_the_open_jobs_and_a_review_owed_reads_no
         )
         reviewing = await world.get("/control")
         after = await world.audited()
-    assert shown is not None and reviewing is not None and running > 0
-    assert shown.context["shell"].running == running and _shelled(shown.body).badges == [str(running)] * 2
-    assert reviewing.context["shell"].running == 0 and _shelled(reviewing.body).badges == []
+    unanswered = tmp_path / "hung"
+    unanswered.mkdir()
+    async with _world(unanswered, monkeypatch, tally_wait=0.01, hung=True) as world:
+        stalled = await asyncio.wait_for(world.get("/runs"), 5)
+    assert stalled is not None and stalled.context["shell"].inbox == 0
+    assert (_shelled(stalled.body).badges, _shelled(stalled.body).poll) == ([str(running)] * 2, str(world.page.poll))
+    assert shown is not None and reviewing is not None and running > 0 and waits > 0 and counts["setup"] > 0
+    assert (shown.context["shell"].running, shown.context["shell"].inbox) == (running, waits)
+    assert _shelled(shown.body).badges == [str(waits), str(running)] * 2
+    assert _shelled(shown.body).poll == str(world.page.poll)
+    assert (reviewing.context["shell"].running, reviewing.context["shell"].inbox) == (0, 0)
+    assert (_shelled(reviewing.body).badges, _shelled(reviewing.body).poll) == ([], None)
     assert after == before
 
 

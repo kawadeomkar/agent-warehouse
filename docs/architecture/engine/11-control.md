@@ -3049,6 +3049,16 @@ status of each setup task not started or with a problem; `counts`, each section'
 `counts.approvals` stops at `approvals.LISTED_MOST` (50) as the list does, so that more may wait; and `capped`, true
 when it stopped there, which the page draws as "50+". It is the page's alone, never in a review's set
 (`tests/unit/test_control_approvals_life.py`, `tests/unit/test_control_inbox.py`).
+`/inbox` (card S6, `page/inbox.py`) draws that one read: Approvals, each titled by its operation (an agent's typed
+delete as the agent asking), its asker's device and kind and its minutes left, with Review to its approval's page and
+Refuse posting to its refusal behind a dialog; Waiting for you, each sign-in by its machine and minutes left, with Open
+to its start's run (the waiting item's `job_id`); To do, each line's machine, linked where it is in the fleet, its
+words and its road, S1's `screens.road` on the line's `--host` or the fleet's one host, or else a Copy of its command;
+and Setup, each task left with Set up to `/setup`; a section with nothing is left out, and with nothing at all it says
+that nothing needs you. Under it, the reading device's notifications switch, the one form `/setup` draws
+(`taskform.html`), posting to `/setup`. While a rebuild's review is owed, which `inbox.read` is outside, it reads
+`approval.list` alone, as the caller through `shell.read` so that no refusal is written, and draws Approvals alone, with
+no switch (`tests/unit/test_control_inbox.py`).
 `approval.get`, `approval.approve`, `approval.list` and `approval.refuse` answer a computer's page alone. A passkey is
 registered for a computer alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
 that device's own passkeys alone, never another device's, each device being its own user (`user.id`), so a passkey
@@ -3449,11 +3459,20 @@ view, set on the root as `data-theme` and on the body as `data-cmd`, which shows
 session's time left by the page's clock, which the footer says, marked a warning under 15 minutes; and the count of
 jobs open, `job.list` read as the caller only where it may read it, and, while a rebuild's review is owed, not read at
 all, so that no refusal is written, as `/control` reads; the sidebar says it as "N running" in the accent, its dot
-pulsing only where motion is not reduced, and the rail and the tabs as a bare count); a bare
+pulsing only where motion is not reduced, and the rail and the tabs as a bare count; and the count of what waits for
+a person, `inbox.read`'s `counts.total` but its setup tasks (the approvals, sign-ins waiting and lines to do; the
+setup tasks left are listed on `/inbox` but never counted, as they leave only once done), "N+" where `capped`, "99+"
+past 99, read as the caller under the same rule, waited on at most `Page.tally_wait` (0.5 s) so that a key holder slow
+to answer the attention list's and setup's asks holds no page (past it the badge is drawn hidden and the poll fills it
+in), and on `/inbox` taken from that screen's own read rather than read twice, drawn as a badge on the Inbox item,
+after Fleet, hidden at 0; with `shell.js`, a shown page asks
+`/call/inbox.read` again every `Page.poll` seconds (30, drawn on the body as `data-poll`) and at once on being shown
+again, not while hidden, writing the count as text and leaving it as it was on any error, so a refusal never zeroes it;
+under a review there is no badge and no poll); a bare
 page (`signin`, `unlock`, `enrol`, `offline`, an approval's page) extends `base.html` itself and is drawn with no
 `Shell` built and nothing read, in the theme the view cookie names (but the offline page, which the worker keeps, in
 the system's), and a one-time link's page stays its own document. The shell is one markup in three
-shapes, by width alone: below 768 px a top bar, the tabs Fleet, New VM, Runs and More at the foot, More a sheet (a
+shapes, by width alone: below 768 px a top bar, the tabs Fleet, Inbox, New VM, Runs and More at the foot, More a sheet (a
 `popover`, no script) holding the rest; from 768 px a 64 px rail of icons, each item's words hidden but its name and its
 tooltip (a `title`); from 1024 px a 232 px sidebar with the words, the Manage group (Settings, Hosts, Credentials,
 Controller, Setup, All operations) and the footer: the Show commands switch, the theme, who is signed in and for how
@@ -3862,7 +3881,8 @@ refuses; a refused code leaves the attempt `failed` with claude's own words and 
 ended before claude answered says so in the service's own words, never as claude's (`tests/unit/test_control_runs.py`).
 
 Notifications (card L42) are `service/notices.py` over `service/push.py`. Each device turns them on or off for itself
-(card B4, the owner's decision D3): `/setup`'s notifications task is the reading device's own, its answer kept as
+(card B4, the owner's decision D3): `/setup`'s notifications task, drawn on `/inbox` too as the same form posting to
+`/setup` (card S6), is the reading device's own, its answer kept as
 `setup.notifications.<the device's row ID>` in the store's `settings`, so Not now on one device leaves every other
 device's as it was, and no answer is off; the fleet's one answer of before, `setup.notifications`, is never read.
 A device is told only while its own answer is on, it is not revoked and it holds a subscription, the store sealed or

@@ -94,7 +94,7 @@ a.skip:focus { top: var(--s2); }
 }
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   background: var(--panel); border-top: 1px solid var(--line);
 }
@@ -801,6 +801,30 @@ details.cred[open] > summary { background: var(--chip); }
   details.cred > summary { display: flex; width: fit-content; margin-left: auto; }
   details.cred[open] { flex: 1 1 100%; }
   .table.creds tr:has(details.cred[open]) > td.acts { grid-column: 1 / -1; }
+}
+
+/* S6 the Inbox: a card per section of rows, each row a sentence, a meta line and its buttons, full width on a phone
+   and beside the sentence from 768 px; the time left in warn; the Inbox's badge in warn in the tabs, the rail and, from
+   1024 px, at the sidebar item's end, where Runs says its count in words. */
+.inbox h2 { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-h2); }
+.inbox h2 .count { color: var(--ink3); font-size: var(--fs-meta); font-weight: 600; }
+.inrows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.inrow { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.inrow:first-child { border-top: 0; padding-top: 0; }
+.inrow:last-child { padding-bottom: 0; }
+.inrow .grow { gap: 2px; }
+.inrow-said { overflow-wrap: anywhere; }
+.inrow-acts { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.inrow-acts > .btn, .inrow-acts > form > .btn, .inrow-acts .road > .btn, .inrow-acts > .copy { width: 100%; }
+.inrow .ends { color: var(--warn); font-weight: 600; }
+.badge.waits { background: var(--warn); color: var(--bg); }
+@media (min-width: 768px) {
+  .inrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); }
+  .inrow-acts { flex-direction: row; align-items: center; justify-content: flex-end; }
+  .inrow-acts > .btn, .inrow-acts > form > .btn, .inrow-acts .road > .btn, .inrow-acts > .copy { width: auto; }
+}
+@media (min-width: 1024px) {
+  .nav .badge.waits { display: inline-block; position: static; margin-left: auto; }
 }
 
 /* S13 search: the top bar's link, the sidebar's item and its keys, the page's groups as lists, and the palette: a
