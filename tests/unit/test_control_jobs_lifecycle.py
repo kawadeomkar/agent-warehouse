@@ -18,10 +18,10 @@ order a person, an agent or systemd can make, and after every step checks what e
 - no more deploys are open than the cap, and a refusal makes no row;
 - nothing waits forever: once a job's launch is over and its unit gone (or its start's pending bound passed), it closes.
 
-A card that changes this lifecycle adds a rule, a gate or a clause here, never a rewrite: hastening a start (B1) is a
-rule beside `tick`; the run-end push on `Jobs.ended` (B4) a clause of `the_store_agrees` over `self.told`; capacity as a
-wrapper in main.py (B5) another bound beside `MOST`; a sign-in started from the page (B6) another kind in `KINDS` with
-its own plan and admission path beside `admit`.
+A card that changes this lifecycle adds a rule, a gate or a clause here, never a rewrite: the run-end push on
+`Jobs.ended` (B4) a clause of `the_store_agrees` over `self.told`; capacity as a wrapper in main.py (B5) another bound
+beside `MOST`; a sign-in started from the page (B6) another kind in `KINDS` with its own plan and admission path beside
+`admit`.
 """
 
 from __future__ import annotations

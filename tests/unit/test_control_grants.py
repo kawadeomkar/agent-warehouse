@@ -94,7 +94,7 @@ ADMITTED: Mapping[str, frozenset[Seat]] = {
     ),
     **_each(
         "agents.free apikey.check approval.approve approval.get audit.list device.list device.machines device.revoke"
-        " job.list passkey.remove push.subscribe saves.kept saves.unkeep setup.answer setup.tasks",
+        " job.list passkey.remove push.subscribe saves.kept saves.unkeep setup.answer setup.tasks status.refresh",
         frozenset({PAGE}),
     ),
     **_each("device.first enrol.link enrol.signers saves.keep scheduler.kick", frozenset({ROOT})),

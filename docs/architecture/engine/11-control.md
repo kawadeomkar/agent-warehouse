@@ -73,7 +73,7 @@ enrolment and an export's import, what carries a secret or a code, the computer'
 since card L44), written as data beside the table and refused by the one dispatch, so that a bug in the page's
 handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
-stream's, below) and `job.cancel`, and the bridge's
+stream's, below), `job.cancel` and `status.refresh` (a status read asked for now, below), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
 so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
@@ -3436,21 +3436,33 @@ The fleet's screens, `/` and `/vm/<host>/<name>`, are `page/screens.py` over two
 session's caller alone, and reads the fleet as that caller through `Api.dispatch` of `status`, the operation `status` at
 a client asks, so the page and the terminal read the same newest documents of the status read jobs and admission holds
 for both; and the attention list's items that no document said (the store sealed, a job that failed, a copied passkey, a
-template's repair), undismissed. Opening a screen starts no read: whether a page asks for one is open point 16, and
-until it is settled no method of the page's starts `status.read`. Each host's group, and each machine, says how long ago
-its document was read in status's own words (`Read 2 m ago`, `Tried` where its Proxmox host was not read) beside the
-time itself, amber once the next read is past due (the schedule's period, a tick and a read's longest deadline) or where
-the time is to come, and nothing is drawn as current. Where the newest read did not read a host, its group and its
-machines say so, with that read's own lines of the host from the attention list; a newer read that failed whole is said,
-with `aw logs` for it, beside the older documents, and where none ever succeeded its lines are the hosts'. A VM status
-does not read over SSH has its sign-ins said as not read for its state. Every value a machine or Proxmox supplied is one
-line of plain text the template engine escapes; each next step's command is shown as said, and offered with Copy only
-where the one check reads it as an `aw` line whole and the printer writes it the same, the host given as the host's flag
-as status prints it; the `code` line is the printer's, and the link to a machine's Remote Control session is the
-constant list in the Claude app, drawn where Remote Control runs, never a URL a machine printed. A link that holds a
-value is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their
-patterns and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`,
-`tests/unit/test_control_page.py`).
+template's repair), undismissed. Opening a screen starts no read, and no method of the page's starts `status.read`
+itself (open point 16, settled by card B1): the page asks for a read now with `status.refresh`, which takes no argument
+and answers in one store read. While a read job is open it answers `running` with that job's `job_id`; where the newest
+read, whatever its end, ended under 60 seconds ago, by the scheduler's clock, it answers `recent` with that job,
+whichever device asked for it or the schedule started it; otherwise it makes the read's row of the schedules due now
+through `Scheduler.due`, the one way the service hastens that row (as a take's wait for an unplaced machine and a
+deploy's end do), unless a start of the row is open by then, and answers `due`. It starts no job and waits for none: the
+scheduler's next tick starts the read, admitted and audited by the jobs' one admission as any scheduled read is, and the
+page follows it through `job.list` and the next `status` answer. Under a retire's hold the tick starts nothing, and
+while a re-key is owed, or once the controller is retired, the jobs' admission refuses the read at each tick: the row is
+made due all the same and the answer is still `due`, but no read starts until the hold or the re-key ends, and on a
+retired controller none does. A controller whose schedules hold no read's row yet, before its fleet's marks name it,
+refuses `status.unscheduled`. The ask writes no audit row of its own, as `scheduler.kick` writes none; it is the page's
+alone, and not admitted during a rebuilt controller's device review (`tests/unit/test_control_status_read.py`). Each
+host's group, and each machine, says how long ago its document was read in status's own words (`Read 2 m ago`, `Tried`
+where its Proxmox host was not read) beside the time itself, amber once the next read is past due (the schedule's
+period, a tick and a read's longest deadline) or where the time is to come, and nothing is drawn as current. Where the
+newest read did not read a host, its group and its machines say so, with that read's own lines of the host from the
+attention list; a newer read that failed whole is said, with `aw logs` for it, beside the older documents, and where
+none ever succeeded its lines are the hosts'. A VM status does not read over SSH has its sign-ins said as not read for
+its state. Every value a machine or Proxmox supplied is one line of plain text the template engine escapes; each next
+step's command is shown as said, and offered with Copy only where the one check reads it as an `aw` line whole and the
+printer writes it the same, the host given as the host's flag as status prints it; the `code` line is the printer's, and
+the link to a machine's Remote Control session is the constant list in the Claude app, drawn where Remote Control runs,
+never a URL a machine printed. A link that holds a value is a whole `machine_path(host, name)`, the environment's one
+maker of such a path, which holds both to their patterns and makes each one segment, and the scan refuses any other
+(`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
 
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in

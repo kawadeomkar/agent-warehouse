@@ -965,6 +965,75 @@ async def test_the_row_is_put_where_changed_a_second_read_is_refused_by_the_lock
     assert await status_read.Documents(folder.parent).read("../" + first) == {}
 
 
+@pytest.mark.anyio
+async def test_the_page_s_ask_for_a_read_answers_running_recent_or_due_and_only_hastens_the_scheduler_s_row(
+    tmp_path,
+) -> None:
+    """status.refresh (card B1): refused with no row, the open read while one runs, the newest read's job for RECENT
+    seconds after its end whatever its end, then the row made due at the scheduler's clock and nothing started; a row
+    due already is left as it is, and so is one whose read a tick starts while the ask runs (review B1-1's 1 and 2).
+    The window is crossed by moving the test's clock, never waited for."""
+    page = api.Caller(frozenset({status_read.REFRESH}), role=Role.SERVICE)
+    async with scheduled._service(tmp_path) as service:
+        pressed = api.Api("3.1.0", (status_read.refresh(service.store, service.scheduler),))
+
+        async def press() -> object:
+            reply = await pressed.dispatch(api.Request(status_read.REFRESH, {}), page)
+            return reply.get("result") or _code(reply)
+
+        async def ended(at: int, outcome: str) -> tuple[str, int]:
+            assert await service.scheduler.tick(service.api) == [status_read.ROW]
+            [(job,)] = await service.rows("SELECT id FROM jobs WHERE ended_at IS NULL")
+            service.clock.at = at
+            service.units.end(str(job), outcome)
+            await service.until(str(job), outcome)
+            [(end,)] = await service.rows("SELECT ended_at FROM jobs WHERE id = ?", job)
+            return str(job), int(cast("int", end))
+
+        said = [await press()]
+        assert await status_read.put(service.scheduler, now=1000)
+        assert await service.scheduler.tick(service.api) == [status_read.ROW]
+        [(job,)] = await service.rows("SELECT id FROM jobs")
+        said.append(await press())
+        service.clock.at = 1100
+        service.units.end(str(job), "succeeded")
+        await service.until(str(job), "succeeded")
+        [(end,)] = await service.rows("SELECT ended_at FROM jobs WHERE id = ?", job)
+        pressed_at = [int(cast("int", end)), int(cast("int", end)) + status_read.RECENT - 1]
+        pressed_at += [pressed_at[1] + 1, pressed_at[1] + 2]
+        for at in pressed_at:
+            service.clock.at = at
+            said.append(await press())
+        due_at = (await service.row(status_read.ROW))[4]
+        # A read that failed holds the window as one that succeeded does (review B1-1's 1).
+        failed, failed_at = await ended(pressed_at[3] + 10, "failed")
+        service.clock.at = failed_at + 1
+        said.append(await press())
+        # An ask whose store read comes before the tick's start, and its due after it, leaves the row where the start
+        # put it (review B1-1's 2): the tick holds the scheduler's lock from its start to the row's record.
+        service.clock.at = failed_at + status_read.RECENT
+        said.append(await press())
+        service.clock.at += 1
+        raced, started = await asyncio.gather(press(), service.scheduler.tick(service.api))
+        said.append(raced)
+        after = (await service.row(status_read.ROW))[4]
+        jobs_made = await service.rows("SELECT id FROM jobs WHERE id NOT IN (?, ?)", job, failed)
+    recent = {"state": "recent", status_read.JOB_ID: job}
+    assert said == [
+        status_read.UNSCHEDULED,
+        {"state": "running", status_read.JOB_ID: job},
+        recent,
+        recent,
+        {"state": "due"},
+        {"state": "due"},
+        {"state": "recent", status_read.JOB_ID: failed},
+        {"state": "due"},
+        {"state": "due"},
+    ]
+    assert due_at == pressed_at[2] and started == [status_read.ROW] and len(jobs_made) == 1
+    assert isinstance(after, int) and after > service.clock.at, (after, service.clock.at)
+
+
 def test_a_host_the_service_could_not_work_out_and_one_handed_nothing_held_are_each_refused_in_one_line() -> None:
     """Card L46j: a host whose settings the service could not work out is handed its refusal (status_given.refused),
     which its child says as its one line, nothing read; a VM's block left unfilled with nothing of the key holder's

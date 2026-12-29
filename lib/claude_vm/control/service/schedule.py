@@ -165,14 +165,14 @@ class Scheduler:
         async with self._lock:
             return await self.store.write(functools.partial(_kept, name, operation, said, due_at, period))
 
-    async def due(self, name: str, at: int) -> bool:
-        """The row name, where the schedules hold it due after at, made due at at, its operation, arguments and period
-        kept, and the loop woken: whether it was; a row missing is never made. ValueError for a name or a time out of
-        put's form."""
+    async def due(self, name: str, at: int, *, idle: bool = False) -> bool:
+        """The row name, where the schedules hold it due after at, and where idle also its last start's job is not
+        open, made due at at, its operation, arguments and period kept, and the loop woken: whether it was; a row
+        missing is never made. ValueError for a name or a time out of put's form."""
         if not _NAME.fullmatch(name) or not 0 <= at <= LATEST:
             raise ValueError(f"no row of the schedules due at a time SQLite holds: {name!r} at {at!r}")
         async with self._lock:
-            moved = await self.store.write(functools.partial(_hastened, name, at))
+            moved = await self.store.write(functools.partial(_hastened, name, at, idle))
         if moved:
             self._woken.set()
         return moved
@@ -308,9 +308,12 @@ def _kept(
     return True
 
 
-def _hastened(name: str, at: int, connection: sqlite3.Connection) -> bool:
-    moved = connection.execute("UPDATE schedules SET due_at = ? WHERE name = ? AND due_at > ?", (at, name, at))
-    return moved.rowcount == 1
+def _hastened(name: str, at: int, idle: bool, connection: sqlite3.Connection) -> bool:
+    query = "UPDATE schedules SET due_at = ? WHERE name = ? AND due_at > ?"
+    if not idle:
+        return connection.execute(query, (at, name, at)).rowcount == 1
+    query += f" AND (job IS NULL OR job NOT IN (SELECT id FROM jobs WHERE state IN {_IN_OPEN}))"
+    return connection.execute(query, (at, name, at, *jobs.OPEN)).rowcount == 1
 
 
 def _dropped(prefix: str, kept: frozenset[str], connection: sqlite3.Connection) -> list[str]:

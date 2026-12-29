@@ -75,7 +75,9 @@ Five programs, each under an account of its own, and root's updater. What each h
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
 machines force to the read, and, where sudo asks for a password, a digest of it the key holder works out, never the
 password: it changes nothing, holds them only while it runs, and is told of the vault's other secrets only whether each
-is set. The service that starts it never opens the vault. The golden image's build and collection open their Proxmox
+is set. The service that starts it never opens the vault. The page can ask for a read now rather than wait for the
+schedule: it is told a read is running, or ran under a minute ago, or is due and starts at the scheduler's next tick
+(never while a retire holds the controller). The golden image's build and collection open their Proxmox
 host as `aw deploy` does at a computer, but with no vault: the service hands the job the fleet's record and the host's
 `host.yml` and anchor, none of them a secret, and the job asks the key holder for the secrets its kind is granted alone.
 The service starts by itself a minute after the control VM boots, and is woken at least hourly, so these scheduled jobs

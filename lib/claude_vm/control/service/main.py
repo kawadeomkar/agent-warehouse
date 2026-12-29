@@ -678,6 +678,7 @@ def parts(
         record.operation(),
         swept.operation(),
         shown,
+        status_read.refresh(opened, scheduler),
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
         road.operation(opened, read.road, keys.host_key),

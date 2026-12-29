@@ -2,7 +2,7 @@
 and password's keyed digest, the probe key and the hop's key, in an ssh-agent that is its own child; each host read by
 a child (cli/status_given.py) given those, its control folder, the hop's public key and the VMs' host keys, killed by
 its session at the deadline, its document or unread line written by atomic replace and said by an event; and the
-service's side: its row, its operation, status's own (SHOWN, L21b)."""
+service's side: its row, its operation, status's own (SHOWN, L21b) and the page's ask for a read now (REFRESH)."""
 
 from __future__ import annotations
 
@@ -98,6 +98,13 @@ SHOWN_REFUSALS: Final[Mapping[str, api.Error]] = {
     UNSET: api.Error(api.LIVE, "status at a controller is its read job's documents, which a run's --set never changes"),
 }
 UNSENT: Final = "not sent: its document is past the {most} bytes the controller's answer holds for a host"
+REFRESH: Final = "status.refresh"
+RECENT: Final = 60
+JOB_ID: Final = "job_id"
+UNSCHEDULED: Final = "status.unscheduled"
+REFRESH_REFUSALS: Final[Mapping[str, api.Error]] = {
+    UNSCHEDULED: api.Error(api.LIVE, "no status read is scheduled yet: the controller puts one once it holds a fleet"),
+}
 FULL: Final = (
     "not sent: the controller's answer holds {most} bytes for every host, and the hosts before this one took them"
 )
@@ -573,6 +580,42 @@ def shown(opened: Store, documents: Documents, clock: Callable[[], float] = time
         return await documents.shown(reads, failed, clock())
 
     return api.Operation(SHOWN, "status", answer, SHOWN_REFUSALS)
+
+
+def refresh(opened: Store, scheduler: Scheduler) -> api.Operation:
+    """REFRESH, the page's ask for a read now: running with the open read's job, recent with the newest read's where it
+    ended, whatever its end, under RECENT seconds ago by the scheduler's clock, else ROW made due through Scheduler.due
+    where no start of it is open, starting nothing itself; UNSCHEDULED where the schedules hold no ROW."""
+
+    async def answer(given: Mapping[str, object], caller: api.Caller) -> object:
+        now = scheduler.clock()
+        running, newest, scheduled = await opened.read(_refreshing)
+        if running is not None:
+            return {"state": "running", JOB_ID: running}
+        if newest is not None and now - newest[1] < RECENT:
+            return {"state": "recent", JOB_ID: newest[0]}
+        if not scheduled:
+            raise api.Refused(UNSCHEDULED)
+        await scheduler.due(ROW, now, idle=True)
+        return {"state": "due"}
+
+    return api.Operation(REFRESH, None, answer, REFRESH_REFUSALS)
+
+
+def _refreshing(connection: sqlite3.Connection) -> tuple[str | None, tuple[str, int] | None, bool]:
+    """The open read job, the newest that ended, whatever its end, with its end, and whether the schedules hold ROW."""
+    from claude_vm.control.service import schedule
+
+    states = ", ".join("?" * len(jobs.OPEN))
+    query = f"SELECT id FROM jobs WHERE kind = ? AND state IN ({states}) ORDER BY created_at DESC, id DESC LIMIT 1"
+    running = connection.execute(query, (names.READ_STATUS, *jobs.OPEN)).fetchone()
+    ended = "SELECT id, ended_at FROM jobs WHERE kind = ? AND ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC"
+    newest = connection.execute(f"{ended} LIMIT 1", (names.READ_STATUS,)).fetchone()
+    return (
+        None if running is None else str(running[0]),
+        None if newest is None else (str(newest[0]), int(newest[1])),
+        ROW in schedule.named(connection),
+    )
 
 
 def reads(connection: sqlite3.Connection) -> list[Read]:

@@ -20,7 +20,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names, restore
-from claude_vm.control.job.status_read import SHOWN
+from claude_vm.control.job.status_read import REFRESH, SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs, retiring
 from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
@@ -150,6 +150,7 @@ PAGE: Final = Methods(
         | {TASKS, ANSWER, names.CHECK_API_KEY, SUBSCRIBE}
         | {REPLACE, FREE}
         | {KEPT, UNKEEP, LIFT}
+        | {REFRESH}
     ),
     persons=True,
 )
