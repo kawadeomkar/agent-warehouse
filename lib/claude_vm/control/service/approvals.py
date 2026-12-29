@@ -953,12 +953,19 @@ class Approvals:
             return {**said, "state": REFUSED_STATE}
         return {**said, "state": APPROVED, JOB: job, "job_state": ended, **({"refused": SPENT} if spent else {})}
 
-    async def _listed(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        now = self.clock()
-        asker, rows = await self.store.read(functools.partial(_waiting, caller.device, now))
+    async def waiting(self, device: str | None) -> list[dict[str, object]] | None:
+        """approval.list's approvals for device, newest first and at most LISTED_MOST: those pending, unexpired and of
+        an asker not revoked; None where device is not a person's computer, not revoked."""
+        asker, rows = await self.store.read(functools.partial(_waiting, device, self.clock()))
         if asker is None or asker[2] is not None or asker[1] != APPROVER:
+            return None
+        return [_item(row, self.ttl) for row in rows]
+
+    async def _listed(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        listed = await self.waiting(caller.device)
+        if listed is None:
             raise api.Refused("method.not_admitted")
-        return {"approvals": [_item(row, self.ttl) for row in rows]}
+        return {"approvals": listed}
 
     async def _refuse(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         approval, request, now = str(arguments[APPROVAL]), str(arguments[jobs.REQUEST_ID]), self.clock()

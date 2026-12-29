@@ -40,6 +40,7 @@ from claude_vm.control.service.controls import (
 )
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
+from claude_vm.control.service.inbox import READ as INBOX
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
 from claude_vm.control.service.notices import SUBSCRIBE
@@ -157,6 +158,7 @@ PAGE: Final = Methods(
         | {names.LIST_GITHUB}
         | {APPROVALS, REFUSE}
         | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
+        | {INBOX}
     ),
     persons=True,
 )

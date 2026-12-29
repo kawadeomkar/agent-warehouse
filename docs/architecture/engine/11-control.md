@@ -74,8 +74,9 @@ since card L44), written as data beside the table and refused by the one dispatc
 handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `approval.list`,
 `approval.refuse`, `job.follow` (its stream's, below), `job.cancel`, `status.refresh` (a status read asked for now,
-below), `github.repos` (a computer's too, never an agent's; below), and Tailscale's web login and GitHub's renewal
-(`tailscale.start`, `tailscale.check` and `credentials.renew`, below, card B6), and the bridge's
+below), `inbox.read` (what waits for a person, below), `github.repos` (a computer's too, never an agent's; below), and
+Tailscale's web login and GitHub's renewal (`tailscale.start`, `tailscale.check` and `credentials.renew`, below, card
+B6), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
 so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
@@ -3026,6 +3027,17 @@ request, the same method with the same arguments, is answered `approval.refused`
 request under its ID is `request.reused`, as ever); the client's three readers, `control --approval`, an act's wait and a
 verb's, each end there in one line, refused, and retention sweeps it with the other consumed approvals no job names.
 The one check is untouched: a refusal only moves a pending row out of its reach.
+The page reads what waits for a person in one call, `inbox.read` (card B3, `lib/claude_vm/control/service/inbox.py`),
+which takes no argument, writes nothing and audits nothing: `approvals`, the caller's `approval.list` through the same
+read (`Approvals.waiting`), empty for a device that is no unrevoked computer rather than refused; `waiting`, each
+sign-in attempt that waits for a code by the service's clock, newest first, as its machine, its job's `job_id` and its
+expiry alone, never its page, full page, port or claude's words, which `signin.read` gives (its full page and port to
+its own computer alone, `jobs.OWN_ONLY`), and never one still starting or completing; `todo`, the attention list's
+problems and to-dos no one dismissed, each in its line's fields, held to their limits already; `setup`, the name and
+status of each setup task not started or with a problem; `counts`, each section's length and their total, where
+`counts.approvals` stops at `approvals.LISTED_MOST` (50) as the list does, so that more may wait; and `capped`, true
+when it stopped there, which the page draws as "50+". It is the page's alone, never in a review's set
+(`tests/unit/test_control_approvals_life.py`, `tests/unit/test_control_inbox.py`).
 `approval.get`, `approval.approve`, `approval.list` and `approval.refuse` answer a computer's page alone. A passkey is
 registered for a computer alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
 that device's own passkeys alone, never another device's, each device being its own user (`user.id`), so a passkey

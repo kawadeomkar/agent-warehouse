@@ -63,7 +63,18 @@ from test_control_approvals import (
 
 from claude_vm.control import restore
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, audit, controller, controls, jobs, settings, store
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    controller,
+    controls,
+    inbox,
+    jobs,
+    settings,
+    store,
+)
 
 # The seats are laptop1's and phone1's, agent1's and editor1's; tablet1, desk1, spare1 and agent2 are each revoked by
 # one rule alone, after what it tries, and pad1 (two passkeys) loses its first passkey or is revoked by one rule.
@@ -94,8 +105,8 @@ AGENT = (Role.BRIDGE, "agent1")
 NAMES = ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta")
 DESTROY = "vm.destroy"
 UNKNOWN = "approval.unknown"
-GIVES = {approvals.GET, approvals.APPROVE, approvals.WAITING, approvals.REFUSE}
-APPROVALS = {approvals.GET, approvals.APPROVE, approvals.READ, approvals.WAITING, approvals.REFUSE}
+GIVES = {approvals.GET, approvals.APPROVE, approvals.WAITING, approvals.REFUSE, inbox.READ}
+APPROVALS = {approvals.GET, approvals.APPROVE, approvals.READ, approvals.WAITING, approvals.REFUSE, inbox.READ}
 IN_REVIEW = {approvals.GET, approvals.APPROVE, approvals.WAITING, approvals.REFUSE}
 ACTS = {controller.ADD: approvals.Reason.ENROL, controller.SET: approvals.Reason.DEVICE}
 DESTROYS = st.tuples(st.just(DESTROY), st.sampled_from(("alpha", "beta", "gamma")))

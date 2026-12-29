@@ -504,6 +504,7 @@ def parts(
         credentials,
         health,
         holder,
+        inbox,
         jobs,
         keyfiles,
         listing,
@@ -697,6 +698,7 @@ def parts(
         *page_calls.operations(),
         *waiting.operations(),
         *tasks.operations(),
+        inbox.operation(approving.waiting, held.waiting, listed.items, tasks.listed),
         *told.operations(),
         *retiring.operations(
             opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting, listed=read.listed_digest

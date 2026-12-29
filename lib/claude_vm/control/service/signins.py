@@ -385,6 +385,15 @@ class Signins:
             if found is not None
         ]
 
+    async def waiting(self) -> list[dict[str, object]]:
+        """Each attempt that waits for a person's code now, by the service's clock, newest first: its machine, the
+        job acting on it and when it expires; never its page, full page, port or claude's words, which READ gives
+        (its full page and port to its own computer alone, jobs.OWN_ONLY)."""
+        return [
+            {MACHINE: machine, JOB: job, "expires_at": expires}
+            for machine, job, expires in await self.store.read(functools.partial(_waiting, self.clock()))
+        ]
+
     async def recover(self) -> None:
         """Each attempt the service's last run left starting or completing, or waiting under a cancel's job, watched
         again from its job's first event."""
@@ -751,6 +760,14 @@ def _attempt(attempt: str, connection: sqlite3.Connection) -> Attempt | None:
     held = json.loads(row[5])
     held = held if isinstance(held, dict) else {}
     return Attempt(row[0], row[1], row[2], row[3], row[4], held, row[6], row[7], row[8], row[9])
+
+
+def _waiting(now: int, connection: sqlite3.Connection) -> list[tuple[str, str, int | None]]:
+    query = (
+        "SELECT machine, job, expires_at FROM signins WHERE state = 'waiting' "
+        "AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC, rowid DESC"
+    )
+    return connection.execute(query, (now,)).fetchall()
 
 
 def _unsettled(connection: sqlite3.Connection) -> list[tuple[str, str]]:

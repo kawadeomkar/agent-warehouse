@@ -101,6 +101,7 @@ ADMITTED: Mapping[str, frozenset[Seat]] = {
         frozenset({PAGE}),
     ),
     **_each("approval.list approval.refuse", frozenset({PAGE})),
+    "inbox.read": frozenset({PAGE}),
     **_each("device.first enrol.link enrol.signers saves.keep scheduler.kick", frozenset({ROOT})),
     "fleet.opted": frozenset({JOB}),
     **_each("backup.export credentials.mint image.build image.collect pool.read status.read store.sweep", NO_ONE),
