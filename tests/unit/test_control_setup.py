@@ -739,9 +739,14 @@ async def test_the_service_s_list_reads_the_key_holder_s_names_the_settings_and_
             (setup.ANSWER, {"task": "github", "way": "signin"}),
             (setup.ANSWER, {"task": "claude", "way": "each"}),
             (settings.SET, {"name": "vm_cores", "value": "4", "request_id": "r1"}),
+            (setup.ANSWER, {"task": "notifications", "on": "off"}),
         ):
             assert "result" in await made.api.dispatch(api.Request(method, given), caller)
         listed = await made.api.dispatch(api.Request(setup.TASKS, {}), caller)
+        asked = "SELECT name FROM settings WHERE name LIKE 'setup.notifications%'"
+        own = "SELECT 'setup.notifications.' || id FROM devices WHERE name = 'phone1'"
+        kept = await opened.read(lambda connection: connection.execute(asked).fetchall())
+        phone1 = await opened.read(lambda connection: connection.execute(own).fetchall())
         await trail.aclose()
     result = cast(dict[str, Any], listed["result"])
     assert [line["status"] for line in result["tasks"]] == [
@@ -753,6 +758,7 @@ async def test_the_service_s_list_reads_the_key_holder_s_names_the_settings_and_
     ]
     assert result["tasks"][2]["answers"] == {"vm_cores": "4"} and removed == [setup.API_KEY]
     assert result["done"] is True and len(read) == 1 and isinstance(read[0], dict) and "hosts" in read[0]
+    assert kept == phone1
 
 
 @pytest.mark.anyio

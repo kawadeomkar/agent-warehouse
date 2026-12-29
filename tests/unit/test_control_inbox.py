@@ -10,6 +10,7 @@ test_control_grants.py, not a case here.
 
 from __future__ import annotations
 
+import functools
 import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -129,6 +130,15 @@ async def test_the_inbox_holds_each_thing_that_waits_once_leaves_the_dismissed_o
             assert isinstance(more, dict) and more["code"] == approvals.REQUIRED, more
         pending = await service.rows("SELECT count(*) FROM approvals WHERE state = 'pending'")
         crowded = (await served.dispatch(api.Request(inbox.READ, {}), _page("laptop1")))["result"]
+        offering = setup.Setup(service.store, _unacted, _unheld, _uncounted, _unremoved, notifies=True)
+        on = '{"answers":{"on":"on"}}'
+        await service.store.write(functools.partial(setup._keep, setup.NOTIFICATIONS, on, 0, device="laptop1"))
+        offer = inbox.operation(service.approving.waiting, service.signins.waiting, listed.items, offering.listed)
+        offered = api.Api("3.1.0", (offer,))
+        told, untold = [
+            (await offered.dispatch(api.Request(inbox.READ, {}), _page(device)))["result"]
+            for device in ("laptop1", "agent1")
+        ]
     assert isinstance(laptop, dict) and isinstance(agent, dict) and isinstance(approval_list, dict), (laptop, agent)
     assert audited == unchanged
     assert laptop["approvals"] == approval_list["approvals"]
@@ -154,3 +164,6 @@ async def test_the_inbox_holds_each_thing_that_waits_once_leaves_the_dismissed_o
     assert starting == [] and laptop["capped"] is False
     assert pending == [(approvals.LISTED_MOST + 1,)]
     assert crowded["counts"]["approvals"] == approvals.LISTED_MOST and crowded["capped"] is True
+    offered_left = {"task": setup.NOTIFICATIONS, "status": setup.Status.NOT_STARTED}
+    assert [task for task in untold["setup"] if task not in told["setup"]] == [offered_left]
+    assert told["counts"]["setup"] == untold["counts"]["setup"] - 1

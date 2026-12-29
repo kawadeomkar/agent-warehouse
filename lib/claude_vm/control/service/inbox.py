@@ -26,13 +26,13 @@ LEFT: Final = (setup.Status.NOT_STARTED, setup.Status.PROBLEM)
 Approvals = Callable[[str | None], Awaitable[Sequence[Mapping[str, object]] | None]]
 Signins = Callable[[], Awaitable[Sequence[Mapping[str, object]]]]
 Items = Callable[[], Awaitable[Sequence["Item"]]]
-Tasks = Callable[[], Awaitable[Mapping[str, object]]]
+Tasks = Callable[[str | None], Awaitable[Mapping[str, object]]]
 
 
 def operation(listed: Approvals, waiting: Signins, items: Items, tasks: Tasks) -> api.Operation:
     """READ over listed, approval.list's read for a device (approvals.Approvals.waiting), none where it is no
     person's computer; waiting, the sign-ins that wait (signins.Signins.waiting); items, the attention list
-    (attention.Attention.items); and tasks, the setup list (setup.Setup.listed)."""
+    (attention.Attention.items); and tasks, the setup list as a device reads it (setup.Setup.listed)."""
     return api.Operation(READ, None, functools.partial(_read, listed, waiting, items, tasks))
 
 
@@ -51,7 +51,7 @@ async def _read(
         for item in await items()
         if item.dismissed_at is None and item.line.get("level") in NEEDS
     ]
-    kept = (await tasks()).get("tasks")
+    kept = (await tasks(caller.device)).get("tasks")
     left = [
         {"task": task.get("task"), "status": task.get("status")}
         for task in (kept if isinstance(kept, list) else [])

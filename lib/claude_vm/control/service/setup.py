@@ -1,7 +1,8 @@
 """The first run's second leg, the hosting plan's task list (its sections 19.3 and 19.5): five tasks, each changeable
 later; the VM defaults are the fleet's own settings, which settings.set writes, and every other answer is kept in the
-service's store; each status is worked out at every read from those, the key holder's names, the fleet's machines and
-whether the controller sends notifications (docs/architecture/engine/11-control.md §16.11)."""
+service's store, notifications' for each device alone; each status is worked out at every read, for the device that
+reads, from those, the key holder's names, the fleet's machines and whether the controller sends notifications
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -98,9 +99,9 @@ class Field:
 @dataclass(frozen=True)
 class Task:
     """One task of the list: its name, its title, what it is, whether it may be left, the tasks it needs completed, its
-    answers, the secret a choice of its own hands to the key holder (the choice, the secret's name), if any, and
-    whether its answers are fleet settings, which settings.set writes and setup.answer keeps only the mark of: a save
-    of its form, with no answer."""
+    answers, the secret a choice of its own hands to the key holder (the choice, the secret's name), if any; whether
+    its answers are fleet settings, which settings.set writes and setup.answer keeps only the mark of (a save of its
+    form, with no answer); and whether they are each device's own, kept under the device's row ID."""
 
     name: str
     title: str
@@ -110,6 +111,7 @@ class Task:
     fields: tuple[Field, ...]
     secret: tuple[str, str] | None = None
     rows: bool = False
+    own: bool = False
 
 
 TASK_LIST: Final = (
@@ -197,18 +199,19 @@ TASK_LIST: Final = (
     Task(
         NOTIFICATIONS,
         "Turn on notifications",
-        "A run that needs you, a run that ended, a credential about to expire. Asked only after a tap, and only in "
-        "the Home Screen app.",
+        "An approval another device asked, a sign-in of this device's or an agent's that waits, a run that ended: "
+        "told to this device by its own answer. Asked only after a tap, and only in the Home Screen app.",
         True,
         (),
         (
             Field(
                 "on",
                 "Notifications",
-                (Choice("on", "Turn on", ""), Choice("off", "Not now", "No device is told")),
+                (Choice("on", "Turn on", ""), Choice("off", "Not now", "This device is not told")),
                 default="on",
             ),
         ),
+        own=True,
     ),
     Task(
         FIRST_VM,
@@ -334,9 +337,9 @@ class Setup:
         self.remove = remove
         self.notifies = notifies
 
-    async def facts(self) -> Facts:
-        """The facts each status is worked out from, read now."""
-        kept, rows = await self.store.read(lambda connection: (_kept(connection), _rows(connection)))
+    async def facts(self, device: str | None = None) -> Facts:
+        """The facts each status is worked out from, read now, for device (with none, no task of a device's own)."""
+        kept, rows = await self.store.read(lambda connection: (_kept(connection, device), _rows(connection)))
         try:
             held: Names | None = await self.held()
             sealed = held is None
@@ -348,11 +351,11 @@ class Setup:
             counted = None
         return Facts(kept, held, sealed, counted, self.notifies, {name: value for name, (value, _) in rows.items()})
 
-    async def listed(self) -> dict[str, object]:
-        """Each task with its status, why, answers and when they were kept, in the list's order; done, whether every
-        task that may not be left is completed."""
-        facts = await self.facts()
-        when, rows = await self.store.read(lambda connection: (_when(connection), _rows(connection)))
+    async def listed(self, device: str | None = None) -> dict[str, object]:
+        """Each task with its status, why, answers and when they were kept, in the list's order, as device reads it;
+        done, whether every task that may not be left is completed."""
+        facts = await self.facts(device)
+        when, rows = await self.store.read(lambda connection: (_when(connection, device), _rows(connection)))
         settled = [at for _, at in rows.values()]
         when |= {one.name: max(settled) for one in TASK_LIST if one.rows and settled}
         tasks = []
@@ -385,7 +388,7 @@ class Setup:
         )
 
     async def _listed(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        return await self.listed()
+        return await self.listed(caller.device)
 
     async def _answered(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         task = BY_NAME.get(str(arguments["task"]))
@@ -396,6 +399,7 @@ class Setup:
         fields = {} if task is None or task.rows else {one.name: one for one in task.fields}
         if (
             task is None
+            or (task.own and caller.device is None)
             or not (fields or task.rows)
             or given.keys() != fields.keys()
             or not all(fields[n].holds(v) for n, v in given.items())
@@ -407,7 +411,7 @@ class Setup:
             await self.act(caller, ANSWER, api.HELD, task.name)
             raise api.Refused(api.HELD)
         kept = json.dumps({"answers": given, "by": caller.device or ""}, sort_keys=True, separators=(",", ":"))
-        await self.store.write(functools.partial(_keep, task.name, kept, int(time.time())))
+        await self.store.write(functools.partial(_keep, task.name, kept, int(time.time()), device=caller.device))
         await self.act(caller, ANSWER, ADMITTED, task.name)
         if task.secret is not None and removes:
             await self._removed(caller, task.secret[1])
@@ -433,16 +437,24 @@ def github_way(connection: sqlite3.Connection) -> str | None:
     return _kept(connection).get(GITHUB, {}).get("way")
 
 
-def _kept(connection: sqlite3.Connection) -> dict[str, dict[str, str]]:
+def _named(connection: sqlite3.Connection, device: str | None) -> dict[str, str]:
+    """The task each row of setup's is kept under, by its name: a task of each device's own under device's row ID."""
+    row = connection.execute("SELECT id FROM devices WHERE name = ? AND revoked_at IS NULL", (device,)).fetchone()
+    own = {} if row is None else {f"{KEPT}{task.name}.{row[0]}": task.name for task in TASK_LIST if task.own}
+    return {f"{KEPT}{task.name}": task.name for task in TASK_LIST if not task.own} | own
+
+
+def _kept(connection: sqlite3.Connection, device: str | None = None) -> dict[str, dict[str, str]]:
+    named = _named(connection, device)
     rows = connection.execute("SELECT name, value FROM settings WHERE name LIKE 'setup.%'")
     found: dict[str, dict[str, str]] = {}
     for name, value in rows:
-        task = str(name).removeprefix(KEPT)
+        task = named.get(str(name))
         try:
             answers = json.loads(value).get("answers")
         except (ValueError, AttributeError):
             continue
-        if task in BY_NAME and isinstance(answers, dict):
+        if task is not None and isinstance(answers, dict):
             found[task] = {str(key): str(said) for key, said in answers.items()}
     return found
 
@@ -452,14 +464,16 @@ def _rows(connection: sqlite3.Connection) -> dict[str, tuple[object, int]]:
     return {str(name): (json.loads(value), int(at)) for name, value, at in rows if name in ROWS}
 
 
-def _when(connection: sqlite3.Connection) -> dict[str, int]:
+def _when(connection: sqlite3.Connection, device: str | None = None) -> dict[str, int]:
+    named = _named(connection, device)
     rows = connection.execute("SELECT name, changed_at FROM settings WHERE name LIKE 'setup.%'")
-    return {str(name).removeprefix(KEPT): int(at) for name, at in rows}
+    return {named[str(name)]: int(at) for name, at in rows if str(name) in named}
 
 
-def _keep(task: str, value: str, now: int, connection: sqlite3.Connection) -> None:
-    connection.execute(
-        "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?) "
-        "ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at",
-        (f"{KEPT}{task}", value, now),
-    )
+def _keep(task: str, value: str, now: int, connection: sqlite3.Connection, device: str | None = None) -> None:
+    for name in [stored for stored, kept in _named(connection, device).items() if kept == task]:
+        connection.execute(
+            "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at",
+            (name, value, now),
+        )

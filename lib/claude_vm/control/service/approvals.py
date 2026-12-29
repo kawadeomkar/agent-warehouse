@@ -698,7 +698,7 @@ class Approvals:
     """The approvals of store, verified for the relying party rp_id at its one origin, https:// and rp_id; audit
     writes an act's row in the act's own transaction; machines gives the machines a listed request reaches; an
     approval expires ttl seconds after it is made, by clock; fleet reads what the list reads of the fleet at each
-    ask."""
+    ask; told is given each new approval that waits, with its asking device, once its row is committed."""
 
     def __init__(
         self,
@@ -710,9 +710,11 @@ class Approvals:
         ttl: int = TTL,
         fleet: Read = unread,
         placed: Place = unplaced,
+        told: Callable[[str, str | None], None] | None = None,
     ) -> None:
         self.store = store
         self.audit = audit
+        self.told = told
         self.machines = machines
         self.placed = placed
         self.rp_id = rp_id
@@ -831,6 +833,8 @@ class Approvals:
         requested = functools.partial(self._requested, asked, approval, nonce, self.clock(), made=made, job=job)
         answer = await self.store.write(requested)
         if isinstance(answer, api.Refused):
+            if answer.code == REQUIRED and answer.facts.get(APPROVAL) == approval and self.told is not None:
+                self.told(approval, caller.device)
             raise answer
         if not isinstance(answer, _Typed):
             return answer

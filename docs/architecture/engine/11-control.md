@@ -74,9 +74,9 @@ since card L44), written as data beside the table and refused by the one dispatc
 handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `approval.list`,
 `approval.refuse`, `job.follow` (its stream's, below), `job.cancel`, `status.refresh` (a status read asked for now,
-below), `inbox.read` (what waits for a person, below), `github.repos` (a computer's too, never an agent's; below), and
-Tailscale's web login and GitHub's renewal (`tailscale.start`, `tailscale.check` and `credentials.renew`, below, card
-B6), and the bridge's
+below), `inbox.read` (what waits for a person, below), `push.unsubscribe` (its own device's subscription taken out,
+below), `github.repos` (a computer's too, never an agent's; below), and Tailscale's web login and GitHub's renewal
+(`tailscale.start`, `tailscale.check` and `credentials.renew`, below, card B6), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
 so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
@@ -3713,12 +3713,26 @@ the script and again by `signin.complete`, before anything reaches claude, which
 refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
 (`tests/unit/test_control_runs.py`).
 
-Notifications (card L42) are `service/notices.py` over `service/push.py`. A run a device started that ends (each state
-`jobs.settle` closes it in) while `/setup`'s notifications are on and no page of that device's holds the run's stream is
-told to that device by one push, the store sealed or not: no secret of the key holder's is read. A run of the
-scheduler's (no device), a key's check (`apikey.check`), a repositories list (`github.repos`), a revoked device or one with no subscription is told nothing,
-and a push says the words of its state (A run is done, failed, was cancelled, declined, lost) and opens the run's page,
-never a word of the run's: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
+Notifications (card L42) are `service/notices.py` over `service/push.py`. Each device turns them on or off for itself
+(card B4, the owner's decision D3): `/setup`'s notifications task is the reading device's own, its answer kept as
+`setup.notifications.<the device's row ID>` in the store's `settings`, so Not now on one device leaves every other
+device's as it was, and no answer is off; the fleet's one answer of before, `setup.notifications`, is never read.
+A device is told only while its own answer is on, it is not revoked and it holds a subscription, the store sealed or
+not: no secret of the key holder's is read. Three things are told. A run a device started that ends (each state
+`jobs.settle` closes it in, through `Jobs.ended`, a run cancelled before its start among them) while no page of that
+device's holds the run's stream is told to that device. A sign-in attempt that first waits (starting to waiting, once
+its move is committed; never again on a retry after a code it refused) is told to the device of the attempt's job where
+that is a computer (a revoked one told nothing), and to every computer not revoked whose own answer is on where it is an
+agent's or no device's (no computer of its own to tell), under the same rule of the page that shows it. An approval
+asked (a new one that waits, once its row is committed; never a re-ask) is told to every other computer, the asker
+never: at most one push of an asker's in 60 seconds of the service's clock (`ASKED_EVERY`, kept in memory), an ask
+within them told nothing, and an ask told to no one starting no such wait. A refusal (`approval.refuse`) tells
+no one: the asker's client reads it at its next ask. A run of the scheduler's (no device), a key's check
+(`apikey.check`), a repositories list (`github.repos`), a revoked device or one with no subscription is told nothing,
+and a push says fixed words alone (a run's end the words of its state: A run is done, failed, was cancelled,
+declined, lost; an approval or a sign-in waiting words of its own), opens a page of the control VM's, the run's or the
+approval's, and is tagged by the run's or the approval's ID, never a word of the run, a machine, the approval's
+operation or its reason: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
 lang}}`, which the iPhone shows with no worker's code (experiment X18). `push.py`, about 120 lines over `cryptography`,
 makes the one request: the message, at most the 3,993 octets every push service takes (RFC 8291 section 4, a body of
 4,096), encrypted as RFC 8291 has it in RFC 8188's `aes128gcm` as one record with a fresh salt and a fresh sender's key,
@@ -3739,7 +3753,8 @@ Hypothesis property in `tests/unit/test_control_push.py` holds the list through 
 connection makes recorded and refused: each service's endpoint is sent to, and of its look-alikes (a suffix, a user, a
 port, an IP literal, IDN, case, percent-encoding, a backslash, another scheme, an overlong form) one is sent to only
 where a browser could have been handed it by one of these services, its host alone looked up, on 443, under a VAPID
-token for that origin, and `push.subscribe` keeps exactly what the send takes. So
+token for that origin, and `push.subscribe` keeps exactly what the send takes; the approval's push and the sign-in's,
+each reading its endpoint from the store, look up exactly the hosts the send takes. So
 the service, which the firewall's table holds only on input, makes outbound HTTPS connections to those hosts alone; its
 unit denies no address family or IP, and none is opened for this. The signing key is a credential of the service's
 unit, `agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads
@@ -3761,9 +3776,15 @@ the system's permission in its tap, subscribes through the page's push manager (
 declarative one, or the worker's) with the controller's public key and sends the subscription with `push.subscribe` (the
 page's alone, admission `PAGE`), which keeps one subscription for the caller's device in place of the last, its endpoint
 one `push.held` holds and its keys a P-256 point and a
-16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. Notifications on or off is
-the controller's one answer, not a device's: Not now says no device is told, and a later Turn on tells again every
-device whose subscription is kept (review 604's L5). A push the push service
+16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. A save with Not now
+chosen takes the browser's own subscription out (`unsubscribe()`) and then the device's kept one, with
+`push.unsubscribe` (the page's alone, admission `PAGE`), which deletes the caller's device's row and no other, audited;
+the answer is kept after it, so a later Turn on subscribes again. The page's worker shows a push that reaches it (a
+browser with no declarative push, Chrome's) as its notification, its title, tag and page, and a click on one opens
+that page only where it is the control VM's own origin, the fleet's page otherwise, never a page of another site's;
+the worker imports no script and writes to no sink. `tests/unit/test_control_push.py` holds each trigger, the asker's
+60 seconds on the service's clock and a Hypothesis property over what each sends, and
+`tests/browser/test_push_on_a_phone.py` the worker's push and click in Chromium. A push the push service
 answers 404 or 410 takes that device's subscription out, and no other; any other answer but a 2xx (a refused VAPID key's
 403, a 429, a 5xx), a send that fails or one past its 30 seconds is said on the service's standard error with its job
 and the status or the refusal's words where there are some, and keeps the subscription. A run's page closes its stream as it is hidden and opens

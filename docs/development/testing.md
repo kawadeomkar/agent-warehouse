@@ -184,7 +184,10 @@ What it holds:
   its error within seconds, a fresh load while behind draws from the start, and a page hidden holds no stream, shown
   again reopening it from its cursor: every event once; a skipped step is drawn in its place;
 - notifications: `/setup`'s Turn on refused by the system says so and keeps nothing; allowed, the page's push manager
-  (stubbed) subscribes with the controller's key, and the subscription and the answer are kept;
+  (stubbed) subscribes with the controller's key, and the subscription and the answer are kept; Not now then takes the
+  browser's subscription out and the device's kept one (`push.unsubscribe`). In `tests/browser/test_push_on_a_phone.py`,
+  the worker shows a push DevTools delivers as its notification, and its click opens the page it names on the control
+  VM's origin alone, any other origin opening `/`;
 - the installed page: a manifest Chromium finds installable, the worker that keeps the offline page and the
   stylesheet alone in a cache named for them, that page in place of every screen while the control VM is out of
   reach, never a fleet document, its Try again the screen asked for, and no worker under a one-time link;

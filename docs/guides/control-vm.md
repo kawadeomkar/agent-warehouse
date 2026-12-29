@@ -14,7 +14,7 @@ without a control VM has in the place of each.
 | # | What a control VM gives | What a fleet without one has instead |
 |---|---|---|
 | 1 | A page, and every operation from a phone | The command line. The page is the control VM's client |
-| 2 | Notifications | The terminal's bell and the tab's title, for a run at a terminal; nothing for a detached job |
+| 2 | Notifications on each device that turns them on: a run of its own that ended or whose sign-in waits, an agent's sign-in that waits, an approval another device asked | The terminal's bell and the tab's title, for a run at a terminal; nothing for a detached job |
 | 3 | A run that goes on while the computer is asleep, closed or off | A detached run outlives its terminal and its session, and never its computer |
 | 4 | A scheduler: a daily look, and warnings before a login or a credential lapses | `status` when asked, or from your own scheduler; a lapse is seen after it happens |
 | 5 | Status at once, with ages, and the last known state of a machine that is off | A live read of about two seconds; nothing for a machine that does not answer |
@@ -378,7 +378,11 @@ On an iPhone, open the phone's link in Safari and make the passkey there; then, 
 Screen. Open the page from that icon and sign in once with the passkey, since the Home Screen app keeps its sign-in
 apart from Safari's. Notifications are offered only there, in the Home Screen app, and never asked by themselves:
 in that app, go to Set up, then Notifications (`/setup#notifications`, which the enrolment's end links), and turn
-them on. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
+them on. Each device answers for itself: Turn on tells that device of a run it started that ended or whose sign-in
+waits, of a sign-in an agent started that waits (told to every computer that is on), and of an approval another device
+asked (at most one push for an asker's approvals in a minute, an approval told to no one not counted), and Not now
+silences that device alone and takes its subscription out. A push names no VM, run or approval: it opens the page it is
+about. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
 `aw control --add-device phone` again.
 
 The Home Screen app has no address bar, so every screen is reached by the page's own navigation: on a phone, the tabs

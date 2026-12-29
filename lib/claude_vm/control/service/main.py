@@ -533,7 +533,11 @@ def parts(
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
     placed = read.whereabouts
-    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving, placed=placed)
+    streams = stream.Streams()
+    told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
+    approving = approvals.Approvals(
+        opened, trail.job, read.machines, name, fleet=read.approving, placed=placed, told=told.asked
+    )
 
     async def revoke(device: str) -> bool:
         return await admitted.revoke(device, marked=True)
@@ -545,8 +549,6 @@ def parts(
         return (await read.approving()).machines
 
     capping = jobs.Cap(functools.partial(settings.cap, opened, read.agents_cap), fleet_machines)
-    streams = stream.Streams()
-    told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
     watching: set[asyncio.Task[None]] = set()
 
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
@@ -577,7 +579,14 @@ def parts(
         return await starting.cancel(job_id, by)
 
     held = signins.Signins(
-        opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving, place=read.place
+        opened,
+        made,
+        trail.job,
+        read.machines,
+        fault=_fault("signins"),
+        changing=approving,
+        place=read.place,
+        told=told.waiting,
     )
     listed = attention.Attention(
         opened,

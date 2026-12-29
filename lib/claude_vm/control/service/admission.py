@@ -44,7 +44,7 @@ from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.inbox import READ as INBOX
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
-from claude_vm.control.service.notices import SUBSCRIBE
+from claude_vm.control.service.notices import SUBSCRIBE, UNSUBSCRIBE
 from claude_vm.control.service.passkeys import LINK, REVOKE, SIGNERS
 from claude_vm.control.service.retiring import DRAINED, GIVEN_UP, HOLD, LIFT, TOLD
 from claude_vm.control.service.road import ROAD
@@ -163,6 +163,7 @@ PAGE: Final = Methods(
         | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
         | {INBOX}
         | {SECRET_REMOVE}
+        | {UNSUBSCRIBE}
     ),
     persons=True,
 )

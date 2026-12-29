@@ -18,7 +18,8 @@ the model says, and after every step the store holds what the model holds. So:
   never ALWAYS's reasons or a change of approvals_cli;
 - a device that may not approve changes no approval; a person's computer reads any approval, another device its own;
 - a person's computer lists the approvals that wait, and refuses one with no passkey: it is consumed, refused once with
-  its audit row, never given or run, its read says refused and its asker's repeat is answered approval.refused.
+  its audit row, never given or run, its read says refused and its asker's repeat is answered approval.refused;
+- each new approval that waits is handed once, with its asker, to the push's hook (card B4), a re-ask never.
 The approvals' methods a rebuilt controller's device review admits are one row, IN_REVIEW, and each method a rule: a
 method the review gains (card B2's approval.list and approval.refuse) is that row and a rule, never a rewrite.
 """
@@ -181,6 +182,7 @@ class Model:
     review: bool = False
     stopped: bool = False
     signed: list[Signed] = field(default_factory=list[Signed])
+    told: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
 
 def _challenge(nonce: object, operation: object) -> str:
@@ -231,6 +233,7 @@ class Life(RuleBasedStateMachine):
         self.unit = Unit()
         self.model = Model()
         self.ran: list[str] = []
+        self.pushed: list[tuple[str, str | None]] = []
         self.made = 0
         self.run(self._open())
 
@@ -244,7 +247,7 @@ class Life(RuleBasedStateMachine):
         clock = lambda: self.clock[0]  # noqa: E731
         trail = await audit.Trail.open(opened, str(self.folder / "journal"), clock, lambda fault: None)
         self.stack.push_async_callback(trail.aclose)
-        made = approvals.Approvals(opened, trail.job, _machines, RP, clock)
+        made = approvals.Approvals(opened, trail.job, _machines, RP, clock, told=lambda *told: self.pushed.append(told))
         work = jobs.Jobs(opened, self.unit, trail.job, self.folder / "jobs", 0.01, clock, gate=made.gate)
         self.stack.push_async_callback(work.aclose)
 
@@ -612,6 +615,7 @@ class Life(RuleBasedStateMachine):
             made = str(reply["error"]["data"]["approval"])  # type: ignore[index]
             assert made not in self.model.asked, made
             self.model.asked[made] = Asked(made, device, seat[0], method, given, request, PENDING, now + approvals.TTL)
+            self.model.told.append((made, device))
             return self.model.asked[made]
         if method in SPENT_BY_ASKER:
             query = "SELECT approvals.id FROM approvals JOIN devices ON devices.id = device"
@@ -898,6 +902,10 @@ class Life(RuleBasedStateMachine):
             else "DELETE FROM settings WHERE name = ?"
         )
         self.run(self.store.write(lambda connection: connection.execute(query, (restore.REVIEW,))))
+
+    @invariant()
+    def each_new_approval_that_waits_is_told_once(self) -> None:
+        assert self.pushed == self.model.told, (self.pushed, self.model.told)
 
     @invariant()
     def the_store_holds_what_the_model_does(self) -> None:
