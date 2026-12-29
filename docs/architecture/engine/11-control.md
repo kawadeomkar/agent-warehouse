@@ -72,9 +72,9 @@ but the four kinds of thing the page may not call (what needs the administrator'
 enrolment and an export's import, what carries a secret or a code, the computer's own features, `release` among them
 since card L44), written as data beside the table and refused by the one dispatch, so that a bug in the page's
 handling runs in the process that refuses it.
-The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
-stream's, below), `job.cancel`, `status.refresh` (a status read asked for now, below) and `github.repos` (a computer's
-too, never an agent's; below), and the bridge's
+The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `approval.list`,
+`approval.refuse`, `job.follow` (its stream's, below), `job.cancel`, `status.refresh` (a status read asked for now,
+below) and `github.repos` (a computer's too, never an agent's; below), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
 so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
@@ -976,8 +976,9 @@ every client command that loses the controller says so, whatever ssh said, and n
 (`transport.unreachable`, card L90, review 734's M1). The restore's request, its VMs' host keys among them, is one JSON
 line within the step's bound (`handover.REQUEST_MOST`, some 460 VMs' ed25519 keys); a longer one is refused at this
 computer, its size and the VMs said, never sent (`bootstrap.OVERSIZED`). While `devices.review` is owed, every caller, the page and the bridge alike, is answered only for the
-review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their approvals, `devices.reviewed`,
-and `status`, which reads the attention list), every other request refused `devices.review` and given to audit, the
+review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their approvals, the approvals that
+wait listed and one refused, `devices.reviewed`, and `status`, which reads the attention list), every other request
+refused `devices.review` and given to audit, the
 client naming `aw control reviewed` in its refusal of a verb, of `code`'s road and of `control`'s later words alike
 (`transport.told`, card L90); the attention list and the page say so, and the page asks nothing else meanwhile, so that a load writes no refusal.
 `devices.reviewed` is the bridge's, and ends the review only for the computer the setting names, by its own key (`aw
@@ -2980,7 +2981,8 @@ approved `destroy` runs confirmed, the approved names its `confirm`; the identit
 hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
 approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
 page and expiry; once given, `approved` with the job and its state, and `refused`, `approval.spent`, where the audit
-row says its start spent it; an ID never made, expired unsigned or another device's alike `approval.unknown`, which says
+row says its start spent it; once a person refused it, `refused` alone, never who; an ID never made, expired unsigned
+or another device's alike `approval.unknown`, which says
 nothing of which (an agent polls with it, as X22's Claude Code did, and never approves). A person's computer, the kind
 that approves (`APPROVER`), reads any device's approval as its asker does, since `approval.get` already shows it every
 pending one: an agent's approval read at the person's terminal was answered "never made" (card L10/L38, found live at
@@ -2994,8 +2996,23 @@ chose did not find is refused at the ask, from any device, by where the name is 
 else one the newest reads found on another host `confirm.elsewhere`; else `confirm.unread`, since a VM made since is
 found by the read its job's end starts (card L88). Each gives the names, and all but the first the host, as facts,
 which the client says (`remote._placed_said`; review 728's M1).
-`approval.get` and `approval.approve` answer a computer's page alone. A passkey is registered for a computer
-alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
+A person's computer's page lists the approvals that wait with `approval.list`, read-only and auditing nothing: those
+pending, unexpired and of an asker not revoked, newest first and at most 50 (`approvals.LISTED_MOST`), each with when
+it was asked and ends, the reason its first ask was audited with, the method, verb, names and host of the operation it
+signs, decoded from its stored row, and the device that asked and its kind. It refuses one with `approval.refuse`
+and no passkey, since a refusal only ends a request and can start nothing: in one transaction, refused
+`controller.held` while a retire holds the controller, the approval, pending, unexpired and of an asker not revoked,
+is consumed and an audit row of outcome `approval.refused` written, the refuser's device and the asker as its subject
+and the refusal's `request_id` its detail, so that the same computer's refusal sent again under that ID is answered as
+the first was, writing nothing; any other is `approval.unknown`. There is no state of its own and no migration: the
+audit row, append-only, is read back by `EXISTS` as `approval.spent` is, so the approval is never shown or approved
+again (`approval.approve` answers `approval.unknown`), its asker's `approval.read` says `refused`, and its repeat of the
+request, the same method with the same arguments, is answered `approval.refused`, which starts nothing (any other
+request under its ID is `request.reused`, as ever); the client's three readers, `control --approval`, an act's wait and a
+verb's, each end there in one line, refused, and retention sweeps it with the other consumed approvals no job names.
+The one check is untouched: a refusal only moves a pending row out of its reach.
+`approval.get`, `approval.approve`, `approval.list` and `approval.refuse` answer a computer's page alone. A passkey is
+registered for a computer alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
 that device's own passkeys alone, never another device's, each device being its own user (`user.id`), so a passkey
 synced to the same password manager by another device never refuses it (L43's fourth round, L10's), and a place that
 holds one already is said in words on the page (`ceremony.js`'s `HELD`), never as the browser's error's name. The weaker point of item 8,
@@ -3605,8 +3622,8 @@ options at each touch, so a fresh challenge after a refusal, and posts the asser
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
 said as given already, ended, never made, or asked or approved by a device or passkey since revoked or removed (404),
-a fault of the service's as 503. The page draws no Refuse: an approval
-ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
+a fault of the service's as 503. The page draws no Refuse yet, though the service refuses an approval with
+`approval.refuse` and no passkey (above): one no person refuses ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
 no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
 seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at
 L43's sitting).

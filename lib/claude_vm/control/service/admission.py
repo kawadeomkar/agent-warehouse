@@ -24,7 +24,8 @@ from claude_vm.control.job.status_read import REFRESH, SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs, retiring
 from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
-from claude_vm.control.service.approvals import APPROVE, GET, READ
+from claude_vm.control.service.approvals import APPROVE, GET, READ, REFUSE
+from claude_vm.control.service.approvals import WAITING as APPROVALS
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
 from claude_vm.control.service.controls import (
     DEVICES,
@@ -154,10 +155,11 @@ PAGE: Final = Methods(
         | {KEPT, UNKEEP, LIFT}
         | {REFRESH}
         | {names.LIST_GITHUB}
+        | {APPROVALS, REFUSE}
     ),
     persons=True,
 )
-REVIEWING: Final = frozenset({HELLO, DEVICES, REVOKE, REMOVE, GET, APPROVE, REVIEWED, SHOWN})
+REVIEWING: Final = frozenset({HELLO, DEVICES, REVOKE, REMOVE, GET, APPROVE, REVIEWED, SHOWN} | {APPROVALS, REFUSE})
 
 Seat = tuple[Role, Kind | None]
 

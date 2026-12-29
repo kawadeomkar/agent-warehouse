@@ -20,7 +20,7 @@ the same name, with the same options, as a program of its own: every rule and re
 | `settings_set` | `aw settings <name> --value <value>`, or `--reset` | changes one setting of a short list, once you confirmed twice |
 | `init` | `aw init --no-prompt --detach` | sets this fleet up with the values given, never a secret; Claude Code asks you first |
 | `jobs`, `job` | - | the jobs; one followed to its next wait for you, or its end |
-| `approval_read` | `aw control --approval <id>` | with a control VM, one approval a request of the server's waits for: still waiting for you, or approved with its job |
+| `approval_read` | `aw control --approval <id>` | with a control VM, one approval a request of the server's waits for: still waiting for you, approved with its job, or refused |
 | `cancel` | `aw cancel <job>` | stops a run this server started, as Ctrl-C at a terminal |
 
 `aw vault`, the token's secret, the Tailscale auth key, and pasting Claude's sign-in code stay at the terminal: no
@@ -215,10 +215,11 @@ With a control VM, the controller holds what an agent may do, by who asks: an ag
   passkey, and a destroy only once you have typed the names of the VMs it deletes: an agent's request never carries
   them. So with a control VM the `destroy` tool shows no dialog of its own: it asks at once, and the names you type are
   the approval page's. The agent polls the approval by its ID with the `approval_read` tool, which the refusal names,
-  and, once you have approved it, reads `approved` with the job's ID. A request that says it is approved (`approve`,
-  `state`) waits all the same: the controller drops those fields unread. A create, or a configure of VMs it names,
-  starts at once; a deploy that would create and names no VM is refused, as standalone: the default VM is never implied
-  for an agent.
+  and, once you have approved it, reads `approved` with the job's ID. Where it was refused instead, which takes no
+  passkey, the tool says so and ends refused, and the request asked again is answered `approval.refused`, starting
+  nothing. A request that says it is approved (`approve`, `state`) waits all the same: the controller drops those
+  fields unread. A create, or a configure of VMs it names, starts at once; a deploy that would create and names no VM
+  is refused, as standalone: the default VM is never implied for an agent.
 - **An agent's device can wait for you on every change.** A device enrolled as `every_change` waits for your approval on
   each change it asks - a create, a configure, a sign-in's start, a setting changed or reset - as on a listed request; a
   dry run (`check`) does not. The default, `destructive_only`, waits on the list above alone. Which one a device is, is

@@ -83,7 +83,9 @@ DESCRIBED = {
     "job": "",
     "cancel": "Only a run this server started: it ends as Ctrl-C ends it at a terminal.",
 }
-APPROVAL_READ = "the user approves it on the page its link opens, and approval_read reads it, then its job's ID"
+APPROVAL_READ = (
+    "the user approves it on the page its link opens or refuses it, and approval_read reads it, then its job's ID"
+)
 # §16.11
 DEVICE_DESCRIBED = {
     "destroy": "The user confirms in Claude Code's prompt; the controller then answers with an approval, which the "

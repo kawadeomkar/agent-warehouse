@@ -338,6 +338,12 @@ A request the asking device must send again once approved (an update, a reboot, 
 an agent's change at `every_change`) does not run where the passkey that approved it was removed, or its computer
 revoked, in between: ask again.
 
+The controller also takes a refusal, from a computer and with no passkey, since a refusal only ends a request and
+never starts anything: it lists a computer's page the approvals that wait, and a refused one ends there and then. The
+device that asked reads it as refused, never by whom, and its command, a terminal's, an agent's or MCP's, stops with
+one line saying so and does not wait again. The page's Refuse button comes with its new approval screen; until then,
+an approval nobody approves ends unsigned at its expiry, five minutes after it was asked.
+
 The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your
 passkey (the default), or, set to `typed:<device>`, at that one computer's terminal. Then every request on the list
 that computer asks through its own terminal is admitted with no passkey, a destroy with the names you typed there; but

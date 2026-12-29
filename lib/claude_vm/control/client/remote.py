@@ -608,8 +608,8 @@ def _start(
 
 
 class Unapproved(Exception):
-    """An approval a start waits for that gave no job: expired or another's (approval.unknown), spent, or left by a
-    Ctrl-C or a connection that did not come back (why)."""
+    """An approval a start waits for that gave no job: expired or another's (approval.unknown), refused, spent, or
+    left by a Ctrl-C or a connection that did not come back (why)."""
 
     def __init__(self, approval: str, code: str, why: str = "") -> None:
         super().__init__(approval)
@@ -626,7 +626,7 @@ def _approved(
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[str, transport.Session]:
     """The job approval admits once a person gives it, read with approval.read every POLL seconds, and the session it
-    was read on; Unapproved where it expires or is spent, at a Ctrl-C, or once TRIES reopens in a row fail."""
+    was read on; Unapproved where it expires, is refused or spent, at a Ctrl-C, or once TRIES reopens in a row fail."""
     current: transport.Session | None = session
     left = tries
     while True:
@@ -649,6 +649,8 @@ def _approved(
             left -= 1
             continue
         left = tries
+        if isinstance(answer, dict) and answer.get("state") == control.REFUSED_STATE:
+            raise Unapproved(approval, control.REFUSAL)
         if not isinstance(answer, dict) or answer.get("state") != control.APPROVED:
             continue
         job = answer.get("job_id")
@@ -668,6 +670,9 @@ def _unapproved(unapproved: Unapproved, controller: state.Controller, err: IO[st
         return EXITS["failed"]
     if unapproved.code == control.UNKNOWN_APPROVAL:
         print(control.EXPIRED.format(**named), file=err)
+        return EXITS["refused"]
+    if unapproved.code == control.REFUSAL:
+        print(control.REFUSED_APPROVAL.format(**named), file=err)
         return EXITS["refused"]
     print(SPENT.format(**named), file=err)
     return EXITS["refused"]

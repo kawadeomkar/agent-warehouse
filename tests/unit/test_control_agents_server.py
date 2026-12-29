@@ -526,7 +526,8 @@ def test_each_word_the_server_fills_for_an_agent_is_refused_from_its_device_or_n
 
 def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusal_otherwise(tmp_path: Path) -> None:
     """control --approval's read, once, of the answers approval.read gives: approved with its job and its state, an
-    act's approval with none, a spent one as nothing started (review 590's L1), and an unknown ID refused."""
+    act's approval with none, a spent one as nothing started (review 590's L1), an unknown ID refused, and one a person
+    refused said so, the run refused."""
     controller = state.Controller(CONTROLLER, ADDRESS, AGENT, tmp_path)
     approval = "a" * 32
     answers: list[object] = [
@@ -535,6 +536,7 @@ def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusa
         {"approval": approval, "operation": {"method": "destroy"}, "state": "approved", "job_id": "0123456789abcdef"}
         | {"job_state": "failed", "refused": approvals.SPENT},
         transport.Answered("approval.unknown", "no approval of yours has that ID", {}),
+        {"approval": approval, "operation": {"method": "destroy"}, "digest": "00", "state": "refused"},
     ]
 
     class Session:
@@ -551,7 +553,7 @@ def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusa
             pass
 
     said = []
-    for _ in range(4):
+    for _ in range(5):
         out, err = io.StringIO(), io.StringIO()
         given = {"approval": approval}
         status = control.asked(controller, tmp_path, given, connect=lambda *_: Session(), out=out, err=err)
@@ -561,6 +563,8 @@ def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusa
     assert said[2][0] == EXITS["done"] and "it is spent" in said[2][1] and "nothing was started" in said[2][1]
     assert said[3][0] == EXITS["refused"] and "no approval of yours has that ID" in said[3][2]
     assert control.SPENT == approvals.SPENT and "runs as job" not in said[2][1]
+    refused = control.REFUSED_APPROVAL.format(approval=approval, controller=CONTROLLER)
+    assert said[4] == (EXITS["refused"], "", f"{refused}\n")
 
 
 def test_an_agent_device_s_approval_line_names_the_approval_read_tool_and_a_person_s_is_no_such_line(

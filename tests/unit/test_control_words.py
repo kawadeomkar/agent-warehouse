@@ -32,7 +32,7 @@ from claude_vm.control import bootstrap
 from claude_vm.control.client import control, remote, state, taken, transport
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
-from claude_vm.control.service import approvals, keyfiles, passkeys
+from claude_vm.control.service import api, approvals, keyfiles, passkeys
 from claude_vm.control.service import controller as acts
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import PATTERNS
@@ -126,6 +126,7 @@ def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
         approvals.APPROVED,
     )
     assert control.UNKNOWN_APPROVAL in approvals.REFUSALS
+    assert (control.REFUSAL, control.REFUSED_STATE) == (approvals.REFUSED, approvals.REFUSED_STATE)
     for name in ("a", "agent0a1b2c3d", "9" * 40):
         assert state.DEVICE.fullmatch(name) and keyfiles.DEVICE.fullmatch(name)
 
@@ -381,16 +382,29 @@ def test_a_reboot_waits_reading_its_approval_and_a_ctrl_c_says_whether_it_may_ru
     assert unknown[0] == EXITS["failed"] and "what it did is not known here" in unknown[2]
 
 
+OTHER = transport.Answered(approvals.REQUIRED, "waits", {"approval": "b" * 32})
+REFUSED = transport.Answered(approvals.REFUSED, api.ERRORS[approvals.REFUSED].message, {"approval": APPROVAL})
+EXPIRED = control.EXPIRED.format(approval=APPROVAL, controller=CONTROLLER)
+
+
 @pytest.mark.parametrize(
-    "after", [[GONE], [PENDING, GONE], [SIGNED]], ids=["expired", "expired after a while", "another named"]
+    ("after", "again", "said"),
+    [
+        ([GONE], OTHER, EXPIRED),
+        ([PENDING, GONE], OTHER, EXPIRED),
+        ([SIGNED], OTHER, EXPIRED),
+        ([PENDING, {**PENDING, "state": approvals.REFUSED_STATE}], REFUSED, ""),
+    ],
+    ids=["expired", "expired after a while", "another named", "refused"],
 )
-def test_a_wait_ends_with_its_approval_and_never_waits_on_another(tmp_path: Path, after: list[object]) -> None:
+def test_a_wait_ends_with_its_approval_and_never_waits_on_another(
+    tmp_path: Path, after: list[object], again: transport.Answered, said: str
+) -> None:
     controller = _keyed(tmp_path / "controller")
-    other = transport.Answered(approvals.REQUIRED, "waits", {"approval": "b" * 32})
-    fake = Fake({acts.UPDATE: [REQUIRED, other], approvals.READ: list(after)})
+    fake = Fake({acts.UPDATE: [REQUIRED, again], approvals.READ: list(after)})
     status, out, err, _ = _ask(controller, {"update": "3.2.0"}, fake)
-    assert (status, out) == (EXITS["refused"], "")
-    assert err.endswith(control.EXPIRED.format(approval=APPROVAL, controller=CONTROLLER) + "\n")
+    said = said or control.REFUSED.format(controller=CONTROLLER, message=REFUSED.message)
+    assert (status, out) == (EXITS["refused"], "") and err.endswith(said + "\n")
     assert err.count("Approval ") == 1 and "b" * 32 not in err
 
 
