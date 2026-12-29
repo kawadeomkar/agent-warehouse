@@ -11,9 +11,9 @@ Run on a lane whose checkout environment has the browser group and Chromium (pag
 
 The entries, in order: fleet (the fleet's view at a phone's width and a desktop's), sign-in (phone2's first passkey by
 its one-time link, then a sign-in by it, a sign-out and a sign-in again), approval (phone1's delete of alpha approved
-by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved) and
-redesign (the controls of the redesign's journeys: Refuse on an approval, a new VM's repositories, the sign-ins
-waiting; notifications per device, a check since card B4).
+by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved, then
+one refused by its Refuse and dialog, nothing run) and redesign (the controls of the redesign's journeys: a new VM's
+repositories, the sign-ins waiting; notifications per device, a check since card B4).
 
 Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
 screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
@@ -186,7 +186,8 @@ def sign_in(d: Driven) -> Any:
 
 def approval(d: Driven, context: Any) -> None:
     """phone1's delete of alpha approved by phone2's passkey; then one the browser refuses, its authenticator unable
-    to verify the user, which approves nothing; then the redesign's Refuse, pending until its card lands."""
+    to verify the user, which approves nothing; then Refuse (S7), through its dialog: the refused state, no job and
+    the page no longer waiting."""
     from served import ORIGIN, PHONE
 
     (page,) = context.pages
@@ -212,14 +213,24 @@ def approval(d: Driven, context: Any) -> None:
     d.check("approval-refused", "and nothing is approved", page.locator("#done").is_hidden())
     d.keep("approval-refused-by-browser", page, PHONE_PX)
     devtools.send("WebAuthn.setUserVerified", {"authenticatorId": made_by, "isUserVerified": True})
-    page.goto(f"{ORIGIN}{d.served.approval()}")
-    refuse = page.get_by_role("button", name="Refuse")
-    if refuse.count() == 0:
-        d.evidence.pending(d.feature, "approval-refuse", "Refuse on an approval refuses it", "UI plan B2, screen S7")
-    else:
-        refuse.click()
-        d.check("approval-refuse", "a refused approval runs nothing", page.locator("#done").is_hidden())
-        d.keep("approval-refused", page, PHONE_PX)
+    asked = d.served.approval()
+    page.goto(f"{ORIGIN}{asked}")
+    jobs = d.served.rows("SELECT count(*) FROM jobs")
+    page.get_by_role("button", name="Refuse", exact=True).click()
+    sure = page.get_by_role("button", name="Refuse this request", exact=True)
+    d.check("approval-refuse", "Refuse asks first, in its dialog", sure.is_visible())
+    d.keep("approval-refuse-dialog", page, PHONE_PX)
+    with page.expect_navigation():
+        sure.click()
+    state = page.locator("main .card").first.get_attribute("data-state")
+    d.check("approval-refuse", "the page then shows the refused state", state == "refused", state)
+    after = d.served.rows("SELECT count(*) FROM jobs")
+    d.check("approval-refuse", "a refused approval runs nothing", after == jobs, (jobs, after))
+    d.check("approval-refuse", "nothing broke", d.keep("approval-refused", page, PHONE_PX) == [])
+    reloaded = page.goto(f"{ORIGIN}{asked}")
+    status = None if reloaded is None else reloaded.status
+    gone = "No approval waits under that ID" in str(page.locator("main").text_content())
+    d.check("approval-refuse", "its page then says it no longer waits", status == 404 and gone, status)
     d.served.forwarding.address = PHONE
     context.close()
 

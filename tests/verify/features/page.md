@@ -16,8 +16,10 @@ place for each of the redesign's, which turns from pending to driven when its co
   sign-out from the More sheet ("Sign out"), which ends the session, and a sign-in again.
 - An approval approved: phone1's delete of alpha, approved by phone2's passkey ("Approve with passkey"), the job
   started ("Approved: job <id> runs.").
-- An approval refused: today by the browser, the authenticator unable to verify the user ("The passkey was not used:
-  NotAllowedError."), nothing approved. The redesign's Refuse button (B2, screen S7) is pending.
+- An approval refused: by the browser, the authenticator unable to verify the user ("The passkey was not used:
+  NotAllowedError."), nothing approved; and by the person, with no passkey: the button "Refuse" opens its dialog, whose
+  "Refuse this request" posts the refusal (B2, screen S7), the page then shows the refused state, no job is made, and
+  the approval's page then says no approval waits.
 - Notifications set per device (B4, decision D3): phone1's Not now at `/setup` is its own answer, and phone2's task
   still says Not started.
 - A sign-in waiting, on its run's screen (screen S4): the seeded create of app waiting for its code shows its card,
@@ -64,8 +66,11 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
 3. `approval-asked`, `approval-approved`: a new approval of phone1's delete of alpha; button "Approve with passkey";
    `#done` says "Approved: job <16 hex> runs.".
 4. `approval-refused-by-browser`: the authenticator set to not verify the user, a new approval; the alert says "The
-   passkey was not used: NotAllowedError." and nothing is approved. Then a Refuse button is looked for by its role
-   and name: pending (B2) while the page draws none.
+   passkey was not used: NotAllowedError." and nothing is approved. Then `approval-refuse-dialog` and
+   `approval-refused`: a new approval, the store's count of `jobs` read, button "Refuse" (looked for with `exact`,
+   as is the dialog's "Refuse this request", since a name matches by substring), the dialog's button visible, then
+   clicked; the card's `data-state` is `refused`, the count of `jobs` unchanged, nothing broken; the approval's page
+   loaded again answers 404 and says "No approval waits under that ID".
 5. `new-vm`, `signins-run`, `inbox`: the redesign's places. `signins-run` at 390: `/runs/<WAIT_JOB>`, the browser
    job's create of app whose sign-in waits; `#signin` visible, holding textbox "Code" and link "Open claude.ai
    sign-in" with target `_blank` and rel `noopener noreferrer`. `new-vm` at 390: `/new`, Change opens the sheet; the
@@ -86,9 +91,9 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
   Docker lane's Dockerfile (from 2026-12-27), and a lane without them is no lane for the page (`doctor` says whether
   Chromium is there and lists the libraries the lane lacks; a launch that fails is a broken world, exit 2, its
   `world-error.txt` naming the library).
-- Today's page has no Refuse: the only refusal is the browser's, an unverified passkey. The redesign's B2 adds
-  `approval.refuse` and a Refuse button; the journey's Refuse check then drives it, and its pending line becomes a
-  check that holds or fails.
+- Refuse is a form posted to `/approvals/<id>/refuse`; with the page's script it first opens the dialog `#refuse`, so
+  the journey clicks Refuse, then "Refuse this request". A refused approval is never shown again: its page answers 404,
+  so the refused state is the post's answer alone, read by its card's `data-state`, never its words.
 - A pending check is neither a pass nor a finding; a check that fails on a control the page does draw is a finding.
 - Some controls have ids and no distinct name (`#done`, `#code`): the journey reads them by id where the page gives no
   role and name, as the browser job does.

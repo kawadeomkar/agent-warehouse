@@ -45,7 +45,7 @@ from claude_vm.control.service import (
     store,
 )
 from claude_vm.control.service.page import app as page_app
-from claude_vm.control.service.page import deleting, screens, session
+from claude_vm.control.service.page import deleting, runs, screens, session
 
 NOW = 1_800_000_000
 PHONE = "100.64.0.7"
@@ -252,6 +252,8 @@ class _Page(HTMLParser):
         self.text: list[str] = []
         self.items: list[str] = []
         self.item: list[str] | None = None
+        self.states: list[str] = []
+        self.refusing: list[list[str]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         said = dict(attrs)
@@ -264,6 +266,10 @@ class _Page(HTMLParser):
             self.buttons[key] = said
         if said.get("data-copy") is not None:
             self.copies.append(str(said["data-copy"]))
+        if said.get("data-state") is not None:
+            self.states.append(str(said["data-state"]))
+        if tag == "button" and said.get("form") == "refusing":
+            self.refusing.append(str(said.get("class")).split())
 
     def handle_data(self, data: str) -> None:
         self.text.append(data)
@@ -345,6 +351,60 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         assert deleting.STARTED.format(job=answer["result"]["id"]) in after.words
         assert resent.status_code == 200
         assert "go" not in after.buttons and "typed" not in after.inputs
+
+
+@pytest.mark.anyio
+async def test_refuse_ends_a_waiting_approval_with_no_passkey_and_the_page_says_it_is_refused_and_nothing_ran(
+    tmp_path: Path,
+) -> None:
+    """Card S7: the approval's page posts Refuse as a form, its request ID the page's own for each draw, Refuse and its
+    confirm in --bad text, never the delete's fill, and approval.refuse ends the approval with no passkey: the answer
+    draws the refused state with the asked facts and no Approve, nothing started, a later GET is no longer waiting, the
+    same refusal sent again is answered as the first and a fresh one is not; each refusal of the route has its status
+    and words."""
+    async with _browser(tmp_path) as browser:
+        approval = _approval(await browser.form("/delete", "names=alpha&host=pve&confirm=alpha&request_id=refuse-1"))
+        waiting = _read((await browser.get(f"/approvals/{approval}")).text)
+        request = str(waiting.inputs["request_id"]["value"])
+        again = _read((await browser.get(f"/approvals/{approval}")).text)
+        assert waiting.states == ["waiting"] and again.inputs["request_id"]["value"] not in (request, None)
+        # Refuse and its dialog's confirm are --bad text: DESIGN keeps the --bad fill for a delete's confirmation.
+        assert waiting.refusing == [["btn", "bad"], ["btn", "bad"]], waiting.refusing
+        refusing = runs.refuse_path(approval)
+        answer = await browser.form(refusing, f"request_id={request}")
+        drawn = _read(answer.text)
+        assert answer.status_code == 200 and drawn.states == ["refused"], answer.text
+        assert "go" not in drawn.buttons and "request_id" not in drawn.inputs and "Delete alpha on pve?" in drawn.words
+        assert browser.unit.started == [] and await browser.approvals() == 1
+        gone = await browser.get(f"/approvals/{approval}")
+        assert gone.status_code == 404 and deleting.UNWAITING in _read(gone.text).words
+        unknown = await browser.call(approvals.GET, json.dumps({"approval": approval}))
+        assert unknown["error"]["data"]["code"] == "approval.unknown"
+        resent = await browser.form(refusing, f"request_id={request}")
+        assert resent.status_code == 200 and _read(resent.text).states == ["refused"]
+        fresh = await browser.form(refusing, "request_id=refuse-again")
+        assert fresh.status_code == 404 and deleting.UNWAITING in _read(fresh.text).words
+
+        held = _approval(await browser.form("/delete", "names=alpha&host=pve&confirm=alpha&request_id=refuse-2"))
+        elsewhere = {**browser.headers(FORM), "origin": "https://elsewhere.example"}
+        refused = {
+            "unsigned": ("", runs.refuse_path(held), "request_id=r", None, 401),
+            "another origin": (browser.cookie, runs.refuse_path(held), "request_id=r", elsewhere, 403),
+            "an extra field": (browser.cookie, runs.refuse_path(held), "request_id=r&go=1", None, 400),
+            "a request ID off its pattern": (browser.cookie, runs.refuse_path(held), "request_id=a%20b", None, 400),
+            "an ID off its pattern": (browser.cookie, f"/approvals/{'A' * 32}/refuse", "request_id=r", None, 404),
+        }
+        signed = browser.cookie
+        for why, (cookie, path, body, headers, status) in refused.items():
+            browser.cookie = cookie
+            sent = headers or browser.headers(FORM)
+            assert (await browser.client.post(path, content=body.encode(), headers=sent)).status_code == status, why
+        browser.cookie = signed
+        holding = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop2', 0)"
+        await browser.store.write(lambda connection: connection.execute(holding, (jobs.HOLD,)))
+        under = await browser.form(runs.refuse_path(held), "request_id=refuse-3")
+        assert under.status_code == 409 and browser.served.error(api.HELD)["message"] in _read(under.text).words
+        assert (await browser.get(f"/approvals/{held}")).status_code == 200 and browser.unit.started == []
 
 
 def test_an_approval_s_page_shows_each_machine_s_state_as_the_newest_read_had_it_never_in_what_is_signed() -> None:

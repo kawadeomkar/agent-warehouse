@@ -1,7 +1,7 @@
 """The delete screen and the approval's page: /delete draws the machines named, the names typed above them, and asks
 destroy with those names as typed; /approvals/<id> draws an approval as approval.get answers it and asks the passkey,
-the assertion relayed through /call to approval.approve as it arrived (docs/architecture/engine/11-control.md
-§16.11)."""
+the assertion relayed through /call to approval.approve as it arrived, and its Refuse form posts to
+/approvals/<id>/refuse, approval.refuse with no passkey (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import secrets
 import time
 import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
@@ -27,7 +27,7 @@ from claude_vm.control.service import (
     saves,
     settings,
 )
-from claude_vm.control.service.page import screens
+from claude_vm.control.service.page import runs, screens
 from claude_vm.fleet import overrides
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
@@ -51,9 +51,10 @@ ADOPTED: Final = "{name} is an adopted machine: it is released, never deleted"
 HOSTS: Final = "The names are on more than one host: delete each host's machines apart"
 UNANSWERED: Final = "The controller did not answer what its status reads found, so nothing is named to delete"
 UNWAITING: Final = (
-    "No approval waits under that ID: given already, ended, never made, or asked or approved by a device or passkey"
-    " since revoked or removed"
+    "No approval waits under that ID: given already, refused, ended, never made, or asked or approved by a device or"
+    " passkey since revoked or removed"
 )
+REFUSING: Final = (jobs.REQUEST_ID,)
 STARTED: Final = "The controller started job {job}."
 SAVE: Final = "destroy_save_sessions"
 RELEASE: Final = "destroy_release"
@@ -402,6 +403,27 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return await drawn(request, caller, names_given, given["host"], started=STARTED.format(job=job))
         return await drawn(request, caller, names_given, given["host"], said, 422 if error else 200)
 
+    async def approving(
+        request: Request, code: int = 200, drawn: Asked | None = None, said: str = "", *, refused: bool = False
+    ) -> Response:
+        ceremony = "approve" if drawn is not None and not refused else ""
+        refusing = secrets.token_hex(16) if ceremony else ""
+        context = {"ceremony": ceremony, "title": "Approve", "asked": drawn, "said": said}
+        return await shown(request, "approve.html", code, active=None, refusing=refusing, refused=refused, **context)
+
+    async def unshown(request: Request, error: object) -> Response:
+        data = error.get("data") if isinstance(error, Mapping) else None
+        code = data.get("code") if isinstance(data, Mapping) else None
+        status = {"approval.unknown": 404, "method.not_admitted": 403, "internal": 503}.get(str(code), 409)
+        said = screens._text(error.get("message"), screens.LINE_MOST) if isinstance(error, Mapping) else ""
+        return await approving(request, status, said=UNWAITING if code == "approval.unknown" else said)
+
+    async def facts(result: Mapping[str, object], fleet: screens.Fleet | None) -> Asked | None:
+        operation = result.get("operation")
+        device = operation.get("device") if isinstance(operation, Mapping) else None
+        kind = await page.admission.kind(device) if isinstance(device, str) else None
+        return None if kind is None else asked(result, kind, clock(), fleet)
+
     async def approval_page(request: Request) -> Response:
         caller = await caller_of(request)
         approval = request.path_params["approval"]
@@ -411,29 +433,43 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if approvals._ID.fullmatch(approval) is None:
             return PlainTextResponse("Not found.\n", 404)
         answer = await page.api.dispatch(api.Request(approvals.GET, {approvals.APPROVAL: approval}), caller)
-        result, error = answer.get("result"), answer.get("error")
+        result = answer.get("result")
         if not isinstance(result, Mapping):
-            data = error.get("data") if isinstance(error, Mapping) else None
-            code = data.get("code") if isinstance(data, Mapping) else None
-            status = {"approval.unknown": 404, "method.not_admitted": 403, "internal": 503}.get(str(code), 409)
-            said = screens._text(error.get("message"), screens.LINE_MOST) if isinstance(error, Mapping) else ""
-            said = UNWAITING if code == "approval.unknown" else said
-            drawn = {"ceremony": "", "title": "Approve", "asked": None, "said": said}
-            return await shown(request, "approve.html", status, active=None, **drawn)
-        operation = result.get("operation")
-        device = operation.get("device") if isinstance(operation, Mapping) else None
-        kind = await page.admission.kind(device) if isinstance(device, str) else None
-        if kind is None:
-            return await shown(
-                request, "approve.html", 404, active=None, ceremony="", title="Approve", asked=None, said=UNWAITING
-            )
+            return await unshown(request, answer.get("error"))
         fleet = screens.fleet(await page.api.dispatch(api.Request(screens.STATUS, {}), caller), clock())
-        drawn_asked = asked(result, kind, clock(), fleet)
-        drawn = {"ceremony": "approve", "title": "Approve", "asked": drawn_asked, "said": ""}
-        return await shown(request, "approve.html", active=None, **drawn)
+        drawn = await facts(result, fleet)
+        if drawn is None:
+            return await approving(request, 404, said=UNWAITING)
+        return await approving(request, drawn=drawn)
+
+    async def refuse(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        status = posted(request, FORM)
+        if status is not None:
+            return refused(status)
+        approval = request.path_params["approval"]
+        if approvals._ID.fullmatch(approval) is None:
+            return PlainTextResponse("Not found.\n", 404)
+        given = form(await request.body(), REFUSING)
+        if given is None or api._ID.fullmatch(given[jobs.REQUEST_ID]) is None:
+            return refused(400)
+        held = await page.api.dispatch(api.Request(approvals.GET, {approvals.APPROVAL: approval}), caller)
+        asking = {approvals.APPROVAL: approval, jobs.REQUEST_ID: given[jobs.REQUEST_ID]}
+        answer = await page.api.dispatch(api.Request(approvals.REFUSE, asking), caller)
+        if "result" not in answer:
+            return await unshown(request, answer.get("error"))
+        result = held.get("result")
+        drawn = await facts(result, None) if isinstance(result, Mapping) else None
+        if drawn is not None:
+            going = tuple(replace(one, state="") for one in drawn.going)
+            drawn = replace(drawn, going=going)
+        return await approving(request, drawn=drawn, refused=True)
 
     return [
         Route(DELETE, delete_page, methods=["GET"]),
         Route(DELETE, delete, methods=["POST"]),
         Route(f"{approvals.PAGE}{{approval}}", approval_page, methods=["GET"]),
+        Route(f"{approvals.PAGE}{{approval}}{runs.REFUSE}", refuse, methods=["POST"]),
     ]

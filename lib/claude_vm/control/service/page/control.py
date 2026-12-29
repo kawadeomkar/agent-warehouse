@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.client import status as told
-from claude_vm.control.service import admission, api, approvals, controls, health, saves
+from claude_vm.control.service import admission, api, approvals, audit, controls, health, saves
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.page import shell
 from claude_vm.schema import patterns, printer
@@ -103,6 +103,7 @@ OPERATIONS: Final = {
     "enrol.link": ("A first passkey's link", "First passkey's link made"),
     "device.revoke": ("A revoke", "Device revoked"),
     "approval.approve": ("An approval", "Approved"),
+    "approval.refuse": ("A refusal of an approval", "Approval refused"),
     "device.add": ("A device's link", "Device's link made"),
     "device.enrol": ("A device's enrolment", "Device enrolled"),
     "join.link": ("A new device's one-time link", "New device's one-time link made"),
@@ -322,7 +323,7 @@ def entry(one: Mapping[str, object], now: float) -> Entry:
     """A row of the audit trail as the page says it."""
     operation, outcome = _text(one.get("operation")), _text(one.get("outcome"))
     noun, done = OPERATIONS.get(operation, (operation, operation))
-    if outcome in DONE:
+    if outcome in DONE or (operation, outcome) in audit.ACTED:
         title, failed = done, False
     elif outcome in controls.DONE_UNWRITTEN:
         title, failed = UNWRITTEN_SAID.format(done=done), False

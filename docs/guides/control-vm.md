@@ -346,11 +346,12 @@ A request the asking device must send again once approved (an update, a reboot, 
 an agent's change at `every_change`) does not run where the passkey that approved it was removed, or its computer
 revoked, in between: ask again.
 
-The controller also takes a refusal, from a computer and with no passkey, since a refusal only ends a request and
-never starts anything: it lists a computer's page the approvals that wait, and a refused one ends there and then. The
-device that asked reads it as refused, never by whom, and its command, a terminal's, an agent's or MCP's, stops with
-one line saying so and does not wait again. The page's Refuse button comes with its new approval screen; until then,
-an approval nobody approves ends unsigned at its expiry, five minutes after it was asked.
+You can also refuse a request, from a computer's page and with no passkey, since a refusal only ends it and never
+starts anything. The approval's page has Refuse beside Approve with passkey; it asks you once more, then says the
+request is refused and that nothing ran. A refused approval ends there and then, and its page then says no approval
+waits. The controller lists the approvals that wait for a computer's page to show. The device that asked reads it as
+refused, never by whom, and its command, a terminal's, an agent's or MCP's, stops with one line saying so and does
+not wait again. An approval nobody approves or refuses ends unsigned at its expiry, five minutes after it was asked.
 
 A secret is replaced behind your passkey too, on the page's Credentials or with `aw vault <name>` at a computer, and the
 one secret the controller's key holder takes out, `anthropic_api_key`, is removed with `aw vault anthropic_api_key

@@ -250,7 +250,9 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
             await page.api.dispatch(asked, AGENT)
         await more.trail.act(SERVICE, passkeys.SIGNIN, approvals.COUNTER)
         await more.trail.act(SERVICE, passkeys.REVOKE, passkeys.UNWRITTEN, "laptop1")
-        await page.post(f"/call/{controller.REBOOT}", {"request_id": "r0"})
+        reboot = (await page.post(f"/call/{controller.REBOOT}", {"request_id": "r0"})).json()
+        refusing = {"approval": reboot["error"]["data"]["approval"], "request_id": "r1"}
+        assert "result" in (await page.post(f"/call/{approvals.REFUSE}", refusing)).json()
         for job, kind in ((RUN, "deploy"), ("J1", "destroy")):
             await page.store.write(
                 lambda connection, job=job, kind=kind: connection.execute(
@@ -298,6 +300,7 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
         ("Passkey enrolled", "phone1"),
         ("A sign-in refused", "counter.not_rising"),
         ("A restart asked, waiting for a passkey", "phone1"),
+        ("Approval refused", "phone1"),
         ("Device revoked; its key file not yet written", "laptop1"),
     ):
         assert [name for name, words in trail if name == title and who in words] == [title], (title, trail)
@@ -708,6 +711,18 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
             False,
         ),
         ({"operation": "device.machines", "outcome": "admitted"}, "Editor's machines set", "", False),
+        (
+            {"operation": approvals.REFUSE, "outcome": approvals.REFUSED, "device": "phone1"},
+            "Approval refused",
+            "by phone1",
+            False,
+        ),
+        (
+            {"operation": "device.revoke", "outcome": approvals.REFUSED, "device": "agent1"},
+            "A revoke refused",
+            approvals.REFUSED,
+            True,
+        ),
     ]
     said = [control.entry({**row, "at": NOW - 60}, NOW) for row, _, _, _ in rows]
     assert [(one.title, one.failed) for one in said] == [(title, failed) for _, title, _, failed in rows]
@@ -721,7 +736,7 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
         NOW,
     )
     unadmitted = control.UNADMITTED_SAID.format(counts="no device 3")
-    assert drawn.failed == 7 and len(drawn.trail) == 5
+    assert drawn.failed == 7 and len(drawn.trail) == len(rows)
     assert drawn.summary == (unadmitted, control.LEFT_SAID.format(count=2))
     assert drawn.health.warnings == (control.LOCKED, control.WAITING.format(units="aw-service"), control.DISK)
     assert drawn.health.sealed and drawn.health.pill == "warn"

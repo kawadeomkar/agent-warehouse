@@ -439,11 +439,13 @@ details.task > summary { display: flex; flex-wrap: wrap; align-items: center; ga
 .ctl { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; min-width: 0; }
 .ctl details.sect > summary > .muted, details.fold > summary > .muted { margin-left: auto; text-align: right; }
 details.task > summary > .pill { margin-left: auto; }
-.ctl details.sect > summary::after, details.fold > summary::after, details.task > summary::after {
+.ctl details.sect > summary::after, details.fold > summary::after, details.task > summary::after,
+.bare details.sect > summary::after {
   content: ""; flex: none; width: 7px; height: 7px; margin: 0 var(--s1) 3px var(--s1); border: solid var(--ink3);
   border-width: 0 2px 2px 0; transform: rotate(45deg);
 }
-.ctl details[open] > summary::after, details.task[open] > summary::after { margin-bottom: -3px; transform: rotate(-135deg); }
+.ctl details[open] > summary::after, details.task[open] > summary::after,
+.bare details.sect[open] > summary::after { margin-bottom: -3px; transform: rotate(-135deg); }
 .ctl .minor { font-size: var(--fs-sm); font-weight: 600; color: var(--ink2); }
 .devices tr > td:first-child > b { display: block; }
 .devices tr > td:first-child > .small { display: block; }
@@ -785,4 +787,23 @@ dialog.palette { padding: 0; }
     transition-duration: .01ms !important; scroll-behavior: auto !important;
   }
   .glyph.busy { animation: none; }
+}
+
+/* S7 the approval's page: Refuse beside Approve with passkey, the two a sticky bar on a phone that never hides the typed
+   names or their hint, Refuse at its own width so Approve keeps one line, the summary's chevron pushed right, and
+   Refuse's dialog. */
+.btn.bad { color: var(--bad); }
+.bare details.sect > summary > b { margin-right: auto; }
+.dialogbody { display: flex; flex-direction: column; gap: var(--s3); }
+@media (max-width: 767.98px) {
+  html:has(.approvebar) { scroll-padding-bottom: calc(var(--tap) + var(--s5) + env(safe-area-inset-bottom, 0px)); }
+  .approvebar {
+    position: sticky; bottom: env(safe-area-inset-bottom, 0px); z-index: 4; flex-wrap: nowrap;
+    padding: var(--s2) 0; background: var(--panel);
+  }
+  .approvebar > .btn.bad { flex: none; }
+  /* The names field focused keeps its hint above the bar too: room for three of the hint's lines under it. */
+  html:has(.approvebar) #typed { scroll-margin-bottom: calc(3 * 1.45 * var(--fs-meta) + 6px); }
+  .dialogbody .row > form, .dialogbody .row > .btn { flex: 1; }
+  .dialogbody .row > form > .btn { width: 100%; }
 }

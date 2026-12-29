@@ -14,7 +14,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.control import restore
-from claude_vm.control.service import api, approvals, controller, jobs, keyfiles, passkeys, retiring, saves
+from claude_vm.control.service import api, approvals, audit, controller, jobs, keyfiles, passkeys, retiring, saves
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.page import guard
 from claude_vm.schema import patterns
@@ -53,6 +53,7 @@ SHOWN: Final = (
     passkeys.LINK,
     passkeys.REVOKE,
     approvals.APPROVE,
+    approvals.REFUSE,
     controller.ADD,
     controller.ENROL,
     controller.JOIN_LINK,
@@ -412,9 +413,11 @@ def _trail(since: int, connection: sqlite3.Connection) -> dict[str, object]:
         (*SHOWN, api.NOT_ADMITTED, TRAIL_MOST),
     )
     entries = [dict(zip(("at", "device", "operation", "outcome", "subject"), row, strict=True)) for row in rows]
+    acted = ", ".join("(?, ?)" for _ in audit.ACTED)
     refused = connection.execute(
-        f"SELECT count(*) FROM audit WHERE at >= ? AND operation IN {shown} AND outcome NOT IN {unrefused}",
-        (since, *SHOWN, *UNREFUSED),
+        f"SELECT count(*) FROM audit WHERE at >= ? AND operation IN {shown} AND outcome NOT IN {unrefused} "
+        f"AND (operation, outcome) NOT IN (VALUES {acted})",
+        (since, *SHOWN, *UNREFUSED, *(each for pair in sorted(audit.ACTED) for each in pair)),
     ).fetchone()[0]
     guarded, guarded_at = connection.execute(
         "SELECT count(*), max(at) FROM audit WHERE at >= ? AND operation = ?", (since, guard.GUARDED)

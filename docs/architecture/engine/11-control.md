@@ -2792,7 +2792,8 @@ before that fold's `AW_SEQ` for every row to have a copy. Sizing journald for it
 Once an act's transaction has committed, each row past the
 store's sent mark (`audit_sent`) is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
-for an act admitted, one for a refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
+for an act admitted, an approval given and a person's refusal of an approval among them (`audit.ACTED`), one for a
+refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
 `AW_OPERATION`, `AW_SUBJECT`, `AW_JOB` and `AW_OUTCOME`, an empty value where the row has none. journald adds the
 sender's uid, pid and unit, which no client can set, and neither the service's account nor a job's can remove an entry.
 Any local account can send a datagram of the same fields, a job's included, so only the service's own entries are read,
@@ -3571,9 +3572,10 @@ screens are, and read as that caller through `Api.dispatch`: the health record, 
 drawn under Passkeys and recovery with a Remove button for `saves.unkeep`): `device.list` (the devices not
 revoked with each editor's machines, the session's own named, the passkeys not removed with when each last signed
 in or approved, and the agents' cap: `agents_vm_cap`, each name it counts and those only ended creates count, each
-drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
+drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals, refusals of an approval and the
 controller's acts, an ask of a method not admitted left out; the count of those refused in the last day, a revoke, an
-enrolment or an editor's machines whose key file was not written counted done, not refused; and, apart, the day's
+enrolment or an editor's machines whose key file was not written counted done, not refused, and so is a person's
+refusal of an approval (`audit.ACTED`), whose outcome names the refusal it ends the request with; and, apart, the day's
 audited refusals of the guard, the day's asks not admitted by device, and the parts of the key files left out now, as
 L8's writer would make them, each drawn as one line) and `job.list` (the jobs open now, each with its ID). Under a
 sub line of the release, the up time and whether the store is unlocked ("not read" where health did not say, as for
@@ -3687,9 +3689,22 @@ beside the passkey's button and says so there (`confirm.needed` otherwise). Its 
 options at each touch, so a fresh challenge after a refusal, and posts the assertion as the browser made it and the
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
-said as given already, ended, never made, or asked or approved by a device or passkey since revoked or removed (404),
-a fault of the service's as 503. The page draws no Refuse yet, though the service refuses an approval with
-`approval.refuse` and no passkey (above): one no person refuses ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
+said as given already, refused, ended, never made, or asked or approved by a device or passkey since revoked or removed
+(404), a fault of the service's as 503. Beside Approve with passkey (card S7) the page draws Refuse, which asks no
+passkey: a form posted to `/approvals/<id>/refuse`, a path a template makes only with `refuse_path`, with a
+`request_id` the page draws fresh each time. Its route answers a caller with no session 401, takes the post only with
+the page's exact Origin and `Sec-Fetch-Site` and its one field (403 and 400 otherwise), holds the ID to an approval's
+before it asks anything (404), and asks `approval.refuse` with that `request_id` as the session's caller through
+`Api.dispatch`, so the same post sent again is answered as the first was. Its answer draws the refused state: nothing
+ran, the device that asked is told it was refused, and the facts `approval.get` gave just before, with no button; a
+refusal the service gives is drawn as the approval's page draws it (404 not waiting, 403, 503, any other 409 with its
+words, a retire's hold among them). A refused approval is never shown again: `approval.get` then answers
+`approval.unknown`, so its page says it no longer waits, and the passkey's road finds nothing to approve. With the
+page's script, `static/dialog.js` turns Refuse's click into its dialog's `showModal()` (an element marked
+`data-dialog="<id>"` opens `<dialog id="<id>">`, its focus inside and given back on close), whose own submit button,
+"Refuse this request", posts the same form; with none, Refuse posts at once. On a phone Refuse and Approve with
+passkey are one bar held to the bottom of the screen. An approval no person refuses ends unsigned at its expiry. Each
+machine's row says its state as the newest status read had it, with that read's age, or `not read` where
 no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
 seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at
 L43's sitting).

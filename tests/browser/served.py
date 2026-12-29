@@ -52,6 +52,8 @@ ORIGIN = f"https://{NAME}"
 PHONE, PHONE2, STRANGER = "100.64.0.7", "100.64.0.11", "100.64.0.13"
 NODES = {PHONE: "nPHONE1", PHONE2: "nPHONE2", STRANGER: "nSTRANGER"}
 ROOT = api.Caller(frozenset({passkeys.LINK}), 0, names.Role.ROOT)
+# agent1's bridge, as admission states it for the agent's MCP server: a destroy it asks gives no names.
+AGENT = api.Caller(frozenset({names.DESTROY}), 1000, names.Role.BRIDGE, "agent1", agent=True)
 READ_JOB, OLDER_JOB = "3f9a0c1e7b2d4a58", "0a1b2c3d4e5f6071"
 RUN_JOB, QUIET_JOB, HIDDEN_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e", "7e8f9a0b1c2d3e4f"
 # A create of app waiting for its sign-in (its chained start's attempt waiting, its page claude's), a create of beta
@@ -151,10 +153,14 @@ class Served:
         assert caller is not None
         return caller
 
-    def approval(self) -> str:
-        """The page of a new approval of phone1's delete of alpha."""
-        asked = {"names": ["alpha"], "host": "pve", "confirm": "alpha", "request_id": f"r{time.monotonic_ns()}"}
-        answer = self.run(self.parts.api.dispatch(api.Request(names.DESTROY, asked), self.phone1()))
+    def approval(self, typed: bool = False) -> str:
+        """The page of a new approval of phone1's delete of alpha, or where typed of agent1's, which gives no names, so
+        the page asks them typed."""
+        asked = {"names": ["alpha"], "host": "pve", "request_id": f"r{time.monotonic_ns()}"}
+        if not typed:
+            asked[approvals.CONFIRM] = "alpha"
+        caller = AGENT if typed else self.phone1()
+        answer = self.run(self.parts.api.dispatch(api.Request(names.DESTROY, asked), caller))
         made = answer["error"]["data"][approvals.APPROVAL]
         return f"{approvals.PAGE}{made}"
 
@@ -287,11 +293,11 @@ def _certificate(folder: Path) -> str:
 
 
 def _put(connection: Any) -> None:
-    """phone1, a computer on its node with an SSH key, so no link's device, and editor1, an editor; phone1's live link
-    for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy the streams' tests follow; and
-    the run screen's three: a failed create, a good one, and one whose sign-in waits (its start's attempt waiting); and
-    a list of the repositories made four minutes before."""
-    for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None)):
+    """phone1, a computer on its node with an SSH key, so no link's device, editor1, an editor, and agent1, an agent;
+    phone1's live link for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy the
+    streams' tests follow; and the run screen's three: a failed create, a good one, and one whose sign-in waits (its
+    start's attempt waiting); and a list of the repositories made four minutes before."""
+    for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None), ("agent1", "agent", None)):
         connection.execute(
             "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at, enrolled_by)"
             " VALUES (?, ?, ?, ?, ?, 0,"

@@ -4,12 +4,12 @@ its passkey ceremonies and an approval with Chromium's virtual authenticator, wh
 (X12); the policy headers, no violation of them and each refusal of Trusted Types; every form the browser posts by
 itself past the guard; each phone rule at 360, 384, 402 and 767 px, by tests/browser/rules.js, and each shape's, the
 tabs, the rail and the sidebar, at those and 768, 1023, 1024, 1280 and 1440 px, by tests/browser/shape.js; the footer
-in each shape, More's sheet by the keyboard, Dark kept over a reload with and without a script, and its Sign out; the
-palette by its keys, Enter and Escape; Show commands kept over a reload, the last of two presses; a run's stream after
-a sleep, by each way it reopens, after a fresh load while behind (X18) and while hidden; notifications' Turn on (L42);
-the installed page, its worker and its offline page, none under a one-time link; axe-core's checks at each shape's
-width in light and dark; and, with --shots (conftest.py), every screen's full-page shots for people's eyes. axe-core's
-file is held to its hash by tests/unit/test_control_phone.py.
+in each shape, More's sheet by the keyboard, Dark kept over a reload with and without a script, and its Sign out; an
+approval's Refuse dialog by the keyboard; the palette by its keys, Enter and Escape; Show commands kept over a reload,
+the last of two presses; a run's stream after a sleep, by each way it reopens, after a fresh load while behind (X18)
+and while hidden; notifications' Turn on (L42); the installed page, its worker and its offline page, none under a
+one-time link; axe-core's checks at each shape's width in light and dark; and, with --shots (conftest.py), every
+screen's full-page shots for people's eyes. axe-core's file is held to its hash by tests/unit/test_control_phone.py.
 """
 
 from __future__ import annotations
@@ -116,6 +116,11 @@ TOGGLED = """(sheet) => {
   window.__aw_toggled = new Promise((done) => sheet.addEventListener("toggle", done, { once: true }));
 }"""
 SETTLED = "() => window.__aw_toggled.then(() => new Promise((done) => setTimeout(done, 0)))"
+# The approval's names field and its hint, each listed where its foot lies under the phone's sticky bar.
+UNDER_BAR = """() => {
+  const top = document.querySelector(".approvebar").getBoundingClientRect().top;
+  return ["#typed", "#differs"].filter((one) => document.querySelector(one).getBoundingClientRect().bottom > top);
+}"""
 SHEETS = "document.querySelectorAll('[popover]:not(:popover-open)').forEach((sheet) => sheet.showPopover())"
 # Where each shape puts the footer, and the road a press of it takes.
 FOOTERS = (
@@ -387,15 +392,15 @@ def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user
 def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guard(
     page_served: Served, chromium: Browser
 ) -> None:
-    """The delete's, a new VM's and /setup's forms, which no script sends, and the name's check a script posts 300 ms
-    after typing, let finish before Create so that it never races the create: each post carries the page's Origin,
-    which the referrer policy keeps (review 595 C1), so the guard's exact check passes it to its screen; last, a
-    form.act on /control that names no method, which the page's script leaves to the browser. Each Origin is read
-    from the headers sent, as Playwright's headers lack the one Chromium's network stack adds to a fetch. New VM's
-    repositories (card S3) are the fresh list github.repos answers, each a checkbox in the phone's sheet, a name typed
-    before the list came and not in it drawn as a ticked box of its own, marked typed; the ticked are the check's
-    --repos, and none ticked sends none (a deploy with repositories waits for an approval where the fleet's GitHub App
-    is on, as the browser job's is)."""
+    """The delete's, an approval's Refuse (card S7, through its dialog), a new VM's and /setup's forms, which no script
+    sends, and the name's check a script posts 300 ms after typing, let finish before Create so that it never races
+    the create: each post carries the page's Origin, which the referrer policy keeps (review 595 C1), so the guard's
+    exact check passes it to its screen; last, a form.act on /control that names no method, which the page's script
+    leaves to the browser. Each Origin is read from the headers sent, as Playwright's headers lack the one Chromium's
+    network stack adds to a fetch. New VM's repositories (card S3) are the fresh list github.repos answers, each a
+    checkbox in the phone's sheet, a name typed before the list came and not in it drawn as a ticked box of its own,
+    marked typed; the ticked are the check's --repos, and none ticked sends none (a deploy with repositories waits for
+    an approval where the fleet's GitHub App is on, as the browser job's is)."""
     watched = _context(chromium, page_served, WIDTHS[0])
     watched.context.add_init_script(UNMETHODED)
     page = watched.context.new_page()
@@ -407,6 +412,11 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
     page.wait_for_url(re.compile(r"/approvals/[0-9a-zA-Z_-]+$"))
     expect(page.locator("h2").first).to_contain_text("alpha")
     expect(page.locator("#go")).to_have_text("Approve with passkey")
+    refusing = f"{page.url.removeprefix(ORIGIN)}/refuse"
+    page.get_by_role("button", name="Refuse", exact=True).click()
+    with page.expect_navigation():
+        page.get_by_role("button", name="Refuse this request", exact=True).click()
+    expect(page.locator('[data-state="refused"]')).to_be_visible()
     held: list[Route] = []
     asked = f"{ORIGIN}/call/{names.LIST_GITHUB}"
     page.route(asked, lambda route: held.append(route))
@@ -454,8 +464,8 @@ def test_every_form_the_browser_posts_by_itself_carries_its_origin_past_the_guar
         page.locator("#plain button").click()
     assert page.url == f"{ORIGIN}/signin"
     sent = [(request.url.removeprefix(ORIGIN), request.all_headers().get("origin")) for request in posts]
-    natives = dict(each for each in sent if each[0] in ("/delete", "/new", "/setup", "/signout"))
-    assert natives == dict.fromkeys(("/delete", "/new", "/setup", "/signout"), ORIGIN)
+    natives = dict(each for each in sent if each[0] in ("/delete", refusing, "/new", "/setup", "/signout"))
+    assert natives == dict.fromkeys(("/delete", refusing, "/new", "/setup", "/signout"), ORIGIN)
     assert {origin for _, origin in sent} == {ORIGIN}, sent
     assert watched.broken(page) == []
     watched.context.close()
@@ -537,6 +547,35 @@ def test_every_screen_at_a_tablet_s_and_a_computer_s_widths_keeps_its_shape_and_
         counted = page.evaluate(COUNTED)
         assert counted is not None and counted >= 4.5, f"{scheme}: the sidebar's running count at {counted}:1"
         watched.context.close()
+
+
+def test_an_approval_s_refuse_opens_its_dialog_by_the_keyboard_and_its_names_field_stays_above_the_bar(
+    page_served: Served, chromium: Browser
+) -> None:
+    """An approval's Refuse (card S7) opens its dialog by the keyboard in place of its post, the focus inside it, and
+    Escape closes it with the focus back on Refuse and nothing refused; on a short phone the names field focused is
+    above the sticky bar, its hint too, and Approve with passkey keeps one line's 44 px (review S7-1 finding 2)."""
+    watched = _context(chromium, page_served, WIDTHS[0])
+    page = watched.context.new_page()
+    page.set_viewport_size({"width": 390, "height": 500})
+    page.goto(f"{ORIGIN}{page_served.approval(typed=True)}")
+    page.locator("#typed").focus()
+    covered = page.evaluate(UNDER_BAR)
+    assert covered == [], covered
+    go = page.locator("#go").bounding_box()
+    assert go is not None and go["height"] == 44, go
+    page.set_viewport_size({"width": WIDTHS[0], "height": 800})
+    refuse, dialog = page.get_by_role("button", name="Refuse", exact=True), page.locator("dialog#refuse")
+    refuse.focus()
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("button", name="Keep it")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(refuse).to_be_focused()
+    expect(page.locator('[data-state="waiting"]')).to_be_visible()
+    assert watched.broken(page) == []
+    watched.context.close()
 
 
 @pytest.mark.parametrize(("width", "scripted"), FOOTERS)

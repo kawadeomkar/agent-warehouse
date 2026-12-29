@@ -140,6 +140,7 @@ ENDED: Final = frozenset({"done", "bad", "skip"})
 # test: tests/unit/test_control_runs.py::test_a_step_s_time_is_its_events_and_a_run_cancelled_unstarted_says_so
 LONGEST: Final = 10**9
 
+REFUSE: Final = "/refuse"
 METHODS: Final = {"cancel": jobs.CANCEL, "start": names.START_SIGNIN, "complete": names.COMPLETE_SIGNIN}
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -313,6 +314,12 @@ def approval_path(approval: object) -> str:
     if not isinstance(approval, str) or approvals._ID.fullmatch(approval) is None:
         raise ValueError("an approval's page is named by an approval's ID")
     return f"{approvals.PAGE}{approval}"
+
+
+def refuse_path(approval: object) -> str:
+    """The page's path an approval's Refuse posts to, /approvals/<id>/refuse, the ID held to an approval's; refused
+    with ValueError otherwise."""
+    return f"{approval_path(approval)}{REFUSE}"
 
 
 def taken(body: bytes) -> dict[str, str] | None:
