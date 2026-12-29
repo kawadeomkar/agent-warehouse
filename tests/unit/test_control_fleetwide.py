@@ -21,7 +21,7 @@ import shlex
 import urllib.parse
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -137,11 +137,15 @@ def _status() -> dict[str, Any]:
 class Keys:
     put_: list[tuple[str, str]] = field(default_factory=list)
     refuse: str | None = None
+    removed: list[str] = field(default_factory=list)
 
     async def put(self, name: str, value: str) -> None:
         if self.refuse is not None:
             raise api.Refused(self.refuse)
         self.put_.append((name, value))
+
+    async def remove(self, name: str) -> None:
+        self.removed.append(name)
 
     async def input(self, job: str, name: str, value: str) -> None:
         raise AssertionError("no input is posted here")
@@ -156,6 +160,7 @@ class Shown:
     asked: list[tuple[str, dict[str, object]]]
     answers: dict[str, object]
     opened: store.Store
+    renewals: list[listing.Renewal]
 
     page: page_app.Page
 
@@ -187,9 +192,11 @@ async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Ma
 
 
 @contextlib.asynccontextmanager
-async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIterator[Shown]:
+async def _shown(tmp_path: Path, kept_names: Sequence[str] | None = None) -> AsyncIterator[Shown]:
     asked: list[tuple[str, dict[str, object]]] = []
     answers: dict[str, object] = {"status": _status(), "logs": {"jobs": [{"id": JOB, "kind": "deploy"}]}}
+    answers |= {status_read.REFRESH: {"state": "running", status_read.JOB_ID: JOB}, names.RENEW_GITHUB: {"id": JOB}}
+    renewals: list[listing.Renewal] = []
     acts: list[tuple[object, ...]] = []
 
     def stand_in(method: str) -> api.Handler:
@@ -212,9 +219,12 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
         acts.append(said)
 
     async def held() -> Names | None:
-        if names is None:
+        if kept_names is None:
             raise OSError("the key holder did not answer")
-        return Names(frozenset(names))
+        return Names(frozenset(kept_names))
+
+    async def renewed() -> listing.Renewal | None:
+        return renewals[-1] if renewals else None
 
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(
@@ -228,7 +238,8 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
             )
         )
         trail = await audit.Trail.open(opened, str(tmp_path / "journal"), lambda: NOW, lambda fault: None)
-        listing = approvals.Approvals(opened, trail.job, _machines, f"https://{NAME}", lambda: NOW)
+        keys = Keys()
+        approving = approvals.Approvals(opened, trail.job, _machines, f"https://{NAME}", lambda: NOW)
         request = {"request_id": api.Own("value", approvals._ID.fullmatch), "validate_only": api.Own("flag")}
         served = api.Api(
             "3.1.0",
@@ -236,13 +247,15 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
                 api.Operation(screens.STATUS, "status", stand_in("status")),
                 api.Operation("logs", "logs", stand_in("logs")),
                 api.Operation("deploy", "deploy", stand_in("deploy"), own=request),
-                *kept.operations(opened, listing),
-                credentials.operation(listing, _told),
+                *kept.operations(opened, approving),
+                credentials.operation(approving, _told),
+                credentials.removal(approving, keys.remove),
+                api.Operation(status_read.REFRESH, None, stand_in(status_read.REFRESH)),
+                api.Operation(names.RENEW_GITHUB, None, stand_in(names.RENEW_GITHUB), own=request),
             ),
         )
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
-        keys = Keys()
-        ready = credentials.ready(listing)
+        ready = credentials.ready(approving)
         page = page_app.Page(
             NAME,
             served,
@@ -253,6 +266,8 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
             whois,
             held=held,
             ready=ready,
+            renewed=renewed,
+            clock=lambda: NOW,
         )
         token = await session.opened(opened, "phone1", "nPHONE1", clock=lambda: NOW)
         assert token is not None
@@ -260,7 +275,7 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
         try:
             async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 cookie = {"cookie": f"{session.COOKIE}={token}"}
-                yield Shown(client, cookie, keys, acts, asked, answers, opened, page)
+                yield Shown(client, cookie, keys, acts, asked, answers, opened, renewals, page)
         finally:
             await trail.aclose()
 
@@ -344,6 +359,76 @@ def _read(body: str) -> _Read:
 
 def _words(body: str) -> str:
     return " ".join(" ".join(_read(body).text).split())
+
+
+@dataclass
+class _Credential:
+    """A credential's row as /credentials draws it: its pill's words and mark, its Last checked words and time, each of
+    its forms as its action and do, the dialogs its buttons open and those it holds, and whether it takes a value."""
+
+    pill: tuple[str, str] = ("", "")
+    checked: str = ""
+    at: str = ""
+    forms: list[tuple[str, str]] = field(default_factory=list)
+    opens: set[str] = field(default_factory=set)
+    dialogs: set[str] = field(default_factory=set)
+    value: bool = False
+
+
+class _Credentials(HTMLParser):
+    """Each row of /credentials' table, by its entry (the row's id)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: dict[str, _Credential] = {}
+        self._row: _Credential | None = None
+        self._pill: list[str] | None = None
+        self._mark = ""
+        self._checked: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        said = {key: value or "" for key, value in attrs}
+        if tag == "tr" and said.get("id"):
+            self._row = self.rows.setdefault(said["id"], _Credential())
+        row = self._row
+        if row is None:
+            return
+        if tag == "span" and "pill" in said.get("class", "").split():
+            self._pill, self._mark = [], " ".join(each for each in said["class"].split() if each != "pill")
+        if tag == "td" and said.get("data-label") == "Last checked":
+            self._checked = []
+        if tag == "time":
+            row.at = said.get("datetime", "")
+        if tag == "form" and said.get("method") == "post":
+            row.forms.append((said.get("action", ""), ""))
+        if tag == "input" and said.get("name") == "do" and row.forms:
+            row.forms[-1] = (row.forms[-1][0], said.get("value", ""))
+        if tag == "input" and said.get("name") == "value" and said.get("type") == "password":
+            row.value = True
+        if said.get("data-dialog"):
+            row.opens.add(said["data-dialog"])
+        if tag == "dialog":
+            row.dialogs.add(said.get("id", ""))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "span" and self._pill is not None and self._row is not None:
+            self._row.pill, self._pill = (" ".join("".join(self._pill).split()), self._mark), None
+        if tag == "td" and self._checked is not None and self._row is not None:
+            self._row.checked, self._checked = " ".join("".join(self._checked).split()), None
+        if tag == "tr":
+            self._row = None
+
+    def handle_data(self, data: str) -> None:
+        for parts in (self._pill, self._checked):
+            if parts is not None:
+                parts.append(data)
+
+
+def _credentials(body: str) -> dict[str, _Credential]:
+    found = _Credentials()
+    found.feed(body)
+    found.close()
+    return found.rows
 
 
 def _given(line: str) -> tuple[str, dict[str, object]]:
@@ -577,7 +662,8 @@ async def test_credentials_say_what_the_newest_status_read_and_github_renewal_sa
         renewed = await listing.renewal(opened, folder / "jobs")()
     said = fleetwide.health({"result": status}, renewed)
     held = Names(frozenset({key_store.GITHUB_LOGIN}))
-    made = fleetwide.credentials(held, ["box", "lab", "nuc", "pve"], False, said)
+    made = fleetwide.credentials(held, ["box", "lab", "nuc", "pve"], False, said, now=NOW)
+    assert set(fleetwide.LABELS) == {one.name for one in made} and all(one.host in one.label for one in made)
     health = {one.entry: (one.health.state, one.health.at) for one in made}
     assert health["audit_token@pve"] == (fleetwide.READ, NOW - 120)
     assert health["audit_token@nuc"] == (fleetwide.REFUSED, NOW - 60)
@@ -604,12 +690,51 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
 ) -> None:
     """A secret is replaced only behind a passkey's approval of its entry: the value is sent once it is approved, at
     the repeat that spends it, and kept in no table of the service's (review 576's H1); one of another kind than its
-    entry's is said not taken before the approval is spent, and one with no approved approval makes none (L21j)."""
-    async with _shown(tmp_path, ["github_token", "token@pve"]) as shown:
+    entry's is said not taken before the approval is spent, and one with no approved approval makes none (L21j). Each
+    row's pill says what a job said of it, else whether it is kept; its Test posts the method its road dispatches and
+    its Remove asks secret.remove's approval, each drawn only where the caller may ask it (and, for Remove, put); any
+    other name's removal is refused before an approval is made (S10)."""
+    kept_names = ["github_token", "token@pve", "anthropic_api_key", key_store.GITHUB_LOGIN, "audit_token@box"]
+    async with _shown(tmp_path, kept_names) as shown:
         page = await shown.get("/credentials")
         text = _words(page.text)
-        assert "github_token word Set" in text and "tailscale_auth_key auth_key Not set" in text
-        assert "token pve uuid Set" in text and "token nuc uuid Not set" in text and fleetwide.HOST_TOKEN in text
+        rows = _credentials(page.text)
+        pills = {entry: row.pill for entry, row in rows.items()}
+        assert pills["github_token"] == ("Set", "ok") and pills["tailscale_auth_key"] == ("Not set", "")
+        assert pills["token@pve"] == ("Set", "ok") and pills["token@nuc"] == ("Not set", "")
+        assert fleetwide.HOST_TOKEN in text and pills[key_store.GITHUB_LOGIN] == ("Not checked", "")
+        read_at = datetime.fromtimestamp(NOW - 120, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        assert (pills["audit_token@pve"], rows["audit_token@pve"].checked) == (("Working", "ok"), model.ago(120))
+        assert rows["audit_token@pve"].at == read_at
+        assert (rows["github_token"].checked, rows["github_token"].at) == (fleetwide.NOT_CHECKED, "")
+        tests = {entry for entry, row in rows.items() if ("/refresh", "") in row.forms}
+        assert tests == {"audit_token@nuc", "audit_token@pve"}
+        assert [entry for entry, row in rows.items() if ("/credentials", fleetwide.RENEW) in row.forms] == [
+            key_store.GITHUB_LOGIN
+        ]
+        removes = {entry for entry, row in rows.items() if ("/credentials", fleetwide.REMOVE) in row.forms}
+        assert removes == {"anthropic_api_key"} and rows["anthropic_api_key"].opens == rows["anthropic_api_key"].dialogs
+        assert rows["anthropic_api_key"].opens and rows["anthropic_api_key"].value
+        status, ends = _status(), datetime.fromtimestamp(NOW + 8 * 3600, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        status["hosts"]["nuc"]["report"] = status_read.unread(f"{model.TOKEN_REFUSED}: 401 authentication failure")
+        status["hosts"]["box"] = {"read_job": JOB, "read_at": NOW - 60, "report": status_read.unread("not read: down")}
+        shown.answers["status"] = status
+        shown.renewals.append(listing.Renewal(ends, NOW - 30))
+        pills = {entry: row.pill for entry, row in _credentials((await shown.get("/credentials")).text).items()}
+        assert pills["audit_token@nuc"] == ("Refused", "bad") and pills["audit_token@box"] == ("Not checked", "")
+        # test: an end hours away is the controller's own renewal to make, never a warning (review B8-1).
+        assert pills[key_store.GITHUB_LOGIN] == ("Working", "ok")
+        shown.renewals.append(listing.Renewal("1970-01-01T00:00:00Z", NOW - 30))
+        pills = {entry: row.pill for entry, row in _credentials((await shown.get("/credentials")).text).items()}
+        assert pills[key_store.GITHUB_LOGIN] == ("Ended", "bad")
+        shown.answers["status"] = _status()
+        refreshed = await shown.post("/refresh", {})
+        assert (refreshed.status_code, refreshed.headers["location"]) == (303, f"/runs/{JOB}")
+        assert shown.asked[-1] == (status_read.REFRESH, {})
+        renew = {"name": key_store.GITHUB_LOGIN, "value": "", "do": fleetwide.RENEW, "request_id": "9" * 32}
+        renewed = await shown.post("/credentials", renew)
+        assert (renewed.status_code, renewed.headers["location"]) == (303, f"/runs/{JOB}")
+        assert shown.asked[-1] == (names.RENEW_GITHUB, {"request_id": "9" * 32})
         assert _read(page.text).names == {"name", "value", "do", "request_id"} and 'value="token@pve"' not in page.text
         assert re.search(r'<input type="password" name="value"[^>]* required>', page.text)
         ask = {"name": "github_token", "value": "", "do": "ask", "request_id": "2" * 32}
@@ -658,19 +783,54 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         called = await shown.client.post(f"/call/{credentials.REPLACE}", content=body, headers=direct)
         assert called.json()["error"]["code"] == api.ARGUMENTS and "approval" not in called.text
         assert len(shown.keys.put_) == 1
+        approvals_made = "SELECT count(*) FROM approvals"
+        before = await shown.opened.read(lambda connection: connection.execute(approvals_made).fetchone())
+        remove = {"name": "github_token", "value": "", "do": fleetwide.REMOVE, "request_id": "a" * 32}
+        kept_one = await shown.post("/credentials", remove, SCRIPTED)
+        after = await shown.opened.read(lambda connection: connection.execute(approvals_made).fetchone())
+        assert kept_one.status_code == 422 and before == after and shown.keys.removed == []
+        remove = {**remove, "name": "anthropic_api_key", "request_id": "d" * 32}
+        unscripted = await shown.post("/credentials", {**remove, "request_id": "b" * 32})
+        assert unscripted.status_code == 202 and shown.keys.removed == []
+        asked = await shown.post("/credentials", remove, SCRIPTED)
+        assert asked.status_code == 202 and shown.keys.removed == []
+        await shown.approve(asked.json()["approval"])
+        removed = await shown.post("/credentials", remove, SCRIPTED)
+        assert removed.json() == {"go": "/credentials#anthropic_api_key"}
+        assert shown.keys.removed == ["anthropic_api_key"]
         shown.answers["status"] = api.Refused("internal")
         unread = await shown.get("/credentials")
         assert unread.status_code == 503 and "The hosts were not read" in _words(unread.text)
-        assert "github_token word Set" in _words(unread.text)
+        assert _credentials(unread.text)["github_token"].pill == ("Set", "ok")
         _narrowed(shown, monkeypatch, lambda caller: dataclasses.replace(caller, device="editor1"))
         editor = await shown.get("/credentials")
-        assert "value" not in _read(editor.text).names
+        assert not any(row.value or row.opens or row.dialogs for row in _credentials(editor.text).values())
         assert (await shown.post("/credentials", given)).status_code == 403
-        assert len(shown.keys.put_) == 1
+        assert (await shown.post("/credentials", {**remove, "request_id": "c" * 32})).status_code == 403
+        assert len(shown.keys.put_) == 1 and shown.keys.removed == ["anthropic_api_key"]
+        monkeypatch.undo()
+        _narrowed(shown, monkeypatch, lambda caller: dataclasses.replace(caller, review=admission.REVIEWING))
+        reviewing = _credentials((await shown.get("/credentials")).text)
+        assert reviewing and not any(row.value or row.forms or row.opens for row in reviewing.values())
+        monkeypatch.undo()
+        shown.answers["status"] = _status()
+        offered = set(fleetwide.OFFERED)
+        _narrowed(
+            shown,
+            monkeypatch,
+            lambda caller: dataclasses.replace(caller, device="phone1", methods=caller.methods - offered),
+        )
+        unoffered = _credentials((await shown.get("/credentials")).text)
+        assert "audit_token@pve" in unoffered and not any(row.forms or row.opens for row in unoffered.values())
     (tmp_path / "unsaid").mkdir()
     async with _shown(tmp_path / "unsaid") as shown:
         silent = _words((await shown.get("/credentials")).text)
-        assert fleetwide.STORE_UNREAD in silent and "github_token word Not known" in silent
+        assert fleetwide.STORE_UNREAD in silent
+        shown.renewals.append(listing.Renewal("1970-01-01T00:00:00Z", NOW - 30))
+        unkept = _credentials((await shown.get("/credentials")).text)
+        assert unkept["github_token"].pill == ("Not known", "warn")
+        # test: a login a renewal said of but the key holder is not known to keep has no Test (review S10-1).
+        assert unkept[key_store.GITHUB_LOGIN].forms == []
 
 
 @pytest.mark.anyio

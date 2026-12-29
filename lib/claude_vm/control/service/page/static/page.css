@@ -776,6 +776,33 @@ dialog.deleting form#asked { display: flex; flex-direction: column; gap: var(--s
   .runrow { padding-left: var(--s2); padding-right: var(--s2); border-radius: var(--r-btn); }
 }
 
+/* S10 credentials: a card per secret on a phone, its actions full width; from 768 px a row of four columns, the
+   host named in the label (never a box as wide as the row), and a row's details opening in place across it. */
+.creds td > .grow { gap: 2px; }
+.creds td > .grow > b { overflow-wrap: anywhere; }
+.creds td > .pill { justify-self: start; }
+.credacts { display: flex; flex-direction: column; align-items: stretch; gap: var(--s2); min-width: 0; }
+.credacts > form > .btn, details.cred > summary { width: 100%; }
+details.cred > summary { list-style: none; }
+details.cred > summary::-webkit-details-marker { display: none; }
+details.cred[open] > summary { background: var(--chip); }
+.credbody { display: flex; flex-direction: column; gap: var(--s3); padding-top: var(--s3); min-width: 0; text-align: left; }
+.credbody .row > .btn.bad { flex: none; }
+@media (min-width: 768px) {
+  .table.creds, .table.creds thead, .table.creds tbody { display: block; }
+  .table.creds tr {
+    display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 2fr) minmax(0, 2fr) minmax(0, 3fr); align-items: center;
+    border-top: 1px solid var(--line);
+  }
+  .table.creds thead tr { border-top: 0; }
+  .table.creds th, .table.creds td, .table.creds td:not([data-label]) { display: block; border-top: 0; }
+  .credacts { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+  .credacts > form > .btn, details.cred > summary { width: auto; }
+  details.cred > summary { display: flex; width: fit-content; margin-left: auto; }
+  details.cred[open] { flex: 1 1 100%; }
+  .table.creds tr:has(details.cred[open]) > td.acts { grid-column: 1 / -1; }
+}
+
 /* S13 search: the top bar's link, the sidebar's item and its keys, the page's groups as lists, and the palette: a
    sheet on a phone, a dialog from 768 px, and from 1024 px the chosen result's line beside the list. */
 .bar-find {

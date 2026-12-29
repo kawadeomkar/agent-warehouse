@@ -3974,14 +3974,28 @@ newest document's time where that document was read, `refused` where its unread 
 key holder keeps it) `ends` when the newest succeeded `credentials.renew` job's `github.renewed` event says
 (`listing.renewal`, which reads that job's events file as `logs` does, a `Page` callback; a date gh wrote that is no
 real date is `unchecked`); every other, the hosts'
-change tokens among them, `unchecked`. A secret the key holder lets go (`REMOVABLE`) is taken out by the service's
-`secret.remove` (`credentials.removal`, the page's and a computer's, never an agent's, reason `secret`): a name outside
+change tokens among them, `unchecked`. Each row draws that as its pill (`fleetwide.credentials`, card S10): Working
+where read, or where GitHub's login ends later (the controller renews its eight-hour token itself, so an end hours away
+is never a warning), Ended where that end is past, Refused where refused, and else, by what the key holder keeps, Set,
+Not set or Not known, or Not checked for an audit token or the login, which a job checks and none has yet; Last
+checked is that job's time as an age at the page's clock, Not checked where none said. A row's Test is drawn only where
+the session's caller may ask its method now (`shell.may`): a host's audit token posts `/refresh` (`status.refresh`,
+which reads every host), and GitHub's login, where the key holder keeps it, posts `do=renew` to `/credentials`, a
+`credentials.renew` with no names, as its schedule asks it, which goes to its run's page; Refresh goes to the run's
+page where a read runs or just ran, else to Fleet, the read made due. No other row has one: a kept key cannot be checked
+by a service handed none, and the GitHub token and a host's change token have no road. A secret the key holder lets go
+(`REMOVABLE`) is taken out by the service's `secret.remove` (`credentials.removal`, the page's and a computer's, never
+an agent's, reason `secret`): a name outside
 `REMOVABLE` is refused `secret.kept` before any approval is made; else its approval is asked for the name alone, and
 the asker's repeat that spends it asks the key holder's own method of the same name, which admits the service's role
 alone (`holder.remove`), refused `controller.held` under a retire's hold, `secret.unset` where nothing is set, and
 `secret.unremoved` where the key holder did not take it out; each spend writes one audit row whose detail names the
 road, `page` or `computer`, beside the spend's own `admitted` row, which carries the approval and no detail, and
-setup's removal of the key, which carries neither. `/operations` lists
+setup's removal of the key, which carries neither. On the page, Remove is drawn on a row of `REMOVABLE` the key holder
+keeps, where the caller may ask `secret.remove` and the device's kind may put, behind a confirming dialog: its form
+posts `do=remove` to `/credentials`, which dispatches `secret.remove` with the form's request ID and answers 202 with
+the approval, the script asking the passkey and sending the same request again, which removes it and draws the page
+again; with no script the 202 page says it waits. `/operations` lists
 each operation of a verb of the persons' the caller may ask now (while a rebuild's review is owed, only those of the
 review, so that no row it lists dispatches to a refusal), marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the

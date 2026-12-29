@@ -356,8 +356,11 @@ not wait again. An approval nobody approves or refuses ends unsigned at its expi
 A secret is replaced behind your passkey too, on the page's Credentials or with `aw vault <name>` at a computer, and the
 one secret the controller's key holder takes out, `anthropic_api_key`, is removed with `aw vault anthropic_api_key
 --remove`, which waits for your passkey and sends the name alone; every other `--remove` is refused, nothing asked.
-Credentials lists the fleet's secrets, set or not set and never a value, with each host's read-only API token, which the
-controller's status reads use, and GitHub's sign-in where the controller keeps one.
+Credentials lists the fleet's secrets, never a value, with each host's read-only API token, which the controller's
+status reads use, and GitHub's sign-in where the controller keeps one. Each says what the controller's jobs last found
+of it (Working, Refused or Ended; Not checked before any job has), or else whether it is set, and when it was last
+checked. Test on a host's read-only token starts a status read, and on GitHub's sign-in a renewal; Remove on
+`anthropic_api_key` takes it out behind your passkey, as `aw vault anthropic_api_key --remove` does.
 
 The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your
 passkey (the default), or, set to `typed:<device>`, at that one computer's terminal. Then every request on the list
