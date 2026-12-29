@@ -35,15 +35,15 @@
 <p class="warnline said" role="status" hidden></p>
 </form>
 {%- endmacro %}
-{% macro menu(m, group, row) -%}
+{% macro menu(m, group, row, dialog="") -%}
 <div class="pop" id="{{ group }}-{{ row }}" popover>
   <p class="pop-head"><b>{{ m.name }}</b> <span class="small muted">on {{ m.host }}</span></p>
   <div class="menu acts" role="group" aria-label="What to do with {{ m.name }}">
   {%- for act in m.menu %}
     <div class="act-item">{% if act.road %}{{ road(act.road, "item") }}{% else %}<button class="item" type="button" data-copy="{{ act.line }}">{{ act.words }}</button>{% endif %}<code class="aline ifcmd">{{ act.line }}</code></div>
   {%- endfor %}
-  {%- if m.deletable %}
-    <a class="item danger" href="{{ delete_path(m.name, m.host) }}">Delete…</a>
+  {%- if m.deletable and m.destroys %}
+    <a class="item danger" href="{{ delete_path(m.name, m.host) }}"{% if dialog %} data-dialog="{{ dialog }}"{% endif %}>Delete…</a>
   {%- endif %}
     <button class="item cancel" type="button" popovertarget="{{ group }}-{{ row }}" popovertargetaction="hide">Cancel</button>
   </div>

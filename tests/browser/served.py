@@ -431,6 +431,8 @@ def _documents(folder: Path) -> None:
     fleet = _fleet()
     for host, read in fleet["hosts"].items():
         report = {**read["report"], "now": int(time.time()) - 120}
+        # Each VM made 12 days before now, as a VM's page's About says it.
+        report["vms"] = [{**vm, "created": int(time.time()) - 12 * 86400} for vm in report["vms"]]
         if host == "pve":
             report["attention"] = [*report["attention"], _item("todo", "alpha", MARKUP)]
             report |= _room(int(time.time()))

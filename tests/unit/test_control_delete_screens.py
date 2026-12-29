@@ -26,7 +26,7 @@ import httpx2
 import pytest
 from test_control_approvals import BY_COMPUTER, RP, Soft, Unit
 
-from claude_vm.control import names
+from claude_vm.control import names, restore
 from claude_vm.control.job import verbs
 from claude_vm.control.names import Role
 from claude_vm.control.service import (
@@ -254,12 +254,29 @@ class _Page(HTMLParser):
         self.item: list[str] | None = None
         self.states: list[str] = []
         self.refusing: list[list[str]] = []
+        self.forms: dict[str, dict[str, str | None]] = {}
+        self.asked: dict[str, dict[str, str | None]] = {}
+        self.dialogs: list[tuple[str | None, str | None]] = []
+        self.ceremony: str | None = None
+        self.within = False
+        self.hrefs: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         said = dict(attrs)
         if tag == "li":
             self.item = []
         key = said.get("id") or said.get("name") or ""
+        if tag == "body":
+            self.ceremony = said.get("data-ceremony")
+        if tag == "form":
+            self.forms[key] = said
+            self.within = key == "asked"
+        if self.within and tag in ("input", "button") and key:
+            self.asked[key] = said
+        if said.get("data-dialog") is not None:
+            self.dialogs.append((said.get("href"), said.get("data-dialog")))
+        if tag == "a" and said.get("href"):
+            self.hrefs.append(str(said["href"]))
         if tag == "input":
             self.inputs[key] = said
         if tag == "button" and said.get("id"):
@@ -277,6 +294,8 @@ class _Page(HTMLParser):
             self.item.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "form":
+            self.within = False
         if tag == "li" and self.item is not None:
             self.items.append(" ".join("".join(self.item).split()))
             self.item = None
@@ -291,6 +310,18 @@ def _read(body: str) -> _Page:
     page.feed(body)
     page.close()
     return page
+
+
+ID = "request_id"
+
+
+def _fields(page: _Page) -> dict[str, dict[str, str | None]]:
+    """The delete form's inputs and buttons with their attributes, but the request's fresh ID and the field a dialog
+    puts its focus in."""
+    return {
+        key: {name: value for name, value in said.items() if name != "autofocus" and (key, name) != (ID, "value")}
+        for key, said in page.asked.items()
+    }
 
 
 def _approval(answer: httpx2.Response) -> str:
@@ -351,6 +382,29 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         assert deleting.STARTED.format(job=answer["result"]["id"]) in after.words
         assert resent.status_code == 200
         assert "go" not in after.buttons and "typed" not in after.inputs
+
+        # A machine's page draws /delete's form in its dialog, field for field: the same action, names, host and
+        # controls, a request's ID of its own, its Delete a link to /delete that opens the dialog with a script.
+        for machine, delete in (("/vm/pve/beta", "/delete?names=beta&host=pve"),):
+            dialog, page = _read((await browser.get(machine)).text), _read((await browser.get(delete)).text)
+            mine, theirs = _fields(dialog), _fields(page)
+            assert mine == theirs and dialog.forms["asked"] == page.forms["asked"], (mine, theirs)
+            assert dialog.asked["request_id"]["value"] != page.asked["request_id"]["value"]
+            assert (dialog.ceremony, page.ceremony) == ("delete", "delete")
+            assert (delete, "delete") in dialog.dialogs and "autofocus" in dialog.asked["typed"]
+
+        # While a rebuild's review is owed the session is offered no destroy: no Delete, in the menu or the dialog, on
+        # the machine's page or the fleet, and no ceremony.
+        await browser.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO settings (name, value, changed_at) VALUES (?, 'phone1', 0)", (restore.REVIEW,)
+            )
+        )
+        for path in ("/vm/pve/alpha", "/"):
+            answer = await browser.get(path)
+            seen = _read(answer.text)
+            assert answer.status_code == 200 and seen.ceremony == "" and not seen.dialogs, path
+            assert not [href for href in seen.hrefs if href.startswith("/delete")], (path, seen.hrefs)
 
 
 @pytest.mark.anyio

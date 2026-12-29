@@ -1,0 +1,20 @@
+{% macro asked(delete, dialog=False) -%}
+<form method="post" action="/delete" id="asked">
+  <label class="field"><span>Type the names to delete</span><input type="text" name="confirm" id="typed" data-names="{{ delete.names|join(',') }}" placeholder="{{ delete.names|join(',') }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required{% if dialog %} autofocus{% endif %}><small id="differs">Compared exactly. Several names: separate them with commas.</small></label>
+  <input type="hidden" name="names" value="{{ delete.names|join(',') }}">
+  <input type="hidden" name="host" value="{{ delete.host }}">
+  <input type="hidden" name="request_id" value="{{ delete.request }}">
+  {%- for one in delete.going %}
+  <section class="going">
+    <p><b>{{ one.name }}</b> <span class="muted">{{ one.host }} · VM {{ one.vmid }}</span></p>
+    <dl class="kv">
+      <dt>With it</dt>{% for said in delete.effects %}<dd>{{ said }}</dd>{% endfor %}
+      <dt>State</dt><dd>{{ one.state }}{% if one.state == "Stopped" %}: {{ delete.stopped }}{% endif %}</dd>
+    </dl>
+  </section>
+  {%- endfor %}
+  <p class="note">The VM IDs travel with the names: if a name has come to mean another VM, the delete is refused. A save that fails keeps its VM.</p>
+  <div class="row stretch deletebar">{% if dialog %}<button class="btn" type="submit" form="kept">Cancel</button>{% endif %}<button class="btn danger" type="submit" id="go" disabled>Continue to your passkey</button></div>
+</form>
+{%- if dialog %}<form method="dialog" id="kept"></form>{% endif %}
+{%- endmacro %}

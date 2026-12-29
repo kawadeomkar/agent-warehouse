@@ -3577,7 +3577,8 @@ run), its sign-ins as a dot and the vendor's word, its suggested step and its me
 `capacity.rooms` as `/hosts` reads it. A VM's menu, a popover anchored to its button by CSS alone from 768 px where the
 browser anchors one (a sheet on a phone, centred elsewhere), its ID made of the loop's indexes and never a name, holds
 the sign-ins to Claude, GitHub and Tailscale (GitHub's left out where the settings hand its login to no machine: the
-App's opt-in or `github_auth` off), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
+App's opt-in or `github_auth` off; its line kept to copy, never a button, where the key holder says it keeps no
+GitHub login, which only a terminal's `aw login --only github` makes, as `main.renews` drops the renewal then), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
 fleet's, Open on your computer (the `code` line, Copy) and Delete…, each item's line behind Show commands. A line is
 run from the page only on a road read back from that line, and only where the session is admitted to its method,
 otherwise it keeps its Copy: a deploy whose values are names, host, only, tags, check and start alone posts them to its
@@ -3592,6 +3593,25 @@ with no field, asks `status.refresh` and answers 303 to the read's run, or to th
 it by `/call`, follows the read's events to their end and draws the fleet again, asks once more where the answer is
 `due`, and draws at once where it is `recent`. `?host=` holds the fleet to one of its hosts, and says so where no read
 of that host has landed yet; any other value shows them all (`tests/unit/test_control_screens.py`, `tests/unit/test_control_shell.py`).
+
+A VM's page (card S2), `/vm/<host>/<name>`, is the same read of `status` drawn whole for one machine: a crumb to the
+fleet and its host's (`fleet_path`), its name, state, host, VM ID, time up and the read's age; Open in Claude where
+Remote Control runs, and the same menu as its row's. Its next steps are its warnings and then its steps, each sentence
+with its button on the same roads as the fleet's (a deploy to `/operations/deploy`, a sign-in to `POST
+/vm/<host>/<name>`), only where the session is admitted to the method, else Copy, the line under it behind Show
+commands; a line with no road keeps Copy alone. Beside them from 1024 px, under them before: Open it (the constant
+link to the Claude app's list where Remote Control runs, else a disabled button and, in words beside it, why; the
+`code` line with Copy), its sign-ins one row per provider with the menu's sign-in for each, and its CPU and memory as
+meters and its disk's size, each at the read. About says its host, VM ID, when its document says it was made
+(`created`, a date and how long ago, no device), its size, its repositories (its own list, `own_repos`, else the
+fleet's `github_projects`, linked to that setting), and its document's read. Recent runs are `logs` asked through
+`Api.dispatch` as the session's caller with `machine` and `host`, its filter of the jobs whose arguments name that
+machine and host, drawn as the runs' list draws them, five at most and newest first, each linked to its run by
+`run_path`; the filter keeps the verbs' jobs alone, so a sign-in or a status read is no recent run, and the section is
+drawn only where the caller is admitted to `logs`. On a phone the page is one column under three in-page links,
+Overview, Runs and About, which hide nothing, with a bar above the tabs holding the first step's button and the menu's;
+it folds nothing in a `details`. Its forms post only to `/operations/deploy`, `/vm/<host>/<name>` and `/delete`
+(`tests/unit/test_control_screens.py`, `tests/browser/test_page_on_a_phone.py`).
 
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in
@@ -3690,7 +3710,14 @@ in its place (`tests/unit/test_control_setup.py`).
 Deleting, and the page an approval is given on, are `page/deleting.py` over two templates. `/delete` names the machines
 of one host by `names` (comma-separated, each held to its pattern) and `host`, a link a template makes only with
 `delete_path(name, host)`, the environment's second maker of a path that holds a value, which the scan admits by name as
-it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released. It reads
+it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released, and only
+where the session is offered `destroy`. A VM's page (card S8) also holds the same form in `<dialog id="delete">`, one
+partial both pages include (`templates/deleteform.html`) over the facts `deleting.asking` gives both, its own fresh
+`request_id`; its Delete is the link to `/delete`, marked `data-dialog="delete"`, so with the page's script
+`static/dialog.js` opens the dialog in its place (a sheet the screen's height on a phone, Cancel and Continue held to
+its foot, Cancel and Escape closing it with the focus back on what opened it, or on the menu's button where the menu's
+Delete… did), and with none the link goes to `/delete`; the dialog's form posts to `/delete` as the screen's does, and
+the page's `ceremony` is `delete` where it draws one, so the same script keeps Continue off. It reads
 the fleet as the screens do and draws each machine with its host, VM ID and state, what goes with it as the settings
 make it (saved first and released unless the host's `destroy_save_sessions` or `destroy_release` is off, the page
 reading neither), the field the names are typed in above them, and the `aw destroy` line; a name no newest document

@@ -71,7 +71,7 @@
         {%- elif m.remote_on %}<a class="btn" href="https://claude.ai/code" rel="noopener noreferrer" target="_blank">Open in Claude</a>{% endif %}
         {%- if m.action %}<span class="why small muted">{{ m.action.text }}</span><code class="aline ifcmd">{{ m.action.shown }}</code>{% endif %}
       </td>
-      <td class="vm-more" role="cell">{% if m.menu or m.deletable %}<button class="more-btn" type="button" popovertarget="{{ outer.index }}-{{ loop.index }}" title="Actions for {{ m.name }}">{{ icon("more") }}<span class="vh">Actions for {{ m.name }}</span></button>{{ menu(m, outer.index, loop.index) }}{% endif %}</td>
+      <td class="vm-more" role="cell">{% if m.menu or (m.deletable and m.destroys) %}<button class="more-btn" type="button" popovertarget="{{ outer.index }}-{{ loop.index }}" title="Actions for {{ m.name }}">{{ icon("more") }}<span class="vh">Actions for {{ m.name }}</span></button>{{ menu(m, outer.index, loop.index) }}{% endif %}</td>
     </tr>
     {%- endfor %}
     </tbody>

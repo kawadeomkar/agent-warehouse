@@ -245,6 +245,15 @@ def found(fleet: screens.Fleet, names_given: Sequence[str], host: str) -> tuple[
     return tuple(going), tuple(problems)
 
 
+def asking(fleet: screens.Fleet, names_given: Sequence[str], host: str, said: str = "", started: str = "") -> Delete:
+    """The delete form's facts, as /delete and a machine's dialog both draw them: the machines of fleet the names reach
+    on host, what stops the deletion, the aw line, a fresh request's ID, and said and started of the last post."""
+    going, problems = found(fleet, names_given, host)
+    host = going[0].host if going and not problems else host
+    line, request_id = _destroy_line(names_given, host), secrets.token_hex(16)
+    return Delete(tuple(names_given), host, going, problems, line, request_id, said, started)
+
+
 def _titled(method: str, arguments: Mapping[str, object]) -> str:
     said = {name: screens._text(value) for name, value in arguments.items()}
     try:
@@ -354,10 +363,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         started: str = "",
     ) -> Response:
         fleet = screens.fleet(await page.api.dispatch(api.Request(screens.STATUS, {}), caller), clock())
-        going, problems = found(fleet, names_given, host)
-        host = going[0].host if going and not problems else host
-        command, request_id = _destroy_line(names_given, host), secrets.token_hex(16)
-        delete = Delete(names_given, host, going, problems, command, request_id, said, started)
+        delete = asking(fleet, names_given, host, said, started)
         code = code if fleet.answered else 503
         title = names_given[0] if len(names_given) == 1 else f"{len(names_given)} machines"
         context = {"ceremony": "delete", "title": f"Delete {title}", "delete": delete}

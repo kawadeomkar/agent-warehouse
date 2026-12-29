@@ -410,7 +410,13 @@ approval pages follow it too), each remembered on this device for a year; it say
 (twelve hours from it, in amber under the last 15 minutes), and holds Sign out. Runs counts the jobs running. Its list
 shows All, Running, Failed or Mine (those this device started), out of the newest 200 runs, each row with its
 machines, host, device and age; on a computer a run you choose opens beside the list. A run that made a VM ends with
-its Ready card: the `aw code` line to copy and a link to the VM's page.
+its Ready card: the `aw code` line to copy and a link to the VM's page. A VM's page, opened from its name, lists its
+next steps each with its button (or Copy where the page cannot run it), its sign-ins with a button each, how to open it
+(in the Claude app while Remote Control runs, else why not, and its `aw code` line), its CPU, memory and disk as the
+last read found them, its five newest runs, and About: its host, VM ID, when it was made, its size and its
+repositories. On a phone, Overview, Runs and About jump to each part, and a bar at the foot holds the first step's
+button and the ⋯ menu. Its Delete asks you to type the VM's name in a dialog (a whole-screen sheet on a phone) and then
+goes to your passkey's approval; without the page's script it opens the delete screen, which asks the same.
 
 A revoke closes the device's connections to the control VM and ends its page sessions at once, and refuses every
 request it left waiting for an approval, and every approval its passkey gave that has not run yet: none of them runs.

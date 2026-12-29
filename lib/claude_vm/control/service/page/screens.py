@@ -1,8 +1,8 @@
 """The fleet's screens, / and /vm/<host>/<name>: each host's machines from what the status operation answers, its read
 jobs' newest documents with each one's age and each machine's figures at that read, and the attention list's items that
 no document said, every value a machine or Proxmox supplied one line of plain text; each step's aw line the road of the
-button that asks it, a deploy or a sign-in, posted as the session's caller (docs/architecture/engine/11-control.md
-§16.11)."""
+button that asks it, a deploy or a sign-in, posted as the session's caller; a machine's recent runs as logs lists them
+to that caller, and its delete's form, /delete's own, in a dialog (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -71,15 +71,20 @@ SIGNINS: Final = {
     "tailscale": (names.START_TAILSCALE, "Sign in to Tailscale"),
 }
 UNHOSTED: Final = frozenset({"github", "tailscale"})
-OFFERED: Final = (DEPLOY, REFRESH, *(method for method, _ in SIGNINS.values()))
+OFFERED: Final = (DEPLOY, REFRESH, names.DESTROY, *(method for method, _ in SIGNINS.values()))
 APP: Final = "github_app"
 GITHUB_AUTH: Final = "github_auth"
 SIGNED: Final = ("signin", "request_id")
 REFUSED: Final = "Not started: {said}"
+RECENT: Final = 5
+PROJECTS: Final = "github_projects"
+# §16.11
+FIRST: Final = "github.first"
+FIRST_WORDS: Final = "Sign in to GitHub at a terminal"
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 Posted = Callable[["Request", str], "int | None"]
-Read = tuple["Fleet", Mapping[str, object], frozenset[str], tuple[str, ...]]
+Read = tuple["Fleet", Mapping[str, object], frozenset[str], tuple[str, ...], api.Caller]
 
 
 class Listed(Protocol):
@@ -90,11 +95,13 @@ class Listed(Protocol):
 
 @dataclass(frozen=True)
 class Signin:
-    """One provider's sign-in on a machine: its name, its mark (ok, need, bad or off) and its words."""
+    """One provider's sign-in on a machine: its name, its mark (ok, need, bad or off), its words, and its key in
+    SIGNINS."""
 
     name: str
     mark: str
     words: str
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -150,18 +157,21 @@ class Said:
 
 @dataclass(frozen=True)
 class Act:
-    """One item of a machine's menu: its words, its aw line, and the road a button posts it by (None: Copy alone)."""
+    """One item of a machine's menu: its words, its aw line, the road a button posts it by (None: Copy alone), and the
+    provider's key in SIGNINS where it signs the machine in."""
 
     words: str
     line: str
     road: Road | None = None
+    signs: str = ""
 
 
 @dataclass(frozen=True)
 class Machine:
     """A machine's card, every string one line: linked where its host and name hold to their patterns; its CPU and
     memory at the read where it runs, its time up and disk size where the read gave a finite number (None otherwise);
-    and its menu's items."""
+    its menu's items; when its document says it was made (its date, ISO 8601 and words, "" where not said); its own
+    list of repositories (None: the fleet's); and whether the caller may ask its destroy."""
 
     host: str
     name: str
@@ -184,6 +194,10 @@ class Machine:
     uptime: float | None = None
     disk: float | None = None
     menu: tuple[Act, ...] = ()
+    created: str = ""
+    created_at: str = ""
+    repos: tuple[str, ...] | None = None
+    destroys: bool = False
 
     @property
     def up(self) -> str:
@@ -199,6 +213,24 @@ class Machine:
     def deletable(self) -> bool:
         """Whether the delete screen is linked: a VM, never an adopted machine, linked and named with no comma."""
         return self.linked and not self.adopted and "," not in self.name
+
+    @property
+    def signing(self) -> Mapping[str, Act]:
+        """The items of its menu that sign it in, by the provider's key in SIGNINS: a button where the caller is
+        offered its method, GitHub's line to copy where only a terminal can make its first login."""
+        return {act.signs: act for act in self.menu if act.signs}
+
+    @property
+    def said(self) -> tuple[Said, ...]:
+        """Its warnings, then its steps: its next steps as its page lists them."""
+        return (*self.warnings, *self.steps)
+
+    @property
+    def lead(self) -> Said | None:
+        """The next step its page's bar on a phone offers: the first with a road, else the first with a command to
+        copy; None where none has either."""
+        said = self.said
+        return next((one for one in said if one.road), None) or next((one for one in said if one.command), None)
 
 
 @dataclass(frozen=True)
@@ -334,14 +366,15 @@ def _menu(
 ) -> tuple[Act, ...]:
     """The items of a machine's menu the caller is offered, each line the printer's of the values its road posts: its
     sign-ins, but GitHub's and Tailscale's where two hosts hold its name (twin), as their lines name no host; the
-    deploys that set it up again, while it runs; its start, while a VM of the fleet's is stopped; its editor's line."""
+    deploys that set it up again, while it runs; its start, while a VM of the fleet's is stopped; its editor's line.
+    GitHub's sign-in is its line to copy alone where the caller is offered FIRST, the key holder keeping no login."""
     flag = host if several else ""
     made: list[tuple[str, dict[str, object], str]] = []
     if running:
         made += [
             (LOGIN, {"names": [name], "only": one}, "" if one in UNHOSTED else flag)
             for one, (method, _) in SIGNINS.items()
-            if method in offered and not (twin and one in UNHOSTED)
+            if (method in offered or (one == "github" and FIRST in offered)) and not (twin and one in UNHOSTED)
         ]
         if DEPLOY in offered:
             made += [(DEPLOY, {"names": [name], "only": "configure"}, flag)]
@@ -357,10 +390,14 @@ def _menu(
             continue
         if verb == DEPLOY:
             found = _deployed({**values, **({printer.HOST: given} if given else {})})
-        else:
-            method, words = SIGNINS[str(values["only"])]
-            found = Road(method, words, (("signin", str(values["only"])),), host, name)
-        acts.append(Act(found.words, line, found))
+            acts.append(Act(found.words, line, found))
+            continue
+        only = str(values["only"])
+        method, words = SIGNINS[only]
+        if method not in offered:
+            acts.append(Act(FIRST_WORDS, line, None, only))
+            continue
+        acts.append(Act(words, line, Road(method, words, (("signin", only),), host, name), only))
     code = _line("code", name, flag)
     return (*acts, *([Act("Open on your computer", code)] if code else []))
 
@@ -458,7 +495,7 @@ def _size(vm: Mapping[str, object]) -> str:
 def _signins(vm: Mapping[str, object], now: float, state: str) -> tuple[tuple[Signin, ...], str, bool]:
     if not vm.get("needs_ssh"):
         words = STOPPED_SIGNINS.format(state=state.lower()) if state != NOT_READ.capitalize() else NOT_READ
-        return tuple(Signin(name, "off", words) for _, name in PROVIDERS), words, False
+        return tuple(Signin(name, "off", words, part) for part, name in PROVIDERS), words, False
     try:
         cells = drawn.signins(vm, now)
         on = drawn.remote_control_state(vm, now) == RUNNING
@@ -468,7 +505,7 @@ def _signins(vm: Mapping[str, object], now: float, state: str) -> tuple[tuple[Si
     for part, name in PROVIDERS:
         text, style = cells[part]
         words = text[2:] if text[:2] in GLYPHS else text
-        signins.append(Signin(name, MARKS.get(style, "off"), _text(words)))
+        signins.append(Signin(name, MARKS.get(style, "off"), _text(words), part))
     remote = cells["remote_control"][0]
     return tuple(signins), _text(remote[2:] if remote[:2] in GLYPHS else remote), on
 
@@ -480,6 +517,28 @@ def _state(vm: Mapping[str, object]) -> tuple[str, str]:
     if state == STOPPED:
         return "Stopped", ""
     return (state.capitalize() if state else NOT_READ.capitalize()), "warn"
+
+
+def _created(vm: Mapping[str, object], now: float) -> tuple[str, str]:
+    """When a VM's document says it was made, as a date and how long before now, and as ISO 8601; ("", "") where it
+    says no finite time past, or where its own reader found the time the template's, saying no age."""
+    when = _number(vm.get("created"))
+    if when is None or when <= 0 or vm.get("created_ago") == "":
+        return "", ""
+    try:
+        stamp = time.gmtime(when)
+        day, iso = time.strftime("%d %b %Y", stamp), time.strftime("%Y-%m-%dT%H:%M:%SZ", stamp)
+    except (OverflowError, OSError, ValueError):
+        return "", ""
+    return f"{day}, {told.ago(now - when)}", iso
+
+
+def _repos(vm: Mapping[str, object]) -> tuple[str, ...] | None:
+    """A VM's own list of repositories as its document says it, each one line; None where it has none of its own."""
+    own = vm.get("own_repos")
+    if not isinstance(own, list):
+        return None
+    return tuple(found for one in own if isinstance(one, str) and (found := _text(one)))
 
 
 def _gauge(used: float | None, whole: float | None, words: str) -> Gauge | None:
@@ -524,6 +583,7 @@ def _machine(
     running, adopted = state == "Running", vm.get("kind") == MACHINE
     menu = _menu(host, name, running, adopted, several, offered, name in twins) if linked else ()
     cpu, memory, uptime = _figures(vm, running)
+    created, created_at = _created(vm, now)
     return Machine(
         host=host,
         name=name,
@@ -546,6 +606,10 @@ def _machine(
         uptime=uptime,
         disk=_number(vm.get("maxdisk")) or None,
         menu=menu,
+        created=created,
+        created_at=created_at,
+        repos=_repos(vm),
+        destroys=names.DESTROY in offered,
     )
 
 
@@ -710,12 +774,15 @@ def _job(answer: Mapping[str, object]) -> str:
 
 def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], float]) -> list[Route]:
     """The screens' routes, each served only to a session's caller and reading the fleet through the API's one dispatch
-    of status, as that caller; a sign-in of one machine and a status read now, each a form posted with the exact Origin
-    and its exact fields, asked through the same dispatch."""
+    of status, as that caller, and a machine's recent runs by logs' filter of its name and host where the caller may
+    ask it; a sign-in of one machine and a status read now, each a form posted with the exact Origin and its exact
+    fields, asked through the same dispatch."""
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
-    from claude_vm.control.service.page import fleetwide, runs
+    from claude_vm.control.keys.store import GITHUB_LOGIN
+    from claude_vm.control.service import listing
+    from claude_vm.control.service.page import deleting, fleetwide, runs
     from claude_vm.control.service.page.app import FORM, form, render
     from claude_vm.control.service.settings import SHOWN as SETTINGS
 
@@ -724,11 +791,30 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
 
+    async def unkept() -> bool:
+        """Whether the key holder says it keeps no GitHub login; False where what it keeps cannot be read, as
+        main.renews keeps the renewal then."""
+        if page.held is None:
+            return False
+        try:
+            held = await page.held()
+        except Exception as error:
+            if page.fault is not None:
+                page.fault(names.RENEW_GITHUB, error)
+            return False
+        return held is not None and GITHUB_LOGIN not in held.kept
+
     async def offered_to(caller: api.Caller) -> frozenset[str]:
+        """What caller is offered: GitHub's renewal dropped where the settings hand its login to no machine, and FIRST,
+        not a method, in its place where the key holder keeps no GitHub login, which a renewal cannot deliver
+        (main.renews) and only the terminal's aw login --only github makes by GitHub's device flow, so that its line is
+        kept to copy, never a button."""
         offered = offers(caller)
         if names.RENEW_GITHUB in offered and shell.may(caller, SETTINGS):
             if _unhanded(await page.api.dispatch(api.Request(SETTINGS, {}), caller)):
                 offered -= {names.RENEW_GITHUB}
+        if names.RENEW_GITHUB in offered and await unkept():
+            offered = (offered - {names.RENEW_GITHUB}) | {FIRST}
         return offered
 
     async def read(request: Request, locked: bool = False) -> Read | Response:
@@ -741,7 +827,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         hosts = tuple((None if page.hosts is None else await page.hosts()) or ())
         at = started if locked else None
         seen = fleet(answer, clock(), listed, at, offered=offered, several=len(hosts) > 1)
-        return seen, answer, offered, hosts
+        return seen, answer, offered, hosts, caller
 
     async def sealed() -> bool:
         if page.passkeys is None:
@@ -764,7 +850,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         found = await read(request, locked)
         if not isinstance(found, tuple):
             return found
-        seen, answer, offered, hosts = found
+        seen, answer, offered, hosts, _ = found
         seen = seen.scoped(scope(request.query_params.get("host"), hosts))
         rooms, _ = fleetwide.hosts(answer, clock())
         held = {group.host for group in seen.groups}
@@ -783,14 +869,32 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         found = await read(request)
         if not isinstance(found, tuple):
             return found
-        seen = found[0]
+        seen, caller = found[0], found[4]
         if not seen.answered:
             unread = {"fleet": seen, "locked": False, "left": "", "rooms": (), "refresh": False}
             return await shown(request, "fleet.html", 503, title="Fleet", **unread)
         machines = [m for group in seen.groups if group.host == host for m in group.machines if m.name == name]
         if len(machines) != 1:
             return PlainTextResponse("Not found.\n", 404)
-        return await shown(request, "machine.html", code, title=name, machine=machines[0], said=said)
+        one = machines[0]
+        recent: list[runs.Run] = []
+        unlisted = ""
+        if shell.may(caller, listing.LOGS):
+            asked = {listing.MACHINE: name, listing.HOST: host}
+            recent, unlisted = runs.listed(await page.api.dispatch(api.Request(listing.LOGS, asked), caller), clock())
+        delete = deleting.asking(seen, (name,), host) if one.deletable and one.destroys else None
+        drawn = {
+            "title": name,
+            "machine": one,
+            "said": said,
+            "recent": recent[:RECENT],
+            "listed": shell.may(caller, listing.LOGS),
+            "unlisted": unlisted,
+            "delete": delete if delete is not None and delete.going and not delete.problems else None,
+            "projects": PROJECTS,
+        }
+        ceremony = "delete" if drawn["delete"] is not None else ""
+        return await shown(request, "machine.html", code, ceremony=ceremony, **drawn)
 
     async def one(request: Request) -> Response:
         host, name = request.path_params["host"], request.path_params["name"]

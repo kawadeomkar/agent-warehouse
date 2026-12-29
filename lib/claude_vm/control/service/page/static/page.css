@@ -172,7 +172,6 @@ a.skip:focus { top: var(--s2); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--accent); }
 .btn.sm { min-height: var(--tap); padding: 4px 12px; font-size: var(--fs-sm); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
-.btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; align-self: flex-start; }
 
 .pill {
   display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 9px;
@@ -610,6 +609,86 @@ details.edit[open] > summary { background: var(--chip); }
 @media (min-width: 1024px) {
   .why { display: block; max-width: 18em; }
   .scope-btn { justify-content: flex-start; }
+}
+
+/* S2 a VM: the crumb (its Fleet link alone on a phone); the header, its title and pill, the line of where it runs and
+   the read's age, and on its right Open in Claude while Remote Control runs and the menu's button; the sections'
+   in-page links on a phone; Next steps, each sentence with its button and its line; a rail of Open it, Sign-ins and
+   Usage beside the steps from 1024 px (2fr and 1fr), under them before; Recent runs and About; a bar held above the
+   phone's tabs with the first step's button and the menu's; and the delete's dialog, a sheet of the screen's height
+   on a phone with Cancel and Continue held to its foot. No details fold anything here. */
+.vmcrumb .back { font-weight: 600; }
+.vmhead { align-items: flex-start; }
+.vmhead .grow { gap: var(--s1); }
+.vmtitle { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; min-width: 0; }
+.vmtitle h1 { margin-right: 0; min-width: 0; overflow-wrap: anywhere; }
+.vmsub { overflow-wrap: anywhere; }
+.vmacts { display: flex; align-items: center; gap: var(--s2); }
+.vmacts:empty, .vmseg { display: none; }
+.vmcols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; min-width: 0; }
+.vmrail { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.vmcols h2 { font-size: var(--fs-h2); }
+.nsteps, .signrows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.nstep, .signrow {
+  display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) 0; border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.nstep:first-child, .signrow:first-child { border-top: 0; padding-top: 0; }
+.nstep:last-child, .signrow:last-child { padding-bottom: 0; }
+.nstep-said { overflow-wrap: anywhere; }
+.nstep-said.warn { color: var(--warn); font-weight: 600; }
+.nstep-act form, .signrow form, .vmbar form { display: flex; flex-direction: column; gap: var(--s1); }
+.nstep-act .btn, .nstep-act .copy { align-self: flex-start; }
+.openway { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); min-width: 0; }
+.openway + .openway { border-top: 1px solid var(--line); padding-top: var(--s3); }
+.openway > .cline { align-self: stretch; }
+.signrow .prov { min-height: 0; padding: 0; border: 0; background: none; font-size: var(--fs-sm); }
+.signrow .prov > span:last-child { overflow-wrap: anywhere; min-width: 0; }
+.signrow .btn { align-self: flex-start; }
+.usage { display: flex; flex-direction: column; gap: var(--s3); }
+.usage .stat { font-size: var(--fs-sm); }
+.vmruns .runrow { color: inherit; text-decoration: none; }
+.vmruns a.runrow:hover .runtitle { text-decoration: underline; }
+.vmruns .runrow code { color: var(--ink3); overflow-wrap: anywhere; }
+.vmdelete { padding-top: var(--s3); border-top: 1px solid var(--line); }
+.vmbar { display: none; }
+dialog.deleting form#asked { display: flex; flex-direction: column; gap: var(--s3); }
+.going { display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--line); }
+@media (max-width: 767.98px) {
+  .crumbhost, .vmacts { display: none; }
+  .vmcrumb .back::before { content: "\2039\00a0"; }
+  .vmseg { display: flex; }
+  .nstep-act .btn, .nstep-act .copy, .signrow .btn { align-self: stretch; }
+  :root:has(body > .tabs):has(.vmbar) {
+    scroll-padding-bottom: calc(var(--tap) + var(--s5) + 60px + env(safe-area-inset-bottom, 0px));
+  }
+  .vmbar {
+    position: sticky; bottom: calc(60px + env(safe-area-inset-bottom, 0px)); z-index: 4; display: flex;
+    align-items: center; gap: var(--s2); padding: var(--s2) 0; background: var(--bg); border-top: 1px solid var(--line);
+  }
+  .vmbar > form, .vmbar > .btn { flex: 1; min-width: 0; }
+  .vmbar .more-btn { flex: none; border-color: var(--line2); background: var(--panel); }
+  dialog.deleting {
+    inset: 0; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; overflow-y: auto;
+    padding-bottom: 0;
+  }
+  /* The sheet's body fills its height, so Cancel and Continue sit at its foot where the form is short. */
+  dialog.deleting[open] { display: flex; flex-direction: column; }
+  .deleting .dialogbody { flex: 1 0 auto; }
+  .deleting form#asked { flex: 1 0 auto; }
+  .deleting .deletebar {
+    position: sticky; bottom: 0; flex-wrap: nowrap; margin: auto calc(-1 * var(--s4)) 0; padding: var(--s2) var(--s4)
+    calc(var(--s2) + env(safe-area-inset-bottom, 0px)); background: var(--panel); border-top: 1px solid var(--line);
+  }
+}
+@media (min-width: 1024px) {
+  /* The rail spans a last row of 1fr, which alone takes what the rail is taller than the steps, About and the runs. */
+  .vmcols { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; }
+  .vmrail { grid-column: 2; grid-row: 1 / span 4; }
+  .vmsteps { grid-column: 1; grid-row: 1; }
+  .vmabout { grid-column: 1; grid-row: 2; }
+  .vmruns { grid-column: 1; grid-row: 3; }
+  dialog.deleting { width: min(560px, calc(100vw - 48px)); }
 }
 
 /* S3 a new VM: the form, then on a computer the plan, the line and Create beside it; host cards and sizes as radio

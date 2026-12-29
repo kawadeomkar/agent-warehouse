@@ -701,6 +701,59 @@ def test_a_machine_s_menu_is_a_sheet_on_a_phone_and_beside_its_button_on_a_compu
     assert not broken, "\n".join(broken)
 
 
+@pytest.mark.parametrize("scripted", [True, False], ids=["script", "no-script"])
+def test_a_vm_s_delete_opens_its_dialog_with_a_script_and_goes_to_the_delete_screen_without_one(
+    page_served: Served, chromium: Browser, shots: Path | None, scripted: bool
+) -> None:
+    """S8 on a phone: with a script, a VM's Delete opens the delete's dialog in place of going, the screen's height,
+    the names field focused; the names typed let Continue go, and Escape closes it with the focus back on Delete; its
+    menu's Delete… opens the same dialog, and Escape gives the focus to the bar's button that opened the menu. With no
+    script, Delete goes to /delete, its screen. With --shots, the dialog open at a phone's, a tablet's and a computer's
+    sizes, light and dark."""
+    watched = _context(chromium, page_served, SHOTS[0][0], height=SHOTS[0][1], java_script_enabled=scripted)
+    page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/vm/pve/alpha")
+    delete = page.get_by_role("link", name="Delete alpha…")
+    if not scripted:
+        delete.click()
+        page.wait_for_url(f"{ORIGIN}/delete?names=alpha&host=pve")
+        expect(page.locator("#typed")).to_be_visible()
+        watched.context.close()
+        return
+    dialog, go = page.locator("dialog#delete"), page.locator("dialog#delete #go")
+    delete.focus()
+    page.keyboard.press("Enter")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("#typed")).to_be_focused()
+    box = dialog.bounding_box()
+    assert box is not None and abs(box["height"] - SHOTS[0][1]) <= 1 and abs(box["width"] - SHOTS[0][0]) <= 1, box
+    expect(go).to_be_disabled()
+    dialog.locator("#typed").fill("alpha")
+    expect(go).to_be_enabled()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(delete).to_be_focused()
+    assert page.url == f"{ORIGIN}/vm/pve/alpha"
+    more = page.locator(".vmbar").get_by_role("button", name="Actions for alpha")
+    more.click()
+    page.locator("#vm-1").get_by_role("link", name="Delete…").click()
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+    expect(more).to_be_focused()
+    for width, height in SHOTS[:3] if shots is not None else ():
+        page.set_viewport_size({"width": width, "height": height})
+        delete.click()
+        expect(dialog).to_be_visible()
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme)
+            page.screenshot(path=shots / f"{width}x{height}-{scheme}-vm-delete.png", animations="disabled")
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+    assert watched.broken(page) == []
+    watched.context.close()
+
+
 def test_the_palette_opens_by_its_keys_goes_to_the_row_chosen_on_enter_and_gives_the_focus_back_on_escape(
     page_served: Served, chromium: Browser, shots: Path | None
 ) -> None:
@@ -809,7 +862,7 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     page_served: Served, chromium: Browser
 ) -> None:
     """What the in-process tests could only read (L36, L38): Copy puts the exact command on the clipboard, a card opens
-    its page, a section folds, markup shows as text, the delete's Continue waits for the names; Find a setting hides the
+    its page, markup shows as text, the delete's Continue waits for the names; Find a setting hides the
     rows it does not name and opens its group, one editor open at a time (S9); a run's steps the script draws are the
     server's, a sign-in whose job closed says so in its own words (S4); a run chosen on a computer's Runs opens beside
     the list (S5)."""
@@ -825,10 +878,7 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     copy = page.locator("button[data-copy]").first
     copy.click()
     assert page.evaluate("navigator.clipboard.readText()") == copy.get_attribute("data-copy")
-    folded = page.locator("details").first
-    opened = folded.evaluate("element => element.open")
-    folded.locator("summary").click()
-    assert folded.evaluate("element => element.open") is not opened
+    # A VM's page folds nothing since card S2, its sections cards: the settings' groups below still fold.
     page.goto(f"{ORIGIN}/delete?names=alpha&host=pve")
     go = page.locator("#go")
     assert go.is_disabled()
