@@ -92,6 +92,7 @@ ACTED: Final = {
     controls.MACHINES: "Set the machines {device} holds?",
     controls.FREE: "Free the name {name} from the agents' cap?",
     credentials.REPLACE: "Replace the secret {name}?",
+    credentials.REMOVE: "Remove the secret {name}?",
     names.MAKE_GITHUB_APP: "Replace the GitHub App?",
     names.RETIRE_HANDED: "Release every secret of the controller's store to {device}, the computer retiring it?",
 }

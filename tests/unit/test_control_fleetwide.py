@@ -21,17 +21,22 @@ import shlex
 import urllib.parse
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
+import test_control_github
 from test_control_approvals import BY_COMPUTER
 
 from claude_vm.cli import mcp_backend, parse
+from claude_vm.control import names
+from claude_vm.control.job import github, status_read
+from claude_vm.control.keys import store as key_store
 from claude_vm.control.keys.service import PUT
-from claude_vm.control.service import admission, api, approvals, audit, credentials, store
+from claude_vm.control.service import admission, api, approvals, audit, capacity, credentials, listing, store
 from claude_vm.control.service import settings as kept
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.holder import Names
@@ -39,6 +44,7 @@ from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import fleetwide, operations, screens, session
 from claude_vm.fleet import registry
 from claude_vm.schema.words import VERBS
+from claude_vm.status import model
 
 NOW = 1_000_000
 NAME = "control.stand-in.ts.net"
@@ -79,14 +85,24 @@ def _vm(name: str, state: str) -> dict[str, Any]:
     return {"name": name, "vmid": 100, "kind": "vm", "state": state, "status": state, "needs_ssh": False}
 
 
-def _node(read: bool) -> dict[str, Any]:
-    figures = {"threads": 8, "cpu": 0.25, "memory": 32 * GIB, "memory_used": 8 * GIB} if read else {}
-    return {"node": "pve", "status": "online", "read": read, **figures}
+def _nodes(*listed: tuple[str, int, int]) -> list[Any]:
+    """The capacity rows of nodes of Proxmox's /nodes listing (name, threads, GiB; no threads: not read), as the
+    status read makes and cleans them, each a quarter busy with 4 GiB in use."""
+    found = [
+        {"node": node, "status": "online", **({"maxcpu": threads, "cpu": 0.25} if threads else {})}
+        | ({"maxmem": gibibytes * GIB, "mem": 4 * GIB} if threads else {})
+        for node, threads, gibibytes in listed
+    ]
+    return model.status_clean(model.status_capacity(found, [], "", ""))
 
 
 def _status() -> dict[str, Any]:
-    pve = {"vms": [_vm("alpha", "running"), _vm("beta", "stopped")], "capacity": [_node(True)], "attention": []}
-    nuc = {"vms": [_vm("web", "running")], "capacity": [_node(False)], "attention": []}
+    pve = {
+        "vms": [_vm("alpha", "running"), _vm("beta", "stopped")],
+        "capacity": _nodes(("pve", 8, 16), ("pve2", 4, 32)),
+        "attention": [],
+    }
+    nuc = {"vms": [_vm("web", "running")], "capacity": _nodes(("nuc", 0, 0)), "attention": []}
     return {
         "now": NOW,
         "read_job": JOB,
@@ -455,12 +471,65 @@ async def test_hosts_say_each_host_s_machines_cpu_and_memory_with_the_age_of_the
         text, drawn = _words(answer.text), _read(answer.text)
         assert ["2 m" in drawn.ages[host] for host in ("pve", "nuc")] == [True, True]
         numbers = {key: re.findall(r"[0-9.]+", said) for key, said in drawn.said.items()}
-        assert numbers["pve", "Machines"] == ["2", "1"] and numbers["pve", "CPU"] == ["8", "25"]
-        assert numbers["pve", "Memory"] == ["8.0", "32"] and "GiB" in drawn.said["pve", "Memory"]
+        assert numbers["pve", "Machines"] == ["2", "1"] and numbers["pve", "CPU"] == ["12", "25"]
+        assert numbers["pve", "Memory"] == ["8.0", "48"] and "GiB" in drawn.said["pve", "Memory"]
         assert ("nuc", "CPU and memory") in drawn.said and ("nuc", "CPU") not in drawn.said
+        rooms = capacity.rooms(_status())
+        largest = {host: (room.read, room.largest_threads, room.largest_memory) for host, room in rooms.items()}
+        assert largest == {"pve": (True, 8, 32 * GIB), "nuc": (False, 0, 0)}
         assert "aw init --address <address> --host <host>" in text and not drawn.copies
         shown.answers["status"] = api.Refused("internal")
         assert (await shown.get("/hosts")).status_code == 503
+
+
+@pytest.mark.anyio
+async def test_credentials_say_what_the_newest_status_read_and_github_renewal_said_never_a_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each host's audit token is read where its newest document was, refused where Proxmox refused the token there or
+    in a read failed since, else not checked; GitHub's login ends when the newest renewal said, a real one's and eight
+    quiet ones' after it, read from their jobs' events, and is not checked where gh's date is no real date; every other
+    credential, the hosts' change tokens among them, is not checked."""
+    hub, keys = test_control_github.stood_in(tmp_path, monkeypatch), test_control_github.Keys()
+    folder, ran = tmp_path / "renewal", [str(each) * 16 for each in range(1, 10)]
+    await test_control_github._signed_in(folder, hub, keys, [])
+    (folder / "jobs" / test_control_github.JOB).rename(folder / "jobs" / ran[0])
+    unopted, none = test_control_github._opted(False), test_control_github._given([])
+    quiet = github.Renew(opted=unopted, gh=str(hub.gh), machines=none)
+    for each in ran[1:]:
+        async with test_control_github._context(folder, keys) as ctx:
+            assert await quiet(ctx) == "succeeded"
+        assert test_control_github._events(folder)[-1]["data"]["refreshed"] is False
+        (folder / "jobs" / test_control_github.JOB).rename(folder / "jobs" / each)
+    refused = status_read.unread(f"{model.TOKEN_REFUSED}: 401 authentication failure")
+    status = _status()
+    status["hosts"]["nuc"] = {"read_job": JOB, "read_at": NOW - 60, "report": refused}
+    status["hosts"]["box"] = {"read_job": JOB, "read_at": NOW - 60, "report": status_read.unread("not read: down")}
+    status["failed"] = {"read_job": "9" * 16, "ended_at": NOW - 30, "hosts": {"lab": refused}}
+    row = "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at)"
+    row += " VALUES (?, ?, ?, ?, '{}', 0, ?)"
+    rows = [(job, names.RENEW_GITHUB, "succeeded", job * 2, at) for at, job in enumerate(ran, 1)]
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(lambda connection: connection.executemany(row, rows))
+        renewed = await listing.renewal(opened, folder / "jobs")()
+    said = fleetwide.health({"result": status}, renewed)
+    held = Names(frozenset({key_store.GITHUB_LOGIN}))
+    made = fleetwide.credentials(held, ["box", "lab", "nuc", "pve"], False, said)
+    health = {one.entry: (one.health.state, one.health.at) for one in made}
+    assert health["audit_token@pve"] == (fleetwide.READ, NOW - 120)
+    assert health["audit_token@nuc"] == (fleetwide.REFUSED, NOW - 60)
+    assert health["audit_token@lab"] == (fleetwide.REFUSED, NOW - 30)
+    unchecked = {entry for entry, (state, at) in health.items() if state == fleetwide.UNCHECKED and at is None}
+    assert unchecked == set(health) - {"audit_token@pve", "audit_token@nuc", "audit_token@lab", key_store.GITHUB_LOGIN}
+    assert {"audit_token@box", "token@pve", "github_token", "anthropic_api_key"} <= unchecked
+    ends = [one.health for one in made if one.entry == key_store.GITHUB_LOGIN]
+    assert [one.state for one in ends] == [fleetwide.ENDS] and renewed is not None
+    expires = keys.kept[key_store.GITHUB_EXPIRES]
+    assert ends[0].ends == pytest.approx(datetime.fromisoformat(expires).timestamp(), abs=1)
+    assert ends[0].at == renewed.said_at and renewed.expires == expires
+    assert all(value not in repr(made) for value in keys.kept.values())
+    unreal = fleetwide.health({"result": status}, listing.Renewal("2026-02-30T10:00:00Z", NOW))
+    assert unreal[key_store.GITHUB_LOGIN] == fleetwide.Health()
 
 
 OWN_ENTRIES = ("fleet_ssh_key", "probe_key", "hop_key", "github_app_key", "audit_token@pve", "vault_key", "token@pve")

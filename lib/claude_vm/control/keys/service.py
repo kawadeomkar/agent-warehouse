@@ -268,6 +268,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             frozenset({store.AUDIT_TOKEN, store.PROBE_KEY, store.HOP_KEY}), hosted=True, facts=True
         ),
         names.CHECK_API_KEY: Allowed(frozenset()),
+        names.LIST_GITHUB: Allowed(frozenset({store.GITHUB_ACCESS, "github_token"})),
         names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),

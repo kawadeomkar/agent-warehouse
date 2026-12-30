@@ -144,6 +144,7 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
             "role_follows": False,
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
+            **({"unhosted": settings["unhosted"]} if settings.get("unhosted") else {}),
             "app": settings.get("app") is True,
             "app_waits": settings.get("app_waits") is True,
             "refused": state == "error" and not unchecked,
@@ -264,6 +265,7 @@ def tailscale_found(part: model.Part, settings: model.Part, name: str, joined_be
             "admin_page": settings["admin_page"],
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
+            **({"unhosted": settings["unhosted"]} if settings.get("unhosted") else {}),
             # The line that configures it again and the key's name and vault line, where the settings give them.
             **{key: settings[key] for key in ("reconfigure_command", "key_name", "vault_command") if settings.get(key)},
         },

@@ -400,6 +400,14 @@ print. Claude's page opens only when it matches `claude_code_login_page_pattern`
 Tailscale's own ([§4.11](lifecycle.md#411-aw-login-the-sign-in-queue)). GitHub's device flow opens and shows
 `https://github.com/login/device` whatever `gh` printed, since `gh` signs in to github.com alone.
 
+At a control VM ([§16.11](engine/11-control.md)) Tailscale's sign-in page joins the VM to whichever tailnet signs in
+with it, so it is shown whole only to the computer whose own start its job is: at that computer's terminal for any
+start of its own, the page's included, and on that computer's own page of the controller only for a start that page
+made (D1), told by the job's audit row of its admission, whose account is the service's, a row folded away showing it
+to no page. Another device, a phone, the page of another device, an agent, a revoked device and the page following a
+terminal's start see it struck (`jobs._whole`; `tests/unit/test_control_signins.py`,
+`tests/unit/test_control_page.py`).
+
 Claude's browser sign-in forwards one port of this computer's loopback to claude's callback on the VM while it waits,
 by two forwards, one on `127.0.0.1` and one on `::1`, each required by `ExitOnForwardFailure`. A browser tries both
 addresses for `localhost`, whatever this computer's resolver says, and ssh makes a single forward on `localhost` once

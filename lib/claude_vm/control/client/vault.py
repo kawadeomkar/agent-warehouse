@@ -1,8 +1,8 @@
-"""aw vault at a controller's client (§16.11): the vault's closed list, each secret set or not set, as the controller's
-vault answers it by name, with no name a sentence on why no editor opens; vault <name> one of the fleet's, typed hidden
-or read from --file, then its entry's approval asked and waited for, then the value handed to the key holder's
-secret.put on the bridge's input channel, never on a command line and never said back; a host's token, --remove and
---rotate refused with what each is at a controller, nothing asked."""
+"""aw vault at a controller's client (§16.11): the closed list, each secret set or not, as the controller's vault
+answers it, with no name why no editor opens; vault <name> one of the fleet's, typed hidden or read from --file, its
+entry's approval waited for, then handed to the key holder's secret.put on the bridge's input channel, never said back;
+--remove <name> of a secret the key holder lets go asks secret.remove and waits for its approval; a host's token, any
+other --remove and --rotate refused with what each is at a controller, nothing asked."""
 
 from __future__ import annotations
 
@@ -35,9 +35,10 @@ EACH_HOST: Final = (
     " the controller {controller}"
 )
 REMOVE: Final = (
-    "error: {command}: the controller {controller}'s key holder puts a secret over another and takes none out, so"
-    " nothing was asked of it"
+    "error: {command}: the controller {controller}'s key holder takes out only {removable}, and puts any other secret"
+    " over the one it keeps, so nothing was asked of it"
 )
+REMOVED: Final = "Removed {secret} from the vault of the controller {controller}."
 ROTATE: Final = (
     "error: {command}: the controller {controller}'s store is sealed by its key holder's slots, never by a key of this"
     " computer's, so nothing was asked of it"
@@ -97,10 +98,14 @@ def asked(
     if isinstance(name, str) and settings.secret([name]):
         print(printer.said(SECRET_NAMED, named), file=err)
         return EXITS["refused"]
+    removing = given.get("remove") is True and given.get("rotate") is not True
+    if removing and isinstance(name, str) and name in _removable() and host is None:
+        return _removed(controller, control_dir, name, connect or transport.connect, (sleep, clock), out, err)
     for word, sentence in (("rotate", ROTATE), ("remove", REMOVE)):
         if given.get(word) is True:
             command = Line(VAULT, {**({"name": name} if isinstance(name, str) else {}), word: True}, host_flag="")
-            print(printer.said(sentence, {**named, "command": command}), file=err)
+            removable = ", ".join(sorted(_removable()))
+            print(printer.said(sentence, {**named, "command": command, "removable": removable}), file=err)
             return EXITS["refused"]
     if isinstance(name, str):
         sessions, reading = (connect or transport.connect, opened or control._input), read or control._hidden
@@ -174,6 +179,41 @@ def _put(
     finally:
         acting.close()
     return _sent(controller, control_dir, sessions[1], each.name, value, secret, out, err)
+
+
+def _removable() -> frozenset[str]:
+    from claude_vm.control.keys.service import REMOVABLE
+
+    return REMOVABLE
+
+
+def _removed(
+    controller: state.Controller,
+    control_dir: Path,
+    name: str,
+    connect: Connect,
+    paced: tuple[Callable[[float], None], Callable[[], float]],
+    out: IO[str],
+    err: IO[str],
+) -> int:
+    """name, one the key holder lets go, taken out by secret.remove once a person's passkey approved it: a name alone
+    is sent, never a value."""
+    from secrets import token_hex
+
+    from claude_vm.control.service import credentials
+
+    acting = control._Acting(controller, control_dir, connect, *paced, err)
+    try:
+        answer = control.acted(acting, credentials.REMOVE, {credentials.NAME: name, control.REQUEST_ID: token_hex(16)})
+    except control.Ended as ended:
+        return ended.status
+    finally:
+        acting.close()
+    if answer is None:
+        print(control.ANSWER_LOST.format(act=credentials.REMOVE, controller=controller.controller), file=err)
+        return EXITS["failed"]
+    print(printer.said(REMOVED, {"secret": name, "controller": controller.controller}), file=out)
+    return EXITS["done"]
 
 
 def _sent(

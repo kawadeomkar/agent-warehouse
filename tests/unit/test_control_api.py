@@ -446,6 +446,7 @@ CLASSES = {
     "lock.held": api.LOCKED,
     "request.reused": api.LIVE,
     "approval.required": api.APPROVAL,
+    "approval.refused": api.APPROVAL,
     "agents.cap": api.LIVE,
     "agents.unnamed": api.ARGUMENTS,
     "controller.busy": api.LIVE,

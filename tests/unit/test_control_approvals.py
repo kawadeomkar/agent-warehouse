@@ -1056,6 +1056,160 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
     assert (by_person["result"], person_after["result"]) == (shown, approved["result"]), (by_person, person_after)
 
 
+PAGE_SEAT = api.Caller(SEATS[Role.SERVICE, None] | {"vm.destroy", "settings"}, None, Role.SERVICE, "laptop1")
+
+
+def _listed(reply: Mapping[str, object]) -> list[dict[str, object]]:
+    result = reply.get("result")
+    assert isinstance(result, dict), reply
+    return list(result["approvals"])
+
+
+@pytest.mark.anyio
+async def test_a_person_s_computer_lists_the_approvals_that_wait_newest_first_and_no_other_device_does(
+    tmp_path: Path,
+) -> None:
+    """approval.list answers a computer's page what waits for a person, each with what it signs and who asked it,
+    pending, unexpired (one lapsed though not yet swept too) and of an asker not revoked alone, read-only, and a revoked
+    asker's approval unknown to a refusal; an agent's or an editor's device, or a revoked computer, is refused it and
+    approval.refuse alike, the approval still waiting."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        given = await _destroy(service, "r1", name="gamma")
+        await _approve(service, given, soft.asserted(await _challenge(service, given), 0))
+        await _destroy(service, "r2", name="beta")
+        service.clock[0] += approvals.TTL // 2
+        older = _facts(await service.ask("vm.destroy", AGENT_SEAT, request_id="a1", names=["alpha"]))["approval"]
+        service.clock[0] += approvals.TTL // 2
+        newer = await _destroy(service, "r3", name="beta")
+        audited = await service.rows("SELECT count(*) FROM audit")
+        listed = _listed(await service.ask(approvals.WAITING, PAGE_SEAT))
+        unchanged = await service.rows("SELECT count(*) FROM audit")
+        service.clock[0] += approvals.TTL // 2
+        lapsed = _listed(await service.ask(approvals.WAITING, PAGE_SEAT))
+        fresh = _facts(await service.ask("vm.destroy", AGENT_SEAT, request_id="a2", names=["delta"]))["approval"]
+        await service.write("UPDATE devices SET revoked_at = 1 WHERE name = 'agent1'")
+        unasked = _listed(await service.ask(approvals.WAITING, PAGE_SEAT))
+        orphaned = await service.ask(approvals.REFUSE, PAGE_SEAT, approval=fresh, request_id="b" * 32)
+        refusal = {"approval": newer, "request_id": "d" * 32}
+        others = [
+            await service.ask(method, dataclasses.replace(PAGE_SEAT, device=device), **given)
+            for device in ("agent1", "editor1", "nobody")
+            for method, given in ((approvals.WAITING, {}), (approvals.REFUSE, refusal))
+        ]
+        await service.write("UPDATE devices SET revoked_at = 1 WHERE name = 'phone1'")
+        phone = dataclasses.replace(PAGE_SEAT, device="phone1")
+        revoked = [await service.ask(approvals.WAITING, phone), await service.ask(approvals.REFUSE, phone, **refusal)]
+        still = await service.rows("SELECT state FROM approvals WHERE id = ?", newer)
+    assert [item["approval"] for item in listed] == [newer, older] and audited == unchanged
+    assert [item["approval"] for item in lapsed] == [item["approval"] for item in unasked] == [newer]
+    assert _code(orphaned) == "approval.unknown"
+    assert listed[1] == {
+        "approval": older,
+        "asked_at": NOW + approvals.TTL // 2,
+        "expires_at": NOW + approvals.TTL // 2 + approvals.TTL,
+        "reason": str(approvals.Reason.DESTROY),
+        "operation": {"method": "vm.destroy", "verb": "destroy", "names": ["alpha"], "host": None},
+        "asker": {"device": "agent1", "kind": "agent"},
+    }
+    assert listed[0]["asker"] == {"device": "laptop1", "kind": "computer"}
+    assert [_code(each) for each in (*others, *revoked)] == ["method.not_admitted"] * 8
+    assert still == [("pending",)]
+    seats = admission.table({})
+    assert [seat for seat, methods in seats.items() if {approvals.WAITING, approvals.REFUSE} & methods] == [
+        (Role.SERVICE, None)
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_refusal_ends_a_waiting_approval_with_no_passkey_starts_nothing_and_its_asker_reads_refused(
+    tmp_path: Path,
+) -> None:
+    """A computer's page refuses an agent's destroy with no passkey: the approval is consumed with one audit row, the
+    refuser's device and the asker as its subject, and nothing starts. It can no longer be shown or approved, the
+    agent reads it refused, never told by whom, and its repeat of the request is answered approval.refused (another
+    request under its ID request.reused, as before). The same refusal sent again under its ID is answered as the first
+    was, writing nothing; under another ID it is approval.unknown."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        asked = await service.ask("vm.destroy", AGENT_SEAT, request_id="a1", names=["alpha"])
+        approval = str(_facts(asked)["approval"])
+        challenge = await _challenge(service, approval)
+        refused = await service.ask(approvals.REFUSE, PAGE_SEAT, approval=approval, request_id="c" * 32)
+        shown = await service.ask(approvals.GET, PAGE_SEAT, approval=approval)
+        approved = await _approve(service, approval, soft.asserted(challenge, 0), confirm="alpha")
+        read = await service.ask(approvals.READ, AGENT_SEAT, approval=approval)
+        again = await service.ask("vm.destroy", AGENT_SEAT, request_id="a1", names=["alpha"])
+        other = await service.ask("vm.destroy", AGENT_SEAT, request_id="a1", names=["beta"])
+        retried = await service.ask(approvals.REFUSE, PAGE_SEAT, approval=approval, request_id="c" * 32)
+        twice = await service.ask(approvals.REFUSE, PAGE_SEAT, approval=approval, request_id="d" * 32)
+        state = await service.rows("SELECT state FROM approvals WHERE id = ?", approval)
+        rows = await service.rows(
+            "SELECT devices.name, subject, outcome FROM audit JOIN devices ON devices.id = audit.device"
+            " WHERE operation = ? AND approval = ?",
+            approvals.REFUSE,
+            approval,
+        )
+        made = await service.rows("SELECT id FROM jobs")
+    assert refused == retried == {"result": {"approval": approval, "state": approvals.REFUSED_STATE}}
+    assert _code(other) == "request.reused"
+    assert _code(shown) == _code(approved) == _code(twice) == "approval.unknown"
+    assert state == [(approvals.CONSUMED,)] and made == [] and service.unit.started == []
+    said = read["result"]
+    assert isinstance(said, dict) and said["state"] == approvals.REFUSED_STATE
+    assert not {approvals.JOB, "job_state", "link", "refused"} & said.keys() and "laptop1" not in json.dumps(said)
+    error = again["error"]
+    assert isinstance(error, dict) and error["data"] == {"code": approvals.REFUSED, "approval": approval}
+    assert rows == [("laptop1", "agent1", approvals.REFUSED)]
+
+
+@pytest.mark.anyio
+async def test_only_a_waiting_approval_is_refused_and_never_under_a_retire_s_hold(tmp_path: Path) -> None:
+    """An expired approval, one approved for its asker's repeat, one its job consumed and one already refused are each
+    approval.unknown to a refusal, as it was, each under its own request ID; while a retire holds the controller, a
+    waiting one is controller.held, still pending."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+
+        async def given(approval: str) -> None:
+            await _approve(service, approval, soft.asserted(await _challenge(service, approval), 0))
+
+        expired = await _destroy(service, "r1", name="alpha")
+        service.clock[0] += approvals.TTL
+        lapsed = await service.ask(approvals.REFUSE, PAGE_SEAT, approval=expired, request_id="f" * 32)
+        setting = {"name": approvals.CLI, "value": "page"}
+        setter = dataclasses.replace(LAPTOP, methods=LAPTOP.methods | {settings.SET})
+        marked = _approval(await service.ask(settings.SET, setter, request_id="r2", **setting))
+        await given(marked)
+        consumed = await _destroy(service, "r3", name="beta")
+        await given(consumed)
+        refused = await _destroy(service, "r4", name="gamma")
+        await service.ask(approvals.REFUSE, PAGE_SEAT, approval=refused, request_id="e" * 32)
+        held = await _destroy(service, "r5", name="delta")
+        holding = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop2', 0)"
+        said, kept = {}, {}
+        for number, approval in enumerate((expired, marked, consumed, refused, held), 1):
+            if approval == held:
+                await service.write(holding, jobs.HOLD)
+            before = await service.rows("SELECT state, consumed_at FROM approvals WHERE id = ?", approval)
+            reply = await service.ask(approvals.REFUSE, PAGE_SEAT, approval=approval, request_id=f"{number:032x}")
+            after = await service.rows("SELECT state, consumed_at FROM approvals WHERE id = ?", approval)
+            said[approval], kept[approval] = _code(reply), before == after
+        rows = await service.rows("SELECT approval FROM audit WHERE operation = ?", approvals.REFUSE)
+    assert _code(lapsed) == "approval.unknown"
+    assert said == {
+        expired: "approval.unknown",
+        marked: "approval.unknown",
+        consumed: "approval.unknown",
+        refused: "approval.unknown",
+        held: api.HELD,
+    }
+    assert all(kept.values()) and rows == [(refused,)]
+
+
 @pytest.mark.anyio
 async def test_an_approval_given_while_the_job_socket_is_stopped_stays_pending_and_one_a_busy_start_spent_says_so(
     tmp_path: Path,
@@ -1391,7 +1545,8 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
     """X30's case 4 and review 575's H2 (card L30b): the same requests from two agents' devices answer differently. At
     every_change a create, a named configure, a sign-in's start and each setting changed wait for a person, the reason
     change, and a dry run and a read for none; at destructive_only, the default, only the list's wait. A person's
-    passkey lets each through once: the create's job admitted at the approval, the start run by its repeat."""
+    passkey lets each through once: the create's job admitted at the approval, the start run by its repeat, never by
+    one naming another host (card B6)."""
     async with _service(tmp_path, signing=True) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -1413,7 +1568,7 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
                 ("deploy", {"names": [f"new-{seat.device}"]}),
                 ("deploy", {"names": [f"old-{seat.device}"], "only": "configure"}),
                 ("deploy", {"names": [f"dry-{seat.device}"], "check": True}),
-                (signins.START, {"machine": f"in-{seat.device}"}),
+                (signins.START, {"machine": f"in-{seat.device}", **({"host": "lab"} if seat is every else {})}),
                 ("deploy", {"only": "configure"}),
                 ("vm.destroy", {"names": ["alpha"]}),
                 ("status", {}),
@@ -1434,8 +1589,9 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
         shown = (await service.ask(approvals.GET, PAGE, approval=configure))["result"]
         admitted = await _approve(service, create, soft.asserted(await _challenge(service, create), 0))
         marked = await _approve(service, start, soft.asserted(await _challenge(service, start), 1))
-        started = await service.ask(signins.START, every, request_id="r3", machine="in-agent2")
-        again = await service.ask(signins.START, every, request_id="r3", machine="in-agent2")
+        elsewhere = await service.ask(signins.START, every, request_id="r3", machine="in-agent2", host="far")
+        started = await service.ask(signins.START, every, request_id="r3", machine="in-agent2", host="lab")
+        again = await service.ask(signins.START, every, request_id="r3", machine="in-agent2", host="lab")
         repeated = await service.ask(signins.START, plain, request_id="r3", machine="in-agent1")
         kept = await service.rows("SELECT name, value FROM settings ORDER BY name")
     required = approvals.REQUIRED
@@ -1448,6 +1604,7 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
     ]
     assert isinstance(admitted["result"], dict) and admitted["result"]["state"] == "running", admitted
     assert marked["result"] == {"approval": start, "state": approvals.APPROVED}
+    assert _code(elsewhere) == "request.reused", elsewhere
     assert isinstance(started["result"], dict) and started["result"]["state"] == "starting", started
     assert _code(again) == _code(repeated) == signins.TAKEN, (again, repeated)
 

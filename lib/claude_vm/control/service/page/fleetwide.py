@@ -1,19 +1,20 @@
 """The fleet-wide screens, /settings, /hosts and /credentials: the settings the controller keeps, each changed or reset
 through settings.set behind the approval its list names; each host's machines, CPU and memory from the status read
-jobs' newest documents; and each secret of the vault's list, said set or not set and never its value, a new one sent
-only once secret.replace's approval is spent, to the key holder's secret.put, and kept in no row, log line or audit
-row (docs/architecture/engine/11-control.md §16.11)."""
+jobs' newest documents; and each secret of the vault's list, said set or not set and never its value, with what jobs
+said of the credentials they use, a new one sent only once secret.replace's approval is spent, to the key holder's
+secret.put, and kept in no row, log line or audit row (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
 import json
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.keys.service import DEVICE_METHODS, PUT
-from claude_vm.control.service import api, approvals
+from claude_vm.control.service import api, approvals, capacity
 from claude_vm.control.service import credentials as secret
 from claude_vm.control.service import settings as kept
 from claude_vm.control.service.audit import ADMITTED
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from starlette.routing import Route
 
     from claude_vm.control.service.holder import Names
+    from claude_vm.control.service.listing import Renewal
     from claude_vm.control.service.page.app import Page
     from claude_vm.control.service.page.shell import Nav
     from claude_vm.fleet.registry import Row
@@ -58,6 +60,18 @@ UNSENT: Final = "Approved, but no value came with it, so nothing was kept: repla
 UNASKED: Final = "no approval of it waits approved and unspent: ask, approve it with your passkey, then send it"
 HOSTS_UNREAD: Final = "The hosts were not read, so no host's token is listed: {said}"
 TOKEN: Final = "token"
+READ: Final = "read"
+REFUSED: Final = "refused"
+ENDS: Final = "ends"
+UNCHECKED: Final = "unchecked"
+AUDIT_ABOUT: Final = (
+    "The read-only API token the controller's status reads use on this host, made beside the host's token by control at"
+    " your computer."
+)
+LOGIN_ABOUT: Final = (
+    "The controller's own sign-in to GitHub, made by GitHub's device flow: renewed here and delivered to the VMs, never"
+    " pasted."
+)
 HOST_TOKEN: Final = (
     "Made for each host by control at your computer, which holds the administrator's credential: no road at the"
     " controller makes a new one yet."
@@ -110,10 +124,21 @@ class Host:
 
 
 @dataclass(frozen=True)
+class Health:
+    """What a job already said of a credential, never its value: READ where the newest status read read its host with
+    it, REFUSED where Proxmox refused it, ENDS where the newest renewal of GitHub's login said when it ends (ends, in
+    seconds since the epoch), UNCHECKED where no job says; at, when it was said, None for UNCHECKED."""
+
+    state: str = UNCHECKED
+    at: float | None = None
+    ends: float | None = None
+
+
+@dataclass(frozen=True)
 class Credential:
-    """A secret of the vault's list as its row draws it: its entry, name and host, what it is for, its kind, whether
-    the key holder keeps it (None where it did not say), whether this page takes a new one, and its form's request
-    ID."""
+    """A secret of the vault's list, or a host's audit token or GitHub's login, as its row draws it: its entry, name and
+    host, what it is for, its kind, whether the key holder keeps it (None where it did not say), whether this page takes
+    a new one, its form's request ID, and what jobs said of it."""
 
     entry: str
     name: str
@@ -123,6 +148,7 @@ class Credential:
     set: bool | None
     taken: bool
     request_id: str
+    health: Health = field(default_factory=Health)
 
 
 def _value_text(row: Row, value: object) -> str | None:
@@ -191,23 +217,11 @@ def groups(held: Mapping[str, object]) -> tuple[Group, ...]:
 def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], tuple[screens.Said, ...]]:
     """Each host of the status operation's answer at now, and the fleet's notices."""
     fleet = screens.fleet(answer, now)
-    result = answer.get("result")
-    documents = screens._mapping(result.get("hosts")) if isinstance(result, Mapping) else {}
+    found = capacity.rooms(answer.get("result"))
     shown = []
     for group in fleet.groups:
-        report = screens._mapping(screens._mapping(documents.get(group.host)).get("report"))
-        nodes = report.get("capacity")
-        read = [
-            node
-            for node in (nodes if isinstance(nodes, list) else [])
-            if isinstance(node, Mapping) and node.get("read") is True
-        ]
-        threads = sum(int(screens._number(node.get("threads")) or 0) for node in read)
-        busy = sum(
-            (screens._number(node.get("cpu")) or 0) * (screens._number(node.get("threads")) or 0) for node in read
-        )
-        memory = sum(screens._number(node.get("memory")) or 0 for node in read)
-        used = sum(screens._number(node.get("memory_used")) or 0 for node in read)
+        room = found.get(group.host) or capacity.Room(group.host)
+        threads, memory, used = room.threads, room.memory, room.memory_used
         shown.append(
             Host(
                 name=group.host,
@@ -215,10 +229,10 @@ def hosts(answer: Mapping[str, object], now: float) -> tuple[tuple[Host, ...], t
                 machines=len(group.machines),
                 running=sum(machine.state == "Running" for machine in group.machines),
                 threads=threads,
-                busy=round(100 * busy / threads) if threads else 0,
+                busy=round(100 * room.busy / threads) if threads else 0,
                 memory=f"{_gib(used)} of {_gib(memory)} GiB used" if memory else "",
                 used=round(100 * used / memory) if memory else 0,
-                read=bool(read),
+                read=room.read,
             )
         )
     return tuple(shown), fleet.notices
@@ -242,28 +256,86 @@ def _verb_line(verb: str, values: Mapping[str, object]) -> str:
         return ""
 
 
-def credentials(names: Names | None, host_names: Sequence[str], put: bool) -> tuple[Credential, ...]:
-    """Each secret of the vault's list: the fleet's once, a host's for each host named, by the key holder's names (None
-    where it said none, sealed or silent), put whether the session's device may hand the key holder a new one."""
+def credentials(
+    names: Names | None,
+    host_names: Sequence[str],
+    put: bool,
+    said: Mapping[str, Health] = MappingProxyType({}),
+) -> tuple[Credential, ...]:
+    """Each secret of the vault's list: the fleet's once, a host's for each host named, then each host's audit token,
+    and GitHub's login where the key holder keeps it or a job said of it; by the key holder's names (None where it said
+    none, sealed or silent), put whether the session's device may hand the key holder a new one, said health()'s."""
+    from claude_vm.control.keys import store
     from claude_vm.fleet import secrets as listed
 
     found = []
-    for row in listed.ROWS:
-        for host in sorted(host_names) if row.scope == "host" else [""]:
-            entry = listed.entry(row.name, host=host or None)
+    rows = [(row.name, row.scope == "host", row.description, row.kind) for row in listed.ROWS]
+    rows += [(store.AUDIT_TOKEN, True, AUDIT_ABOUT, "uuid"), (store.GITHUB_LOGIN, False, LOGIN_ABOUT, "login")]
+    for name, hosted, about, kind in rows:
+        for host in sorted(host_names) if hosted else [""]:
+            entry = f"{name}{listed.AT}{host}" if host else name
+            if name == store.GITHUB_LOGIN and entry not in said and (names is None or entry not in names.kept):
+                continue
             found.append(
                 Credential(
                     entry=entry,
-                    name=row.name,
+                    name=name,
                     host=host,
-                    about=one_line(row.description, ABOUT_MOST),
-                    kind=row.kind,
+                    about=one_line(about, ABOUT_MOST),
+                    kind=kind,
                     set=None if names is None else entry in names.kept,
                     taken=put and entry in secret.entries(),
                     request_id=secrets.token_hex(16),
+                    health=said.get(entry, Health()),
                 )
             )
     return tuple(found)
+
+
+def health(answer: Mapping[str, object], renewed: Renewal | None) -> dict[str, Health]:
+    """What jobs said of each credential they use, by its entry: each host's audit token by the status operation's
+    answer (its newest document read, or Proxmox's refusal of the token there or in a read failed since), and GitHub's
+    login by the newest renewal that said when it ends. States and dates alone: no value is read."""
+    from claude_vm.control.keys import store
+    from claude_vm.fleet import secrets as listed
+
+    result = screens._mapping(answer.get("result"))
+    failed = screens._mapping(result.get("failed"))
+    hosts = screens._mapping(result.get("hosts"))
+    said: dict[str, Health] = {}
+    for host in sorted(set(hosts) | set(screens._mapping(failed.get("hosts")))):
+        if not patterns.full("current_host", str(host)):
+            continue
+        held = screens._mapping(hosts.get(host))
+        newest = _token(held.get("report"), held.get("read_at"))
+        since = _token(screens._mapping(failed.get("hosts")).get(host), failed.get("ended_at"))
+        said[f"{store.AUDIT_TOKEN}{listed.AT}{host}"] = since if since.state == REFUSED else newest
+    if renewed is not None:
+        try:
+            said[store.GITHUB_LOGIN] = Health(ENDS, renewed.said_at, _ends(renewed.expires))
+        except ValueError:
+            said[store.GITHUB_LOGIN] = Health()
+    return said
+
+
+def _token(report: object, at: object) -> Health:
+    """A host's audit token as one document of its read says it: REFUSED where its unread line is Proxmox's refusal of
+    the token, READ where it was read, else UNCHECKED."""
+    from claude_vm.status import model
+
+    unread = screens._mapping(screens._mapping(report).get("proxmox")).get("unread")
+    when = screens._number(at)
+    if when is None or not isinstance(report, Mapping):
+        return Health()
+    if isinstance(unread, str) and unread.startswith(model.TOKEN_REFUSED):
+        return Health(REFUSED, when)
+    return Health(READ, when) if not unread else Health()
+
+
+def _ends(expires: str) -> float:
+    from datetime import UTC, datetime
+
+    return datetime.strptime(expires[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC).timestamp()
 
 
 def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], float]) -> list[Route]:
@@ -375,7 +447,13 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if names is None:
             notices.append(STORE_UNREAD)
         hosted = [str(host) for host in named if patterns.full("current_host", str(host))]
-        made = credentials(names, hosted, await may_put(caller))
+        renewed = None
+        try:
+            renewed = None if page.renewed is None else await page.renewed()
+        except Exception as error:
+            if page.fault is not None:
+                page.fault(CREDENTIALS, error)
+        made = credentials(names, hosted, await may_put(caller), health(answer, renewed))
         return await shown(
             request,
             "credentials.html",

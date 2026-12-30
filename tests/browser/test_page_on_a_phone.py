@@ -756,6 +756,9 @@ window.pushManager = {
     sessionStorage.setItem("aw-key", options.applicationServerKey);
     return { toJSON: () => (%s) };
   },
+  getSubscription: async () => ({
+    unsubscribe: async () => sessionStorage.setItem("aw-unsubscribed", "yes") === undefined,
+  }),
 };
 """
 
@@ -765,7 +768,8 @@ def test_turning_notifications_on_asks_the_system_subscribes_by_the_controller_s
 ) -> None:
     """Card L42: the task's Turn on asks the system's permission in its tap; refused, it says so and keeps nothing;
     allowed, the page's push manager (WebKit's declarative one, X18) subscribes with the controller's public key, the
-    subscription is kept for the device and the answer after it."""
+    subscription is kept for the device and the answer after it; Not now then takes the browser's subscription out and
+    the device's kept one."""
     receiver = ec.generate_private_key(ec.SECP256R1())
     endpoint = "https://web.push.apple.com/QGuB9cVxH2N0iW5bqOq3"
     made = {"endpoint": endpoint, "keys": {"p256dh": push.public(receiver), "auth": push.b64u(bytes(range(16)))}}
@@ -778,14 +782,22 @@ def test_turning_notifications_on_asks_the_system_subscribes_by_the_controller_s
     turn_on.click()
     expect(page.locator("#push-said")).to_contain_text("not allowed")
     assert watched.broken(page) == []
-    asked = "SELECT name FROM settings WHERE name = 'setup.notifications'"
+    asked = "SELECT name FROM settings WHERE name LIKE 'setup.notifications%'"
+    own = page_served.rows("SELECT 'setup.notifications.' || id FROM devices WHERE name = 'phone1'")
     assert page_served.rows("SELECT * FROM push_subscriptions") == [] and page_served.rows(asked) == []
     page.evaluate("window.__aw_permission = 'granted'")
     with page.expect_navigation():
         turn_on.click()
     assert page.evaluate("sessionStorage.getItem('aw-key')") == page_served.parts.page.push_key
     kept = page_served.rows("SELECT devices.name, endpoint FROM push_subscriptions JOIN devices ON devices.id = device")
-    assert kept == [("phone1", endpoint)] and page_served.rows(asked) == [("setup.notifications",)]
+    assert kept == [("phone1", endpoint)] and page_served.rows(asked) == own
+    page.goto(f"{ORIGIN}/setup")
+    page.locator("details#notifications").evaluate("(folded) => { folded.open = true; }")
+    page.locator("#notifications").get_by_role("radio", name=re.compile(r"^Not now")).check()
+    with page.expect_navigation():
+        page.locator("#notifications button[type=submit]").click()
+    assert page.evaluate("sessionStorage.getItem('aw-unsubscribed')") == "yes"
+    assert page_served.rows("SELECT * FROM push_subscriptions") == []
     assert watched.broken(page) == []
     watched.context.close()
 

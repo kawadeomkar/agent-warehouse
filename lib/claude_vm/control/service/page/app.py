@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.service.admission import Admission
     from claude_vm.control.service.jobs import Jobs
+    from claude_vm.control.service.listing import Renewal
     from claude_vm.control.service.passkeys import Passkeys
     from claude_vm.control.service.signins import Signins
 
@@ -71,8 +72,8 @@ class Page:
     """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the trail's act
     for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
     streams open, the passkeys, the attention list, a run's sign-in attempts, how soon its card says to paste Claude's
-    code, the hosts, the key holder's names, the one-time links, whether a secret's replace waits approved, the key a
-    push subscription names (push.public), each None not served; and the clock its routes and the shell read."""
+    code, the hosts, the key holder's names, the one-time links, whether a secret's replace waits approved, the push
+    key, the newest renewal of GitHub's login, each None not served; and the clock its routes and the shell read."""
 
     name: str
     api: api.Api
@@ -93,6 +94,7 @@ class Page:
     joins: ceremony.Joins | None = None
     ready: credentials.Ready | None = None
     push_key: str | None = None
+    renewed: Callable[[], Awaitable[Renewal | None]] | None = None
     clock: Callable[[], float] = time.time
 
 
@@ -282,7 +284,7 @@ def application(page: Page) -> guard.App:
         await page.act(caller, method, outcome, given["name"] if outcome == ADMITTED else None)
         return JSONResponse({"result": {}} if outcome == ADMITTED else {"error": refusal(outcome)})
 
-    async def streamed(request: Request, device: str, job: str, after: int) -> AsyncGenerator[bytes]:
+    async def streamed(request: Request, device: str, job: str, after: int, whole: bool) -> AsyncGenerator[bytes]:
         holding = page.streams.open(device, job)
         if holding is None:
             return
@@ -292,7 +294,7 @@ def application(page: Page) -> guard.App:
             return await caller_of(request) is not None
 
         state = functools.partial(page.jobs.state, job)
-        frames = stream.frames(page.jobs.follow(job, after, False), state, admitted, holding.closed, page.heartbeat)
+        frames = stream.frames(page.jobs.follow(job, after, whole), state, admitted, holding.closed, page.heartbeat)
         try:
             async for chunk in frames:
                 yield chunk
@@ -316,7 +318,8 @@ def application(page: Page) -> guard.App:
             return refused(404 if why == UNKNOWN else 403)
         if page.streams.held(caller.device) >= page.streams.most:
             return refused(BUSY)
-        return StreamingResponse(streamed(request, caller.device, job, after), media_type=EVENTS)
+        whole = await page.jobs.whole(job, caller)
+        return StreamingResponse(streamed(request, caller.device, job, after, whole), media_type=EVENTS)
 
     routes = [
         Route("/call/{method}", call, methods=["POST"]),

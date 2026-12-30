@@ -22,6 +22,7 @@ import shutil
 import sqlite3
 import stat
 import subprocess
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,28 +31,32 @@ import pytest
 from test_control_admission import ME, _attach, _Connection, _request, _service
 from test_control_approvals import Soft, _Read, _unsealed
 from test_control_controller_page import _control
+from test_control_grants import _Starting
 from test_control_handover import KEY, NAME, Tailscale, _asking
 from test_control_keys import DEVICES, _call, _log
 from test_control_opening import CONTROLLER as OWN_ID
 from test_control_passkeys import _code
 from test_control_retire_wrap import _handing, _unsummed
+from test_control_wiring import Fleet
+from test_control_wiring import _service as _wired
 
 from claude_vm.control import handover, layer, names, rebuilt, restore
 from claude_vm.control.client import control as later
 from claude_vm.control.client import state, transport
 from claude_vm.control.job import backup as exporting
+from claude_vm.control.job import main as job
 from claude_vm.control.job import opening
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.keys.service import Holder
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, attention, audit, controls, jobs
+from claude_vm.control.service import admission, api, approvals, attention, audit, controls, jobs
 from claude_vm.control.service import saves as saves_service
 from claude_vm.control.service import store as service_store
 from claude_vm.control.service.page import control as page_control
 from claude_vm.fleet import export, mark, paths, record, sealed
 from claude_vm.schema import printer
-from claude_vm.schema.words import Line
+from claude_vm.schema.words import VERBS, Line
 from claude_vm.secret import Secret
 
 PASSPHRASE = "made up passphrase l24b"
@@ -1045,8 +1050,26 @@ def test_the_old_controller_answers_where_it_greets_refuses_or_is_of_another_sch
             rebuilt.answering(CONTROLLER, Path("/nowhere"), raising(transport.Lost(why)))
 
 
-REVIEWING = {"hello", "device.list", "device.revoke", "passkey.remove", "approval.get", "approval.approve"}
-REVIEWING |= {"devices.reviewed", "status"}
+def test_the_review_admits_no_change_but_its_own_and_each_of_its_methods_is_a_device_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review's methods (admission.REVIEWING) are the devices', a revoke, a passkey's removal and the approvals,
+    devices.reviewed and status: none is a job's kind or a verb that changes something, the only acts a person approves
+    among them are the review's own two, and each is a method a device's seat, the bridge's or the page's, is admitted
+    to, over the service's own registry (main.parts)."""
+
+    async def registry() -> tuple[dict[tuple[Role, object], frozenset[str]], set[str]]:
+        made = SimpleNamespace(made=_Starting, work=job.WORK)
+        with tempfile.TemporaryDirectory(prefix="review-", dir="/tmp") as short:
+            async with _wired(tmp_path, Path(short), made, Fleet(), monkeypatch) as parts:  # type: ignore[arg-type]
+                return admission.table(parts.api.operations), set(parts.approvals.acts)
+
+    seats, acts = asyncio.run(registry())
+    devices = set().union(*(methods for (role, _), methods in seats.items() if role in (Role.BRIDGE, Role.SERVICE)))
+    assert not admission.REVIEWING & {*names.JOB_KINDS, jobs.CANCEL}
+    assert admission.REVIEWING & acts == {"device.revoke", "passkey.remove"}
+    assert [method for method in admission.REVIEWING if method in VERBS and VERBS[method].changes] == []
+    assert admission.REVIEWING <= devices
 
 
 def _owed(device: str):
@@ -1065,8 +1088,8 @@ async def test_while_a_review_is_owed_every_device_is_answered_for_the_review_al
     async with _service(tmp_path, {}) as service:
         await service.store.write(_owed("laptop1"))
         caller = await service.admission.attach(_attach(device), _Connection(), ME)
-        assert caller is not None and caller.review == admission.REVIEWING == REVIEWING
-        others = sorted((caller.methods & service.api.operations.keys()) - REVIEWING)
+        assert caller is not None and caller.review == admission.REVIEWING
+        others = sorted((caller.methods & service.api.operations.keys()) - admission.REVIEWING)
         codes = {
             method: json.loads(await service.api.answer(_request(method, 2), caller) or b"{}")["error"]["data"]["code"]
             for method in others
@@ -1092,6 +1115,7 @@ async def test_the_review_is_ended_by_the_computer_that_rebuilt_it_and_never_at_
         await page.store.write(_owed("laptop1"))
         listed = (await page.post(f"/call/{controls.DEVICES}", {})).json()["result"]
         trail = (await page.post(f"/call/{controls.TRAIL}", {})).json()
+        waiting = (await page.post(f"/call/{approvals.WAITING}", {})).json()
         refusals = "SELECT count(*) FROM audit WHERE outcome = ?"
         before = await page.rows(refusals, api.REVIEW)
         drawn = " ".join((await page.get("/control")).text.split())
@@ -1107,6 +1131,7 @@ async def test_the_review_is_ended_by_the_computer_that_rebuilt_it_and_never_at_
         left = await page.rows("SELECT name FROM settings WHERE name = ?", restore.REVIEW)
         said = await page.rows("SELECT outcome FROM audit WHERE operation = ?", controls.REVIEWED)
     assert listed["review"] is True and _code(trail) == api.REVIEW and before == drawn_again == [(1,)]
+    assert waiting == {"result": {"approvals": []}}
     note = printer.said(page_control.REVIEW_NOTE, {"reviewed": page_control.REVIEWED}).replace("'", "&#39;")
     assert note in drawn and "devices.reviewed" not in drawn
     assert _code(at_page) == api.NOT_ADMITTED

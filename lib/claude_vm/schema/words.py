@@ -1184,7 +1184,8 @@ _VERBS: tuple[Verb, ...] = (
                 "approval",
                 "approval_id",
                 "approval",
-                "Read an approval this device asked for, by its ID: whether it waits, and its job once approved",
+                "Read an approval this device asked for, by its ID: whether it waits or was refused, and its job once"
+                " approved",
                 refused(NO_TOOL_CONTROL),
             ),
             _value(

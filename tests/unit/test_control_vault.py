@@ -3,7 +3,8 @@ the controller's vault and host, control/service/lists.py, list the vault's clos
 only, and the fleet's hosts; the clients, control/client/vault.py and control/client/hosts.py, show them, and vault
 <name> asks secret.replace's approval for the entry, waits for a passkey, then hands one secret to the key holder's
 secret.put on the bridge's input channel, never said back, which the key holder takes once the service told it of the
-spent approval. Every other form is refused with what it is at a controller, nothing asked.
+spent approval; secret.remove takes out a name the key holder lets go behind the same approval, and vault --remove
+asks it. Every other form is refused with what it is at a controller, nothing asked.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from claude_vm.control.service import api, approvals, audit, credentials, holder
 from claude_vm.control.service.admission import Kind
 from claude_vm.fleet import vaultkey
 from claude_vm.schema.words import EXITS, VERBS
+from claude_vm.secret import Secret
 
 CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 RUN = types.SimpleNamespace(detach=False, detached_run=False, set=(), verbosity=0)
@@ -201,6 +203,87 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
     assert [row for row in named if row[1] == "admitted"] == [("github_token", "admitted")] * 5
     assert json.loads(json.dumps(typed))["result"]["name"] == "github_token"
     assert VALUE not in repr(kept) + repr(rows) + json.dumps([first, spent, by_page, untold])
+
+
+REMOVED = "kept-" + "a" * 8
+
+
+@pytest.mark.anyio
+async def test_a_removable_secret_goes_after_a_passkey_and_any_other_name_is_refused_before_an_approval() -> None:
+    """secret.remove, the service's API method, beside secret.replace: a name the key holder's REMOVABLE has not is
+    secret.kept with no approval made; anthropic_api_key waits for its approval, then the key holder's own secret.remove
+    takes it out at the repeat; again, unset, it says so; under a retire's hold it is controller.held. Each ask is
+    audited for a secret's reason, and each spend writes one row saying the road, a computer's or the page's, never the
+    value."""
+    asking = api.Caller(frozenset({credentials.REMOVE}), 1000, Role.BRIDGE, "laptop1")
+    paged = api.Caller(frozenset({credentials.REMOVE}), None, Role.SERVICE, "laptop1")
+
+    def device(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            ("laptop1", "computer", "ssh-ed25519 l", "SHA256:l"),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="b8-", dir="/tmp") as folder:
+        root = Path(folder)
+        keys = key_holder.Holder({os.getuid(): Role.SERVICE}, root / "keys")
+        keys.store = KeyStore.create(root / "keys", {})
+        keys.store.put("anthropic_api_key", Secret(REMOVED))
+        async with await store.Store.open(root / "store.sqlite") as opened:
+            await opened.write(device)
+            trail = await audit.Trail.open(opened, str(root / "journal"), lambda: NOW, lambda fault: None)
+            listing = approvals.Approvals(opened, trail.job, _machines, "https://ctl.example", lambda: NOW)
+            told = holder.Holder(opened, root / "k", wait=2)
+            served = api.Api("3.1.0", (credentials.removal(listing, told.remove),))
+
+            async def asked(name: str, request: str, caller: api.Caller = asking) -> dict[str, object]:
+                given = {credentials.NAME: name, "request_id": request}
+                return await served.dispatch(api.Request(credentials.REMOVE, given), caller)
+
+            async def approved(name: str, request: str, caller: api.Caller = asking) -> dict[str, object]:
+                reply = await asked(name, request, caller)
+                query = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+                approval = reply["error"]["data"]["approval"]  # type: ignore[index]
+                await opened.write(lambda connection: connection.execute(query, (approval,)))
+                return await asked(name, request, caller)
+
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.bind(str(root / "k"))
+                sock.listen()
+                server = await keys.serve(sock)
+                try:
+                    kept = [await asked(name, "1" * 32) for name in ("github_token", "vm_password")]
+                    unlisted = await asked("fleet_ssh_key", "1" * 32)
+                    approvals_made = await opened.read(lambda c: c.execute("SELECT id FROM approvals").fetchall())
+                    first = await asked("anthropic_api_key", "2" * 32)
+                    removed = await approved("anthropic_api_key", "2" * 32)
+                    left = set(keys.store.kept)
+                    unset = await approved("anthropic_api_key", "3" * 32, paged)
+                    hold = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop1', 0)"
+                    await opened.write(lambda connection: connection.execute(hold, (jobs.HOLD,)))
+                    held = await approved("anthropic_api_key", "4" * 32)
+                finally:
+                    server.close()
+                    server.abort_clients()
+                    await server.wait_closed()
+            query = "SELECT subject, outcome, detail FROM audit WHERE operation = ? AND outcome != ? ORDER BY seq"
+            rows = await opened.read(lambda c: c.execute(query, (credentials.REMOVE, approvals.REQUIRED)).fetchall())
+            why = "SELECT DISTINCT detail FROM audit WHERE operation = ? AND outcome = ?"
+            asks = await opened.read(lambda c: c.execute(why, (credentials.REMOVE, approvals.REQUIRED)).fetchall())
+            every = await opened.read(lambda c: c.execute("SELECT * FROM audit").fetchall())
+            await trail.aclose()
+    assert [_code(one) for one in kept] == [credentials.KEPT] * 2 and approvals_made == []
+    assert _code(unlisted) == f"{credentials.REMOVE}.{credentials.NAME}:value" and _code(first) == approvals.REQUIRED
+    assert removed["result"]["name"] == "anthropic_api_key" and "anthropic_api_key" not in left  # type: ignore[index]
+    assert [_code(unset), _code(held)] == [credentials.UNSET, api.HELD]
+    assert asks == [(str(approvals.Reason.SECRET),)], asks
+    roads = [row for row in rows if row[2] is not None]
+    assert roads == [
+        ("anthropic_api_key", "admitted", credentials.COMPUTER),
+        ("anthropic_api_key", credentials.UNSET, credentials.PAGE),
+        ("anthropic_api_key", api.HELD, credentials.COMPUTER),
+    ]
+    assert REMOVED not in repr(every) + json.dumps([first, removed, unset, held])
 
 
 def _typed(value: str | None, connection: sqlite3.Connection) -> None:
@@ -378,13 +461,38 @@ def test_a_client_waits_for_the_entry_s_approval_before_it_sends_the_value_and_s
         assert VALUE not in err + repr(asked.calls)
 
 
+def test_a_client_removes_a_secret_the_key_holder_lets_go_once_a_person_approves_sending_its_name_alone(
+    tmp_path: Path,
+) -> None:
+    """vault --remove anthropic_api_key asks secret.remove with the name alone, says it waits for a person, reads the
+    approval until approved, then asks again with the same request_id; no value is read or sent. Where the reply to
+    that repeat is lost and the next is a request spent, it says what was done is not known, never that it removed."""
+    approval = "c" * 32
+    required = transport.Answered(control.REQUIRED, "waits for an approval", {"approval": approval})
+    done = {"approval": approval, "name": "anthropic_api_key", "removed": True}
+    asking = _Session(secret_remove=[required, done], approval_read=[{"state": "approved"}])
+    got, out, err, session, prompts, _ = _put(tmp_path, {"name": "anthropic_api_key", "remove": True}, asking=asking)
+    assert got == EXITS["done"] and f"Approval {approval} waits for a person" in err, err
+    assert out == f"Removed anthropic_api_key from the vault of the controller {CONTROLLER}.\n"
+    assert [method for method, _ in asking.calls] == [credentials.REMOVE, control.READ, credentials.REMOVE]
+    assert asking.calls[0] == asking.calls[-1] and sorted(asking.calls[0][1]) == ["name", "request_id"]
+    assert (session.calls, prompts) == ([], [])
+    reused = transport.Answered(control.REUSED, "that request was spent", {})
+    lost = _Session(secret_remove=[required, transport.Lost("Broken"), reused], approval_read=[{"state": "approved"}])
+    got, out, err, _, _, _ = _put(tmp_path, {"name": "anthropic_api_key", "remove": True}, asking=lost)
+    assert (got, out) == (EXITS["failed"], "") and "what it did is not known" in " ".join(err.split()), err
+    assert [method for method, _ in lost.calls] == [credentials.REMOVE, control.READ, *[credentials.REMOVE] * 2]
+
+
 SHAPED = "ghp_" + "q7" * 18
 REFUSED = (
     ({"name": SHAPED}, VALUE, "has the shape of a secret's value"),
     ({"name": SHAPED, "remove": True}, VALUE, "has the shape of a secret's value"),
     ({"name": SHAPED, "rotate": True}, VALUE, "has the shape of a secret's value"),
     ({"name": "token", "host": "lab"}, VALUE, "renewed at a computer, with aw init --host lab"),
-    ({"name": "github_token", "remove": True}, VALUE, "takes none out"),
+    ({"name": "github_token", "remove": True}, VALUE, "takes out only anthropic_api_key"),
+    ({"name": "anthropic_api_key", "remove": True, "rotate": True}, VALUE, "sealed by its key holder's slots"),
+    ({"name": "anthropic_api_key", "remove": True, "host": "lab"}, VALUE, "takes out only anthropic_api_key"),
     ({"rotate": True}, VALUE, "sealed by its key holder's slots"),
     ({"name": "no_such"}, VALUE, "no_such is no secret the vault keeps"),
     ({"name": "github_token", "host": "lab"}, VALUE, "one for the whole fleet"),

@@ -78,7 +78,8 @@ Four properties are read when a run ends: `UntakenFailsByName`, `TakeOverFailsWh
 
 ## Covered code
 
-Synced at `bf1da67ea` ("Merge pull request #431", on `main`, which holds the fixes of findings 1 and 2 below). The
+Synced at `f13312f43` ("fix(control): a name two hosts hold names no machine for GitHub's renewal or status's sign-in
+lines at a controller", PR 2's B1-B10 over `main`, which holds the fixes of findings 1 and 2 below). The
 model was confirmed to describe the code below at that commit.
 
 - `lib/claude_vm/control/bootstrap.py`: `_half.last`, `_half.imported`, `_half.vms_handed`, `_half.took`, `_handed`,

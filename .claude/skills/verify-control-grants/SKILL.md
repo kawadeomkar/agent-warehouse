@@ -34,8 +34,9 @@ One run makes about 140 launches, 50 grants and 10,000 key holder answers in und
 
 ## Covered code
 
-Synced at `bf1da67ea2806cab76fc0351cdcdae95448e7cd3` ("Merge pull request #431", on `main`). At that commit the
-check passed and described the code below.
+Synced at `f13312f43343b032b988fdf0ce912eb95d92c4cc` ("fix(control): a name two hosts hold names no machine for
+GitHub's renewal or status's sign-in lines at a controller", PR 2's B1-B10 over `main`). At that commit
+the check passed and described the code below.
 
 - `lib/claude_vm/control/service/admission.py`: `table`, `ROLES`, `KINDS`, `PAGE`, `PERSONS`, `Methods`, `Kind`.
 - `lib/claude_vm/control/service/main.py`: `parts` (the registry of operations and `jobs.plans`), `granting`,
@@ -51,7 +52,7 @@ check passed and described the code below.
 - `lib/claude_vm/control/job/main.py`: `Job._named`, `Context`.
 - Each kind's grant and plan: `control/job/status_read.py` (`grant`, `reached`, `PLAN`), `keyed.py`, `tailscale.py`
   (`grant`, `hosted`, `PLAN`), `verbs.py`, `images.py`, `take.py`, `prove.py`, `github.py`, `github_app.py`,
-  `github_manifest.py`, `apikey.py`, `control/service/backup.py`, `control/service/signins.py`;
+  `github_manifest.py`, `github_repos.py`, `apikey.py`, `control/service/backup.py`, `control/service/signins.py`;
   `control/names.py`'s `JOB_KINDS`.
 
 ### Does my change touch it?
@@ -169,7 +170,9 @@ It does not cover:
 
 - the API's own checks and the approvals before `launch`. It starts at the arguments a handler hands `launch`, made by
   hand in `_given`;
-- the page's `BARRED` and the review narrowing (`REVIEWING`): `test_control_admission.py`;
+- the page's `BARRED`: `test_control_admission.py`. The review narrowing (`REVIEWING`): `test_control_restore.py`'s
+  restated invariant, which holds it to a device's methods, with no job kind, `job.cancel` or approved act but its
+  own;
 - the key holder's own table of verbs by peer (`METHODS`, `DEVICE_METHODS`): `test_control_keys.py`'s `TABLE`;
 - `host.key`, `host.file`, `host.unfile`, `key.public`, `store.export` and the wrap. Their flags are held to the spec,
   but not their checks host by host;
@@ -186,6 +189,11 @@ each other property:
 - `status.facts` answering a host the grant does not name;
 - `hosted_plans` leaving out `retire.keyed`;
 - an editor admitted to `host`.
+
+At PR 2's close (card B10) it caught, one at a time, a seat dropped from `admission.PAGE` for each method PR 2 added
+or widened there (`status.refresh`, `approval.list`, `approval.refuse`, `inbox.read`, `push.unsubscribe`,
+`secret.remove`, `credentials.renew`, `tailscale.start`, `tailscale.check`), `github.repos` admitted to an agent's
+seat, and a grant name added to `github.repos`'s row of `GRANTS`.
 
 To bring it back in line after changes that did not recheck it, follow "Keep the spec true" above; where the pstack
 plugin is installed (it is not part of this repository), its `/pstack:maintain-formal-verification-skill` walks the

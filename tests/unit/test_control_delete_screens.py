@@ -59,7 +59,7 @@ AGENT = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "agent1", agen
 LAPTOP = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
 ACTING = frozenset(
     {passkeys.REVOKE, controller.ADD, controller.UPDATE, controller.REBOOT, controls.REMOVE, controls.MACHINES}
-    | {credentials.REPLACE, controller.SET, names.START_SIGNIN, controls.FREE, saves.UNKEEP}
+    | {credentials.REPLACE, credentials.REMOVE, controller.SET, names.START_SIGNIN, controls.FREE, saves.UNKEEP}
     | {retiring.LIFT, retiring.REKEY, names.MAKE_GITHUB_APP, names.RETIRE_HANDED}
 )
 SETTING = api.Caller(frozenset({settings.SET}), 1000, Role.BRIDGE, "agent1", agent=True)
@@ -83,6 +83,10 @@ def _status() -> dict[str, object]:
 
 async def _untold(device: str, name: str) -> None:
     raise AssertionError("no approval of a secret is spent here")
+
+
+async def _unremoved(name: str) -> None:
+    raise AssertionError("no approval of a removal is spent here")
 
 
 async def _machines(verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
@@ -199,6 +203,7 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
             made.act(controls.FREE, approvals.Act(free, ran), {"name": value}, {}),
             made.act(saves.UNKEEP, approvals.Act(free, ran), {"fingerprint": value}, {}),
             credentials.operation(made, _untold),
+            credentials.removal(made, _unremoved),
             made.act(controller.SET, approvals.Act(free, ran), {"device": value, "approve": value}, {}),
             made.act(names.START_SIGNIN, approvals.Act(free, ran, approvals.Reason.CHANGE), {"machine": value}, {}),
             made.act(retiring.LIFT, approvals.Act(free, ran), {"holder": value}, {}),
@@ -430,6 +435,7 @@ async def test_an_act_s_approval_is_titled_by_the_act_and_lists_what_it_approves
         controls.MACHINES: ({"device": "editor1", "machines": "alpha,beta"}, laptop),
         controls.FREE: ({"name": "alpha"}, laptop),
         credentials.REPLACE: ({"name": "github_token"}, laptop),
+        credentials.REMOVE: ({"name": "anthropic_api_key"}, laptop),
         controller.SET: ({controller.DEVICE: "agent2", controller.APPROVE: approvals.EVERY}, laptop),
         names.START_SIGNIN: ({"machine": "alpha"}, laptop),
         saves.UNKEEP: ({"fingerprint": "0123456789abcdef"}, laptop),

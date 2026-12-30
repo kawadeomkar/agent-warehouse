@@ -14,7 +14,7 @@ without a control VM has in the place of each.
 | # | What a control VM gives | What a fleet without one has instead |
 |---|---|---|
 | 1 | A page, and every operation from a phone | The command line. The page is the control VM's client |
-| 2 | Notifications | The terminal's bell and the tab's title, for a run at a terminal; nothing for a detached job |
+| 2 | Notifications on each device that turns them on: a run of its own that ended or whose sign-in waits, an agent's sign-in that waits, an approval another device asked | The terminal's bell and the tab's title, for a run at a terminal; nothing for a detached job |
 | 3 | A run that goes on while the computer is asleep, closed or off | A detached run outlives its terminal and its session, and never its computer |
 | 4 | A scheduler: a daily look, and warnings before a login or a credential lapses | `status` when asked, or from your own scheduler; a lapse is seen after it happens |
 | 5 | Status at once, with ages, and the last known state of a machine that is off | A live read of about two seconds; nothing for a machine that does not answer |
@@ -75,12 +75,17 @@ Five programs, each under an account of its own, and root's updater. What each h
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
 machines force to the read, and, where sudo asks for a password, a digest of it the key holder works out, never the
 password: it changes nothing, holds them only while it runs, and is told of the vault's other secrets only whether each
-is set. The service that starts it never opens the vault. The golden image's build and collection open their Proxmox
+is set. The service that starts it never opens the vault. The page can ask for a read now rather than wait for the
+schedule: it is told a read is running, or ran under a minute ago, or is due and starts at the scheduler's next tick
+(never while a retire holds the controller). The golden image's build and collection open their Proxmox
 host as `aw deploy` does at a computer, but with no vault: the service hands the job the fleet's record and the host's
 `host.yml` and anchor, none of them a secret, and the job asks the key holder for the secrets its kind is granted alone.
 The service starts by itself a minute after the control VM boots, and is woken at least hourly, so these scheduled jobs
 go on after a reboot with no device connected. GitHub's renewal runs only where the fleet's `github_auth` is on
 and the controller keeps a GitHub login, or setup's GitHub way is the sign-in.
+The list of repositories the page's New VM form offers is a short job that reaches GitHub alone, with the
+controller's GitHub login, else `github_token`, else no token, and says the repositories' names and nothing else; a
+list under an hour old is answered again without a job. An agent's device cannot ask for it.
 The files a run writes go to the job's own folder and go with it. A deploy at the control VM opens its host the same
 way, and the service hands it the control VM's machines.yml and SSH aliases as text, so it refuses what a deploy at a
 computer refuses; machines.yml is never written. Two things it cannot see yet refuse the deploy, naming them: a new VM's
@@ -109,6 +114,11 @@ waits for you, holding its lock while it does: GitHub's first sign-in, for up to
 code at GitHub's page, which `aw login <names> --only github` at your computer asks where the controller keeps no GitHub
 login yet, then gives the token to the VMs named. It stays one job: making it two would need a new way for the
 controller to keep a sign-in going between jobs, which it does not have.
+The page starts the same sign-ins for a VM that exists: Claude's, naming the VM's host where two hosts hold a VM of
+that name, as `aw login <name> --host <host>` does at your computer (Claude's sign-in alone); Tailscale's web login, whose page it shows whole only on your computer's own page that started it, never on
+your phone's, another device's or an agent's; and GitHub's renewal, which gives the controller's GitHub login to the
+VMs you name, or starts GitHub's first sign-in where it keeps none, as `aw login <names> --only github` does; like
+Tailscale's, it refuses a name two hosts hold, whose token would reach both.
 
 ## Making one
 
@@ -333,6 +343,18 @@ A request the asking device must send again once approved (an update, a reboot, 
 an agent's change at `every_change`) does not run where the passkey that approved it was removed, or its computer
 revoked, in between: ask again.
 
+The controller also takes a refusal, from a computer and with no passkey, since a refusal only ends a request and
+never starts anything: it lists a computer's page the approvals that wait, and a refused one ends there and then. The
+device that asked reads it as refused, never by whom, and its command, a terminal's, an agent's or MCP's, stops with
+one line saying so and does not wait again. The page's Refuse button comes with its new approval screen; until then,
+an approval nobody approves ends unsigned at its expiry, five minutes after it was asked.
+
+A secret is replaced behind your passkey too, on the page's Credentials or with `aw vault <name>` at a computer, and the
+one secret the controller's key holder takes out, `anthropic_api_key`, is removed with `aw vault anthropic_api_key
+--remove`, which waits for your passkey and sends the name alone; every other `--remove` is refused, nothing asked.
+Credentials lists the fleet's secrets, set or not set and never a value, with each host's read-only API token, which the
+controller's status reads use, and GitHub's sign-in where the controller keeps one.
+
 The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your
 passkey (the default), or, set to `typed:<device>`, at that one computer's terminal. Then every request on the list
 that computer asks through its own terminal is admitted with no passkey, a destroy with the names you typed there; but
@@ -357,7 +379,11 @@ On an iPhone, open the phone's link in Safari and make the passkey there; then, 
 Screen. Open the page from that icon and sign in once with the passkey, since the Home Screen app keeps its sign-in
 apart from Safari's. Notifications are offered only there, in the Home Screen app, and never asked by themselves:
 in that app, go to Set up, then Notifications (`/setup#notifications`, which the enrolment's end links), and turn
-them on. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
+them on. Each device answers for itself: Turn on tells that device of a run it started that ended or whose sign-in
+waits, of a sign-in an agent started that waits (told to every computer that is on), and of an approval another device
+asked (at most one push for an asker's approvals in a minute, an approval told to no one not counted), and Not now
+silences that device alone and takes its subscription out. A push names no VM, run or approval: it opens the page it is
+about. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
 `aw control --add-device phone` again.
 
 The Home Screen app has no address bar, so every screen is reached by the page's own navigation: on a phone, the tabs

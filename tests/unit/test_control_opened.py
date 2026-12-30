@@ -213,6 +213,11 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
             unvaulted.setattr(vaultkey, "open", _never)
             unvaulted.setattr(sealed, "read", _never)
             fresh = await made.fresh()
+            # test: S1-1's P3, a name another host holds too read at lab with no GitHub or Tailscale line, saying why
+            far_held = made.held["far"]
+            made.held["far"] = (*far_held, opened.Found("far", "alpha", "f" * 40, 202, "running", ""))
+            twinned = await made.fresh()
+            made.held["far"] = far_held
         signing = await made.github_auth()
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\ngithub_auth: false\n")
         off, approving_off = await made.minted(), await made.approving()
@@ -252,6 +257,9 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     assert status_given.UNWORKED not in lab_read and lab_read[status_read.OPTS] == status_given.opts("")
     assert lab_read["hop"][status_given.HOST_KEYS] == [HOP_KEY] and status_inputs.UNFILLED in lab_read["vm"]
     assert "known_hosts" not in lab_read["hop"] and lab_read["pool"]["desired"] is None
+    twin = twinned["lab"]["per_vm"]["alpha"]["vm"]
+    assert "alpha" not in lab_read["per_vm"] and twin["github"]["unhosted"] == status_inputs.TWIN
+    assert (twin["github"]["login_command"], twin["tailscale"]["login_command"]) == ("", ""), twin
     assert opened.home().root == Path(names.SERVICE_STATE)
     assert (where.state, where.key_file) == (root / paths.STATE, root / paths.KEY)
 

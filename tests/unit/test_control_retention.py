@@ -124,8 +124,8 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
     """Of jobs ended past JOBS_KEPT, a plain one, its folder and ended sign-in go; one ended within it, a running one,
     one a lock, an open sign-in or the schedules name, the newest of its kind and row, the cap's kinds, one holding a
     save, and one no job's name stay. Expired or revoked devices' sessions, a revoked one's push and editor, a spent
-    link, an expired approval and an old consumed one no job names go; the live ones, a phone's link, a pending one
-    and a fresh consumed one stay; one audit row, its record kept for health after a restart."""
+    link, an expired approval and an old consumed one no job names (a refused one too) go; the live ones, a phone's
+    link, a pending one and a fresh consumed one stay; one audit row, its record kept for health after a restart."""
     old, now = 0, retention.JOBS_KEPT + 10 * DAY
     folder = tmp_path / "jobs"
     names_of = {
@@ -190,6 +190,7 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
         connection.execute(approval, ("lapsed", laptop, "q3", "pending", old, None))
         connection.execute(approval, ("waiting", laptop, "q4", "pending", now + DAY, None))
         connection.execute(approval, ("fresh", laptop, "q5", "consumed", now - DAY, now - DAY))
+        connection.execute(approval, ("refused", laptop, "q6", "consumed", old + DAY, old))
         push = "INSERT INTO push_subscriptions (device, endpoint, key, auth, added_at) VALUES (?, 'e', ?, ?, 0)"
         for device in (laptop, gone):
             connection.execute(push, (device, bytes(65), bytes(16)))
@@ -238,7 +239,7 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
     assert devices == [[(1,)], [(1,)]] and again == record
     gone = {names_of["plain"], names_of["signed"]}
     assert sorted(path.name for path in folder.iterdir()) == sorted(set(names_of.values()) - gone)
-    counts = {"jobs": 2, "approvals": 2, "sessions": 2, "links": 1, "devices": 2, "folded": 0}
+    counts = {"jobs": 2, "approvals": 3, "sessions": 2, "links": 1, "devices": 2, "folded": 0}
     assert record is not None and answer == record and {key: record[key] for key in counts} == counts
     assert row == (retention.SWEEP, ADMITTED, ", ".join(f"{key} {value}" for key, value in counts.items()))
 

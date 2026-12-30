@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast
 
 from claude_vm.control import names
+from claude_vm.control.job.verbs import HOSTED
 from claude_vm.control.service import api, approvals, jobs
 from claude_vm.fleet.secrets import KINDS
 from claude_vm.guest.signin.claude import PAGE_PATTERN, URL
@@ -43,6 +44,7 @@ CODE: Final = "code"
 ATTEMPT: Final = "attempt"
 JOB: Final = "job_id"
 MACHINE: Final = "machine"
+HOST: Final = "host"
 IDENTITY: Final = "identity"
 HELD: Final = "held"
 PLACE: Final = "place"
@@ -250,10 +252,10 @@ class Attempt:
 
 class Signins:
     """The sign-in attempts of store, each started and completed by a job of made's; audit writes a refusal's row;
-    machines gives the machine a name is; put hands a code to the key holder; clock keeps an attempt's deadline; fault
-    is given each exception a watch or a put goes on past; a start and a code wait up to wait seconds for the machine's
-    lock; changing holds a start an agent's device at every_change asks for a person's approval; place gives each job
-    its machine's place (main.Fleet.place), a machine it gives none refused (UNPLACED)."""
+    machines gives a name's machine; put hands a code to the key holder; clock keeps an attempt's deadline; fault is
+    given each exception a watch or a put goes on past; a start and a code wait up to wait seconds for the machine's
+    lock; changing holds an agent's start at every_change for a person's approval; place gives each job its machine's
+    place (main.Fleet.place), none refused UNPLACED; told is given the job of each attempt that first waits."""
 
     def __init__(
         self,
@@ -268,9 +270,11 @@ class Signins:
         changing: approvals.Approvals | None = None,
         place: Callable[[str], Mapping[str, object] | None] | None = None,
         drop: Drop = drop,
+        told: Callable[[str], None] | None = None,
     ) -> None:
         self.store = store
         self.jobs = made
+        self.told = told
         self.audit = audit
         self.machines = machines
         self.put = put
@@ -286,14 +290,17 @@ class Signins:
         self._chain: dict[str, dict[str, tuple[str, str]]] = {}
 
     def operations(self) -> tuple[api.Operation, ...]:
-        """The start, a machine's name; the complete, an attempt's ID and its code; the cancel, an attempt's ID; each
-        with a request_id, the start's never in a chain's form (chain), which the chain alone gives; and the read, an
-        attempt's ID, which starts nothing. The read and the cancel refuse in the start's and the complete's codes."""
+        """The start, a machine's name and, where given, its host's; the complete, an attempt's ID and its code; the
+        cancel, an attempt's ID; each with a request_id, the start's never in a chain's form (chain), which the chain
+        alone gives; and the read, an attempt's ID, which starts nothing. The read and the cancel refuse in the start's
+        and the complete's codes."""
         request = api.Own("value", api._ID.fullmatch, True)
         asked = api.Own("value", _asked, True)
         machine = api.Own("value", functools.partial(patterns.full, "vm_name"), True)
+        host = api.Own("value", functools.partial(patterns.full, "current_host"))
         attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", coded, True)
-        start = api.Operation(START, None, self._start, STARTS, {MACHINE: machine, jobs.REQUEST_ID: asked})
+        own = {MACHINE: machine, HOST: host, jobs.REQUEST_ID: asked}
+        start = api.Operation(START, None, self._start, STARTS, own)
         own = {ATTEMPT: attempt, CODE: code, jobs.REQUEST_ID: request}
         complete = api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
         read = api.Operation(READ, None, self._read, {}, {ATTEMPT: attempt})
@@ -380,6 +387,15 @@ class Signins:
             if found is not None
         ]
 
+    async def waiting(self) -> list[dict[str, object]]:
+        """Each attempt that waits for a person's code now, by the service's clock, newest first: its machine, the
+        job acting on it and when it expires; never its page, full page, port or claude's words, which READ gives
+        (its full page and port to its own computer alone, jobs.OWN_ONLY)."""
+        return [
+            {MACHINE: machine, JOB: job, "expires_at": expires}
+            for machine, job, expires in await self.store.read(functools.partial(_waiting, self.clock()))
+        ]
+
     async def recover(self) -> None:
         """Each attempt the service's last run left starting or completing, or waiting under a cancel's job, watched
         again from its job's first event."""
@@ -396,10 +412,12 @@ class Signins:
         await asyncio.gather(*watching, return_exceptions=True)
 
     async def _start(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        name, request = str(arguments[MACHINE]), str(arguments[jobs.REQUEST_ID])
+        name, request, host = str(arguments[MACHINE]), str(arguments[jobs.REQUEST_ID]), arguments.get(HOST)
+        hosted = {HOST: host} if isinstance(host, str) else {}
         if self.hold is not None:
-            await self.hold({MACHINE: name}, request, caller)
-        found = [one for one in await self.machines("login", {"names": [name]}) if one.name == name]
+            await self.hold({MACHINE: name, **hosted}, request, caller)
+        asked = {"names": [name], **({HOSTED: host} if isinstance(host, str) else {})}
+        found = [one for one in await self.machines("login", asked) if one.name == name]
         return await self.start(name, found[0].identity if len(found) == 1 else None, request, caller)
 
     async def _complete(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
@@ -650,7 +668,9 @@ class Signins:
         # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
         found = heard(event, attempt)
         if found is not None:
-            await self.store.write(functools.partial(_heard, attempt, job, found, self.clock()))
+            waits = await self.store.write(functools.partial(_heard, attempt, job, found, self.clock()))
+            if waits and self.told is not None:
+                self.told(job)
 
     def _said(self, attempt: str, error: BaseException) -> None:
         if self.fault is not None:
@@ -746,6 +766,14 @@ def _attempt(attempt: str, connection: sqlite3.Connection) -> Attempt | None:
     return Attempt(row[0], row[1], row[2], row[3], row[4], held, row[6], row[7], row[8], row[9])
 
 
+def _waiting(now: int, connection: sqlite3.Connection) -> list[tuple[str, str, int | None]]:
+    query = (
+        "SELECT machine, job, expires_at FROM signins WHERE state = 'waiting' "
+        "AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC, rowid DESC"
+    )
+    return connection.execute(query, (now,)).fetchall()
+
+
 def _unsettled(connection: sqlite3.Connection) -> list[tuple[str, str]]:
     query = (
         "SELECT id, job FROM signins WHERE state IN ('starting', 'completing') "
@@ -754,24 +782,25 @@ def _unsettled(connection: sqlite3.Connection) -> list[tuple[str, str]]:
     return connection.execute(query, (CANCEL,)).fetchall()
 
 
-def _heard(attempt: str, job: str, heard: Said, now: int, connection: sqlite3.Connection) -> None:
+def _heard(attempt: str, job: str, heard: Said, now: int, connection: sqlite3.Connection) -> bool:
     row = connection.execute(
         "SELECT state, expires_at, created_at FROM signins WHERE id = ? AND job = ?", (attempt, job)
     ).fetchone()
     kind = connection.execute("SELECT kind FROM jobs WHERE id = ?", (job,)).fetchone()
     ending = ("waiting",) if kind is not None and kind[0] == CANCEL and heard.state != "waiting" else ()
     if row is None or row[0] not in (*_FROM[heard.state], *ending):
-        return
+        return False
     held = json.dumps(dict(heard.held), sort_keys=True, separators=(",", ":"))
     if heard.state != "waiting":
         update = "UPDATE signins SET state = ?, held = ?, said = ?, ended_at = ? WHERE id = ?"
         connection.execute(update, (heard.state, held, heard.said, now, attempt))
-        return
+        return False
     if row[0] == "starting" and heard.lasts < 1:
-        return
+        return False
     expires = row[2] + heard.lasts if row[0] == "starting" else row[1]
     update = "UPDATE signins SET state = 'waiting', held = ?, said = ?, expires_at = ? WHERE id = ?"
     connection.execute(update, (held, heard.said, expires, attempt))
+    return row[0] == "starting"
 
 
 def _unheard(attempt: str, job: str, state: str, now: int, connection: sqlite3.Connection) -> None:

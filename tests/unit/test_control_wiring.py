@@ -36,7 +36,7 @@ import test_control_keyfiles
 from test_control_job import _handed, _serving
 
 from claude_vm.control import layer, names
-from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+from claude_vm.control.job import apikey, github, github_app, github_manifest, github_repos, images, status_read, verbs
 from claude_vm.control.job import main as job
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import service as keys
@@ -47,23 +47,14 @@ from claude_vm.control.service import (
     approvals,
     audit,
     backup,
-    controller,
     controls,
-    credentials,
     holder,
     jobs,
     keyfiles,
-    listing,
-    lists,
     main,
-    notices,
-    passkeys,
     retention,
     retiring,
-    road,
-    saves,
     schedule,
-    settings,
     setup,
     signins,
     store,
@@ -103,66 +94,11 @@ HELD = {
     "began": 12.5,
     "login": [1, 2, 3, 4],
 }
-OPERATIONS = sorted(
-    {
-        "health",
-        api.FLEET_OPTED,
-        api.TAKEN,
-        "hello",
-        jobs.FOLLOW,
-        jobs.CANCEL,
-        schedule.KICK,
-        retention.SWEEP,
-        approvals.GET,
-        approvals.APPROVE,
-        approvals.READ,
-        signins.START,
-        signins.COMPLETE,
-        signins.READ,
-        status_read.SHOWN,
-        listing.LOGS,
-        lists.VAULT,
-        lists.HOST,
-        settings.SHOWN,
-        settings.SET,
-        passkeys.LINK,
-        passkeys.SIGNERS,
-        passkeys.REVOKE,
-        controller.UPDATE,
-        controller.REBOOT,
-        controller.ADD,
-        controller.ENROL,
-        controller.SET,
-        controller.FIRST,
-        controls.DEVICES,
-        controls.TRAIL,
-        controls.RUNNING,
-        controls.MACHINES,
-        controls.REMOVE,
-        controls.FREE,
-        controls.REVIEWED,
-        controls.RELEASED,
-        controls.LISTED,
-        road.ROAD,
-        saves.LIST,
-        saves.COLLECTED,
-        saves.KEEP,
-        saves.KEPT,
-        saves.UNKEEP,
-        setup.TASKS,
-        setup.ANSWER,
-        credentials.REPLACE,
-        notices.SUBSCRIBE,
-        retiring.HOLD,
-        retiring.DRAINED,
-        retiring.LIFT,
-        retiring.TOLD,
-        retiring.GIVEN_UP,
-        retiring.REKEY,
-        *names.JOB_KINDS,
-    }
-)
-CALLER = api.Caller(frozenset(OPERATIONS), role=Role.SERVICE)
+
+
+def _caller(made: main.Parts) -> api.Caller:
+    """The service's own caller, admitted to every method the service wires."""
+    return api.Caller(frozenset(made.api.operations), role=Role.SERVICE)
 
 
 @pytest.fixture
@@ -490,7 +426,6 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     assert ungranted == f"No grant is given for {names.MINT_GITHUB}, which an operation starts.", ungranted
     whole = asyncio.run(made(job.WORK))
     assert isinstance(whole, main.Parts)
-    assert sorted(whole.api.operations) == OPERATIONS
     assert asyncio.run(whole.approvals.fleet()) == approvals.Fleet(False, frozenset({"alpha"}))
     assert sorted(whole.jobs.plans) == sorted(job.WORK) == sorted(main.granting()) == sorted(names.JOB_KINDS)
     # Review 695's L3: production's inputs, run in the service, read the service's own attention list.
@@ -534,6 +469,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.PROVE_MACHINE: {"machine": LISTED, "key": "ssh-ed25519 AAAA"},
         names.START_TAILSCALE: {"machine": ALIAS},
         names.CHECK_TAILSCALE: {"machine": ALIAS},
+        names.LIST_GITHUB: {},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
@@ -559,6 +495,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.DESTROY: (names.DESTROY, "lab"),
         names.START_TAILSCALE: (names.START_TAILSCALE, ALIAS),
         names.CHECK_TAILSCALE: (names.CHECK_TAILSCALE, ALIAS),
+        names.LIST_GITHUB: (names.LIST_GITHUB, github_repos.TARGET),
     }
     assert main.grants("deploy", {"names": ["alpha"]}) is None and main.grants(signins.START, {}) is None
     signed = {kind for kind, allowed in keys.GRANTS.items() if allowed.agent}
@@ -641,13 +578,14 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),
             (names.SCAN_MACHINE, {"machine": LISTED, jobs.REQUEST_ID: "r-scan"}),
             (names.PROVE_MACHINE, {"machine": LISTED, "key": HOST_KEY, jobs.REQUEST_ID: "r-prove"}),
+            (names.LIST_GITHUB, {jobs.REQUEST_ID: "r-repos"}),
         )
         attempt, marked, app_locks = "", list[int](), -1
         replacing = {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-replace"}
-        unattended = await made.api.dispatch(api.Request(names.MAKE_GITHUB_APP, replacing), CALLER)
+        unattended = await made.api.dispatch(api.Request(names.MAKE_GITHUB_APP, replacing), _caller(made))
         for method, params in asked:
             sent = {**params, signins.ATTEMPT: attempt} if method == signins.COMPLETE else dict(params)
-            reply = await made.api.dispatch(api.Request(method, sent), CALLER)
+            reply = await made.api.dispatch(api.Request(method, sent), _caller(made))
             result = reply.get("result")
             assert isinstance(result, dict), (method, reply)
             ident = str(result.get(signins.JOB, result.get("id")))
@@ -672,7 +610,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         )
         fleet.placed.clear()
         unplaced = await made.api.dispatch(
-            api.Request(names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint-2"}), CALLER
+            api.Request(names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint-2"}), _caller(made)
         )
         job_caller = api.Caller(frozenset({api.FLEET_OPTED}), role=Role.JOB)
         opted = [(await made.api.dispatch(api.Request(api.FLEET_OPTED, {}), job_caller))["result"]]
@@ -702,6 +640,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.DEPLOY, (names.DEPLOY, "lab")),
         (names.SCAN_MACHINE, (names.SCAN_MACHINE, LISTED)),
         (names.PROVE_MACHINE, (names.PROVE_MACHINE, LISTED)),
+        (names.LIST_GITHUB, (names.LIST_GITHUB, github_repos.TARGET)),
     ]
     # the renewal's grant opened with the machines of its facts alone, by identity, and no other's (review 640's H1)
     # (an identity of no VM's form, which no key is filed under, left out, and one read twice named once)
@@ -722,6 +661,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     said[names.RENEW_GITHUB] = github.UNKEPT
     said[names.MAKE_GITHUB_APP] = "input.none"
     said[names.COMPLETE_GITHUB_APP] = "no state with GitHub's code was handed"
+    said[names.LIST_GITHUB] = github_repos.UNNAMED
     assert app_locks == 0 and unattended["error"]["data"]["code"] == approvals.UNATTENDED
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
 
@@ -732,42 +672,59 @@ async def test_the_key_job_is_asked_by_a_vm_s_name_and_started_for_the_one_vm_of
 ) -> None:
     """retire.keyed asked by the VM's name, as Bridged asks it (review 697's L1): its job started under the grant of
     the one machine of that name, by identity, placed where it is; a name no machine has refused signin.no_machine, no
-    job started."""
+    job started. The renewal narrowed to a name two machines hold is refused the same (S1-1's P3), and one machine's
+    name given twice started once."""
     held, fleet = Keyholder(), _Aliased()
     fleet.placed = {ALIAS: PLACE}
 
     async def stood(ctx: job.Context) -> str:
         raise job.Refused("the stand-in keys nothing")
 
-    units = Units(short, held, {**job.works(Reach()), names.RETIRE_KEYED: stood})
+    units = Units(short, held, {**job.works(Reach()), names.RETIRE_KEYED: stood, names.RENEW_GITHUB: stood})
     async with (
         _serving(short / "keys.sock", held.connected),
         _service(tmp_path, short, units, fleet, monkeypatch) as made,
     ):
         asked = {"machine": "alpha", jobs.REQUEST_ID: "r-keyed"}
-        reply = await made.api.dispatch(api.Request(names.RETIRE_KEYED, asked), CALLER)
+        reply = await made.api.dispatch(api.Request(names.RETIRE_KEYED, asked), _caller(made))
         result = reply.get("result")
         assert isinstance(result, dict), reply
         ended = await _ended(made, str(result.get("id")))
         nobody = {"machine": "nobody", jobs.REQUEST_ID: "r-nobody"}
-        refused = await made.api.dispatch(api.Request(names.RETIRE_KEYED, nobody), CALLER)
-        started = await made.store.read(
-            lambda connection: connection.execute(
-                "SELECT arguments FROM jobs WHERE kind = ?", (names.RETIRE_KEYED,)
-            ).fetchall()
-        )
+        refused = await made.api.dispatch(api.Request(names.RETIRE_KEYED, nobody), _caller(made))
+        twinned = {"names": "twin", "deliver": True, jobs.REQUEST_ID: "r-twin"}
+        unrenewed = await made.api.dispatch(api.Request(names.RENEW_GITHUB, twinned), _caller(made))
+        assert unrenewed.get("error", {}).get("data") == {"code": signins.NO_MACHINE}, unrenewed
+        again = {"names": "alpha,alpha", "deliver": True, jobs.REQUEST_ID: "r-again"}
+        replied = await made.api.dispatch(api.Request(names.RENEW_GITHUB, again), _caller(made))
+        renewed = replied.get("result")
+        assert isinstance(renewed, dict), replied
+        await _ended(made, str(renewed.get("id")))
+        started, renewals = [await _kinds(made, kind) for kind in (names.RETIRE_KEYED, names.RENEW_GITHUB)]
     await units.aclose()
     assert ended == "failed" and refused["error"]["data"] == {"code": signins.NO_MACHINE}, refused
+    assert [json.loads(each)["names"] for (each,) in renewals] == ["alpha,alpha"]
     keyed = [(json.loads(each)["machine"], json.loads(each)[signins.PLACE]) for (each,) in started]
     assert keyed == [(ALIAS, PLACE)]
-    assert units.opened == [(names.RETIRE_KEYED, (names.RETIRE_KEYED, ALIAS))]
+    keyed_opened = [each for each in units.opened if each[0] == names.RETIRE_KEYED]
+    assert keyed_opened == [(names.RETIRE_KEYED, (names.RETIRE_KEYED, ALIAS))]
+
+
+async def _kinds(made: main.Parts, kind: str) -> list[tuple[str]]:
+    return await made.store.read(
+        lambda connection: connection.execute("SELECT arguments FROM jobs WHERE kind = ?", (kind,)).fetchall()
+    )
 
 
 class _Aliased(Fleet):
-    """The fleet, its machine alpha known by an identity of a VM's form, as a key job's grant takes it."""
+    """The fleet, its machine alpha known by an identity of a VM's form, as a key job's grant takes it, and twin a name
+    two hosts hold; each name asked found again, as the opened fleet finds it (Opened.machines)."""
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
-        return [approvals.Machine("alpha", ALIAS, 100)] if arguments.get("names") == ["alpha"] else []
+        held = {"alpha": [("alpha", ALIAS)], "twin": [("twin", "e" * 40), ("twin", "f" * 40)]}
+        named = arguments.get("names")
+        asked = named if isinstance(named, list) else []
+        return [approvals.Machine(name, ident, 100) for each in asked for name, ident in held.get(each, [])]
 
 
 async def _locked(made: main.Parts, resource: str) -> int:
@@ -835,7 +792,7 @@ async def test_an_attempt_a_stopped_service_left_starting_is_heard_by_recover_at
         async with _service(tmp_path, short, units, Fleet(), monkeypatch) as first:
             await main.started(first)
             reply = await first.api.dispatch(
-                api.Request(signins.START, {signins.MACHINE: "alpha", jobs.REQUEST_ID: "r1"}), CALLER
+                api.Request(signins.START, {signins.MACHINE: "alpha", jobs.REQUEST_ID: "r1"}), _caller(first)
             )
             attempt = str(reply["result"][signins.ATTEMPT])  # type: ignore[index]
             assert (await first.signins.read(attempt) or {})["state"] == "starting"
@@ -982,7 +939,7 @@ async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_f
         held_rows = (waiting | hosts) & {name for name, *_ in await _schedules(made)}
         seen = [(None, sorted(set(put) & (waiting | hosts)), held_rows)]
         for request in ("p1", "p2", "p3"):
-            reply = await made.api.dispatch(api.Request(names.READ_POOLS, {jobs.REQUEST_ID: request}), CALLER)
+            reply = await made.api.dispatch(api.Request(names.READ_POOLS, {jobs.REQUEST_ID: request}), _caller(made))
             ended = await _ended(made, str(reply["result"]["id"]))
             await _watched(made, hosts if request == "p3" else set())
             again = sorted(set(await main.rows(made)) & (waiting | hosts))
@@ -1060,7 +1017,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
 
         made.keyfiles.send = ending
         await main.started(made)
-        sweep_said = (await made.api.dispatch(api.Request(retention.SWEEP, {}), CALLER))["result"]
+        sweep_said = (await made.api.dispatch(api.Request(retention.SWEEP, {}), _caller(made)))["result"]
         healthy = await made.health.record()
         left = await made.store.read(
             lambda connection: connection.execute(

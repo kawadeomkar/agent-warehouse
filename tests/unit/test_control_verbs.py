@@ -1053,6 +1053,89 @@ def test_the_service_fixes_a_deploy_s_listed_machines_at_the_ask_and_refuses_a_c
         assert reply["error"]["data"] == {"code": "deploy:unknown"}, reply  # type: ignore[index]
 
 
+def _node(name: str, threads: int = 0, gibibytes: int = 0) -> dict[str, object]:
+    """A node of Proxmox's /nodes listing, its figures read whole; none where it gives no threads (not read)."""
+    figures = {"maxcpu": threads, "cpu": 0.5, "maxmem": gibibytes << 30, "mem": 1} if threads else {}
+    return {"node": name, "status": "online", **figures}
+
+
+def test_a_deploy_s_validate_only_says_its_host_s_room_and_refuses_a_size_no_node_could_ever_hold(tmp_path) -> None:
+    """Card B5: a deploy's validate_only (main._sizing over verbs.operation) carries its host's room from the status
+    read's newest documents, and is refused deploy.too_large, starting no job, where the node a new VM is made on
+    (proxmox_node, pve by default) could never hold the size asked, or the host's vm_memory_mb where none is asked, as
+    the job judges it; with no document, or that node unread, it refuses nothing."""
+    from test_control_jobs import LAPTOP, StandIn, _audit, _put
+
+    from claude_vm.control import layer
+    from claude_vm.control.service import capacity, main
+    from claude_vm.control.service import store as kept
+    from claude_vm.status import model
+
+    def documents_of(*nodes: dict[str, object]) -> dict[str, object]:
+        listed = model.status_clean(model.status_capacity(list(nodes), [], "", ""))
+        return {"hosts": {"lab": {"read_job": ID, "read_at": 1000.0, "report": {"capacity": listed}}}}
+
+    read = documents_of(_node("pve", 16, 16), _node("n8", 8, 32))
+    unread = documents_of(_node("pve"), _node("n8", 8, 32))
+    most = {"code": capacity.TOO_LARGE, "host": "lab", "node": "pve", "threads": "16", "memory": str(16 << 30)}
+    rows: list[tuple[dict[str, object], dict[str, object], dict[str, str] | None]] = [
+        ({"cores": "4", "memory": "8G"}, read, None),
+        ({"cores": "17", "memory": "8G"}, read, most),
+        ({"cores": "4"}, read, most),
+        ({"cores": "17", "memory": "64G"}, {"hosts": {}}, None),
+        ({"cores": "16", "memory": "32G"}, read, most),
+        ({"cores": "17", "memory": "64G"}, unread, None),
+    ]
+    given: dict[str, object] = {}
+
+    async def hosts() -> list[str]:
+        return ["lab"]
+
+    async def documents() -> object:
+        return given["documents"]
+
+    async def sizes(host: str) -> Mapping[str, object]:
+        return capacity.sized(layer.of(None, {"vm_memory_mb": 40 << 10}), host)
+
+    async def run() -> list[tuple[dict[str, object], dict[str, object]]]:
+        unit, said = StandIn(), []
+        (tmp_path / "jobs").mkdir()
+        async with await kept.Store.open(tmp_path / "store.sqlite") as opened:
+            await opened.write(_put)
+            made = jobs.Jobs(opened, unit, _audit, tmp_path / "jobs", 0.01)
+            bare = api.Api("3.1.0", (verbs.operation(made, hosts),))  # type: ignore[arg-type]
+            sized = main._sizing(verbs.operation(made, hosts), hosts, lambda identity: None, documents, sizes)
+            served = api.Api("3.1.0", (sized,))
+            for size, found, _ in rows:
+                given["documents"] = found
+                request = api.Request(names.DEPLOY, {"names": ["big"], jobs.VALIDATE_ONLY: True, **size})
+                said.append((await served.dispatch(request, LAPTOP), await bare.dispatch(request, LAPTOP)))
+            assert unit.started == [] and await opened.read(lambda c: c.execute("SELECT id FROM jobs").fetchall()) == []
+            await made.aclose()
+        return said
+
+    answered = asyncio.run(run())
+    for thread in threading.enumerate():
+        if thread.name.startswith("store"):
+            thread.join(5)
+    for (wrapped, bare), (size, found, refused) in zip(answered, rows, strict=True):
+        if refused is not None:
+            assert wrapped["error"]["data"] == refused, size  # type: ignore[index]
+            continue
+        result, unwrapped = dict(wrapped["result"]), bare["result"]  # type: ignore[arg-type]
+        room = result.pop(capacity.CAPACITY, None)
+        assert result == unwrapped, size
+        if found is read:
+            assert isinstance(room, dict) and room["fits"] is True and room["node"] == "pve", room
+            assert room["largest"] == {"threads": 16, "memory": 32 << 30} and room["threads"] == 24, room
+            assert [node["node"] for node in room["nodes"]] == ["n8", "pve"] and room["read_at"] == 1000.0, room
+        elif found is unread:
+            assert isinstance(room, dict) and room["read"] is True, room
+            assert room["fits"] is None and room["node"] is None, room
+        else:
+            assert room is None, size
+
+
 def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base_does_and_its_grant_names_it() -> None:
     plan = verbs.plan()
     template, vms = images.TEMPLATE.format(host="lab"), verbs.VMS.format(host="lab")
@@ -1646,6 +1729,10 @@ def test_the_repair_s_host_is_opened_with_the_administrator_s_login_once_its_poo
 
 @pytest.fixture(autouse=True)
 def _no_threads_left() -> object:
-    before = threading.active_count()
+    before, had = threading.active_count(), set(threading.enumerate())
     yield
-    assert threading.active_count() <= before
+    # A store's thread ends just after its close (shutdown(wait=False)), maybe after the test on a loaded host: joined
+    # here for at most a second, where a thread left running still fails.
+    for thread in set(threading.enumerate()) - had:
+        thread.join(1)
+    assert threading.active_count() <= before, [thread.name for thread in threading.enumerate()]

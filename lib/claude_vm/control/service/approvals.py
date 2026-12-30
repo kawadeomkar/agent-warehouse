@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 GET: Final = "approval.get"
 APPROVE: Final = "approval.approve"
 READ: Final = "approval.read"
+WAITING: Final = "approval.list"
+REFUSE: Final = "approval.refuse"
 JOB: Final = "job_id"
 PAGE: Final = "/approvals/"
 APPROVAL: Final = "approval"
@@ -47,6 +49,9 @@ UNNAMED: Final = "approval.unnamed"
 UNNAMED_LIST: Final = "approval.unnamed_list"
 THEN_DIFFERS: Final = "approval.then_differs"
 SPENT: Final = "approval.spent"
+REFUSED: Final = "approval.refused"
+REFUSED_STATE: Final = "refused"
+LISTED_MOST: Final = 50
 NOT_READ: Final = "confirm.unread"
 ELSEWHERE: Final = "confirm.elsewhere"
 LISTED_NAMED: Final = "confirm.listed"
@@ -69,8 +74,8 @@ REFUSALS: Final = MappingProxyType(
     {
         "approval.unknown": api.Error(
             api.LIVE,
-            "no pending approval of that ID: never made, expired, or asked or approved by a device or passkey since"
-            " revoked or removed",
+            "no pending approval of that ID: never made, expired, refused, or asked or approved by a device or passkey"
+            " since revoked or removed",
         ),
         "approval.used": api.Error(api.LIVE, "an approval given already"),
         "approval.digest": api.Error(api.LIVE, "the approval's stored operation does not give its digest"),
@@ -693,7 +698,7 @@ class Approvals:
     """The approvals of store, verified for the relying party rp_id at its one origin, https:// and rp_id; audit
     writes an act's row in the act's own transaction; machines gives the machines a listed request reaches; an
     approval expires ttl seconds after it is made, by clock; fleet reads what the list reads of the fleet at each
-    ask."""
+    ask; told is given each new approval that waits, with its asking device, once its row is committed."""
 
     def __init__(
         self,
@@ -705,9 +710,11 @@ class Approvals:
         ttl: int = TTL,
         fleet: Read = unread,
         placed: Place = unplaced,
+        told: Callable[[str, str | None], None] | None = None,
     ) -> None:
         self.store = store
         self.audit = audit
+        self.told = told
         self.machines = machines
         self.placed = placed
         self.rp_id = rp_id
@@ -731,17 +738,20 @@ class Approvals:
     def _exact(self, origin: str) -> bool:
         return origin == self.origin
 
-    def operations(self, made: jobs.Jobs) -> tuple[api.Operation, api.Operation, api.Operation]:
+    def operations(self, made: jobs.Jobs) -> tuple[api.Operation, ...]:
         """approval.get, an approval's operation and the options a passkey signs it by; approval.approve, the
-        assertion as it arrived checked against the approval's stored row and its job admitted by made; and
-        approval.read, the asking device's read of its own approval by its ID, or a person's computer's of any, auditing
-        nothing."""
+        assertion as it arrived checked against the approval's stored row and its job admitted by made; approval.read,
+        the asking device's read of its own approval by its ID, or a person's computer's of any, auditing nothing; and a
+        person's computer's approval.list of the approvals that wait and approval.refuse of one, with no passkey."""
         held = api.Own("value", _ID.fullmatch, True)
         names = api.Own("value", functools.partial(patterns.full, "vm_names"))
         own = {APPROVAL: held, RESPONSE: api.Own("value", None, True), CONFIRM: names}
         approve = api.Operation(APPROVE, None, functools.partial(self._approve, made), REFUSALS, own)
         read = api.Operation(READ, None, self._read, own={APPROVAL: held})
-        return api.Operation(GET, None, self._get, own={APPROVAL: held}), approve, read
+        listed = api.Operation(WAITING, None, self._listed)
+        request = api.Own("value", api._ID.fullmatch, True)
+        refuse = api.Operation(REFUSE, None, self._refuse, own={APPROVAL: held, jobs.REQUEST_ID: request})
+        return api.Operation(GET, None, self._get, own={APPROVAL: held}), approve, read, listed, refuse
 
     def link(self, approval: str) -> str:
         """The page an approval is approved on, by its ID."""
@@ -823,6 +833,8 @@ class Approvals:
         requested = functools.partial(self._requested, asked, approval, nonce, self.clock(), made=made, job=job)
         answer = await self.store.write(requested)
         if isinstance(answer, api.Refused):
+            if answer.code == REQUIRED and answer.facts.get(APPROVAL) == approval and self.told is not None:
+                self.told(approval, caller.device)
             raise answer
         if not isinstance(answer, _Typed):
             return answer
@@ -937,11 +949,74 @@ class Approvals:
         found = await self.store.read(functools.partial(_own, approval, caller.device, self.clock()))
         if found is None:
             raise api.Refused("approval.unknown")
-        operation, digest, state, expires, job, ended, spent = found
+        operation, digest, state, expires, job, ended, spent, refused = found
         said: dict[str, object] = {APPROVAL: approval, "operation": json.loads(operation), "digest": digest.hex()}
         if state == PENDING:
             return {**said, "state": PENDING, "link": self.link(approval), "expires_at": expires}
+        if refused:
+            return {**said, "state": REFUSED_STATE}
         return {**said, "state": APPROVED, JOB: job, "job_state": ended, **({"refused": SPENT} if spent else {})}
+
+    async def waiting(self, device: str | None) -> list[dict[str, object]] | None:
+        """approval.list's approvals for device, newest first and at most LISTED_MOST: those pending, unexpired and of
+        an asker not revoked; None where device is not a person's computer, not revoked."""
+        asker, rows = await self.store.read(functools.partial(_waiting, device, self.clock()))
+        if asker is None or asker[2] is not None or asker[1] != APPROVER:
+            return None
+        return [_item(row, self.ttl) for row in rows]
+
+    async def _listed(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        listed = await self.waiting(caller.device)
+        if listed is None:
+            raise api.Refused("method.not_admitted")
+        return {"approvals": listed}
+
+    async def _refuse(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        approval, request, now = str(arguments[APPROVAL]), str(arguments[jobs.REQUEST_ID]), self.clock()
+        role = None if caller.role is None else str(caller.role)
+        refusing = functools.partial(self._refusing, approval, request, caller.device, role, now)
+        answer = await self.store.write(refusing)
+        if answer is not None:
+            raise answer
+        return {APPROVAL: approval, "state": REFUSED_STATE}
+
+    def _refusing(
+        self,
+        approval: str,
+        request: str,
+        device: str | None,
+        role: str | None,
+        now: int,
+        connection: sqlite3.Connection,
+    ) -> api.Refused | None:
+        """approval refused by device's page in one transaction: api.HELD under a retire's hold; else pending and
+        unexpired, of an asker not revoked, it is consumed and its approval.refused audit row written, the request's
+        ID its detail, so that the same refusal sent again under that ID is answered as the first was."""
+        refuser = _device(device, connection)
+        if refuser is None or refuser[2] is not None or refuser[1] != APPROVER:
+            return api.Refused("method.not_admitted")
+        if jobs.holder(connection) is not None:
+            return api.Refused(api.HELD)
+        asker = connection.execute(
+            f"SELECT devices.name FROM {_ASKED} WHERE approvals.id = ? AND approvals.state = ? "
+            "AND approvals.expires_at > ?",
+            (approval, PENDING, now),
+        ).fetchone()
+        if asker is None:
+            again = connection.execute(
+                "SELECT 1 FROM audit "
+                "WHERE approval = ? AND operation = ? AND outcome = ? AND device = ? AND detail = ?",
+                (approval, REFUSE, REFUSED, refuser[0], request),
+            ).fetchone()
+            return None if again is not None else api.Refused("approval.unknown")
+        changed = connection.execute(
+            "UPDATE approvals SET state = ?, consumed_at = ? WHERE id = ? AND state = ? AND expires_at > ?",
+            (CONSUMED, now, approval, PENDING, now),
+        ).rowcount
+        if changed != 1:
+            return api.Refused("approval.unknown")
+        self.audit(connection, jobs.Act(refuser[0], role, REFUSE, None, REFUSED, approval, asker[0], request))
+        return None
 
     async def _approve(self, made: jobs.Jobs, arguments: Mapping[str, object], caller: api.Caller) -> object:
         approval, response, given = str(arguments[APPROVAL]), str(arguments[RESPONSE]), arguments.get(CONFIRM)
@@ -1067,6 +1142,13 @@ class Approvals:
                     return required(waiting[0], bytes(waiting[3]))
                 if _said(jobs.owned(kept["arguments"])) == said:
                     return refused(THEN_DIFFERS, waiting[0])
+            if (
+                waiting[2] == CONSUMED
+                and kept["method"] == method
+                and _said(kept["arguments"]) == _said(asked.given)
+                and _refused(waiting[0], connection)
+            ):
+                return refused(REFUSED, waiting[0])
             return refused("request.reused")
         operation = canonical(method, asked.verb, asked.given, asked.machines, caller.device)
         digest = digest_of(operation)
@@ -1153,7 +1235,7 @@ class Approvals:
             return refused("approval.unknown")
         asker, request, operation, stored, nonce, state, name, kind = row
         if state != PENDING:
-            return refused("approval.used")
+            return refused("approval.unknown" if _refused(approval, connection) else "approval.used")
         digest = digest_of(operation)
         if digest != bytes(stored):
             return refused("approval.digest")
@@ -1254,19 +1336,65 @@ def _operation(approval: str, connection: sqlite3.Connection) -> tuple[str] | No
 
 def _own(
     approval: str, device: str | None, now: int, connection: sqlite3.Connection
-) -> tuple[str, bytes, str, int, str | None, str | None, bool] | None:
+) -> tuple[str, bytes, str, int, str | None, str | None, bool, bool] | None:
     """The approval device asked, or any where device is a person's computer, which approves it (card L10/L38)."""
     mine = _device(device, connection)
     person = mine is not None and mine[1] == APPROVER and mine[2] is None
     row = connection.execute(
         "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state, "
+        "EXISTS (SELECT 1 FROM audit WHERE audit.approval = approvals.id AND audit.outcome = ?), "
         "EXISTS (SELECT 1 FROM audit WHERE audit.approval = approvals.id AND audit.outcome = ?) "
         f"FROM {_ASKED} LEFT JOIN jobs ON jobs.approval = approvals.id "
         "WHERE approvals.id = ? AND (devices.name = ? OR ?) "
         "AND (approvals.state = ? OR approvals.expires_at > ?)",
-        (SPENT, approval, device, person, CONSUMED, now),
+        (SPENT, REFUSED, approval, device, person, CONSUMED, now),
     ).fetchone()
-    return None if row is None else (row[0], bytes(row[1]), row[2], row[3], row[4], row[5], bool(row[6]))
+    if row is None:
+        return None
+    return (row[0], bytes(row[1]), row[2], row[3], row[4], row[5], bool(row[6]), bool(row[7]))
+
+
+def _refused(approval: str, connection: sqlite3.Connection) -> bool:
+    """Whether approval was refused: its approval.refused row in the append-only audit."""
+    query = "SELECT 1 FROM audit WHERE approval = ? AND outcome = ? LIMIT 1"
+    return connection.execute(query, (approval, REFUSED)).fetchone() is not None
+
+
+def _waiting(
+    device: str | None, now: int, connection: sqlite3.Connection
+) -> tuple[tuple[int, str, int | None] | None, list[tuple[str, int, str, str, str, str | None]]]:
+    """device's row and, newest first and at most LISTED_MOST, the approvals that wait: pending, unexpired, of an
+    asker not revoked, each with its asker's name and kind and the reason its first ask was audited with."""
+    rows = connection.execute(
+        "SELECT approvals.id, approvals.expires_at, approvals.operation, devices.name, devices.kind "
+        f"FROM {_ASKED} WHERE approvals.state = ? AND approvals.expires_at > ? "
+        "ORDER BY approvals.expires_at DESC, approvals.id LIMIT ?",
+        (PENDING, now, LISTED_MOST),
+    ).fetchall()
+    ids = [row[0] for row in rows]
+    marks = ", ".join("?" * len(ids))
+    reasons: dict[str, str | None] = {}
+    if ids:
+        query = f"SELECT approval, detail FROM audit WHERE outcome = ? AND approval IN ({marks}) ORDER BY seq"
+        for approval, detail in connection.execute(query, (REQUIRED, *ids)):
+            reasons.setdefault(approval, detail)
+    return _device(device, connection), [(*row, reasons.get(row[0])) for row in rows]
+
+
+def _item(row: tuple[str, int, str, str, str, str | None], ttl: int) -> dict[str, object]:
+    """An approval of approval.list: its ID, when it was asked and ends, why it waits, the method, verb, names and
+    host of the operation it signs, decoded from the stored JSON, and the device that asked."""
+    approval, expires, operation, device, kind, reason = row
+    kept = json.loads(operation)
+    given = kept["arguments"]
+    machines = [str(one["name"]) for one in kept[jobs.MACHINES]]
+    named = given.get("names")
+    listed = machines or ([str(one) for one in named] if isinstance(named, list) else [])
+    host = given.get("host")
+    said = {"method": kept["method"], "verb": kept["verb"], "names": listed}
+    said["host"] = host if isinstance(host, str) else None
+    asked = {APPROVAL: approval, "asked_at": expires - ttl, "expires_at": expires, "reason": reason}
+    return {**asked, "operation": said, "asker": {"device": device, "kind": kind}}
 
 
 def _stored(

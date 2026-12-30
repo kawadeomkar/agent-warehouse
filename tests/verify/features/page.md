@@ -18,8 +18,10 @@ place for each of the redesign's, which turns from pending to driven when its co
   started ("Approved: job <id> runs.").
 - An approval refused: today by the browser, the authenticator unable to verify the user ("The passkey was not used:
   NotAllowedError."), nothing approved. The redesign's Refuse button (B2, screen S7) is pending.
+- Notifications set per device (B4, decision D3): phone1's Not now at `/setup` is its own answer, and phone2's task
+  still says Not started.
 - The redesign's, pending until each lands: a new VM with repositories to clone (B7, screen S3), the sign-ins waiting
-  in the Inbox (B3, screens S4 and S6), notifications set per device (B4, `/setup`).
+  in the Inbox (B3, screens S4 and S6).
 
 ## How to get to it (user POV)
 
@@ -61,10 +63,10 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
    and name: pending (B2) while the page draws none.
 5. `new-vm`, `inbox`: the redesign's places, each pending while its control is not on the page (a group named
    `Repositor...` holding checkboxes on `/new`; `/inbox` answering).
-6. `setup`, `setup-not-now`: phone1 answers "Not now" in `details#notifications` at `/setup` (radio "Not now", button
-   Save). Today the answer is the fleet's, kept as `setup.notifications`, and the check is pending (B4, decision
-   D3). Once B4 keeps it as `setup.notifications.<device id>`, `setup-phone2` opens `/setup` as phone2, whose task
-   must still say "Not started"; with no phone2 (the sign-in entry not run) that is a failure, said.
+6. `setup`, `setup-not-now`, `setup-phone2`: phone1 answers "Not now" in `details#notifications` at `/setup` (radio
+   "Not now", button Save). Checks: the store keeps it as phone1's own answer alone,
+   `setup.notifications.<phone1's row ID>` (card B4, decision D3); then `/setup` opened as phone2, whose task still
+   says "Not started". With no phone2 (the sign-in entry not run) that is a failure, said.
 
 ## Gotchas
 

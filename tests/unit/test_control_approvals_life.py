@@ -16,7 +16,10 @@ the model says, and after every step the store holds what the model holds. So:
   computer revoked, it is unknown to the repeat and the read, nothing run;
 - under approvals_cli typed:<device> only that computer's own requests through its bridge are given with no passkey,
   never ALWAYS's reasons or a change of approvals_cli;
-- a device that may not approve changes no approval; a person's computer reads any approval, another device its own.
+- a device that may not approve changes no approval; a person's computer reads any approval, another device its own;
+- a person's computer lists the approvals that wait, and refuses one with no passkey: it is consumed, refused once with
+  its audit row, never given or run, its read says refused and its asker's repeat is answered approval.refused;
+- each new approval that waits is handed once, with its asker, to the push's hook (card B4), a re-ask never.
 The approvals' methods a rebuilt controller's device review admits are one row, IN_REVIEW, and each method a rule: a
 method the review gains (card B2's approval.list and approval.refuse) is that row and a rule, never a rewrite.
 """
@@ -61,7 +64,19 @@ from test_control_approvals import (
 
 from claude_vm.control import restore
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, audit, controller, controls, jobs, settings, store
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    controller,
+    controls,
+    credentials,
+    inbox,
+    jobs,
+    settings,
+    store,
+)
 
 # The seats are laptop1's and phone1's, agent1's and editor1's; tablet1, desk1, spare1 and agent2 are each revoked by
 # one rule alone, after what it tries, and pad1 (two passkeys) loses its first passkey or is revoked by one rule.
@@ -92,10 +107,15 @@ AGENT = (Role.BRIDGE, "agent1")
 NAMES = ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta")
 DESTROY = "vm.destroy"
 UNKNOWN = "approval.unknown"
-GIVES = {approvals.GET, approvals.APPROVE}
-APPROVALS = {approvals.GET, approvals.APPROVE, approvals.READ}
-IN_REVIEW = {approvals.GET, approvals.APPROVE}
-ACTS = {controller.ADD: approvals.Reason.ENROL, controller.SET: approvals.Reason.DEVICE}
+GIVES = {approvals.GET, approvals.APPROVE, approvals.WAITING, approvals.REFUSE, inbox.READ}
+APPROVALS = {approvals.GET, approvals.APPROVE, approvals.READ, approvals.WAITING, approvals.REFUSE, inbox.READ}
+IN_REVIEW = {approvals.GET, approvals.APPROVE, approvals.WAITING, approvals.REFUSE}
+ACTS = {
+    controller.ADD: approvals.Reason.ENROL,
+    controller.SET: approvals.Reason.DEVICE,
+    credentials.REMOVE: approvals.Reason.SECRET,
+}
+SPENT_BY_ASKER = (settings.SET, controller.ADD, credentials.REMOVE)
 DESTROYS = st.tuples(st.just(DESTROY), st.sampled_from(("alpha", "beta", "gamma")))
 CHANGES = [(approvals.CLI, value) for value in ("page", "typed:laptop1", "typed:phone1", "typed:agent1")]
 ACT_ASKS = st.tuples(st.sampled_from(sorted(ACTS)), st.none())
@@ -127,6 +147,7 @@ class Asked:
     typed: bool = False
     job: str | None = None
     signer: str | None = None
+    refuser: str | None = None
 
 
 @dataclass(frozen=True)
@@ -161,6 +182,7 @@ class Model:
     review: bool = False
     stopped: bool = False
     signed: list[Signed] = field(default_factory=list[Signed])
+    told: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
 
 def _challenge(nonce: object, operation: object) -> str:
@@ -211,6 +233,7 @@ class Life(RuleBasedStateMachine):
         self.unit = Unit()
         self.model = Model()
         self.ran: list[str] = []
+        self.pushed: list[tuple[str, str | None]] = []
         self.made = 0
         self.run(self._open())
 
@@ -224,7 +247,7 @@ class Life(RuleBasedStateMachine):
         clock = lambda: self.clock[0]  # noqa: E731
         trail = await audit.Trail.open(opened, str(self.folder / "journal"), clock, lambda fault: None)
         self.stack.push_async_callback(trail.aclose)
-        made = approvals.Approvals(opened, trail.job, _machines, RP, clock)
+        made = approvals.Approvals(opened, trail.job, _machines, RP, clock, told=lambda *told: self.pushed.append(told))
         work = jobs.Jobs(opened, self.unit, trail.job, self.folder / "jobs", 0.01, clock, gate=made.gate)
         self.stack.push_async_callback(work.aclose)
 
@@ -350,10 +373,13 @@ class Life(RuleBasedStateMachine):
     def first(self, seat: tuple[Role, str], what: tuple[str, object], request: str) -> None:
         self.run(self._ask(seat, *_asking(seat, what), self.request(request)))
 
-    @initialize(seat=st.sampled_from(SEATS), what=DESTROYS)
-    def second(self, seat: tuple[Role, str], what: tuple[str, object]) -> None:
-        """A destroy under r1, which another device's ask under r1 must never meet."""
-        self.run(self._ask(seat, *_asking(seat, what), "r1"))
+    @initialize(
+        seats=st.lists(st.sampled_from(SEATS), min_size=2, max_size=2, unique_by=lambda seat: seat[1]), what=DESTROYS
+    )
+    def second(self, seats: list[tuple[Role, str]], what: tuple[str, object]) -> None:
+        """A destroy under r1 asked by two devices, neither of which may meet the other's ask under r1."""
+        for seat in seats:
+            self.run(self._ask(seat, *_asking(seat, what), "r1"))
 
     @rule(seat=st.sampled_from(SEATS) | st.sampled_from(TERMINALS), what=ASKS, request=REQUESTS)
     def ask(self, seat: tuple[Role, str], what: tuple[str, object], request: str) -> None:
@@ -571,13 +597,15 @@ class Life(RuleBasedStateMachine):
             assert _code(reply) == UNKNOWN, reply
             return None
         if kept is not None:
-            spends = kept.state == APPROVED and method in (settings.SET, controller.ADD)
+            spends = kept.state == APPROVED and method in SPENT_BY_ASKER
             if spends and (kept.method, kept.given) == (method, given):
                 kept.state = CONSUMED
                 self.spent(kept, reply)
             elif kept.state == PENDING and (kept.method, kept.given) == (method, given):
                 assert _code(reply) == approvals.REQUIRED and reply["error"]["data"]["approval"] == kept.id, reply  # type: ignore[index]
                 return kept
+            elif kept.refuser is not None and (kept.method, kept.given) == (method, given):
+                assert reply["error"]["data"] == {"code": approvals.REFUSED, "approval": kept.id}, reply  # type: ignore[index]
             else:
                 assert _code(reply) == "request.reused", reply
             return None
@@ -587,13 +615,14 @@ class Life(RuleBasedStateMachine):
             made = str(reply["error"]["data"]["approval"])  # type: ignore[index]
             assert made not in self.model.asked, made
             self.model.asked[made] = Asked(made, device, seat[0], method, given, request, PENDING, now + approvals.TTL)
+            self.model.told.append((made, device))
             return self.model.asked[made]
-        if method == settings.SET:
+        if method in SPENT_BY_ASKER:
             query = "SELECT approvals.id FROM approvals JOIN devices ON devices.id = device"
             query += " WHERE name = ? AND request_id = ?"
             [(made,)] = await self.rows(query, device, request)
             typed = Asked(made, device, seat[0], method, given, request, CONSUMED, now + approvals.TTL, typed=True)
-            typed.detail = str(approvals.Reason.SETTING)
+            typed.detail = str(ACTS.get(method, approvals.Reason.SETTING))
             self.model.asked[made] = typed
             self.spent(typed, reply)
             return None
@@ -713,7 +742,7 @@ class Life(RuleBasedStateMachine):
         if state == EXPIRED or asked.device in self.model.revoked or self.gone(asked):
             return UNKNOWN
         if state != PENDING:
-            return "approval.used"
+            return UNKNOWN if asked.refuser is not None else "approval.used"
         destroy, agent = asked.method == DESTROY, DEVICES[asked.device] == "agent"
         if typing != "none" and not (destroy and agent):
             return "confirm.unasked"
@@ -745,7 +774,7 @@ class Life(RuleBasedStateMachine):
         asked.passkey, asked.signer = KEYS[signed.device].credential, signed.device
         result = reply.get("result")
         assert isinstance(result, dict) and result[approvals.APPROVAL] == asked.id, reply
-        if asked.method in (settings.SET, controller.ADD):
+        if asked.method in SPENT_BY_ASKER:
             asked.state, asked.expires = APPROVED, self.clock[0] + approvals.TTL
             assert result == {approvals.APPROVAL: asked.id, "state": APPROVED}, result
         elif asked.method == controller.SET:
@@ -787,10 +816,57 @@ class Life(RuleBasedStateMachine):
         if code is None and (state == EXPIRED or not reads or asked.device in self.model.revoked or self.gone(asked)):
             code = UNKNOWN
         assert _code(reply) == code, (reply, code)
-        if code is None:
+        if code is None and asked.refuser is not None:
+            assert reply["result"]["state"] == approvals.REFUSED_STATE, reply  # type: ignore[index]
+            assert not {approvals.JOB, "refused"} & reply["result"].keys(), reply  # type: ignore[union-attr]
+        elif code is None:
             said = reply["result"]
             assert said["state"] == (PENDING if state == PENDING else APPROVED), (said, state)  # type: ignore[index]
             assert state == PENDING or said[approvals.JOB] == asked.job, (said, asked)  # type: ignore[index]
+
+    @precondition(lambda self: self.model.asked)
+    @rule(data=st.data(), seat=st.sampled_from(PAGES) | st.sampled_from(SEATS))
+    def refuse(self, data: st.DataObject, seat: tuple[Role, str]) -> None:
+        """A seat refuses an approval, most often one that waits: a computer's page alone, with no passkey, and only one
+        that waits, or one it refused under the same request ID again; it is consumed, never given, its asker reads it
+        refused, and its run, asking again, ends refused."""
+        self.run(self._refuse(seat, self.drawn(data, pending=True)))
+
+    async def _refuse(self, seat: tuple[Role, str], asked: Asked) -> None:
+        caller = await self.caller(seat)
+        if caller is None:
+            return
+        given = {approvals.APPROVAL: asked.id, jobs.REQUEST_ID: "c" * 32}
+        reply = await self.api.dispatch(api.Request(approvals.REFUSE, given), caller)
+        code = self.unadmitted(caller, approvals.REFUSE)
+        again = asked.refuser == seat[1]
+        if code is None and not again and (self.state(asked) != PENDING or asked.device in self.model.revoked):
+            code = UNKNOWN
+        assert _code(reply) == code, (reply, code)
+        if code is None:
+            assert reply["result"] == {approvals.APPROVAL: asked.id, "state": approvals.REFUSED_STATE}, reply
+            asked.state, asked.refuser = CONSUMED, seat[1]
+            await self._read((Role.BRIDGE, asked.device), asked)
+            await self._ask((asked.role, asked.device), asked.method, asked.given, asked.request)
+
+    @rule(seat=st.sampled_from(SEATS))
+    def waiting_list(self, seat: tuple[Role, str]) -> None:
+        """A seat lists the approvals that wait: a computer's page alone, given the model's, newest first."""
+        self.run(self._waiting(seat))
+
+    async def _waiting(self, seat: tuple[Role, str]) -> None:
+        caller = await self.caller(seat)
+        if caller is None:
+            return
+        reply = await self.api.dispatch(api.Request(approvals.WAITING, {}), caller)
+        code = self.unadmitted(caller, approvals.WAITING)
+        assert _code(reply) == code, (reply, code)
+        if code is None:
+            waits = [one for one in self.model.asked.values() if self.state(one) == PENDING]
+            waits = [one for one in waits if one.device not in self.model.revoked]
+            waits.sort(key=lambda one: (-one.expires, one.id))
+            listed = [(item["approval"], item["asker"]["device"]) for item in reply["result"]["approvals"]]  # type: ignore[index]
+            assert listed == [(one.id, one.device) for one in waits[: approvals.LISTED_MOST]], (listed, waits)
 
     @rule(seconds=st.sampled_from((1, 30, approvals.TTL // 2, approvals.TTL)))
     def wait(self, seconds: int) -> None:
@@ -828,6 +904,10 @@ class Life(RuleBasedStateMachine):
         self.run(self.store.write(lambda connection: connection.execute(query, (restore.REVIEW,))))
 
     @invariant()
+    def each_new_approval_that_waits_is_told_once(self) -> None:
+        assert self.pushed == self.model.told, (self.pushed, self.model.told)
+
+    @invariant()
     def the_store_holds_what_the_model_does(self) -> None:
         self.run(self._held())
 
@@ -854,6 +934,7 @@ class Life(RuleBasedStateMachine):
         }
         assert {(*row[:4], _said(json.loads(row[4])), row[5]) for row in made} == said, (made, said)
         ran = [one.id for one in model.asked.values() if one.method in ACTS and one.state == CONSUMED]
+        ran = [one for one in ran if model.asked[one].refuser is None]
         assert sorted(self.ran) == sorted(ran), (self.ran, ran)
         set_by = await self.rows("SELECT approval FROM audit WHERE operation = ? AND outcome = ?", settings.SET, "set")
         assert sorted(row[0] for row in set_by) == sorted(model.set_by), (set_by, model.set_by)
@@ -870,6 +951,13 @@ class Life(RuleBasedStateMachine):
             if one.typed or one.passkey is not None
         }
         assert sorted(approved) == sorted((one, *said) for one, said in by.items()), (approved, by)
+        query = (
+            "SELECT approval, subject, devices.name FROM audit JOIN devices ON devices.id = audit.device"
+            " WHERE operation = ? AND outcome = ?"
+        )
+        refused = await self.rows(query, approvals.REFUSE, approvals.REFUSED)
+        said = [(one.id, one.device, one.refuser) for one in model.asked.values() if one.refuser is not None]
+        assert sorted(refused) == sorted(said), ("each refusal is one audit row", refused, said)
         typed = await self.rows("SELECT value FROM settings WHERE name = ?", approvals.CLI)
         assert approvals.typed_device(json.loads(typed[0][0]) if typed else None) == model.typed, typed
 

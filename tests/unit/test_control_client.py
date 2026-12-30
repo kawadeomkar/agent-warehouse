@@ -633,6 +633,7 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
         (KeyboardInterrupt(), EXITS["cancelled"], remote.UNWAITED),
         (transport.Answered(control.UNKNOWN_APPROVAL, "no pending approval", {}), EXITS["refused"], control.EXPIRED),
         ({**GIVEN, "refused": remote.SPENT_CODE}, EXITS["refused"], remote.SPENT),
+        ({"approval": APPROVAL, "state": "refused"}, EXITS["refused"], control.REFUSED_APPROVAL),
         (None, EXITS["failed"], remote.WAIT_LOST),
     ):
         stopped = lost if answers is None else Fake([], answers={"destroy": REQUIRED, "approval.read": answers})
@@ -1132,7 +1133,7 @@ ANSWERS: dict[str, dict[str, object]] = {
 # test: the options a client refuses by design, each saying so, nothing asked: card L92 found login's --only among
 # them, refused at once as "not built yet", as the handler read it by another name than its field.
 REFUSED = {
-    ("login", "host"), ("login", "take_over"), ("login", "set"), ("login", "detach"), ("settings", "host"),
+    ("login", "take_over"), ("login", "set"), ("login", "detach"), ("settings", "host"),
     ("vault", "host"), ("vault", "remove"), ("vault", "rotate"), ("host", "remove"), ("host", "json"), ("host", "for_"),
     ("host", "host"),
 }  # fmt: skip

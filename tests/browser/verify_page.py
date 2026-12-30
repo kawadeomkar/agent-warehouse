@@ -13,7 +13,7 @@ The entries, in order: fleet (the fleet's view at a phone's width and a desktop'
 its one-time link, then a sign-in by it, a sign-out and a sign-in again), approval (phone1's delete of alpha approved
 by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved) and
 redesign (the controls of the redesign's journeys: Refuse on an approval, a new VM's repositories, the sign-ins
-waiting, notifications per device).
+waiting; notifications per device, a check since card B4).
 
 Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
 screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
@@ -252,8 +252,8 @@ def redesign(d: Driven) -> None:
 
 
 def notifications(d: Driven, page: Any) -> None:
-    """Notifications per device (B4, decision D3): phone1 answers "Not now" at /setup, and phone2's /setup still
-    offers them. Pending while the answer is kept as the fleet's (today's setup.notifications), not as phone1's own."""
+    """Notifications per device (B4, decision D3): phone1 answers "Not now" at /setup, kept as its own answer alone
+    (setup.notifications.<its device's row ID>), and phone2's /setup still says Not started."""
     from served import ORIGIN, PHONE, PHONE2
 
     task = page.locator("details#notifications")
@@ -262,14 +262,12 @@ def notifications(d: Driven, page: Any) -> None:
         return
     task.locator("summary").click()
     task.get_by_role("radio", name=re.compile(r"^Not now")).check()
-    task.get_by_role("button", name=re.compile(r"^(Save|Change)$")).click()
-    page.wait_for_load_state()
+    with page.expect_navigation():
+        task.get_by_role("button", name=re.compile(r"^(Save|Change)$")).click()
     d.keep("setup-not-now", page, PHONE_PX)
-    kept = [name for (name,) in d.served.rows("SELECT name FROM settings WHERE name LIKE 'setup.notifications%'")]
-    if not any(name.startswith("setup.notifications.") for name in kept):
-        said = f"UI plan B4, decision D3; today phone1's Not now is kept as the fleet's: {kept}"
-        d.evidence.pending(d.feature, "notifications", "Not now silences only the device that said it", said)
-        return
+    kept = d.served.rows("SELECT name FROM settings WHERE name LIKE 'setup.notifications%'")
+    own = d.served.rows("SELECT 'setup.notifications.' || id FROM devices WHERE name = 'phone1'")
+    d.check("notifications", "Not now is kept as phone1's own answer alone", kept == own, kept)
     if d.served.rows("SELECT count(*) FROM devices WHERE name = 'phone2'") != [(1,)]:
         d.check("notifications", "a second device to look from", False, "no phone2: run the sign-in entry first")
         return

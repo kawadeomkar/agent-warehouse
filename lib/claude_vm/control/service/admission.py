@@ -20,11 +20,12 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names, restore
-from claude_vm.control.job.status_read import SHOWN
+from claude_vm.control.job.status_read import REFRESH, SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs, retiring
 from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
-from claude_vm.control.service.approvals import APPROVE, GET, READ
+from claude_vm.control.service.approvals import APPROVE, GET, READ, REFUSE
+from claude_vm.control.service.approvals import WAITING as APPROVALS
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
 from claude_vm.control.service.controls import (
     DEVICES,
@@ -37,11 +38,13 @@ from claude_vm.control.service.controls import (
     RUNNING,
     TRAIL,
 )
+from claude_vm.control.service.credentials import REMOVE as SECRET_REMOVE
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
+from claude_vm.control.service.inbox import READ as INBOX
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
-from claude_vm.control.service.notices import SUBSCRIBE
+from claude_vm.control.service.notices import SUBSCRIBE, UNSUBSCRIBE
 from claude_vm.control.service.passkeys import LINK, REVOKE, SIGNERS
 from claude_vm.control.service.retiring import DRAINED, GIVEN_UP, HOLD, LIFT, TOLD
 from claude_vm.control.service.road import ROAD
@@ -121,7 +124,9 @@ ROLES: Final = MappingProxyType(
             | {GIVEN_UP, retiring.REKEY}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
-            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
+            | {names.LIST_GITHUB}
+            | {SECRET_REMOVE},
             persons=True,
         ),
     }
@@ -136,7 +141,9 @@ KINDS: Final = MappingProxyType(
             | {GIVEN_UP, retiring.REKEY}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
-            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
+            | {names.LIST_GITHUB}
+            | {SECRET_REMOVE},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST, ATTEMPT}), persons=True),
@@ -150,10 +157,17 @@ PAGE: Final = Methods(
         | {TASKS, ANSWER, names.CHECK_API_KEY, SUBSCRIBE}
         | {REPLACE, FREE}
         | {KEPT, UNKEEP, LIFT}
+        | {REFRESH}
+        | {names.LIST_GITHUB}
+        | {APPROVALS, REFUSE}
+        | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB}
+        | {INBOX}
+        | {SECRET_REMOVE}
+        | {UNSUBSCRIBE}
     ),
     persons=True,
 )
-REVIEWING: Final = frozenset({HELLO, DEVICES, REVOKE, REMOVE, GET, APPROVE, REVIEWED, SHOWN})
+REVIEWING: Final = frozenset({HELLO, DEVICES, REVOKE, REMOVE, GET, APPROVE, REVIEWED, SHOWN} | {APPROVALS, REFUSE})
 
 Seat = tuple[Role, Kind | None]
 

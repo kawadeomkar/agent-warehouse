@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import http.server
 import json
 import os
@@ -34,13 +35,28 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from hypothesis import example, given
+from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
 from pki import proxmox_pki
 from servers import ThreadingServer
+from test_control_signins import HELD
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, audit, holder, main, notices, push, setup, store
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    holder,
+    main,
+    notices,
+    push,
+    settings,
+    setup,
+    signins,
+    store,
+)
 from claude_vm.control.service import opened as fleet_opened
 from claude_vm.runs import job as runs
 from claude_vm.vendors import transport
@@ -82,6 +98,13 @@ JOBS = {
     "failing": "0b2b3c4d5e6f7a8b",
     "other": "1b2b3c4d5e6f7a8b",
     "seen": "2b2b3c4d5e6f7a8b",
+    "repos": "3b2b3c4d5e6f7a8b",
+    "unanswered": "4b2b3c4d5e6f7a8b",
+    "laptop": "5b2b3c4d5e6f7a8b",
+    "signin": "6b2b3c4d5e6f7a8b",
+    "agent_signin": "7b2b3c4d5e6f7a8b",
+    "nobody_signin": "8b2b3c4d5e6f7a8b",
+    "gone_signin": "9b2b3c4d5e6f7a8b",
 }
 
 
@@ -211,7 +234,8 @@ class Gone:
         return False
 
 
-PHONE = api.Caller(frozenset({notices.SUBSCRIBE, setup.ANSWER, setup.TASKS}), role=Role.SERVICE, device="phone1")
+PAGE = frozenset({notices.SUBSCRIBE, notices.UNSUBSCRIBE, setup.ANSWER, setup.TASKS})
+PHONE = api.Caller(PAGE, role=Role.SERVICE, device="phone1")
 LAPTOP = api.Caller(PHONE.methods, role=Role.SERVICE, device="laptop1")
 
 
@@ -333,7 +357,7 @@ async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_anot
 ) -> None:
     """Each push the service makes has its own salt and its own sender's key, never the signing key (review 604 H1);
     a page of another run's, or another device's page of this run, holds back no push (M4); a run settled twice is
-    told once (L2)."""
+    told once (L2); Not now, and no answer, are each device's own (D3)."""
     async with _made(tmp_path, monkeypatch) as made:
         await made.ask(notices.SUBSCRIBE, **made.service.subscription())
         await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
@@ -343,14 +367,20 @@ async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_anot
         await made.parts.store.write(lambda connection: connection.execute(query, given))
         await made.ended(JOBS["read"], names.READ_STATUS, None)
         await made.ended(JOBS["check"], names.CHECK_API_KEY, "phone1", "failed")
+        await made.ended(JOBS["repos"], names.LIST_GITHUB, "phone1", "failed")
         holding = made.parts.page.streams.open("phone1", JOBS["shown"])
         await made.ended(JOBS["shown"], names.DEPLOY, "phone1")
         await made.ended(JOBS["unsubscribed"], names.DEPLOY, "laptop1")
         await made.ended(JOBS["revoked"], names.DEPLOY, "gone1")
+        await made.ask(notices.SUBSCRIBE, LAPTOP, **made.service.subscription(ENDPOINT + "2"))
+        await made.ended(JOBS["unanswered"], names.DEPLOY, "laptop1")
         assert made.service.asked == []
         await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="off")
+        statuses = [await _notifications(made, caller) for caller in (PHONE, LAPTOP)]
+        await made.ask(setup.ANSWER, LAPTOP, task=setup.NOTIFICATIONS, on="on")
         await made.ended(JOBS["off"], names.DEPLOY, "phone1")
-        assert made.service.asked == []
+        await made.ended(JOBS["laptop"], names.DEPLOY, "laptop1")
+        assert [request.url for request in made.service.asked] == [ENDPOINT + "2"]
         await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
         await made.ended(JOBS["other"], names.DEPLOY, "phone1", "failed")
         assert holding is not None and made.parts.page.streams.open("laptop1", JOBS["seen"]) is not None
@@ -358,10 +388,208 @@ async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_anot
         assert await made.parts.jobs.settle(JOBS["seen"]) == "succeeded"
         await asyncio.gather(*made.parts.notices.sending)
         signing = push.unb64u(str(made.parts.page.push_key))
+    assert statuses == [str(setup.Status.COMPLETED), str(setup.Status.NOT_STARTED)]
     said = [cast(Any, made.service.said(request))["notification"]["tag"] for request in made.service.asked]
-    assert said == [JOBS["other"], JOBS["seen"]]
-    first, second = (request.body for request in made.service.asked)
+    assert said == [JOBS["laptop"], JOBS["other"], JOBS["seen"]]
+    _, first, second = (request.body for request in made.service.asked)
     assert first[:16] != second[:16] and first[21:86] != second[21:86] and signing not in (first[21:86], second[21:86])
+
+
+async def _notifications(made: Made, caller: api.Caller) -> str:
+    """The status of /setup's notifications as caller's device reads it."""
+    tasks = (await made.ask(setup.TASKS, caller))["result"]["tasks"]
+    return str(next(one for one in tasks if one["task"] == setup.NOTIFICATIONS)["status"])
+
+
+ASKS = (("phone1", 0, "r1"), ("phone1", 59, "r2"), ("laptop1", 0, "r3"), ("phone1", 1, "r1"), ("phone1", 0, "r4"))
+
+
+@pytest.mark.anyio
+async def test_an_approval_asked_is_told_to_each_other_computer_that_is_on_once_a_minute_of_its_asker_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new approval that waits is one push to every computer not revoked whose own answer is on but the asker's,
+    opening the approval's page; a re-ask tells none, nor an asker's new one within ASKED_EVERY seconds of its last
+    told, by the service's clock, another asker's apart, and an ask told to no one starts no such wait."""
+    async with _made(tmp_path, monkeypatch) as made:
+        now = [1_000.0]
+        made.parts.notices.clock = lambda: now[0]
+        for caller, endpoint in ((PHONE, ENDPOINT), (LAPTOP, ENDPOINT + "2")):
+            await made.ask(notices.SUBSCRIBE, caller, **made.service.subscription(endpoint))
+            await made.ask(setup.ANSWER, caller, task=setup.NOTIFICATIONS, on="on")
+        revoked = "INSERT INTO push_subscriptions SELECT id, ?, ?, ?, 0 FROM devices WHERE name = 'gone1'"
+        kept = made.service.subscription(ENDPOINT + "3")
+        given = (kept["endpoint"], push.unb64u(kept["p256dh"]), push.unb64u(kept["auth"]))
+        own = "INSERT INTO settings SELECT ? || id, ?, 0 FROM devices WHERE name = 'gone1'"
+        on = (notices.OWN, '{"answers":{"on":"on"}}')
+        await made.parts.store.write(lambda connection: connection.execute(revoked, given))
+        await made.parts.store.write(lambda connection: connection.execute(own, on))
+        told: list[list[tuple[str, str]]] = []
+        waits: list[str] = []
+        for asker, at, asked_as in (*ASKS, ("phone1", notices.ASKED_EVERY, "r5"), ("phone1", 1, "r6")):
+            now[0] += at
+            if asked_as in ("r5", "r6"):
+                await made.ask(setup.ANSWER, LAPTOP, task=setup.NOTIFICATIONS, on="off" if asked_as == "r5" else "on")
+            made.service.asked.clear()
+            caller = api.Caller(PAGE | {settings.SET}, role=Role.SERVICE, device=asker)
+            answer = await made.ask(settings.SET, caller, name=approvals.CLI, value="page", request_id=asked_as)
+            waits.append(answer["error"]["data"]["approval"])
+            await asyncio.gather(*made.parts.notices.sending)
+            said = [cast(Any, made.service.said(request))["notification"] for request in made.service.asked]
+            told.append([(request.url, one["navigate"]) for request, one in zip(made.service.asked, said, strict=True)])
+    page = f"https://{NAME}/approvals/"
+    assert waits[3] == waits[0] and len(set(waits)) == 6
+    assert told == [
+        [(ENDPOINT + "2", page + waits[0])],
+        [],
+        [(ENDPOINT, page + waits[2])],
+        [],
+        [(ENDPOINT + "2", page + waits[4])],
+        [],
+        [(ENDPOINT + "2", page + waits[6])],
+    ]
+
+
+SIGNINS = (("signin", "phone1"), ("agent_signin", "agent1"), ("nobody_signin", None), ("gone_signin", "gone1"))
+
+
+@pytest.mark.anyio
+async def test_a_sign_in_that_first_waits_is_told_once_to_its_computer_or_for_an_agent_s_to_each_computer_never_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sign-ins' watch hands Notices.waiting the job of an attempt once it moves from starting to waiting: one
+    push, opening the run's page, to that job's device where it is a computer, a revoked one told none, and to every
+    computer not revoked whose own answer is on where it is an agent's or no device's; waiting again, or again after a
+    code it refused, tells none."""
+    async with _made(tmp_path, monkeypatch) as made:
+        for caller, endpoint in ((PHONE, ENDPOINT), (LAPTOP, ENDPOINT + "2")):
+            await made.ask(notices.SUBSCRIBE, caller, **made.service.subscription(endpoint))
+            await made.ask(setup.ANSWER, caller, task=setup.NOTIFICATIONS, on="on")
+        kept = made.service.subscription(ENDPOINT + "3")
+        given = (kept["endpoint"], push.unb64u(kept["p256dh"]), push.unb64u(kept["auth"]))
+        revoked = "INSERT INTO push_subscriptions SELECT id, ?, ?, ?, 0 FROM devices WHERE name = 'gone1'"
+        own = "INSERT INTO settings SELECT ? || id, ?, 0 FROM devices WHERE name = 'gone1'"
+        agent = (
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by) VALUES ('agent1',"
+            " 'agent', 'ssh-ed25519 AAAAagent1', 'SHA256:agent1', 0, (SELECT id FROM devices WHERE name = 'phone1'))"
+        )
+        await made.parts.store.write(lambda connection: connection.execute(revoked, given))
+        on = (notices.OWN, '{"answers":{"on":"on"}}')
+        await made.parts.store.write(lambda connection: connection.execute(own, on))
+        await made.parts.store.write(lambda connection: connection.execute(agent))
+        query = (
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) "
+            "VALUES (?, ?, 'running', (SELECT id FROM devices WHERE name = ?), ?, ?, 0)"
+        )
+        attempted = "INSERT INTO signins VALUES (?, ?, ?, 'starting', ?, '{}', '', 0, NULL, NULL)"
+        completing = "UPDATE signins SET state = 'completing' WHERE id = ?"
+        told: dict[str, list[list[str]]] = {}
+        pages: dict[str, list[tuple[str, str]]] = {}
+        for at, (name, device) in enumerate(SIGNINS, 1):
+            job, attempt, identity = JOBS[name], f"{at:x}" * 32, f"{at:x}" * 40
+            started = (job, signins.START, device, job, json.dumps({"names": [MARK]}))
+            await made.parts.store.write(lambda connection, started=started: connection.execute(query, started))
+            row = (attempt, HELD["machine"], identity, job)
+            await made.parts.store.write(lambda connection, row=row: connection.execute(attempted, row))
+            event = {"kind": signins.EVENT, "machine": HELD["machine"], "text": MARK}
+            event["data"] = {signins.ATTEMPT: attempt, signins.HELD: {**HELD, "identity": identity}, "lasts": 600}
+            told[name] = []
+            for retry in (False, False, True):
+                if retry:
+                    ended = (attempt,)
+                    await made.parts.store.write(lambda connection, ended=ended: connection.execute(completing, ended))
+                made.service.asked.clear()
+                await made.parts.signins._took(attempt, job, event)
+                await asyncio.gather(*made.parts.notices.sending)
+                told[name].append(sorted(request.url for request in made.service.asked))
+                if not retry and name not in pages:
+                    said = [cast(Any, made.service.said(request))["notification"] for request in made.service.asked]
+                    pages[name] = [(one["navigate"], one["tag"]) for one in said]
+    each = [ENDPOINT, ENDPOINT + "2"]
+    assert told == {
+        "signin": [[ENDPOINT], [], []],
+        "agent_signin": [each, [], []],
+        "nobody_signin": [each, [], []],
+        "gone_signin": [[], [], []],
+    }
+    assert pages == {name: [(f"https://{NAME}/runs/{JOBS[name]}", JOBS[name])] * len(told[name][0]) for name in told}
+
+
+_MACHINE = st.from_regex(r"[A-Za-z0-9][A-Za-z0-9._-]{0,40}", fullmatch=True)
+
+
+@hypothesis_settings(max_examples=25)
+@example("1a2b3c4d5e6f7a8b", "f" * 32, MARK, "succeeded")
+@given(
+    st.from_regex(r"[0-9a-f]{16}", fullmatch=True),
+    st.from_regex(r"[0-9a-f]{32}", fullmatch=True),
+    _MACHINE,
+    st.sampled_from(sorted(notices.TITLES)),
+)
+def test_each_push_says_fixed_words_a_page_of_the_control_vm_s_and_its_tag_alone_never_a_machine_s_name(
+    job: str, approval: str, machine: str, state: str
+) -> None:
+    """What each trigger sends, a run's end, an approval asked and a sign-in waiting, for drawn IDs and a machine's
+    name that the run's arguments, the approval's operation and the attempt all hold: exactly a declarative push of
+    TITLES' or the trigger's own words, a path of this control VM's page and the ID as its tag, nothing else."""
+    import tempfile
+
+    async def sent() -> list[tuple[bytes, Mapping[str, object]]]:
+        service = PushService()
+        with tempfile.TemporaryDirectory() as folder:
+            async with await store.Store.open(Path(folder) / "store.sqlite") as kept:
+                await kept.write(functools.partial(_machine_named, job, approval, machine, service))
+                told = notices.Notices(kept, cast(Any, None), NAME, lambda device, job: False, SIGNING, service)
+                told.ended(job, state)
+                told.asked(approval, "laptop1")
+                told.waiting(job)
+                await asyncio.gather(*told.sending)
+        return [(_decrypted(one.body, service.receiver, service.auth), one.headers) for one in service.asked]
+
+    words = {*notices.TITLES.values(), notices.ASKED, notices.WAITS}
+    run, asked = (f"/runs/{job}", job), (f"/approvals/{approval}", approval)
+    told = []
+    for plain, headers in asyncio.run(sent()):
+        said = json.loads(plain)
+        notification = said["notification"]
+        assert notification["title"] in words, said
+        path = notification["navigate"].removeprefix(f"https://{NAME}")
+        whole = {"title": notification["title"], "navigate": f"https://{NAME}{path}", "tag": headers["topic"]}
+        assert said == {"web_push": notices.DECLARATIVE, "notification": {**whole, "lang": "en"}}, said
+        assert plain == json.dumps(said, separators=(",", ":")).encode(), plain
+        told.append((path, notification["tag"]))
+    assert sorted(told) == sorted([run, run, asked]), told
+
+
+def _machine_named(job: str, approval: str, machine: str, service: PushService, connection: Any) -> None:
+    """phone1's run of job, its arguments naming machine, with a sign-in of machine's; laptop1's approval of machine's
+    destroy; both subscribed to service and on."""
+    on = '{"answers":{"on":"on"}}'
+    for name in ("phone1", "laptop1"):
+        device = connection.execute(
+            "INSERT INTO devices (name, kind, node, added_at) VALUES (?, 'computer', ?, 0) RETURNING id",
+            (name, f"n{name}"),
+        ).fetchone()[0]
+        held = service.subscription(f"{ENDPOINT}{name}")
+        subscribed = (device, held["endpoint"], push.unb64u(held["p256dh"]), push.unb64u(held["auth"]))
+        connection.execute("INSERT INTO push_subscriptions VALUES (?, ?, ?, ?, 0)", subscribed)
+        connection.execute("INSERT INTO settings VALUES (?, ?, 0)", (f"{notices.OWN}{device}", on))
+    named = json.dumps({"names": [machine], "confirm": machine})
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) "
+        "VALUES (?, ?, 'running', (SELECT id FROM devices WHERE name = 'phone1'), ?, ?, 0)",
+        (job, names.DEPLOY, machine, named),
+    )
+    connection.execute(
+        "INSERT INTO signins VALUES (?, ?, ?, 'starting', ?, '{}', ?, 0, NULL, NULL)",
+        ("b" * 32, machine, machine, job, machine),
+    )
+    operation = json.dumps({"method": "vm.destroy", "arguments": json.loads(named)})
+    connection.execute(
+        "INSERT INTO approvals (id, device, role, request_id, operation, digest, nonce, state, expires_at) "
+        "VALUES (?, (SELECT id FROM devices WHERE name = 'laptop1'), 'service', ?, ?, ?, ?, 'pending', 0)",
+        (approval, machine, operation, machine.encode(), machine.encode()),
+    )
 
 
 @pytest.mark.anyio
@@ -411,16 +639,18 @@ async def test_a_device_s_subscription_is_one_of_a_push_service_s_kept_in_place_
         assert await made.ask(notices.SUBSCRIBE, **good) == {"result": {}}
         again = PushService().subscription(ENDPOINT + "2")
         assert await made.ask(notices.SUBSCRIBE, **again) == {"result": {}}
-        rows = await made.parts.store.read(
-            lambda connection: connection.execute("SELECT device, endpoint FROM push_subscriptions").fetchall()
-        )
+        assert await made.ask(notices.SUBSCRIBE, LAPTOP, **good) == {"result": {}}
+        assert await made.ask(notices.UNSUBSCRIBE, LAPTOP) == {"result": {}}
+        rows = await made.parts.store.read(_rows)
         audited = await made.parts.store.read(
             lambda connection: connection.execute(
-                "SELECT outcome FROM audit WHERE operation = ? ORDER BY seq", (notices.SUBSCRIBE,)
+                "SELECT operation, outcome FROM audit WHERE operation IN (?, ?) ORDER BY seq",
+                (notices.SUBSCRIBE, notices.UNSUBSCRIBE),
             ).fetchall()
         )
-    assert rows == [(1, ENDPOINT + "2")]
-    assert [outcome for (outcome,) in audited] == [notices.UNFIT] * (len(unfit) + 1) + ["admitted"] * 2
+    assert rows == [("phone1", ENDPOINT + "2")]
+    subscribed = [(notices.SUBSCRIBE, notices.UNFIT)] * (len(unfit) + 1) + [(notices.SUBSCRIBE, "admitted")] * 3
+    assert audited == [*subscribed, (notices.UNSUBSCRIBE, "admitted")]
 
 
 def test_the_signing_key_is_the_unit_s_credential_read_where_systemd_hands_it(
@@ -583,7 +813,7 @@ def test_a_push_reaches_only_the_host_of_an_allowed_service_that_its_check_appro
     """Open point 17's allow-list over push.sent: an endpoint is sent to only where a browser could have been handed
     it by an allowed service (_given), and then only its host is looked up, on 443, its VAPID token for that origin;
     push.subscribe keeps exactly what the send takes. A service's own endpoint is sent to; nothing else is looked up.
-    A new reader of an endpoint, a push of another kind among them, is one more row of the loop below."""
+    A new reader of an endpoint, a push of another kind among them, is one more row of _readers' (below)."""
     real, others = drawn
 
     dialed: list[tuple[object, object]] = []
@@ -593,6 +823,7 @@ def test_a_push_reaches_only_the_host_of_an_allowed_service_that_its_check_appro
         raise OSError("looked up, never connected")
 
     async def checked() -> None:
+        hosts: list[tuple[object, object]] = []
         for endpoint in (real, *others):
             dialed.clear()
             took = await _sent(endpoint)
@@ -606,10 +837,64 @@ def test_a_push_reaches_only_the_host_of_an_allowed_service_that_its_check_appro
             assert host is not None and dialed == [(host, 443)], said
             assert push.held(endpoint) == (f"https://{host}", endpoint.removeprefix(f"https://{host}")), said
             assert _audience(endpoint) == f"https://{host}", said
+            hosts.append((host, 443))
+        for reader, looked in (await _readers((real, *others), dialed)).items():
+            assert sorted(looked) == sorted(hosts), (reader, looked, hosts)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(socket, "getaddrinfo", looked_up)
         asyncio.run(checked())
+
+
+async def _readers(endpoints: tuple[str, ...], dialed: list[tuple[object, object]]) -> dict[str, list[object]]:
+    """What each push that reads a device's endpoint from the store looked up, a device of its own subscribed to each
+    of endpoints and on, sent by push.sent: an approval another computer asked, told to every one; a sign-in waiting,
+    told to each device by a run of its own; a sign-in of no device's, told to every one."""
+    import tempfile
+
+    looked: dict[str, list[object]] = {}
+    with tempfile.TemporaryDirectory() as folder:
+        async with await store.Store.open(Path(folder) / "store.sqlite") as kept:
+            await kept.write(functools.partial(_endpoints_held, endpoints))
+            sent = functools.partial(push.sent, context=CONTEXT)
+            told = notices.Notices(kept, cast(Any, None), NAME, lambda device, job: False, SIGNING, sent)
+            for reader, tell in (
+                ("approval", lambda: told.asked("a" * 32, "asker")),
+                ("sign-in", lambda: [told.waiting(f"{at:016x}") for at in range(len(endpoints))]),
+                ("no device's sign-in", lambda: told.waiting(UNOWNED)),
+            ):
+                dialed.clear()
+                tell()
+                await asyncio.gather(*told.sending)
+                looked[reader] = list(dialed)
+    return looked
+
+
+UNOWNED = "f" * 16
+
+
+def _endpoints_held(endpoints: tuple[str, ...], connection: Any) -> None:
+    connection.execute("INSERT INTO devices (name, kind, node, added_at) VALUES ('asker', 'computer', 'nasker', 0)")
+    on = '{"answers":{"on":"on"}}'
+    for at, endpoint in enumerate(endpoints):
+        device = connection.execute(
+            "INSERT INTO devices (name, kind, node, added_at) VALUES (?, 'computer', ?, 0) RETURNING id",
+            (f"d{at}", f"n{at}"),
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO push_subscriptions VALUES (?, ?, ?, ?, 0)", (device, endpoint, push.unb64u(KEY), bytes(16))
+        )
+        connection.execute("INSERT INTO settings VALUES (?, ?, 0)", (f"{notices.OWN}{device}", on))
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) "
+            "VALUES (?, ?, 'running', ?, ?, '{}', 0)",
+            (f"{at:016x}", signins.START, device, f"r{at}"),
+        )
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) "
+        "VALUES (?, ?, 'running', NULL, 'unowned', '{}', 0)",
+        (UNOWNED, signins.START),
+    )
 
 
 class _Answering(http.server.BaseHTTPRequestHandler):

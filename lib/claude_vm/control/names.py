@@ -266,6 +266,7 @@ SCAN_MACHINE: Final = "machine.scan"
 PROVE_MACHINE: Final = "machine.prove"
 START_TAILSCALE: Final = "tailscale.start"
 CHECK_TAILSCALE: Final = "tailscale.check"
+LIST_GITHUB: Final = "github.repos"
 JOB_KINDS: Final = (
     RENEW_GITHUB,
     MINT_GITHUB,
@@ -289,4 +290,5 @@ JOB_KINDS: Final = (
     PROVE_MACHINE,
     START_TAILSCALE,
     CHECK_TAILSCALE,
+    LIST_GITHUB,
 )

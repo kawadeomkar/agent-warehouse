@@ -800,8 +800,8 @@ members with one UUID, both; and a template.
   two names given that name one VM are refused (`fleet.TWICE`; a name's identity is `patterns.named_vm`, lower case
   with `_` as `-`: `tests/unit/test_control_name_identity.py`'s properties hold it, against the wiki's rule written
   apart, at these names, the machine locks, the approvals' list and an approval's arguments, destroy's held names, the
-  New VM form's check, and destroy's typed names, which compare `_` as `-` and keep case at the command line, the
-  controller's page and its job alike; they hold neither of the agents' caps of VMs),
+  New VM form's check, the controller's runs listing's `machine` filter, and destroy's typed names, which compare `_`
+  as `-` and keep case at the command line, the controller's page and its job alike; they hold neither of the agents' caps of VMs),
   one none carries otherwise is `Missing`, or for a deploy that would create, a name to create; with none, a creating deploy asks for the default VM and every other run for every member, a member named
   after a host, one whose name another carries and, changing, one it may not change each left out and said, and given
   with the line that says it (`Requested.left`). A deploy that would create refuses a VM of a new name outside the pool

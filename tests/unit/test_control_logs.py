@@ -16,9 +16,11 @@ from pathlib import Path
 import pytest
 from test_control_approvals import BY_COMPUTER
 
+from claude_vm.control import names
 from claude_vm.control.client import remote, state, transport
+from claude_vm.control.job import verbs
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, listing, store
+from claude_vm.control.service import api, listing, signins, store
 from claude_vm.fleet import paths
 from claude_vm.runs import listing as runs_listing
 from claude_vm.runs import textlog
@@ -81,7 +83,7 @@ async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_j
     assert [each["id"] for each in everyone["jobs"]] == [NEWER, THEIRS, OLDER]
     assert everyone["jobs"][2] | {"command": None} == {
         "id": OLDER, "kind": "deploy", "state": "succeeded", "started": 10, "ended": 15, "device": "laptop1",
-        "command": None,
+        "command": None, "host": None, "machines": ["box"],
     }  # fmt: skip
     assert everyone["jobs"][2]["command"] == "aw deploy box"
     assert [each["id"] for each in own["jobs"]] == [THEIRS]
@@ -92,6 +94,71 @@ async def test_the_controller_lists_the_jobs_its_caller_may_follow_and_pages_a_j
     assert [each["seq"] for each in passed["events"]] == [2]
     assert [reply["error"]["data"]["code"] for reply in refused] == [listing.UNKNOWN, listing.HERE]
     assert len(most) == listing.LISTED_MOST and max(len(each["command"]) for each in most) <= listing.COMMAND_MOST
+    assert max(sum(map(len, each["machines"])) for each in most) <= listing.COMMAND_MOST
+
+
+FACTS: tuple[tuple[str, str, int, int, object, str | None, list[str]], ...] = (
+    ("1" * 16, names.DEPLOY, 1, 1, {"names": ["alpha"], verbs.HOSTED: "pve"}, "pve", ["alpha"]),
+    ("2" * 16, names.DEPLOY, 1, 2, {"names": ["beta"], verbs.HOSTED: "pve"}, "pve", ["beta"]),
+    ("3" * 16, names.DEPLOY, 1, 3, {"names": ["alpha"], verbs.HOSTED: "lab2"}, "lab2", ["alpha"]),
+    ("4" * 16, names.DESTROY, 2, 4, {"names": ["alpha", "beta"], verbs.HOSTED: "pve"}, "pve", ["alpha", "beta"]),
+    ("5" * 16, signins.START, 1, 5, {signins.MACHINE: "alpha", signins.IDENTITY: CONTROLLER}, None, []),
+    ("6" * 16, names.RENEW_GITHUB, 1, 6, {"names": ["alpha"], verbs.HOSTED: "pve"}, None, []),
+    ("7" * 16, names.DEPLOY, 1, 7, "{not json", None, []),
+    ("8" * 16, names.DESTROY, 1, 8, {"names": "alpha", verbs.HOSTED: 7}, None, []),
+    ("9" * 16, names.DEPLOY, 1, 9, {"names": ["box"], verbs.HOSTED: verbs.ALONE}, None, ["box"]),
+)
+CHOSEN: tuple[tuple[dict[str, object], api.Caller, list[str] | str], ...] = (
+    ({listing.MACHINE: "alpha"}, LAPTOP, ["4" * 16, "3" * 16, "1" * 16]),
+    ({listing.HOST: "pve"}, LAPTOP, ["4" * 16, "2" * 16, "1" * 16]),
+    ({listing.MACHINE: "alpha", listing.HOST: "pve"}, LAPTOP, ["4" * 16, "1" * 16]),
+    ({listing.MACHINE: "alpha"}, AGENT, ["4" * 16]),
+    ({listing.HOST: "lab2"}, AGENT, []),
+    ({listing.HOST: verbs.ALONE}, LAPTOP, []),
+    ({listing.MACHINE: "-alpha"}, LAPTOP, "logs.machine:value"),
+    ({listing.HOST: "PVE"}, LAPTOP, "logs.host:value"),
+    ({listing.MACHINE: 7}, LAPTOP, "logs.machine:type"),
+)
+
+
+@pytest.mark.anyio
+async def test_the_controller_lists_a_verb_s_host_and_machines_from_its_record_and_keeps_one_machine_s_or_host_s(
+    tmp_path: Path,
+) -> None:
+    """Card B9: each job listed says a verb's host and machines as its stored arguments hold them (FACTS: id, kind,
+    device, start, arguments, host, machines), none for another kind or arguments out of form; a machine or host given
+    keeps the jobs that name it before the cap, an agent's device its own alone, and a value out of its pattern is
+    refused (CHOSEN: the filter, its caller, the jobs kept newest first or the refusal's code)."""
+
+    def facts(connection: object) -> None:
+        for job, kind, device, made, given, _, _ in FACTS:
+            stored = given if isinstance(given, str) else json.dumps(given)
+            connection.execute(  # type: ignore[attr-defined]
+                "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (job, kind, "succeeded", device, job, stored, made),
+            )
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(_filled)
+        await opened.write(facts)
+        served = api.Api("3.1.0", (listing.operation(opened, tmp_path / "jobs"),))
+
+        async def ask(caller: api.Caller, **params: object) -> dict[str, object]:
+            return await served.dispatch(api.Request(listing.LOGS, params), caller)
+
+        listed = (await ask(LAPTOP))["result"]["jobs"]
+        await opened.write(_many)
+        cut = (await ask(LAPTOP))["result"]["jobs"]
+        chosen = [await ask(caller, **given) for given, caller, _ in CHOSEN]
+    reached = {each["id"]: (each["host"], each["machines"]) for each in listed}
+    assert {job: reached[job] for job, *_ in FACTS} == {job: (host, kept) for job, *_, host, kept in FACTS}
+    assert not {job for job, *_ in FACTS} & {each["id"] for each in cut}
+    got = [
+        [each["id"] for each in reply["result"]["jobs"]] if "result" in reply else reply["error"]["data"]["code"]
+        for reply in chosen
+    ]
+    assert got == [kept for *_, kept in CHOSEN]
 
 
 def _many(connection: object) -> None:

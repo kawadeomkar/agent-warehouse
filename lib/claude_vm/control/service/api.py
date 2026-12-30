@@ -86,6 +86,11 @@ ERRORS: Final[Mapping[str, Error]] = {
         " cannot; ask approval.read with its ID for its state",
         ("approval", "link", "operation", "digest"),
     ),
+    "approval.refused": Error(
+        APPROVAL,
+        "a person refused the approval the request waited for: nothing was started, and the request is not run",
+        ("approval",),
+    ),
     "agents.cap": Error(
         LIVE,
         "the VMs agents' devices made and still have, with those this request makes, pass agents_vm_cap: nothing was"

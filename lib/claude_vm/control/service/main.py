@@ -11,7 +11,7 @@ import os
 import re
 import socket
 import sys
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Protocol, override
 
@@ -66,7 +66,16 @@ MACHINE: Final = "machine"
 UNOPENED: Final = "status.unopened"
 UNOPENED_ERROR: Final = api.Error(api.LIVE, "the controller holds no fleet yet, so no host's settings are read")
 GONE_ERROR: Final = api.Error(api.LIVE, "a status read landed every host of the fleet, and none lists this machine")
+TOO_LARGE_ERROR: Final = api.Error(
+    api.LIVE,
+    "a VM of this size could never be made on this host: by its newest status read, the node its template is on, where"
+    " a new VM is made, has fewer CPU threads or less memory in all than the size asks, whatever is free; ask fewer"
+    " cores or less memory",
+    ("host", "node", "threads", "memory"),
+)
 LEFT: Final = "left"
+FRESH: Final = 3600
+RECENT: Final = "recent"
 PAUSE: Final = 1.0
 
 
@@ -363,6 +372,7 @@ def granting() -> Mapping[str, Granting]:
         github,
         github_app,
         github_manifest,
+        github_repos,
         images,
         keyed,
         prove,
@@ -396,6 +406,7 @@ def granting() -> Mapping[str, Granting]:
         names.PROVE_MACHINE: prove.grant,
         names.START_TAILSCALE: tailscale.grant,
         names.CHECK_TAILSCALE: tailscale.grant,
+        names.LIST_GITHUB: github_repos.grant,
     }
 
 
@@ -473,6 +484,7 @@ def parts(
         github,
         github_app,
         github_manifest,
+        github_repos,
         images,
         keyed,
         prove,
@@ -492,6 +504,7 @@ def parts(
         credentials,
         health,
         holder,
+        inbox,
         jobs,
         keyfiles,
         listing,
@@ -520,7 +533,11 @@ def parts(
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
     placed = read.whereabouts
-    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving, placed=placed)
+    streams = stream.Streams()
+    told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
+    approving = approvals.Approvals(
+        opened, trail.job, read.machines, name, fleet=read.approving, placed=placed, told=told.asked
+    )
 
     async def revoke(device: str) -> bool:
         return await admitted.revoke(device, marked=True)
@@ -532,8 +549,6 @@ def parts(
         return (await read.approving()).machines
 
     capping = jobs.Cap(functools.partial(settings.cap, opened, read.agents_cap), fleet_machines)
-    streams = stream.Streams()
-    told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
     watching: set[asyncio.Task[None]] = set()
 
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
@@ -564,7 +579,14 @@ def parts(
         return await starting.cancel(job_id, by)
 
     held = signins.Signins(
-        opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving, place=read.place
+        opened,
+        made,
+        trail.job,
+        read.machines,
+        fault=_fault("signins"),
+        changing=approving,
+        place=read.place,
+        told=told.waiting,
     )
     listed = attention.Attention(
         opened,
@@ -578,6 +600,11 @@ def parts(
     backed = backup.Backups(opened, waiting.recipients, waiting, trail.act, folder=read.folder)
     swept = retention.Retention(opened, made.lasting, trail, folder)
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
+    shown = status_read.shown(opened, status_read.Documents(folder))
+
+    async def documents() -> object:
+        return await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
+
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value", _vm_names)}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     adopted = {MACHINE: api.Own("value", runner.LISTED_IDENTITY.fullmatch, needed=True)}
@@ -585,7 +612,7 @@ def parts(
     kinds = (
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
-        made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
+        _narrowing(made.operation(names.RENEW_GITHUB, None, renewal(read), renew), read),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
         _taking(
             _placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place),
@@ -604,14 +631,26 @@ def parts(
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
+        _listing(made.operation(names.LIST_GITHUB, None, github_repos.PLAN), made, scheduler),
         *(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES, names.READ_POOLS)
         ),
-        held.then(
-            verbs.operation(
-                made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed, repaired=listed.made
-            )
+        _sizing(
+            held.then(
+                verbs.operation(
+                    made,
+                    read.hosts,
+                    machines=read.machines,
+                    repairs=listed.items,
+                    listed=read.listed,
+                    repaired=listed.made,
+                )
+            ),
+            read.hosts,
+            read.listed,
+            documents,
+            functools.partial(_sizes, opened, read),
         ),
         verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
         backed.operation(made),
@@ -623,11 +662,9 @@ def parts(
     ungranted = sorted(set(made.plans) - set(granting()))
     if ungranted:
         raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
-    shown = status_read.shown(opened, status_read.Documents(folder))
 
     async def counted() -> int | None:
-        answer = await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
-        return setup.machines(answer)
+        return setup.machines(await documents())
 
     tasks = setup.Setup(opened, trail.act, keys.held, counted, keys.remove, notifies=told.on)
     left, ended = functools.partial(_left, trail), functools.partial(_ended, trail)
@@ -657,11 +694,13 @@ def parts(
         record.operation(),
         swept.operation(),
         shown,
+        status_read.refresh(opened, scheduler),
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
         road.operation(opened, read.road, keys.host_key),
         *settings.operations(opened, approving, read.layer),
         credentials.operation(approving, keys.approved),
+        credentials.removal(approving, keys.remove),
         *kinds,
         *approving.operations(made),
         *ceremonies.operations(),
@@ -669,6 +708,7 @@ def parts(
         *page_calls.operations(),
         *waiting.operations(),
         *tasks.operations(),
+        inbox.operation(approving.waiting, held.waiting, listed.items, tasks.listed),
         *told.operations(),
         *retiring.operations(
             opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting, listed=read.listed_digest
@@ -696,6 +736,7 @@ def parts(
         joins=acting,
         ready=credentials.ready(approving),
         streams=streams,
+        renewed=listing.renewal(opened, folder),
         push_key=push.public(key) if key is not None and told.on else None,
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, told, watching)
@@ -796,6 +837,26 @@ def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
     return dataclasses.replace(operation, handler=asked)
 
 
+def _narrowing(operation: api.Operation, read: Fleet) -> api.Operation:
+    """operation, the renewal (names.RENEW_GITHUB), narrowed by its names (card L21l) to one machine of each name or
+    none: refused signin.no_machine, as _naming refuses, where the fleet holds several machines of a name it gives
+    (S1-1's P3), whose delivery would reach each."""
+    import dataclasses
+
+    from claude_vm.control.service import signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        named = given.get("names")
+        if isinstance(named, str):
+            listed = list(dict.fromkeys(named.split(",")))
+            found = [one.name for one in await read.machines("login", {"names": listed})]
+            if any(found.count(name) > 1 for name in listed):
+                raise api.Refused(signins.NO_MACHINE)
+        return await operation.handler(given, caller)
+
+    return dataclasses.replace(operation, handler=asked)
+
+
 def _taking(
     operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]], scheduler: Scheduler
 ) -> api.Operation:
@@ -829,6 +890,111 @@ def _taking(
         return answer
 
     return dataclasses.replace(operation, handler=asked, refusals={**operation.refusals, take.GONE: GONE_ERROR})
+
+
+def _listing(operation: api.Operation, made: Jobs, scheduler: Scheduler) -> api.Operation:
+    """operation, names.LIST_GITHUB's start (card B7): answered RECENT with the names of the newest job of the kind that
+    succeeded under FRESH seconds ago by the scheduler's clock, that job and when it ended, nothing started, where its
+    event holds names (github_repos.said); else the job started."""
+    import dataclasses
+
+    from claude_vm.control.service import jobs, signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        if given.get(jobs.VALIDATE_ONLY) is not True:
+            found = await made.store.read(functools.partial(_newest, names.LIST_GITHUB, scheduler.clock() - FRESH))
+            listed = None if found is None else await _names_said(made, found[0])
+            if found is not None and listed is not None:
+                return {"state": RECENT, signins.JOB: found[0], "names": list(listed), "listed_at": found[1]}
+        return await operation.handler(given, caller)
+
+    return dataclasses.replace(operation, handler=asked)
+
+
+def _newest(kind: str, since: int, connection: sqlite3.Connection) -> tuple[str, int] | None:
+    query = (
+        "SELECT id, ended_at FROM jobs WHERE kind = ? AND state = 'succeeded' AND ended_at > ?"
+        " ORDER BY ended_at DESC, rowid DESC LIMIT 1"
+    )
+    row = connection.execute(query, (kind, since)).fetchone()
+    return None if row is None else (str(row[0]), int(row[1]))
+
+
+async def _names_said(made: Jobs, job: str) -> tuple[str, ...] | None:
+    """The names the job's last event of names.LIST_GITHUB holds; a loop of its own (test_aw_back_edges.py)."""
+    from claude_vm.control.job import github_repos
+
+    listed = None
+    async for notice in made.follow(job):
+        listed = github_repos.said(notice.event) if notice.event.get("kind") == github_repos.EVENT else listed
+    return listed
+
+
+def _sizing(
+    operation: api.Operation,
+    hosts: Callable[[], Awaitable[Sequence[str] | None]],
+    listed: Callable[[str], Mapping[str, object] | None],
+    documents: Callable[[], Awaitable[object]],
+    sizes: Callable[[str], Awaitable[Mapping[str, object]]],
+) -> api.Operation:
+    """operation, deploy's (verbs.operation): its validate_only answer for an ask that may create a VM on a host (the
+    whole chain or provision, not listed machines alone) carries the host's room (capacity.Room.said) and fits, and is
+    refused capacity.TOO_LARGE where the node a new VM is made on (proxmox_node) could never hold the size: --cores
+    and --memory, else the host's vm_cores and vm_memory_mb (sizes). That node unread refuses nothing (card B5)."""
+    import dataclasses
+
+    from claude_vm.control.job import verbs
+    from claude_vm.control.service import capacity, jobs
+    from claude_vm.engine import create, deploy
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        answer = await operation.handler(given, caller)
+        if given.get(jobs.VALIDATE_ONLY) is not True or not isinstance(answer, Mapping):
+            return answer
+        if deploy.stage_of(given) not in (None, deploy.STAGE) or verbs._listed_alone(listed, given):
+            return answer
+        found, named = await hosts() or (), given.get(verbs.HOST)
+        host = named if isinstance(named, str) else found[0] if len(found) == 1 else None
+        if host is None or host not in found:
+            return answer
+        room = capacity.rooms(await documents()).get(host)
+        if room is None:
+            return answer
+        try:
+            size = create.Size.read(given.get("cores"), given.get("memory"), given.get("disk"))
+        except ValueError:
+            return answer
+        kept = await sizes(host) if room.read else {}
+        cores, memory, node = size.cores, size.memory_mb, kept.get(capacity.SIZED[2])
+        cores = _whole(kept.get(capacity.SIZED[0])) if cores is None else cores
+        memory = _whole(kept.get(capacity.SIZED[1])) if memory is None else memory
+        fits, held = room.fits(node, cores, memory), room.node(node)
+        if fits is False and held is not None:
+            most = {"node": held.node, "threads": str(held.threads), "memory": str(int(held.memory))}
+            raise api.Refused(capacity.TOO_LARGE, host=host, **most)
+        return {**answer, capacity.CAPACITY: {**room.said(), "node": node if held else None, "fits": fits}}
+
+    refusals = {**operation.refusals, capacity.TOO_LARGE: TOO_LARGE_ERROR}
+    return dataclasses.replace(operation, handler=asked, refusals=refusals)
+
+
+def _whole(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+async def _sizes(opened: Store, read: Fleet, host: str) -> Mapping[str, object]:
+    """vm_cores, vm_memory_mb and proxmox_node for host, from the fleet's layer over the rows the controller keeps, as
+    settings reads it (read.layer)."""
+    import asyncio
+
+    from claude_vm.control import layer
+    from claude_vm.control.service import capacity, settings
+
+    try:
+        whole = await read.layer(await opened.read(settings.kept))
+    except layer.Unread:
+        return {}
+    return await asyncio.to_thread(capacity.sized, whole, host)
 
 
 def _taken_read(read: Fleet) -> api.Operation:

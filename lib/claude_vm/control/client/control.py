@@ -71,6 +71,8 @@ APPROVED: Final = "approved"
 PENDING: Final = "pending"
 JOB_ID: Final = "job_id"
 UNKNOWN_APPROVAL: Final = "approval.unknown"
+REFUSAL: Final = "approval.refused"
+REFUSED_STATE: Final = "refused"
 REUSED: Final = "request.reused"
 UNWRITTEN: Final = "enrolment.unwritten"
 ENROLMENT: Final = "enrolment."
@@ -156,6 +158,7 @@ EXPIRED: Final = (
     "error: approval {approval} ended on the controller {controller} before it ran (it expired, or the device that"
     " asked it or the passkey that approved it was revoked or removed): nothing was done"
 )
+REFUSED_APPROVAL: Final = "error: approval {approval} was refused on the controller {controller}: nothing was started"
 UNASKED: Final = "Stopped before anything was asked of the controller: nothing was asked of it"
 MAY_RUN: Final = (
     "Stopped before the controller {controller} answered {act}: it was asked, and what it does is not known here."
@@ -645,7 +648,8 @@ class _Acting:
 
     def act(self, method: str, params: Mapping[str, object]) -> object:
         """The act's answer; None where a connection ended once it was asked and its repeat is a request spent;
-        _Expired where the approval it waits for expires or another is named."""
+        _Expired where the approval it waits for expires or another is named. An approval read refused is asked
+        again, which the controller answers approval.refused, raised as its answer."""
         approval: str | None = None
         lost = unread = signed = False
         try:
@@ -657,7 +661,7 @@ class _Acting:
             try:
                 if asking:
                     return session.call(method, params)
-                signed = _field(session.call(READ, {APPROVAL: approval}), "state") == APPROVED
+                signed = _field(session.call(READ, {APPROVAL: approval}), "state") in (APPROVED, REFUSED_STATE)
             except transport.Answered as answered:
                 if answered.code == REUSED and lost:
                     return None
@@ -702,7 +706,8 @@ class _Acting:
 def _read(
     controller: state.Controller, control_dir: Path, approval: str, connect: Connect, out: IO[str], err: IO[str]
 ) -> int:
-    """approval.read of approval, once, said on out: waiting, with its link and end, or approved, with its job."""
+    """approval.read of approval, once, said on out: waiting, with its link and end, or approved, with its job; one
+    a person refused said on err, the run refused."""
     import datetime
 
     from claude_vm.text import one_line
@@ -725,6 +730,9 @@ def _read(
             session.close()
     operation = answer.get("operation") if isinstance(answer, dict) else None
     said = {**named, "operation": one_line(_field(operation, "method") or "a request", 64)}
+    if _field(answer, "state") == REFUSED_STATE:
+        print(REFUSED_APPROVAL.format(**named), file=err)
+        return EXITS["refused"]
     if _field(answer, "state") == PENDING:
         expires = answer.get("expires_at") if isinstance(answer, dict) else None
         when = datetime.datetime.fromtimestamp(expires, datetime.UTC) if isinstance(expires, int) else None

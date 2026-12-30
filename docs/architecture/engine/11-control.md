@@ -72,8 +72,12 @@ but the four kinds of thing the page may not call (what needs the administrator'
 enrolment and an export's import, what carries a secret or a code, the computer's own features, `release` among them
 since card L44), written as data beside the table and refused by the one dispatch, so that a bug in the page's
 handling runs in the process that refuses it.
-The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
-stream's, below) and `job.cancel`, and the bridge's
+The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `approval.list`,
+`approval.refuse`, `job.follow` (its stream's, below), `job.cancel`, `status.refresh` (a status read asked for now,
+below), `inbox.read` (what waits for a person, below), `push.unsubscribe` (its own device's subscription taken out,
+below), `github.repos` (a computer's too, never an agent's; below), `secret.remove` (a computer's too, behind a
+passkey's approval; below, card B8), and Tailscale's web login and GitHub's renewal
+(`tailscale.start`, `tailscale.check` and `credentials.renew`, below, card B6), and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
 server's `hosts` tool reads, card L30a) and `approval.read`, a read of the device's own approval (a computer's of any),
 so that no device of the bridge's, an agent least of all, ever gives an approval; a computer's alone also asks
@@ -337,7 +341,9 @@ controller that cannot be reached there is said once, as at a start, and the run
 a sign-in's by its `job_id`, and the client follows each by the one it gives. After a VM's Claude sign-in, or alone under
 `--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
 one, each reaching the machine by its identity (the service resolves the name asked, as a sign-in's start does,
-`signin.no_machine` for none, and places it, `machine.no_address`), each a computer's alone, never an agent's, under the
+`signin.no_machine` for none, and places it, `machine.no_address`; neither takes a host, so a name two hosts hold is
+refused `signin.no_machine` at the page as at a terminal), each a computer's or the page's (card B6), never an
+agent's, under the
 VM's lock, granted the hop key and its host's change token (`Allowed.hosted`, the place's host): each first reads the VM
 by a changing read of its host, as a computer's login does, for what Tailscale's join reads of its record
 (`configure.tailscale_of`: its name, whether its record names Tailscale, and that the key may reach it), and writes the
@@ -345,8 +351,14 @@ record's `joined` once a login is seen or a sign-in is under way, as a computer'
 where that write fails, `UNRECORDED` with the deploy line that records it fails the job). `tailscale.start`, where
 `web.possible` holds, runs one keyless `tailscale up` with a short timeout, reads the page `tailscaled` keeps, held to
 Tailscale's own (`OURS`) or under `tailscale_login_server`, marks the sign-in pending as a computer's run does and ends,
-its `tailscale` event carrying the page and `tailscale_login_timeout` (the page, in its data and its words, relayed to
-the person's computer whose own start the job is alone, `jobs.withheld` as a sign-in's full page is); a page of
+its `tailscale` event carrying the page and `tailscale_login_timeout` (the page, in its data and its words, relayed
+whole only to the person's computer whose own start the job is, `jobs.withheld` as a sign-in's full page is: at that
+computer's terminal for any start of its own, the page's included, and on its own page, by the page's stream, only for
+a start that page made, D1 of card B6, since whoever holds Tailscale's page can join the VM to their own tailnet. The
+jobs keep no role, so a page's start is told from the same computer's terminal start by the job's `admitted` audit
+row, whose account is the service's (`ROLE_ACCOUNTS`), and a row folded away fails closed: a phone (a device with no
+key), another computer's page, an agent, a revoked device and the page following a terminal's start never read it
+whole, `jobs._whole`); a page of
 another's is said to nobody and fails the job; Tailscale off or not installed, and a node it may not sign in (a
 Tailscale not the role's, an expired login made by hand, the method key), are said as a computer's run reports them, the
 line left for NEXT STEPS in the event's `left`, which the client keeps. The client says the page, opens it in this
@@ -357,9 +369,12 @@ reported and left, never marked, so that `aw destroy` never takes it for the pro
 it stops asking, the VM left under NEXT STEPS (`aw login <name> --only tailscale`), no failure, and a Ctrl-C stops the
 run, the page still valid. The auth key at a controller stays the deploy's (card L46k). Last, unless `--only` names
 another, comes GitHub (card L21l): one `credentials.renew` with `deliver`, narrowed by its `names` (the VMs named,
-joined by commas; a computer's and the bridge's to ask, never an agent's), gives the controller's token to those VMs
+joined by commas; a computer's to ask over the bridge, or the page's, card B6, never an agent's), gives the
+controller's token to those VMs
 alone, each said by its name from its `github.delivered` event, each machine's marker as the delivery writes it; a name
-the fleet holds no running VM of fails that name alone (`NOT_RUNNING`), after the others took it; under the GitHub App
+the fleet holds no running VM of fails that name alone (`NOT_RUNNING`), after the others took it, and a name two hosts
+hold is refused `signin.no_machine` before the job starts, as Tailscale's are (`main._narrowing`; S1-1's P3), since
+its delivery would reach both VMs; under the GitHub App
 opt-in, where each VM's token is minted, each VM named is said not given (`MINTS`, a mint gives it one) and the renewal
 fails. GitHub's code and page in the renewal's `signin` event reach every device of the person's that follows the
 renewal, and the page, whole: unlike Tailscale's page, withheld from all but the computer whose own start it is, it
@@ -377,7 +392,15 @@ why on its line and in the job's log, and the machine's settings layer 2's step 
 configure's do (`reach.step_settings`: `vm_name`, `host_flag`, and `vm_repos` and `vm_push` from the record as the
 place carries them; card L21l). An `--only` with no name (`aw status --only
 sign-ins` reads
-every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
+every VM's), and `--set`, `--take-over-past` or `--detach` are refused with nothing asked. `--host` (card B6, the
+owner's word: the page adds no sign-in the command line lacks) is Claude's sign-in alone, given to each `signin.start`
+as its `host`, so a name two hosts hold is signed in on that host's VM, and each line the run says that names a VM
+names the host by `host_flag`; with no `--only` it asks neither Tailscale's web login nor GitHub's renewal, which take
+no host, and says so (`UNHOSTED`), leaving their `aw login <names> --only tailscale` and `--only github` lines, with no
+`--host`, under NEXT STEPS; beside `--only tailscale` or `--only github` it is refused with nothing asked. So a status
+read at a controller (`status_given.settings`) gives those two lines no `--host` either, the one exception to
+`host_flag`'s rule, and a VM of a name two hosts hold none: its GitHub and Tailscale lines say why instead
+(`status_inputs.TWIN`), from the names the controller last held on more than one host. A client is not a
 computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
 (Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a
 forward: where the read gives the full page (card L21k) and the run is not itself over SSH (`SSH_CONNECTION`, where the
@@ -472,9 +495,17 @@ controller's job's alone.
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
 controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
-the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked and its
-command as the printer writes it from the job's arguments (a device of kind `agent` lists its own alone, as `job.follow`
-follows); with a job, that job's events from a byte offset of its `events.jsonl` on, 128 KiB a page at most and whole
+the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked, its
+command as the printer writes it from the job's arguments, and a verb's `host` and `machines` read from those stored
+arguments (`hosted` and `names`, never parsed from the command): no host for a run of listed machines alone, which
+has none, and of the names only those of a VM's pattern, in order, 400 characters in all at most, as the command is
+cut; `None` and none for another kind, a sign-in's among them, and for arguments out of form. A device of kind `agent`
+lists its own alone, as `job.follow` follows. Given `machine` or `host`, the operation's own arguments beside the
+verb's, held to `vm_name`'s and `current_host`'s patterns, it lists a verb's jobs alone whose stored arguments name that
+machine among their `names` (under the one fold, `patterns.named_vm`), that host as `hosted`, or both where both are
+given, chosen in the store's query before the 200, so a VM's runs are not cut by others' (card B9); with a job, both
+are held to their patterns and choose nothing. With a job, it answers that job's events from a byte offset of its
+`events.jsonl` on, 128 KiB a page at most and whole
 lines alone, with the next offset, a line longer than a page passed over, and a job past what the caller may
 follow is `logs.unknown`, as `job.follow` refuses it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
 and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
@@ -571,13 +602,16 @@ typed (card L33) the one typed computer's `secret.replace` from its terminal is 
 other listed requests are, the owner's opt-in for that computer, and the key holder is told as after a passkey;
 the value is on that session's standard input alone, never on a command line, and no line says it back. A send whose
 answer is lost or stopped is said unknown: `--list` says set or not set, never which value, so it says to put it again.
-A host's token (renewed by `init --host` at a computer), `--remove` and `--rotate` are refused with what each is at a
-controller, and a name with the shape of a secret's value is refused without being said.
+`vault <name> --remove` of a name the key holder lets go (`keys/service.py`'s `REMOVABLE`, `anthropic_api_key` alone)
+asks the service's `secret.remove` with the name alone and waits for its approval as a put does, then says it is
+removed; a host's token (renewed by `init --host` at a computer), any other `--remove`, which names the one it takes,
+and `--rotate` are refused with what each is at a controller, nothing asked, and a name with the shape of a secret's
+value is refused without being said.
 `host` asks the controller's `host`, the hosts its `Fleet` reads (`host.unread` where it reads none), and lists them by
 name with how a run reaches one; a name made current, `--remove` and the hosts' document (`--json`, `--for`, `--host`)
 are refused, nothing asked. Admission gives both methods to a device of kind `computer` alone (`ROLES`, `KINDS`), never
 to the page. Not built: the report's approval before a put (the key holder takes a computer's put as it takes its
-unlock), a removal at a client, and a device's default host (`tests/unit/test_control_client.py`,
+unlock), a host's removal at a client, and a device's default host (`tests/unit/test_control_client.py`,
 `tests/unit/test_control_logs.py`, `tests/unit/test_control_settings.py`, `tests/unit/test_control_vault.py`).
 
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
@@ -967,8 +1001,9 @@ every client command that loses the controller says so, whatever ssh said, and n
 (`transport.unreachable`, card L90, review 734's M1). The restore's request, its VMs' host keys among them, is one JSON
 line within the step's bound (`handover.REQUEST_MOST`, some 460 VMs' ed25519 keys); a longer one is refused at this
 computer, its size and the VMs said, never sent (`bootstrap.OVERSIZED`). While `devices.review` is owed, every caller, the page and the bridge alike, is answered only for the
-review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their approvals, `devices.reviewed`,
-and `status`, which reads the attention list), every other request refused `devices.review` and given to audit, the
+review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their approvals, the approvals that
+wait listed and one refused, `devices.reviewed`, and `status`, which reads the attention list), every other request
+refused `devices.review` and given to audit, the
 client naming `aw control reviewed` in its refusal of a verb, of `code`'s road and of `control`'s later words alike
 (`transport.told`, card L90); the attention list and the page say so, and the page asks nothing else meanwhile, so that a load writes no refusal.
 `devices.reviewed` is the bridge's, and ends the review only for the computer the setting names, by its own key (`aw
@@ -1769,7 +1804,7 @@ job (L25's step 2, review 673's L6), and names its machine in its answer, which 
 would be refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the
 scheduler starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is neither
 replaced (`secret.replace` refused `controller.held`, review 673's M5) nor taken out by a setup answer (`setup.answer`
-refused `controller.held` where it would remove one, review 681's L4), since the retire has taken the hand-back's
+refused `controller.held` where it would remove one, review 681's L4) or by `secret.remove` (card B8), since the retire has taken the hand-back's
 digest. An answer the computer does not get (a lost session, one it cannot read) is read again once over a new session
 (`retire.drained`, which writes nothing), as is any refusal but another computer's hold, none, or this computer not
 admitted (review 681's M1: a hold refused `internal` may have landed), and the run stops saying what it found: the hold
@@ -2472,7 +2507,8 @@ refusal of the spent refresh token, after which gh deletes the
 credential from its copy, puts nothing of that copy back: the refused login's digest is kept, and every later renewal
 ends saying to sign in to GitHub again without presenting it; a gh that fails otherwise, its copy as it was, fails the
 job and keeps nothing as refused. A run with nothing to refresh and no machine to offer it to writes nothing and
-delivers nothing, unless asked to deliver. A machine's gh records no expiry for a delivered token, and its status JSON
+delivers nothing, unless asked to deliver; its `github.renewed` event still says when the token it holds ends, which
+Credentials reads (card B8). A machine's gh records no expiry for a delivered token, and its status JSON
 exits 0 on a dead one, so a machine's dead token is read from gh's `state`, and its line and attention item name a
 renewal that delivers, or under the opt-in a mint now (`mint_said`), never gh's own refresh, which starts a sign-in outside the controller. The first sign-in is gh's
 device flow on the controller, a renewal with `signin`, its code and GitHub's page events of an observed sign-in whose
@@ -2500,6 +2536,32 @@ The renewal's grant gets the hop's key, and `host.key` for exactly the machines 
 identity, fixed in the grant as the service opens it (`github.handed`, `Plan.reached`, the open's `hosts`,
 `Allowed.handed`), never for every machine nor for one outside those facts. The dead token's lines are not built
 (`tests/unit/test_control_github.py`, `tests/unit/test_control_opened.py`).
+
+The New VM form's list of repositories is the kind `github.repos`, `lib/claude_vm/control/job/github_repos.py` (card B7,
+decision D4), asked by a computer or the page, never an agent's device. It holds two of the store's names to get, the
+controller's GitHub login's access token (`github_access`) and `github_token`, and nothing to put, sign or file, no host
+and no machine: it reaches GitHub's API alone, at `github_projects_api_url`, through the proxy `network_proxy` chooses
+and with `tls_ca_file`'s certificates, as a VM lists its repositories. It tries the login first, only where that address
+is GitHub's own (`https://api.github.com`), since the login is github.com's; then `github_token`; then no token. A token
+GitHub refuses (a 401) passes to the next, and one not kept is passed over. Each lists `github_username`'s
+repositories, the account a deploy clones from, so the list offers only what a deploy can clone: private ones too where
+the token is that account's own, else its public ones. Where `github_username` is empty the job fails in one line before
+it asks for a secret, as a deploy refuses a list of repositories with no account to compare it with. Forks and archived
+repositories are left out unless `github_projects_include_forks` or `github_projects_include_archived` asks for them, and
+`github_projects_exclude`'s names are always left out. The job says one event, `github.repos`, with the names alone:
+each one `github_app.NAME`'s form with no leading dot (which a VM never clones; `.` and `..` among them), at most
+1000, the first by name. Beside them are whether a token was
+used (`private`), how many fit before the cap (`listed`), and which token was used and which were refused, by state
+(`login`, `token`, `none`), never a token's value. No address, owner, visibility or description goes in the event.
+A failure other than a refused token, such as GitHub's 404 for an account it has none of, fails the job in one
+line. Its end is told to no device by a push, as a key's check is not (below).
+
+Its start answers without a job where a list is fresh (`main._listing`, beside `_taking`): where a `github.repos` job
+succeeded under an hour ago (`FRESH`) by the scheduler's clock, the start answers
+`{"state": "recent", "job_id", "names", "listed_at"}` from that job's event and starts nothing. Otherwise, or where that
+event's names are not of the listing's form, it starts the job. Every job of the kind is admitted by `jobs._admit`
+alone, so a retire's hold, a re-key or a retired controller refuses it as it refuses any other
+(`tests/unit/test_control_github.py`, `tests/unit/test_control_grants.py`).
 
 A job's work may write a file of its own into its folder, `Context.write(name, text)`, by the same atomic replace, a
 name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit file; and may start a child whose
@@ -2945,7 +3007,8 @@ approved `destroy` runs confirmed, the approved names its `confirm`; the identit
 hold each machine to, which the destroy job does (**The base's verbs as jobs**). The device that asked reads its own
 approval by its ID with `approval.read`, an ordinary argument and no audit row: while it waits, its operation, digest,
 page and expiry; once given, `approved` with the job and its state, and `refused`, `approval.spent`, where the audit
-row says its start spent it; an ID never made, expired unsigned or another device's alike `approval.unknown`, which says
+row says its start spent it; once a person refused it, `refused` alone, never who; an ID never made, expired unsigned
+or another device's alike `approval.unknown`, which says
 nothing of which (an agent polls with it, as X22's Claude Code did, and never approves). A person's computer, the kind
 that approves (`APPROVER`), reads any device's approval as its asker does, since `approval.get` already shows it every
 pending one: an agent's approval read at the person's terminal was answered "never made" (card L10/L38, found live at
@@ -2959,8 +3022,34 @@ chose did not find is refused at the ask, from any device, by where the name is 
 else one the newest reads found on another host `confirm.elsewhere`; else `confirm.unread`, since a VM made since is
 found by the read its job's end starts (card L88). Each gives the names, and all but the first the host, as facts,
 which the client says (`remote._placed_said`; review 728's M1).
-`approval.get` and `approval.approve` answer a computer's page alone. A passkey is registered for a computer
-alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
+A person's computer's page lists the approvals that wait with `approval.list`, read-only and auditing nothing: those
+pending, unexpired and of an asker not revoked, newest first and at most 50 (`approvals.LISTED_MOST`), each with when
+it was asked and ends, the reason its first ask was audited with, the method, verb, names and host of the operation it
+signs, decoded from its stored row, and the device that asked and its kind. It refuses one with `approval.refuse`
+and no passkey, since a refusal only ends a request and can start nothing: in one transaction, refused
+`controller.held` while a retire holds the controller, the approval, pending, unexpired and of an asker not revoked,
+is consumed and an audit row of outcome `approval.refused` written, the refuser's device and the asker as its subject
+and the refusal's `request_id` its detail, so that the same computer's refusal sent again under that ID is answered as
+the first was, writing nothing; any other is `approval.unknown`. There is no state of its own and no migration: the
+audit row, append-only, is read back by `EXISTS` as `approval.spent` is, so the approval is never shown or approved
+again (`approval.approve` answers `approval.unknown`), its asker's `approval.read` says `refused`, and its repeat of the
+request, the same method with the same arguments, is answered `approval.refused`, which starts nothing (any other
+request under its ID is `request.reused`, as ever); the client's three readers, `control --approval`, an act's wait and a
+verb's, each end there in one line, refused, and retention sweeps it with the other consumed approvals no job names.
+The one check is untouched: a refusal only moves a pending row out of its reach.
+The page reads what waits for a person in one call, `inbox.read` (card B3, `lib/claude_vm/control/service/inbox.py`),
+which takes no argument, writes nothing and audits nothing: `approvals`, the caller's `approval.list` through the same
+read (`Approvals.waiting`), empty for a device that is no unrevoked computer rather than refused; `waiting`, each
+sign-in attempt that waits for a code by the service's clock, newest first, as its machine, its job's `job_id` and its
+expiry alone, never its page, full page, port or claude's words, which `signin.read` gives (its full page and port to
+its own computer alone, `jobs.OWN_ONLY`), and never one still starting or completing; `todo`, the attention list's
+problems and to-dos no one dismissed, each in its line's fields, held to their limits already; `setup`, the name and
+status of each setup task not started or with a problem; `counts`, each section's length and their total, where
+`counts.approvals` stops at `approvals.LISTED_MOST` (50) as the list does, so that more may wait; and `capped`, true
+when it stopped there, which the page draws as "50+". It is the page's alone, never in a review's set
+(`tests/unit/test_control_approvals_life.py`, `tests/unit/test_control_inbox.py`).
+`approval.get`, `approval.approve`, `approval.list` and `approval.refuse` answer a computer's page alone. A passkey is
+registered for a computer alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
 that device's own passkeys alone, never another device's, each device being its own user (`user.id`), so a passkey
 synced to the same password manager by another device never refuses it (L43's fourth round, L10's), and a place that
 holds one already is said in words on the page (`ceremony.js`'s `HELD`), never as the browser's error's name. The weaker point of item 8,
@@ -2995,8 +3084,11 @@ the client's typing and the service (`setting.not_built`) refuse it (`tests/unit
 `tests/unit/test_control_settings.py`, `tests/unit/test_control_client.py`).
 
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
-`signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
-machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
+`signin.start` names a machine and, where it gives one, its host (`host`, card B6): the machines of that name are then
+the opened fleet's on that host alone (`verbs.HOSTED`, as `Opened.machines` reads them), and with none a name two hosts
+hold finds two and is refused as one no machine has. In one transaction of the store, once the caller is checked, it
+refuses a name no machine has, or several do (`signin.no_machine`), and a machine whose attempt is still starting,
+waiting or completing (`signin.taken`,
 naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the lock a
 sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in) and, from its place,
 the VM as a deploy naming it holds it (`verbs.placed`: `vms:<host>` shared, `vm:<host>/<name>` exclusively; card
@@ -3428,21 +3520,33 @@ The fleet's screens, `/` and `/vm/<host>/<name>`, are `page/screens.py` over two
 session's caller alone, and reads the fleet as that caller through `Api.dispatch` of `status`, the operation `status` at
 a client asks, so the page and the terminal read the same newest documents of the status read jobs and admission holds
 for both; and the attention list's items that no document said (the store sealed, a job that failed, a copied passkey, a
-template's repair), undismissed. Opening a screen starts no read: whether a page asks for one is open point 16, and
-until it is settled no method of the page's starts `status.read`. Each host's group, and each machine, says how long ago
-its document was read in status's own words (`Read 2 m ago`, `Tried` where its Proxmox host was not read) beside the
-time itself, amber once the next read is past due (the schedule's period, a tick and a read's longest deadline) or where
-the time is to come, and nothing is drawn as current. Where the newest read did not read a host, its group and its
-machines say so, with that read's own lines of the host from the attention list; a newer read that failed whole is said,
-with `aw logs` for it, beside the older documents, and where none ever succeeded its lines are the hosts'. A VM status
-does not read over SSH has its sign-ins said as not read for its state. Every value a machine or Proxmox supplied is one
-line of plain text the template engine escapes; each next step's command is shown as said, and offered with Copy only
-where the one check reads it as an `aw` line whole and the printer writes it the same, the host given as the host's flag
-as status prints it; the `code` line is the printer's, and the link to a machine's Remote Control session is the
-constant list in the Claude app, drawn where Remote Control runs, never a URL a machine printed. A link that holds a
-value is a whole `machine_path(host, name)`, the environment's one maker of such a path, which holds both to their
-patterns and makes each one segment, and the scan refuses any other (`tests/unit/test_control_screens.py`,
-`tests/unit/test_control_page.py`).
+template's repair), undismissed. Opening a screen starts no read, and no method of the page's starts `status.read`
+itself (open point 16, settled by card B1): the page asks for a read now with `status.refresh`, which takes no argument
+and answers in one store read. While a read job is open it answers `running` with that job's `job_id`; where the newest
+read, whatever its end, ended under 60 seconds ago, by the scheduler's clock, it answers `recent` with that job,
+whichever device asked for it or the schedule started it; otherwise it makes the read's row of the schedules due now
+through `Scheduler.due`, the one way the service hastens that row (as a take's wait for an unplaced machine and a
+deploy's end do), unless a start of the row is open by then, and answers `due`. It starts no job and waits for none: the
+scheduler's next tick starts the read, admitted and audited by the jobs' one admission as any scheduled read is, and the
+page follows it through `job.list` and the next `status` answer. Under a retire's hold the tick starts nothing, and
+while a re-key is owed, or once the controller is retired, the jobs' admission refuses the read at each tick: the row is
+made due all the same and the answer is still `due`, but no read starts until the hold or the re-key ends, and on a
+retired controller none does. A controller whose schedules hold no read's row yet, before its fleet's marks name it,
+refuses `status.unscheduled`. The ask writes no audit row of its own, as `scheduler.kick` writes none; it is the page's
+alone, and not admitted during a rebuilt controller's device review (`tests/unit/test_control_status_read.py`). Each
+host's group, and each machine, says how long ago its document was read in status's own words (`Read 2 m ago`, `Tried`
+where its Proxmox host was not read) beside the time itself, amber once the next read is past due (the schedule's
+period, a tick and a read's longest deadline) or where the time is to come, and nothing is drawn as current. Where the
+newest read did not read a host, its group and its machines say so, with that read's own lines of the host from the
+attention list; a newer read that failed whole is said, with `aw logs` for it, beside the older documents, and where
+none ever succeeded its lines are the hosts'. A VM status does not read over SSH has its sign-ins said as not read for
+its state. Every value a machine or Proxmox supplied is one line of plain text the template engine escapes; each next
+step's command is shown as said, and offered with Copy only where the one check reads it as an `aw` line whole and the
+printer writes it the same, the host given as the host's flag as status prints it; the `code` line is the printer's, and
+the link to a machine's Remote Control session is the constant list in the Claude app, drawn where Remote Control runs,
+never a URL a machine printed. A link that holds a value is a whole `machine_path(host, name)`, the environment's one
+maker of such a path, which holds both to their patterns and makes each one segment, and the scan refuses any other
+(`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
 
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in
@@ -3558,8 +3662,8 @@ options at each touch, so a fresh challenge after a refusal, and posts the asser
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
 said as given already, ended, never made, or asked or approved by a device or passkey since revoked or removed (404),
-a fault of the service's as 503. The page draws no Refuse: an approval
-ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
+a fault of the service's as 503. The page draws no Refuse yet, though the service refuses an approval with
+`approval.refuse` and no passkey (above): one no person refuses ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
 no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
 seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at
 L43's sitting).
@@ -3569,7 +3673,18 @@ A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. The host list is the fleet's hosts the `deploy` ask reads
+the command the form makes is shown as the printer writes it, with Copy. `validate_only` of an ask that may create a
+VM on a host (the whole chain or `--only provision`, not listed machines alone) carries the host's room, `capacity`
+(`service/capacity.py`, the one reader `/hosts` draws from too): its newest status document's nodes read, each with
+its CPU threads, memory and memory in use, their sums, the most threads and the most memory a node of them has, and
+the node a new VM is made on (`proxmox_node`, the template's) with `fits`. It is refused `deploy.too_large`, naming
+the host, that node and its threads and memory, where the size, `--cores` and `--memory`, else the host's `vm_cores`
+and `vm_memory_mb` as its jobs read them, is past either of that node's: what it has in all, never what is free now.
+That is the job's own rule (`create.too_large` on the template's node), not the most any node of the host has, so the
+page says before anything starts what the job would refuse, and nothing else. No document of the host adds no room. A document whose template's node is not read
+(another node of a cluster may be, under the token's Sys.Audit there) carries the room with `fits` and `node` null and
+refuses nothing, as the job goes ahead where it cannot read that node; and a start is judged by its job's own read,
+as at a computer (`main._sizing`, a wrapper of the operation, outside `Jobs._asked`; card B5). The host list is the fleet's hosts the `deploy` ask reads
 itself (`Page.hosts`, the same `hosts` `verbs.operation` is handed), never the status read's report, whose hosts
 hold the listed machines' section `machines`: that sorted first, so the form opened on it and Create with its
 defaults was refused `deploy.host_unknown` (card L37, found live at L43's sitting). The page refuses nothing itself: a form with no
@@ -3581,7 +3696,8 @@ run's screen. A refusal that is the request's own, its `request_id` taken alread
 (`request.reused`) or its approval asked with another `then` (`approval.then_differs`), draws the form again with a
 fresh `request_id`, said to be sent as a new request. A create that waits for a person's approval is said so, with a
 link to the approval's page, a whole `approval_path(id)`, the page the approval is given on. `/runs` lists what `logs`
-answers, newest first, a command drawn only for a kind that is a verb, and a run's screen is one job the caller may
+answers, newest first, a command drawn only for a kind that is a verb (`logs` also says each verb's host and machines,
+and keeps one machine's or host's runs alone where asked, above), and a run's screen is one job the caller may
 follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
 `delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
 alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
@@ -3603,12 +3719,26 @@ the script and again by `signin.complete`, before anything reaches claude, which
 refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
 (`tests/unit/test_control_runs.py`).
 
-Notifications (card L42) are `service/notices.py` over `service/push.py`. A run a device started that ends (each state
-`jobs.settle` closes it in) while `/setup`'s notifications are on and no page of that device's holds the run's stream is
-told to that device by one push, the store sealed or not: no secret of the key holder's is read. A run of the
-scheduler's (no device), a key's check (`apikey.check`), a revoked device or one with no subscription is told nothing,
-and a push says the words of its state (A run is done, failed, was cancelled, declined, lost) and opens the run's page,
-never a word of the run's: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
+Notifications (card L42) are `service/notices.py` over `service/push.py`. Each device turns them on or off for itself
+(card B4, the owner's decision D3): `/setup`'s notifications task is the reading device's own, its answer kept as
+`setup.notifications.<the device's row ID>` in the store's `settings`, so Not now on one device leaves every other
+device's as it was, and no answer is off; the fleet's one answer of before, `setup.notifications`, is never read.
+A device is told only while its own answer is on, it is not revoked and it holds a subscription, the store sealed or
+not: no secret of the key holder's is read. Three things are told. A run a device started that ends (each state
+`jobs.settle` closes it in, through `Jobs.ended`, a run cancelled before its start among them) while no page of that
+device's holds the run's stream is told to that device. A sign-in attempt that first waits (starting to waiting, once
+its move is committed; never again on a retry after a code it refused) is told to the device of the attempt's job where
+that is a computer (a revoked one told nothing), and to every computer not revoked whose own answer is on where it is an
+agent's or no device's (no computer of its own to tell), under the same rule of the page that shows it. An approval
+asked (a new one that waits, once its row is committed; never a re-ask) is told to every other computer, the asker
+never: at most one push of an asker's in 60 seconds of the service's clock (`ASKED_EVERY`, kept in memory), an ask
+within them told nothing, and an ask told to no one starting no such wait. A refusal (`approval.refuse`) tells
+no one: the asker's client reads it at its next ask. A run of the scheduler's (no device), a key's check
+(`apikey.check`), a repositories list (`github.repos`), a revoked device or one with no subscription is told nothing,
+and a push says fixed words alone (a run's end the words of its state: A run is done, failed, was cancelled,
+declined, lost; an approval or a sign-in waiting words of its own), opens a page of the control VM's, the run's or the
+approval's, and is tagged by the run's or the approval's ID, never a word of the run, a machine, the approval's
+operation or its reason: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
 lang}}`, which the iPhone shows with no worker's code (experiment X18). `push.py`, about 120 lines over `cryptography`,
 makes the one request: the message, at most the 3,993 octets every push service takes (RFC 8291 section 4, a body of
 4,096), encrypted as RFC 8291 has it in RFC 8188's `aes128gcm` as one record with a fresh salt and a fresh sender's key,
@@ -3629,7 +3759,8 @@ Hypothesis property in `tests/unit/test_control_push.py` holds the list through 
 connection makes recorded and refused: each service's endpoint is sent to, and of its look-alikes (a suffix, a user, a
 port, an IP literal, IDN, case, percent-encoding, a backslash, another scheme, an overlong form) one is sent to only
 where a browser could have been handed it by one of these services, its host alone looked up, on 443, under a VAPID
-token for that origin, and `push.subscribe` keeps exactly what the send takes. So
+token for that origin, and `push.subscribe` keeps exactly what the send takes; the approval's push and the sign-in's,
+each reading its endpoint from the store, look up exactly the hosts the send takes. So
 the service, which the firewall's table holds only on input, makes outbound HTTPS connections to those hosts alone; its
 unit denies no address family or IP, and none is opened for this. The signing key is a credential of the service's
 unit, `agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads
@@ -3651,9 +3782,15 @@ the system's permission in its tap, subscribes through the page's push manager (
 declarative one, or the worker's) with the controller's public key and sends the subscription with `push.subscribe` (the
 page's alone, admission `PAGE`), which keeps one subscription for the caller's device in place of the last, its endpoint
 one `push.held` holds and its keys a P-256 point and a
-16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. Notifications on or off is
-the controller's one answer, not a device's: Not now says no device is told, and a later Turn on tells again every
-device whose subscription is kept (review 604's L5). A push the push service
+16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. A save with Not now
+chosen takes the browser's own subscription out (`unsubscribe()`) and then the device's kept one, with
+`push.unsubscribe` (the page's alone, admission `PAGE`), which deletes the caller's device's row and no other, audited;
+the answer is kept after it, so a later Turn on subscribes again. The page's worker shows a push that reaches it (a
+browser with no declarative push, Chrome's) as its notification, its title, tag and page, and a click on one opens
+that page only where it is the control VM's own origin, the fleet's page otherwise, never a page of another site's;
+the worker imports no script and writes to no sink. `tests/unit/test_control_push.py` holds each trigger, the asker's
+60 seconds on the service's clock and a Hypothesis property over what each sends, and
+`tests/browser/test_push_on_a_phone.py` the worker's push and click in Chromium. A push the push service
 answers 404 or 410 takes that device's subscription out, and no other; any other answer but a 2xx (a refused VAPID key's
 403, a 429, a 5xx), a send that fails or one past its 30 seconds is said on the service's standard error with its job
 and the status or the refusal's words where there are some, and keeps the subscription. A run's page closes its stream as it is hidden and opens
@@ -3666,7 +3803,7 @@ secret's row never, and none where the read failed, and changes or resets one th
 approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
 request ID it made for that send, which runs once; a save draws the page again. A value with the shape of a secret is
 refused as the operation refuses it, never said back. `/hosts` draws each host's machines, threads, CPU and memory from
-the status read jobs' newest documents with their age, as the fleet's screens do, and no switch of a current host, which
+the status read jobs' newest documents (`capacity.rooms`) with their age, as the fleet's screens do, and no switch of a current host, which
 a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
 of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
 sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: `secret.replace`
@@ -3675,7 +3812,22 @@ the value, which the script sends only once it is approved, at the asker's repea
 titles it `Replace the secret <entry>?`), and the page hands it to `secret.put` as the shell above does and says it kept
 in place; an empty value never asks, one of another kind than its entry's is said not taken before the approval is
 spent, and one sent under a request whose approval is not approved and unspent is refused and makes none (card L21j),
-as on `/secret`; a host's API token has no road at the controller and says so. `/operations` lists
+as on `/secret`; a host's API token has no road at the controller and says so. Each row also carries what jobs already
+said of its credential (`fleetwide.health`, card B8), states and dates alone, no value read from the key holder or
+anywhere: each host's audit token (`audit_token@<host>`, a row of its own beside the host's token) `read` at its
+newest document's time where that document was read, `refused` where its unread line is Proxmox's refusal of the token
+(`status/model.py`'s `TOKEN_REFUSED`), there or in a read failed since; GitHub's login (`github_login`, a row where the
+key holder keeps it) `ends` when the newest succeeded `credentials.renew` job's `github.renewed` event says
+(`listing.renewal`, which reads that job's events file as `logs` does, a `Page` callback; a date gh wrote that is no
+real date is `unchecked`); every other, the hosts'
+change tokens among them, `unchecked`. A secret the key holder lets go (`REMOVABLE`) is taken out by the service's
+`secret.remove` (`credentials.removal`, the page's and a computer's, never an agent's, reason `secret`): a name outside
+`REMOVABLE` is refused `secret.kept` before any approval is made; else its approval is asked for the name alone, and
+the asker's repeat that spends it asks the key holder's own method of the same name, which admits the service's role
+alone (`holder.remove`), refused `controller.held` under a retire's hold, `secret.unset` where nothing is set, and
+`secret.unremoved` where the key holder did not take it out; each spend writes one audit row whose detail names the
+road, `page` or `computer`, beside the spend's own `admitted` row, which carries the approval and no detail, and
+setup's removal of the key, which carries neither. `/operations` lists
 each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
 verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's

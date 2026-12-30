@@ -63,7 +63,8 @@ for.
 
 ## Covered code
 
-Synced at `bf1da67ea` ("Merge pull request #431", on `main`). The model was confirmed to describe the code below at
+Synced at `f13312f43` ("fix(control): a name two hosts hold names no machine for GitHub's renewal or status's sign-in
+lines at a controller", PR 2's B1-B10 over `main`). The model was confirmed to describe the code below at
 that commit.
 
 - `lib/claude_vm/control/updater/updater.py`: `serve`, `update`, `_drained`, `_idle`, `_waits`, `_jobs` (`LISTING`,
