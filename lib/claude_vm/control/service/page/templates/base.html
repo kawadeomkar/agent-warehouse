@@ -1,17 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if theme == "light" %} data-theme="light"{% elif theme == "dark" %} data-theme="dark"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{% if theme == "light" %}<meta name="theme-color" content="#fafaf9">
+{% elif theme == "dark" %}<meta name="theme-color" content="#111113">
+{% else %}<meta name="theme-color" content="#fafaf9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)">
+{% endif %}
 <title>{{ title }} · agent-warehouse</title>
 <link rel="stylesheet" href="/static/page.css">
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <script type="module" src="/static/ceremony.js"></script>
 </head>
-<body data-ceremony="{{ ceremony }}">
-<main class="{% block shape %}main bare{% endblock %}">
+<body data-ceremony="{{ ceremony }}"{% block marks %}{% endblock %}>
+{% block body %}
+<main class="main bare">
 {% block main %}{% endblock %}
 </main>
+{% endblock %}
 </body>
 </html>

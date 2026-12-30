@@ -231,8 +231,12 @@ async def _shown(tmp_path: Path, names: Sequence[str] | None = None) -> AsyncIte
 
 
 class _Read(HTMLParser):
+    """A screen's words, lines, ages and headings, and the fields, buttons and forms of its main region: the shell's
+    own forms (the view's switches, Sign out) are no screen's."""
+
     def __init__(self) -> None:
         super().__init__()
+        self.main = False
         self.copies: list[str] = []
         self.codes: list[str] = []
         self.names: set[str] = set()
@@ -251,17 +255,19 @@ class _Read(HTMLParser):
             self._open.append((tag, str(said.get("class") or ""), []))
         if said.get("data-copy") is not None:
             self.copies.append(str(said["data-copy"]))
-        if tag in ("input", "textarea") and said.get("name"):
+        self.main = self.main or tag == "main"
+        if self.main and tag in ("input", "textarea") and said.get("name"):
             self.names.add(str(said["name"]))
-        if said.get("name") == "request_id":
+        if self.main and said.get("name") == "request_id":
             self.requests.append(str(said.get("value")))
-        self.forms += tag == "form"
-        if tag == "button" and said.get("name") == "do":
+        self.forms += self.main and tag == "form"
+        if self.main and tag == "button" and said.get("name") == "do":
             self.buttons.add(str(said.get("value")))
         self._code = tag == "code"
 
     def handle_endtag(self, tag: str) -> None:
         self._code = False
+        self.main = self.main and tag != "main"
         if not self._open or self._open[-1][0] != tag:
             return
         _, kind, parts = self._open.pop()

@@ -128,7 +128,8 @@ they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the 
 
 ## The browser job
 
-`tests/browser/` drives the controller's page in a real Chromium, with Playwright for Python, at a phone's widths. It
+`tests/browser/` drives the controller's page in a real Chromium, with Playwright for Python, at a phone's, a tablet's
+and a computer's widths. It
 starts the page's service in-process on a stand-in store and fleet, its own certificate for a stand-in tailnet name,
 and a proxy that plays Tailscale Serve, so the browser reaches `https://<name>` as a phone would, in a secure context,
 and nothing leaves the machine. The key holder and the updater are stand-ins too, and a test fails where anything of
@@ -140,6 +141,7 @@ libraries and installs them with `sudo apt`, so a disposable machine or a contai
 UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')" tools/env-run uv sync --locked --inexact --group control --group browser
 tools/env-run playwright install --with-deps --only-shell chromium
 tools/env-run pytest tests/browser
+tools/env-run pytest tests/browser --shots "$(mktemp -d)"   # and every screen's full-page shots, into that folder
 ```
 
 What it holds:
@@ -147,8 +149,9 @@ What it holds:
 - the passkey ceremonies, with Chromium's virtual authenticator, which sets the user-verification flag: a first passkey
   made from its link, the code compared and the fragment dropped from the address, a sign-in by it, one the browser
   refuses where the user is not verified, the unlock, and an approval of a delete signed by it;
-- every form the browser posts by itself (the delete's, a new VM's, `/setup`'s), and the new VM name's check its script
-  posts, past the guard with the page's own `Origin`, which the referrer policy, `same-origin`, keeps;
+- every form the browser posts by itself (the delete's, a new VM's, `/setup`'s, and a form of the controller's screen
+  that names no method, which the page's script leaves alone), and the new VM name's check its script posts, past the
+  guard with the page's own `Origin`, which the referrer policy, `same-origin`, keeps;
 - Trusted Types: no policy but the worker's, made once, no default, no markup or worker by a string, and the worker's
   policy refusing any other script's URL;
 - every screen at 360, 384, 402 and 767 px (the widest below 768 px), its folded sections open: the fleet, each
@@ -156,21 +159,44 @@ What it holds:
   operation `/operations` lists, the controller with an editor's machines, `/setup` with its later tasks open, the
   sign-in, unlock and first-passkey screens, a one-time link's page and the offline page: nothing scrolls sideways
   past the viewport (`clientWidth`), one column, every control at least 44 px each way, text fields at 16 px, a name
-  field the keyboard never changes, the policy headers on each document, and no console error or violation of the
-  policy;
+  field the keyboard never changes, each control and link focused in turn, forwards and then backwards, never whole
+  under the top bar or the tabs (WCAG 2.2's 2.4.11), the policy headers on each document, and no console error or violation of the policy, by
+  `tests/browser/rules.js`, with More's sheet open as well, and the tabs, never the rail or the sidebar, by
+  `tests/browser/shape.js`;
+- the same screens at a tablet's widths, 768 and 1023 px, and a computer's, 1024, 1280 and 1440 px, by
+  `tests/browser/shape.js`: nothing scrolls sideways, every control is at least 24 px each way (WCAG 2.2's 2.5.8),
+  the rail of icons, 64 px wide, from 768 px, each link named with its label hidden, and the sidebar with its labels,
+  232 px wide, from 1024 px, never beside the tabs and never over the screen, which is held to 1200 px wide from
+  1280 px (1440 px is the width that sees the cap), a table drawn as a table, and no console error or violation of the
+  policy; the narrowest rail in forced colours, where its current item still draws apart from the others, and the
+  sidebar's current Runs there, its running count at 4.5:1 at least in either theme;
+- the footer at each shape, reached by the control a person sees: More's tab at 360 px opens its sheet by the keyboard
+  with the focus put inside it and Escape gives the focus back, the rail's More at 768 px with no script, the
+  sidebar's own at 1280 px; its controls shown and at least 24 px each way; Dark pressed on a light system draws the
+  dark tokens at once, by the script or by its form, and again after a reload and on the sign-in and approval pages;
+  a press the controller does not keep flips back and says so above any sheet; and its Sign out ends the session: the
+  page goes to `/signin`, and the old cookie given back opens nothing;
+- the footer's Show commands, switched on: the screen's command lines show at once, and the controller's view cookie
+  keeps them on over a reload, and keeps the last of two presses made before the controller answered the first;
 - the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, and markup in a value shown
   as text;
 - a run's stream: one left open but silent while the page sleeps reopens by the 35 s stale rule, one cut reopens by
   its error within seconds, a fresh load while behind draws from the start, and a page hidden holds no stream, shown
-  again reopening it from its cursor: every event once;
+  again reopening it from its cursor: every event once; a skipped step is drawn in its place;
 - notifications: `/setup`'s Turn on refused by the system says so and keeps nothing; allowed, the page's push manager
   (stubbed) subscribes with the controller's key, and the subscription and the answer are kept;
 - the installed page: a manifest Chromium finds installable, the worker that keeps the offline page and the
   stylesheet alone in a cache named for them, that page in place of every screen while the control VM is out of
   reach, never a fleet document, its Try again the screen asked for, and no worker under a one-time link;
-- axe-core's WCAG 2.2 A and AA rules on the same screens, at a phone's width and the desktop's, light and dark.
-  axe-core is one vendored file, `tests/browser/axe.min.js`, whose SHA-256 `tests/unit/test_control_phone.py` holds: a
-  new release is its file and its hash in one change.
+- axe-core's WCAG 2.2 A and AA rules on the same screens, at a phone's width, 360 px, a tablet's, 768, and a
+  computer's, 1280, light and dark, More's sheet open below 1024 px, where it holds the footer. axe-core is one vendored file, `tests/browser/axe.min.js`, whose SHA-256
+  `tests/unit/test_control_phone.py` holds: a new release is its file and its hash in one change.
+
+With `--shots <folder>` (`tests/browser/conftest.py`) one more test writes a full-page shot of each screen of the
+test's `SCREENS` at 390×844, 820×1180, 1280×800 and 1440×900, light and dark, named
+`<width>x<height>-<scheme>-<screen>.png`; without it, that test is skipped. The shots are for people's eyes and never
+asserted. CI's `browser` job takes them and keeps the folder as the artifact `shots` for 7 days, a failed run's too
+([§12](../architecture/ci.md)). They show the stand-in's world alone: no address, host or secret.
 
 What only a phone settles stays a list checked by hand for each release, on an iPhone on the tailnet, and on an
 Android phone where one is at hand (optional, never a release's gate):
@@ -185,6 +211,10 @@ Android phone where one is at hand (optional, never a release's gate):
 5. Each screen at the phone's own width with the keyboard up: nothing hidden behind the keyboard or the notch, and a
    name field never capitalised or corrected.
 6. Copy on a command puts it on the phone's clipboard, and the Claude app link opens the app.
+
+On a computer, by hand for each release too: Safari and Chrome at 1024 px and wider, the sidebar's shape, and a
+window narrowed below 1024 px, where the sidebar gives way to the rail of icons and every screen stays whole, each
+rail icon naming its screen when pointed at.
 
 ## Continuous integration
 

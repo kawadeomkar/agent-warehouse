@@ -360,9 +360,14 @@ in that app, go to Set up, then Notifications (`/setup#notifications`, which the
 them on. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
 `aw control --add-device phone` again.
 
-The Home Screen app has no address bar, so every operation is reached by the page's links: from the Fleet's header or
-the Controller screen, All operations (`/operations`) lists each operation you may run from the page, with its form
-(a configure is `deploy` there, `/operations/deploy`), and each page links back to the Fleet.
+The Home Screen app has no address bar, so every screen is reached by the page's own navigation: on a phone, the tabs
+at the foot (Fleet, New VM, Runs) and More for the rest (Settings, Hosts, Credentials, Controller, Setup, All
+operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow window. All operations
+(`/operations`) lists each operation you may run from the page, with its form (a configure is `deploy` there,
+`/operations/deploy`). The sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the
+command line a form stands for beside it, and the theme (Auto follows the system's; the sign-in, unlock, enrol and
+approval pages follow it too), each remembered on this device for a year; it says how long this sign-in has left (twelve hours from it, in amber under the last 15 minutes), and
+holds Sign out. Runs counts the jobs running.
 
 A revoke closes the device's connections to the control VM and ends its page sessions at once, and refuses every
 request it left waiting for an approval, and every approval its passkey gave that has not run yet: none of them runs.

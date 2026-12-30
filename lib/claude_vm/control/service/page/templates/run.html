@@ -1,5 +1,4 @@
-{% extends "base.html" %}
-{% block shape %}main{% endblock %}
+{% extends "shell.html" %}
 {% block main %}
 <p class="small"><a href="/runs">Runs</a></p>
 <div class="run" id="run" data-job="{{ run.id }}" data-state="{{ run.state }}" data-cancel="{{ methods.cancel }}" data-start="{{ methods.start }}" data-complete="{{ methods.complete }}">

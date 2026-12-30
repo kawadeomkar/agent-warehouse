@@ -424,6 +424,11 @@ def _drawn(body: str) -> _Drawn:
     return drawn
 
 
+def _main(body: str) -> str:
+    """The page's own part, its main: the shell's navigation around it links every screen from each page."""
+    return body.split("<main", 1)[1].split("</main>", 1)[0]
+
+
 def _pills(body: str) -> list[tuple[str, str]]:
     return _drawn(body).pills
 
@@ -454,7 +459,7 @@ async def test_an_answer_is_the_service_s_kept_changeable_audited_and_refused_ou
             ("", "Cannot start yet"),
         ]
         assert _done(listed.text) == (0, 5) and 'id="github" open' in listed.text and 'value="4096"' in listed.text
-        assert 'href="/new"' not in listed.text and 'name="on"' not in listed.text
+        assert 'href="/new"' not in _main(listed.text) and 'name="on"' not in listed.text
 
         kept = [
             await shown.answer("task=github&way=app"),
@@ -472,7 +477,8 @@ async def test_an_answer_is_the_service_s_kept_changeable_audited_and_refused_ou
             ("", "Cannot start yet"),
             ("", "Not started"),
         ]
-        assert 'value="public" checked' in again.text and 'value="8192"' in again.text and 'href="/new"' in again.text
+        assert 'value="public" checked' in again.text and 'value="8192"' in again.text
+        assert 'href="/new"' in _main(again.text)
         assert _done(again.text) == (3, 5) and 'id="first_vm" open' in again.text
 
         asking = await shown.request_id()
@@ -643,14 +649,14 @@ async def test_a_store_that_did_not_open_by_itself_draws_the_unlock_card_over_th
     assert 'data-ceremony="unlock"' in locked.text and 'id="passphrase"' in locked.text and 'id="go"' in locked.text
     assert "The store is locked" in locked.text and "Read 2 m ago, before the restart" in locked.text
     assert {"mc", "faded"} in _drawn(locked.text).cards and 'href="/unlock"' not in locked.text
-    assert "0 of 5 setup tasks done." in locked.text and 'href="/setup"' in locked.text
+    assert "0 of 5 setup tasks done." in locked.text and 'href="/setup"' in _main(locked.text)
     assert (
         'data-ceremony=""' in unknown.text
         and 'href="/unlock"' in unknown.text
         and "before the restart" not in unknown.text
     )
     assert "The store is locked" not in opened.text and all("faded" not in card for card in _drawn(opened.text).cards)
-    assert "setup tasks done" not in done.text and 'href="/setup"' not in done.text
+    assert "setup tasks done" not in done.text and 'href="/setup"' not in _main(done.text)
 
 
 @pytest.mark.anyio

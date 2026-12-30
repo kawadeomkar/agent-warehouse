@@ -10,9 +10,11 @@ Run on a lane whose checkout environment has the browser group and Chromium (pag
     tools/env-run python -I tests/browser/verify_page.py journey page --only sign-in,approval
 
 The entries, in order: fleet (the fleet's view at a phone's width and a desktop's), sign-in (phone2's first passkey by
-its one-time link, then a sign-in by it), approval (phone1's delete of alpha approved by phone2's passkey, then one the
-browser refuses, its authenticator unable to verify the user, nothing approved) and redesign (the controls of the
-redesign's journeys: Refuse on an approval, a new VM's repositories, the sign-ins waiting, notifications per device).
+its one-time link, then a sign-in by it, a sign-out and a sign-in again), approval (phone1's delete of alpha approved
+by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved) and
+redesign (the controls of the redesign's journeys: Refuse on an approval, a new VM's repositories, the sign-ins
+waiting, notifications per device).
+
 Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
 screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
 the scratch store and its count of rows). A redesign control not on the page yet is a pending check, never a pass;
@@ -121,9 +123,10 @@ def fleet(d: Driven) -> None:
         page = context.new_page()
         answer = page.goto(f"{ORIGIN}/")
         d.check(entry, "/ answers 200", answer is not None and answer.status == 200, answer and answer.status)
-        d.check(entry, "the heading Fleet", page.get_by_role("heading", name="Fleet").count() == 1)
+        main = page.locator("main")
+        d.check(entry, "the heading Fleet", main.get_by_role("heading", name="Fleet").count() == 1)
         d.check(entry, "alpha is listed, a link to its page", page.get_by_role("link", name="alpha").count() >= 1)
-        d.check(entry, "New VM is a link", page.get_by_role("link", name="New VM").count() == 1)
+        d.check(entry, "New VM is a link", main.get_by_role("link", name="New VM").count() == 1)
         broken = d.keep("fleet", page, width)
         d.check(entry, "nothing broke: no console error, no policy violation", broken == [], broken)
         context.close()
@@ -131,7 +134,8 @@ def fleet(d: Driven) -> None:
 
 def sign_in(d: Driven) -> Any:
     """phone2's first passkey by its one-time link: the code compared, the passkey made by the virtual authenticator,
-    the session's cookie set; then, cookies cleared, a sign-in by that passkey. Returns the context, signed in."""
+    the session's cookie set; then, cookies cleared, a sign-in by that passkey; then Sign out in More, and a sign-in
+    again. Returns the context, signed in."""
     from served import NAME, ORIGIN, PHONE2
 
     from claude_vm.control.service.page import session
@@ -163,6 +167,19 @@ def sign_in(d: Driven) -> Any:
     page.wait_for_url(f"{ORIGIN}/")
     d.check("sign-in", "a sign-in by the passkey opens the fleet", page.url == f"{ORIGIN}/", page.url)
     d.check("sign-in", "nothing broke", d.keep("sign-in-again", page, PHONE_PX) == [])
+    (token,) = [one["value"] for one in context.cookies() if one["name"] == session.COOKIE]
+    page.get_by_role("button", name="More").click()
+    page.get_by_role("button", name="Sign out").click()
+    page.wait_for_url(f"{ORIGIN}/signin")
+    left = [one for one in context.cookies() if one["name"] == session.COOKIE]
+    d.check("sign-out", "Sign out in More clears the session's cookie", left == [], left)
+    ended = d.served.rows("SELECT count(*) FROM sessions WHERE digest = ?", session.digest(token))
+    d.check("sign-out", "and ends its session in the store", ended == [(0,)], ended)
+    page.goto(f"{ORIGIN}/")
+    d.check("sign-out", "the fleet then goes to /signin", page.url == f"{ORIGIN}/signin", page.url)
+    d.check("sign-out", "nothing broke", d.keep("sign-out", page, PHONE_PX) == [])
+    page.get_by_role("button", name="Sign in with passkey").click()
+    page.wait_for_url(f"{ORIGIN}/")
     context.aw_webauthn = (devtools, made_by)
     return context
 

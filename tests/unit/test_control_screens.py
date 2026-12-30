@@ -14,9 +14,11 @@ own process.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import re
 import shlex
+import urllib.parse
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -27,13 +29,15 @@ import httpx2
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
+from starlette.applications import Starlette
+from starlette.routing import BaseRoute, Match
 
 from claude_vm.cli import parse, status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import status_read
 from claude_vm.control.service import admission, api, approvals, attention, main, store
 from claude_vm.control.service.page import app as page_app
-from claude_vm.control.service.page import screens, session
+from claude_vm.control.service.page import ceremony, screens, session
 from claude_vm.schema import printer
 from claude_vm.text import one_line
 
@@ -63,26 +67,6 @@ UNREAD = "not read: it took longer than 120 s"
 REPAIR = status_inputs.lines("")["repair"].replace(str(printer.PLACEHOLDER), "alpha")
 EVIL = "https://evil.example/claim"
 WARM = re.compile(r"\b(current|currently|live|up to date|up-to-date)\b", re.IGNORECASE)
-HREFS = {
-    "/",
-    "/control",
-    "/static/page.css",
-    "/static/manifest.webmanifest",
-    "/static/icon-192.png",
-    "/vm/pve/alpha",
-    "/vm/pve/beta",
-    "/vm/pve/app",
-    "/vm/nuc/web",
-    screens.REMOTE_CONTROL,
-    "/unlock",
-    "/delete?names=alpha&host=pve",
-    "/delete?names=beta&host=pve",
-    "/delete?names=app&host=pve",
-    "/delete?names=web&host=nuc",
-    "/new",
-    "/runs",
-    "/operations",
-}
 
 
 def _vm(name: str, vmid: int, claude: Mapping[str, object] = SIGNED_IN, state: str = "running") -> dict[str, Any]:
@@ -174,6 +158,7 @@ class Screens:
     asked: list[api.Caller]
     listed: Listed
     cookie: dict[str, str]
+    routes: list[BaseRoute]
 
     async def page(self, path: str, address: str = PHONE, cookie: bool = True) -> httpx2.Response:
         headers = {"x-forwarded-for": address, "x-forwarded-host": NAME}
@@ -228,13 +213,22 @@ async def _screens(tmp_path: Path, documents: Path | None = None) -> AsyncIterat
             )
         transport = httpx2.ASGITransport(app=page_app.application(page))
         async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
-            yield Screens(client, answers, asked, listed, {"cookie": f"{session.COOKIE}={token}"})
+            yield Screens(client, answers, asked, listed, {"cookie": f"{session.COOKIE}={token}"}, _routes(page))
+
+
+def _routes(page: page_app.Page) -> list[BaseRoute]:
+    """Every route of page's application as the service serves it, its passkeys' ceremonies too."""
+    app: Any = page_app.application(dataclasses.replace(page, passkeys=cast(Any, object())))
+    while not isinstance(app, Starlette):
+        app = app.app
+    return list(app.routes)
 
 
 class _Links(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.hrefs: set[str] = set()
+        self.ids: set[str] = set()
         self.copies: list[str] = []
         self.text: list[str] = []
 
@@ -244,6 +238,8 @@ class _Links(HTMLParser):
             self.hrefs.add(said["href"])
         if said.get("data-copy") is not None:
             self.copies.append(str(said["data-copy"]))
+        if said.get("id") is not None:
+            self.ids.add(str(said["id"]))
 
     def handle_data(self, data: str) -> None:
         self.text.append(data)
@@ -254,6 +250,28 @@ def _read(body: str) -> _Links:
     links.feed(body)
     links.close()
     return links
+
+
+def _strays(body: str, routes: list[BaseRoute]) -> set[str]:
+    """Each link of a page that is none of: a path the page's application routes for a GET, matched as Starlette
+    matches a request; a file of ceremony.FILES; screens.REMOTE_CONTROL; a fragment naming an element of the page.
+    A link that holds what a machine supplied, a URL of its (EVIL) above all, is one of them."""
+    said = _read(body)
+
+    def held(href: str) -> bool:
+        if href == screens.REMOTE_CONTROL:
+            return True
+        parts = urllib.parse.urlsplit(href)
+        if parts.scheme or parts.netloc or not (parts.path or parts.fragment):
+            return False
+        if not parts.path:
+            return not parts.query and parts.fragment in said.ids
+        if parts.path.startswith("/static/"):
+            return parts.path.removeprefix("/static/") in ceremony.FILES
+        scope = {"type": "http", "path": parts.path, "root_path": "", "method": "GET"}
+        return any(route.matches(scope)[0] is Match.FULL for route in routes)
+
+    return {href for href in said.hrefs if not held(href)}
 
 
 def _words(body: str) -> str:
@@ -374,7 +392,7 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
     async with _screens(tmp_path) as shown:
         alpha = (await shown.page("/vm/pve/alpha")).text
         said, words = _read(alpha), _words(alpha)
-        assert said.hrefs <= HREFS and screens.REMOTE_CONTROL in said.hrefs
+        assert not _strays(alpha, shown.routes) and screens.REMOTE_CONTROL in said.hrefs
         assert "Claude signed in GitHub octo Tailscale running" in words and "None listed." in words
         assert 'data-s="bad"' not in alpha
         assert said.copies == ["aw code alpha --host pve"]
@@ -382,7 +400,7 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
 
         beta = (await shown.page("/vm/pve/beta")).text
         said, words = _read(beta), _words(beta)
-        assert said.hrefs <= HREFS and screens.REMOTE_CONTROL not in said.hrefs and EVIL not in said.copies
+        assert not _strays(beta, shown.routes) and screens.REMOTE_CONTROL not in said.hrefs and EVIL not in said.copies
         assert "Open in the Claude app" in _marked(beta).disabled
         assert "Remote Control: waits for the login" in words and "Claude not signed in" in words
         assert said.copies == [LOGIN, LOGIN, "aw code beta --host pve"] and LOGIN.endswith("--host pve")
@@ -399,7 +417,7 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
         shown.answers.append(fleet)
         whole = (await shown.page("/")).text
         said = _read(whole)
-        assert said.hrefs <= HREFS and "aw code alpha" in said.copies and START in said.copies
+        assert not _strays(whole, shown.routes) and "aw code alpha" in said.copies and START in said.copies
         assert "storage1 is 91% full" in _words(whole) and "did not read" not in _words(whole)
         assert ("Next step", "Claude is not signed in, so Remote Control is off") in _marked(whole).terms
 
@@ -422,17 +440,9 @@ async def test_every_value_a_machine_supplied_reaches_the_page_as_one_escaped_li
         assert "<script>alert" not in whole and "&lt;script&gt;alert(1)&lt;/script&gt; second line red" in whole
         assert "<img src=x" not in whole and "&lt;img src=x onerror=&#34;go()&#34;&gt;" in whole
         said = _read(whole)
-        shell = {"/static/page.css", "/static/manifest.webmanifest", "/static/icon-192.png"}
-        # test: finding 33 of card L43: the fleet's header links All operations, which a Home Screen app has no bar for
-        assert said.hrefs == {
-            "/control",
-            *shell,
-            "/vm/pve/alpha",
-            screens.REMOTE_CONTROL,
-            "/new",
-            "/runs",
-            "/operations",
-        }
+        assert not _strays(whole, shown.routes)
+        # test: finding 33 of card L43: the fleet links All operations, which a Home Screen app has no bar for
+        assert {"/vm/pve/alpha", screens.REMOTE_CONTROL, "/new", "/runs", "/operations"} <= said.hrefs
         assert "aw deploy alpha --only configure" in said.copies
         one = (await shown.page("/vm/pve/alpha")).text
         said, keys = _read(one), status_inputs.ways("alpha", "")["keys"]

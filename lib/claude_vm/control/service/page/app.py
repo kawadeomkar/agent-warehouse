@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PUT
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, credentials
+from claude_vm.control.service import api, controls, credentials
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.holder import Names
 from claude_vm.control.service.jobs import FOLLOW, REQUEST_ID, UNKNOWN
@@ -29,6 +29,7 @@ from claude_vm.control.service.page import (
     runs,
     screens,
     session,
+    shell,
     stream,
     tasks,
 )
@@ -52,6 +53,7 @@ EVENTS: Final = "text/event-stream"
 SAME_ORIGIN: Final = "same-origin"
 INTERNAL: Final = "internal"
 BUSY: Final = 429
+CALLER: Final = "aw.caller"
 
 Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 
@@ -68,9 +70,9 @@ class Keys(Protocol):
 class Page:
     """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the trail's act
     for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
-    streams open, the passkeys' ceremonies, the attention list, a run's sign-in attempts, how soon its card says to
-    paste Claude's code, the hosts, the key holder's names, the one-time links of a device joining, whether a secret's
-    replace waits approved, and the key a device's push subscription names (push.public): each None not served."""
+    streams open, the passkeys, the attention list, a run's sign-in attempts, how soon its card says to paste Claude's
+    code, the hosts, the key holder's names, the one-time links, whether a secret's replace waits approved, the key a
+    push subscription names (push.public), each None not served; and the clock its routes and the shell read."""
 
     name: str
     api: api.Api
@@ -91,6 +93,7 @@ class Page:
     joins: ceremony.Joins | None = None
     ready: credentials.Ready | None = None
     push_key: str | None = None
+    clock: Callable[[], float] = time.time
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -103,8 +106,8 @@ def refusal(code: str) -> dict[str, object]:
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     """The one template environment: autoescape on for every template, whatever its name, an undefined value an
-    error, and machine_path, delete_path, run_path, approval_path and operation_path, the only ways a template names a
-    path of the page's that holds a value."""
+    error, and machine_path, delete_path, run_path, approval_path, operation_path and icon_href, the only ways a
+    template names a path of the page's, or a fragment of the shell's sprite, that holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -118,7 +121,52 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     cast("dict[str, object]", made.globals)["run_path"] = runs.path
     cast("dict[str, object]", made.globals)["approval_path"] = runs.approval_path
     cast("dict[str, object]", made.globals)["operation_path"] = operations.path
+    cast("dict[str, object]", made.globals)["icon_href"] = shell.icon_href
     return made
+
+
+async def render(
+    request: Request,
+    name: str,
+    context: Mapping[str, object],
+    *,
+    active: shell.Nav | None,
+    code: int = 200,
+    back: str | None = None,
+    themed: bool = True,
+) -> Response:
+    """The template name drawn for request with context, in the theme its view cookie names (auto where not themed):
+    in the shell under the nav item active, with the session's device as the guard found it, its view, time left and
+    running count (shelled), its view's forms going back to back or the request's own path, or, where active is None,
+    a bare page with no Shell built and nothing read."""
+    drawn = dict(context)
+    seen = shell.view(shell.sent(request.headers.get("cookie")))
+    drawn["theme"] = seen.theme if themed else "auto"
+    if active is not None:
+        drawn["shell"] = await shelled(request, active, seen, back)
+    return request.app.state.templates.TemplateResponse(request, name, drawn, status_code=code)
+
+
+async def shelled(request: Request, active: shell.Nav, seen: shell.View, back: str | None) -> shell.Shell:
+    """request's Shell in the view seen: the page to go back to, back or the request's own path, and, of the caller
+    caller_of found, the session's time left by the page's clock and the jobs running where it may read them."""
+    page: Page = request.app.state.page
+    caller = request.scope["state"].get(CALLER)
+    query = request.url.query
+    here = request.url.path + (f"?{query}" if query else "") if back is None else back
+    here = shell.back(here, functools.partial(routed, request))
+    minutes, warn = shell.left(None if caller is None else caller.expires_at, page.clock())
+    running = await shell.counted(page.api, caller, controls.RUNNING, "jobs")
+    device = request.scope["state"][guard.DEVICE]
+    return shell.Shell(active, device, seen.commands == "on", seen.theme, here, minutes, warn, running)
+
+
+def routed(request: Request, path: str) -> bool:
+    """Whether request's application serves path to a GET, by the route that matches it whole."""
+    from starlette.routing import Match
+
+    scope = {"type": "http", "path": path, "root_path": "", "method": "GET"}
+    return any(route.matches(scope)[0] is Match.FULL for route in request.app.routes)
 
 
 def form(
@@ -140,7 +188,7 @@ def form(
 def application(page: Page) -> guard.App:
     """The page's ASGI application, the guard outermost."""
     from starlette.applications import Starlette
-    from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
+    from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
     from starlette.routing import Route
     from starlette.templating import Jinja2Templates
 
@@ -152,7 +200,9 @@ def application(page: Page) -> guard.App:
     async def caller_of(request: Request) -> api.Caller | None:
         token = request.cookies.get(session.COOKIE)
         held = None if token is None else session.digest(token)
-        return None if held is None else await page.admission.page(held, request.scope["state"][guard.NODE])
+        caller = None if held is None else await page.admission.page(held, request.scope["state"][guard.NODE])
+        request.scope["state"][CALLER] = caller
+        return caller
 
     def posted(request: Request, kind: str) -> int | None:
         if request.headers.getlist("origin") != [origin] or request.headers.getlist("sec-fetch-site") != [SAME_ORIGIN]:
@@ -171,6 +221,20 @@ def application(page: Page) -> guard.App:
         except api.Refused as error:
             return JSONResponse({"error": page.api.error(error.code)})
         return JSONResponse(await page.api.dispatch(api.Request(request.path_params["method"], params), caller))
+
+    async def viewed(request: Request) -> Response:
+        if await caller_of(request) is None:
+            return refused(401)
+        status = posted(request, FORM)
+        if status is not None:
+            return refused(status)
+        given = form(await request.body(), shell.switched)
+        was = shell.view(shell.sent(request.headers.get("cookie")))
+        chose = None if given is None else shell.chosen(given.get("cmd", was.commands), given.get("theme", was.theme))
+        if given is None or chose is None:
+            return refused(400)
+        went = shell.back(given["back"], functools.partial(routed, request))
+        return RedirectResponse(went, 303, headers={"set-cookie": shell.view_cookie(chose)})
 
     async def replaced(caller: api.Caller, name: str, value: str, asking: str) -> dict[str, object] | None:
         if name not in credentials.entries():
@@ -261,18 +325,20 @@ def application(page: Page) -> guard.App:
             "/input", functools.partial(handed, method=INPUT_PUT, wanted=("job_id", "name", "value")), methods=["POST"]
         ),
         Route("/jobs/{job_id}/events", events, methods=["GET"]),
+        Route("/view", viewed, methods=["POST"]),
     ]
     if page.passkeys is not None:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
-    routes.extend(screens.routes(page, caller_of, time.time))
-    routes.extend(control.routes(page, caller_of, time.time))
+    routes.extend(screens.routes(page, caller_of, page.clock))
+    routes.extend(control.routes(page, caller_of, page.clock))
     routes.extend(tasks.routes(page, caller_of, posted, refused))
-    routes.extend(deleting.routes(page, caller_of, posted, time.time))
-    routes.extend(runs.routes(page, caller_of, posted, time.time))
-    routes.extend(fleetwide.routes(page, caller_of, posted, time.time))
+    routes.extend(deleting.routes(page, caller_of, posted, page.clock))
+    routes.extend(runs.routes(page, caller_of, posted, page.clock))
+    routes.extend(fleetwide.routes(page, caller_of, posted, page.clock))
     routes.extend(operations.routes(page, caller_of, posted))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
+    app.state.page = page
     joining = None if page.joins is None or page.passkeys is None else page.joins.joining
     inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys, joining)
 

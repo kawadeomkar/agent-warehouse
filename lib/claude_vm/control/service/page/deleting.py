@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import secrets
 import time
+import urllib.parse
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from starlette.routing import Route
 
     from claude_vm.control.service.page.app import Page
+    from claude_vm.control.service.page.shell import Nav
 
 DELETE: Final = "/delete"
 FIELDS: Final = ("names", "host", "confirm", "request_id")
@@ -330,10 +332,12 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     from starlette.responses import PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
-    from claude_vm.control.service.page.app import FORM, form
+    from claude_vm.control.service.page.app import FORM, form, render
 
-    def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
-        return request.app.state.templates.TemplateResponse(request, name, said, status_code=code)
+    async def shown(
+        request: Request, name: str, code: int = 200, *, active: Nav | None, back: str | None = None, **said: object
+    ) -> Response:
+        return await render(request, name, said, active=active, code=code, back=back)
 
     def refused(status: int) -> Response:
         return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
@@ -354,7 +358,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         delete = Delete(names_given, host, going, problems, command, request_id, said, started)
         code = code if fleet.answered else 503
         title = names_given[0] if len(names_given) == 1 else f"{len(names_given)} machines"
-        return shown(request, "delete.html", code, ceremony="delete", title=f"Delete {title}", delete=delete)
+        context = {"ceremony": "delete", "title": f"Delete {title}", "delete": delete}
+        back = f"{DELETE}?{urllib.parse.urlencode({'names': ','.join(names_given), 'host': host})}"
+        return await shown(request, "delete.html", code, active="fleet", back=back, **context)
 
     async def delete_page(request: Request) -> Response:
         caller = await caller_of(request)
@@ -411,15 +417,19 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             status = {"approval.unknown": 404, "method.not_admitted": 403, "internal": 503}.get(str(code), 409)
             said = screens._text(error.get("message"), screens.LINE_MOST) if isinstance(error, Mapping) else ""
             said = UNWAITING if code == "approval.unknown" else said
-            return shown(request, "approve.html", status, ceremony="", title="Approve", asked=None, said=said)
+            drawn = {"ceremony": "", "title": "Approve", "asked": None, "said": said}
+            return await shown(request, "approve.html", status, active=None, **drawn)
         operation = result.get("operation")
         device = operation.get("device") if isinstance(operation, Mapping) else None
         kind = await page.admission.kind(device) if isinstance(device, str) else None
         if kind is None:
-            return shown(request, "approve.html", 404, ceremony="", title="Approve", asked=None, said=UNWAITING)
+            return await shown(
+                request, "approve.html", 404, active=None, ceremony="", title="Approve", asked=None, said=UNWAITING
+            )
         fleet = screens.fleet(await page.api.dispatch(api.Request(screens.STATUS, {}), caller), clock())
         drawn_asked = asked(result, kind, clock(), fleet)
-        return shown(request, "approve.html", ceremony="approve", title="Approve", asked=drawn_asked, said="")
+        drawn = {"ceremony": "approve", "title": "Approve", "asked": drawn_asked, "said": ""}
+        return await shown(request, "approve.html", active=None, **drawn)
 
     return [
         Route(DELETE, delete_page, methods=["GET"]),

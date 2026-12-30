@@ -17,6 +17,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import html
+import inspect
 import json
 import logging
 import os
@@ -27,12 +29,15 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
+from types import EllipsisType
 from typing import Any
 
 import httpx2
 import jinja2
 import pytest
 from harness import FAKES
+from hypothesis import example, given
+from hypothesis import strategies as st
 from test_control_approvals import BY_COMPUTER
 from test_control_keys import CODE, OWN, _listening
 
@@ -758,34 +763,84 @@ def test_the_one_environment_escapes_every_value_and_refuses_an_undefined_one(tm
     (tmp_path / "plain.txt").write_text("{{ said }}")
     env = page_app.environment()
     assert env.autoescape is True and env.undefined is jinja2.StrictUndefined
-    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>", ceremony="signin")
+    rendered = env.get_template("base.html").render(title="<script>alert(1)</script>", ceremony="signin", theme="auto")
     assert "<script>alert" not in rendered and "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
     assert page_app.environment(tmp_path).get_template("plain.txt").render(said="<b>") == "&lt;b&gt;"
-    assert env.from_string("{{ machine_path('pve', 'dev-2.lab') }}").render() == "/vm/pve/dev-2.lab"
-    assert env.from_string("{{ delete_path('dev-2.lab', 'pve') }}").render() == "/delete?names=dev-2.lab&amp;host=pve"
-    for host, name in (("pve", "a/../b"), ("pve", "javascript:go()"), ("PVE", "alpha"), ("pve", None)):
-        with pytest.raises(ValueError):
-            env.from_string("{{ machine_path(host, name) }}").render(host=host, name=name)
-    assert env.from_string("{{ run_path('3f9a0c1e7b2d4a58') }}").render() == "/runs/3f9a0c1e7b2d4a58"
-    for job in ("3F9A0C1E7B2D4A58", "../3f9a0c1e7b2d4a5", "javascript:go()", None):
-        with pytest.raises(ValueError):
-            env.from_string("{{ run_path(job) }}").render(job=job)
-    assert env.from_string("{{ approval_path('" + "c" * 32 + "') }}").render() == "/approvals/" + "c" * 32
-    for approval in ("C" * 32, "../" + "c" * 29, None):
-        with pytest.raises(ValueError):
-            env.from_string("{{ approval_path(approval) }}").render(approval=approval)
-    assert env.from_string("{{ operation_path('logs') }}").render() == "/operations/logs"
-    assert env.from_string("{{ operation_path('settings.set') }}").render() == "/settings"
-    for method in ("../logs", "javascript:go()", "Logs", None):
-        with pytest.raises(ValueError):
-            env.from_string("{{ operation_path(method) }}").render(method=method)
     with pytest.raises(jinja2.UndefinedError):
         env.get_template("base.html").render()
 
 
+# The path makers the scan admits whole in a URL attribute: what environment() adds to Jinja's own globals.
+MAKERS = sorted(set(page_app.environment().globals) - set(jinja2.Environment().globals))
+MADE = re.compile(r"/[A-Za-z0-9._~%/-]*(?:\?[A-Za-z0-9._~%=&+-]*)?|#[a-z0-9-]+")
+ARGUMENT = st.one_of(
+    st.sampled_from(["pve", "alpha", "dev-2.lab", "3f9a0c1e7b2d4a58", "c" * 32, "logs", "settings.set", "fleet"]),
+    st.from_regex(r"[a-z0-9][a-z0-9.-]{0,20}", fullmatch=True),
+    st.text(max_size=24),
+    st.none() | st.integers(),
+)
+# A maker, its arguments, and what it makes of them: a path, None where it refuses them, or ... where only the
+# invariant says.
+CALLS = st.sampled_from(MAKERS).flatmap(
+    lambda name: st.tuples(
+        st.just(name),
+        st.tuples(*[ARGUMENT] * len(inspect.signature(page_app.environment().globals[name]).parameters)),
+        st.just(...),
+    )
+)
+
+
+@given(drawn=CALLS)
+@example(drawn=("machine_path", ("pve", "dev-2.lab"), "/vm/pve/dev-2.lab"))
+@example(drawn=("machine_path", ("pve", "a/../b"), None))
+@example(drawn=("machine_path", ("pve", "javascript:go()"), None))
+@example(drawn=("machine_path", ("PVE", "alpha"), None))
+@example(drawn=("machine_path", ("pve", None), None))
+@example(drawn=("delete_path", ("dev-2.lab", "pve"), "/delete?names=dev-2.lab&host=pve"))
+@example(drawn=("delete_path", ("alpha,beta", "pve"), None))
+@example(drawn=("run_path", ("3f9a0c1e7b2d4a58",), "/runs/3f9a0c1e7b2d4a58"))
+@example(drawn=("run_path", ("3F9A0C1E7B2D4A58",), None))
+@example(drawn=("run_path", ("../3f9a0c1e7b2d4a5",), None))
+@example(drawn=("run_path", ("javascript:go()",), None))
+@example(drawn=("run_path", (None,), None))
+@example(drawn=("approval_path", ("c" * 32,), "/approvals/" + "c" * 32))
+@example(drawn=("approval_path", ("C" * 32,), None))
+@example(drawn=("approval_path", ("../" + "c" * 29,), None))
+@example(drawn=("approval_path", (None,), None))
+@example(drawn=("operation_path", ("logs",), "/operations/logs"))
+@example(drawn=("operation_path", ("settings.set",), "/settings"))
+@example(drawn=("operation_path", ("../logs",), None))
+@example(drawn=("operation_path", ("javascript:go()",), None))
+@example(drawn=("operation_path", ("Logs",), None))
+@example(drawn=("operation_path", (None,), None))
+@example(drawn=("icon_href", ("fleet",), "#i-fleet"))
+@example(drawn=("icon_href", ("trash",), None))
+@example(drawn=("icon_href", ("../x",), None))
+@example(drawn=("icon_href", ("javascript:go()",), None))
+@example(drawn=("icon_href", (None,), None))
+def test_every_maker_the_environment_holds_makes_a_path_of_the_page_s_own_or_refuses_with_value_error(
+    drawn: tuple[str, tuple[object, ...], str | None | EllipsisType],
+) -> None:
+    """Each maker environment() adds, called by a template: its arguments made one path of the page's own or a
+    fragment of its sprite, escaped as any value, with no dot segment and no other origin; anything else refused
+    with ValueError, never another error and never a path."""
+    maker, arguments, made = drawn
+    env = page_app.environment()
+    called = env.from_string("{{ " + maker + "(*arguments) }}")
+    try:
+        rendered = called.render(arguments=arguments)
+    except ValueError:
+        assert made is None or made is ..., drawn
+        return
+    path = html.unescape(rendered)
+    assert made is ... or path == made, (drawn, path)
+    assert MADE.fullmatch(path) is not None and not path.startswith("//"), (drawn, path)
+    assert not {".", ".."} & set(urllib.parse.urlsplit(path).path.split("/")), (drawn, path)
+
+
 EXPRESSION = re.compile(r"\{\{|\{%")
 UNSAFE = re.compile(r"\|\s*safe\b|\bautoescape\s+false\b|\bMarkup\b")
-PATHED = re.compile(r"\{\{ *(?:machine_path|delete_path|run_path|approval_path|operation_path)\([\w., ]*\) *\}\}")
+PATHED = re.compile(r"\{\{ *(?:" + "|".join(map(re.escape, MAKERS)) + r")\([\w., ]*\) *\}\}")
 URL_ATTRIBUTES = frozenset(
     {"href", "src", "action", "formaction", "srcset", "poster", "data", "cite", "background", "manifest", "ping"}
 )
@@ -818,7 +873,7 @@ class _Scan(HTMLParser):
 def scanned(text: str) -> list[str]:
     """Where a template puts a value that escaping for HTML does not hold: |safe or autoescape off anywhere, or a
     value inside a script, a style, a style or event attribute, or an attribute that is a URL, but a path of the page's
-    own that machine_path, delete_path, run_path, approval_path or operation_path makes whole."""
+    own, or a fragment of its sprite, that one of the environment's makers (MAKERS) makes whole."""
     scan = _Scan()
     scan.feed(text)
     scan.close()
@@ -826,31 +881,13 @@ def scanned(text: str) -> list[str]:
 
 
 def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_position() -> None:
-    templates = sorted(page_app.TEMPLATES.rglob("*"))
-    shown = [
-        "approve.html",
-        "base.html",
-        "control.html",
-        "credentials.html",
-        "delete.html",
-        "enrol.html",
-        "fleet.html",
-        "hosts.html",
-        "join.html",
-        "machine.html",
-        "new.html",
-        "offline.html",
-        "operation.html",
-        "operations.html",
-        "run.html",
-        "runs.html",
-        "settings.html",
-        "setup.html",
-        "signin.html",
-        "unlock.html",
-    ]
-    assert [path.name for path in templates] == shown
-    assert {path.name: scanned(path.read_text()) for path in templates} == dict.fromkeys(shown, [])
+    env = page_app.environment()
+    assert env.loader is not None
+    folder = page_app.TEMPLATES
+    files = sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
+    assert sorted(env.list_templates()) == files
+    sources = {name: env.loader.get_source(env, name)[0] for name in env.list_templates()}
+    assert {name: scanned(text) for name, text in sources.items()} == dict.fromkeys(sources, [])
     bad = {
         "{{ said|safe }}": ["unescaped"],
         "{{ said | safe }}": ["unescaped"],
