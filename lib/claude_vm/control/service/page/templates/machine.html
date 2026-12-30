@@ -1,44 +1,130 @@
 {% extends "shell.html" %}
+{% from "icons.html" import icon %}
+{% from "macros.html" import road, menu %}
+{% from "deleteform.html" import asked %}
 {% block main %}
-<p class="small"><a href="/">Fleet</a></p>
-<header class="ph"><h1>{{ machine.name }}</h1>{% if machine.adopted %}<span class="tag">adopted</span>{% endif %}<span class="pill {{ machine.pill }}">{{ machine.state }}</span></header>
-<p class="sub muted small">On {{ machine.host }}{% if machine.vmid %} · VM {{ machine.vmid }}{% endif %} · <span class="age{% if machine.age.old %} old{% endif %}" title="job {{ machine.age.job }}">{{ machine.age.words }}</span>{% if machine.age.clock %} <time class="small muted" datetime="{{ machine.age.at }}">{{ machine.age.clock }}</time>{% endif %}</p>
-{% if machine.age.missed %}<p class="warnline">{{ machine.age.missed }}</p>{% endif %}
-{% if machine.warnings or machine.action %}
-<div class="card">
-  {% for w in machine.warnings %}<p class="warnline">{{ w.text }}</p>{% endfor %}
-  {% if machine.action %}<span class="cmd"><span class="small">{{ machine.action.text }}</span><code>{{ machine.action.command }}</code><button class="copy" type="button" data-copy="{{ machine.action.command }}">Copy</button></span>{% endif %}
+{% set m = machine %}{% set steps = m.said %}{% set acts = m.menu or (m.deletable and m.destroys) %}
+<p class="crumb vmcrumb"><a class="back" href="/">Fleet</a><span class="crumbhost"> / <a href="{{ fleet_path(m.host) }}">{{ m.host }}</a></span></p>
+<header class="ph vmhead">
+  <div class="grow">
+    <div class="vmtitle"><h1>{{ m.name }}</h1>{% if m.adopted %}<span class="tag">adopted</span>{% endif %}<span class="pill {{ m.pill }}">{{ m.state }}</span></div>
+    <p class="small muted vmsub">On {{ m.host }}{% if m.vmid %} · VM {{ m.vmid }}{% endif %}{% if m.up %} · up {{ m.up }}{% endif %} · <span class="age{% if m.age.old %} old{% endif %}" title="job {{ m.age.job }}">{{ m.age.words }}</span>{% if m.age.clock %} <time class="small muted" datetime="{{ m.age.at }}">{{ m.age.clock }}</time>{% endif %}</p>
+  </div>
+  <div class="vmacts">
+    {%- if m.remote_on %}<a class="btn" href="https://claude.ai/code" rel="noopener noreferrer" target="_blank">Open in Claude</a>{% endif %}
+    {%- if acts %}<button class="more-btn" type="button" popovertarget="vm-1" title="Actions for {{ m.name }}">{{ icon("more") }}<span class="vh">Actions for {{ m.name }}</span></button>{% endif -%}
+  </div>
+</header>
+{% if m.age.missed %}<p class="warnline">{{ m.age.missed }}</p>{% endif %}
+{% if said %}<p class="warnline bad" role="alert">{{ said }}</p>{% endif %}
+<div class="seg vmseg" role="group" aria-label="Sections"><a href="#overview">Overview</a>{% if listed %}<a href="#runs">Runs</a>{% endif %}<a href="#about">About</a></div>
+<div class="vmcols">
+  <section class="card vmsteps" id="overview" aria-labelledby="steps-h">
+    <h2 id="steps-h">Next steps <span class="small muted">{{ steps|length }}</span></h2>
+    <ul class="nsteps">
+    {%- for step in steps %}
+      <li class="nstep">
+        <p class="nstep-said{% if step.level != 'todo' %} warn{% endif %}">{{ step.text }}</p>
+        {%- if step.road %}<div class="nstep-act">{{ road(step.road, "btn primary" if loop.first else "btn") }}</div>
+        {%- elif step.command %}<div class="nstep-act"><button class="copy" type="button" data-copy="{{ step.command }}">Copy</button></div>{% endif %}
+        {%- if step.command %}<code class="aline ifcmd">{{ step.shown }}</code>{% elif step.shown %}<code class="aline">{{ step.shown }}</code>{% endif %}
+      </li>
+    {%- else %}
+      <li class="muted">None listed.</li>
+    {%- endfor %}
+    </ul>
+  </section>
+  <div class="vmrail">
+    <section class="card" aria-labelledby="open-h">
+      <h2 id="open-h">Open it</h2>
+      <div class="openway">
+        <p class="small"><b>In the Claude app</b></p>
+        {%- if m.remote_on %}<a class="btn" href="https://claude.ai/code" rel="noopener noreferrer" target="_blank">Open in the Claude app</a>
+        {%- else %}<button class="btn" type="button" disabled>Open in the Claude app</button><p class="small muted">Remote Control: {{ m.remote }}</p>{% endif %}
+      </div>
+      {%- if m.code %}
+      <div class="openway">
+        <p class="small"><b>On your computer</b>, in your editor:</p>
+        <div class="cline"><code>{{ m.code }}</code><button class="copy" type="button" data-copy="{{ m.code }}">Copy</button></div>
+      </div>
+      {%- endif %}
+    </section>
+    <section class="card" aria-labelledby="signins-h">
+      <h2 id="signins-h">Sign-ins</h2>
+      <ul class="signrows">
+      {%- for s in m.signins %}{% set act = m.signing.get(s.key) %}
+        <li class="signrow"><span class="prov" data-s="{{ s.mark }}"><span class="dot"></span><span><b>{{ s.name }}</b> <span class="muted">{{ s.words }}</span></span></span>
+        {%- if act and act.road %}{{ road(act.road, "btn sm primary" if s.mark in ("need", "bad") else "btn sm") }}<code class="aline ifcmd">{{ act.line }}</code>
+        {%- elif act %}<p class="small muted">{{ act.words }}:</p><div class="cline"><code>{{ act.line }}</code><button class="copy" type="button" data-copy="{{ act.line }}">Copy</button></div>{% endif %}</li>
+      {%- else %}
+        <li class="muted">Not read</li>
+      {%- endfor %}
+      </ul>
+    </section>
+    <section class="card" aria-labelledby="usage-h">
+      <h2 id="usage-h">Usage</h2>
+      {%- if m.cpu or m.memory or m.disk_size %}
+      <div class="usage">
+        {%- if m.cpu %}<p class="stat"><span>CPU {{ m.cpu.words }} at the read</span><meter min="0" max="1" value="{{ m.cpu.share }}" aria-label="CPU at the read"></meter></p>{% endif %}
+        {%- if m.memory %}<p class="stat"><span>Memory {{ m.memory.words }} at the read</span><meter min="0" max="1" value="{{ m.memory.share }}" aria-label="Memory at the read"></meter></p>{% endif %}
+        {%- if m.disk_size %}<p class="stat"><span>Disk {{ m.disk_size }}</span></p>{% endif %}
+      </div>
+      {%- else %}
+      <p class="small muted">No figures were read.</p>
+      {%- endif %}
+    </section>
+  </div>
+  {%- if listed %}
+  <section class="card vmruns" id="runs" aria-labelledby="runs-h">
+    <h2 id="runs-h">Recent runs</h2>
+    {%- if unlisted %}<p class="warnline">{{ unlisted }}</p>{% endif %}
+    <div class="rows">
+    {%- for run in recent %}
+    {%- if run.linked %}
+      <a class="r runrow" href="{{ run_path(run.id) }}">
+    {%- else %}
+      <div class="r runrow">
+    {%- endif %}
+        <span class="grow"><b class="runtitle">{{ run.title }}</b><span class="small muted">{% if run.device %}{{ run.device }}{% else %}the controller{% endif %}{% if run.ago %} · {{ run.ago }}{% endif %}</span>{% if run.command %}<code class="small ifcmd">{{ run.command }}</code>{% endif %}</span><span class="pill {{ run.pill }}">{{ run.words }}</span>
+    {%- if run.linked %}</a>{% else %}</div>{% endif %}
+    {%- else %}
+      {%- if not unlisted %}<p class="muted">No run of {{ m.name }} is listed.</p>{% endif %}
+    {%- endfor %}
+    </div>
+  </section>
+  {%- endif %}
+  <section class="card vmabout" id="about" aria-labelledby="about-h">
+    <h2 id="about-h">About</h2>
+    <dl class="kv">
+      <dt>Host</dt><dd>{{ m.host }}</dd>
+      {%- if m.vmid %}<dt>VM ID</dt><dd>{{ m.vmid }}</dd>{% endif %}
+      {%- if m.created %}<dt>Created</dt><dd><time datetime="{{ m.created_at }}">{{ m.created }}</time></dd>{% endif %}
+      {%- if m.size %}<dt>Size</dt><dd>{{ m.size }}</dd>{% endif %}
+      {%- if not m.adopted %}<dt>Repositories</dt><dd>{% if m.repos is none %}The fleet's list, <a href="{{ settings_path(projects) }}">{{ projects }}</a>{% elif m.repos %}{{ m.repos|join(", ") }} (its own list){% else %}None: its own list is empty{% endif %}</dd>{% endif %}
+      <dt>Document</dt><dd>{{ m.age.words }}{% if m.age.clock %}, at {{ m.age.clock }}{% endif %}, by status read job {{ m.age.job }}</dd>
+    </dl>
+    {%- if m.deletable and m.destroys %}
+    <div class="row vmdelete"><a class="btn bad" href="{{ delete_path(m.name, m.host) }}"{% if delete %} data-dialog="delete"{% endif %}>Delete {{ m.name }}…</a><span class="small muted">asks the names, then your passkey</span></div>
+    {%- endif %}
+  </section>
 </div>
-{% endif %}
-<details class="sect" open>
-  <summary><b>Sign-ins</b></summary>
-  <ul class="signins">{% for s in machine.signins %}<li class="prov" data-s="{{ s.mark }}"><span class="dot"></span><b>{{ s.name }}</b> <span class="muted">{{ s.words }}</span></li>{% else %}<li class="muted">Not read</li>{% endfor %}</ul>
-</details>
-<details class="sect" open>
-  <summary><b>Next steps</b> <span class="muted">{{ (machine.warnings|length) + (machine.steps|length) }}</span></summary>
-  {% for step in machine.warnings + machine.steps %}
-  <div class="step"><p>{{ step.text }}</p>{% if step.shown %}<div class="cline"><code>{{ step.shown }}</code>{% if step.command %}<button class="copy" type="button" data-copy="{{ step.command }}">Copy</button>{% endif %}</div>{% endif %}</div>
-  {% else %}<p class="muted">None listed.</p>{% endfor %}
-</details>
-<details class="sect" open>
-  <summary><b>Open it</b> <span class="muted">Claude app, or your computer</span></summary>
-  {% if machine.remote_on %}<a class="btn" href="https://claude.ai/code" rel="noopener noreferrer" target="_blank">Open in the Claude app</a>
-  {% else %}<span class="btn" aria-disabled="true">Open in the Claude app</span><span class="small muted">Remote Control: {{ machine.remote }}</span>{% endif %}
-  {% if machine.code %}<span class="small"><b>On your computer</b>, in your editor:</span>
-  <div class="cline"><code>{{ machine.code }}</code><button class="copy" type="button" data-copy="{{ machine.code }}">Copy</button></div>{% endif %}
-</details>
-<details class="sect" open>
-  <summary><b>About {{ machine.name }}</b></summary>
-  <dl class="kv">
-    <dt>Host</dt><dd>{{ machine.host }}{% if machine.vmid %} · VM {{ machine.vmid }}{% endif %}</dd>
-    {% if machine.size %}<dt>Size</dt><dd>{{ machine.size }}</dd>{% endif %}
-    <dt>Document</dt><dd>{{ machine.age.words }}{% if machine.age.clock %}, at {{ machine.age.clock }}{% endif %}, by status read job {{ machine.age.job }}</dd>
-  </dl>
-</details>
-{% if machine.deletable %}
-<details class="sect">
-  <summary><b>Delete</b> <span class="muted">asks the names, then your passkey</span></summary>
-  <a class="btn" href="{{ delete_path(machine.name, machine.host) }}">Delete {{ machine.name }}…</a>
-</details>
-{% endif %}
+{%- if m.lead or acts %}
+<div class="vmbar">
+  {%- if m.lead and m.lead.road %}{{ road(m.lead.road, "btn primary") }}
+  {%- elif m.lead %}<button class="btn primary copy" type="button" data-copy="{{ m.lead.command }}">Copy the next step</button>{% endif %}
+  {%- if acts %}<button class="more-btn" type="button" popovertarget="vm-1" title="Actions for {{ m.name }}">{{ icon("more") }}<span class="vh">Actions for {{ m.name }}</span></button>{% endif %}
+</div>
+{%- endif %}
+{%- if acts %}{{ menu(m, "vm", 1, "delete" if delete else "") }}{% endif %}
+{%- if delete %}
+<dialog class="deleting" id="delete" aria-labelledby="delete-title">
+  <div class="dialogbody">
+    <h2 id="delete-title">Delete {{ m.name }}?</h2>
+    <p class="small muted">Your passkey approves it next, on the approval's page.</p>
+    {{ asked(delete, True) }}
+    {%- if delete.command %}<div class="cline ifcmd"><code>{{ delete.command }}</code><button class="copy" type="button" data-copy="{{ delete.command }}">Copy</button></div>{% endif %}
+  </div>
+</dialog>
+<script type="module" src="/static/dialog.js"></script>
+{%- endif %}
 {% endblock %}

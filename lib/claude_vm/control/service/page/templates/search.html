@@ -1,0 +1,30 @@
+{% extends "shell.html" %}
+{% block main %}
+<header class="ph"><h1>Search</h1></header>
+<form class="form find" method="get" action="/search" role="search" aria-label="Search the fleet">
+  <label class="field"><span>Find a VM, an operation or a setting</span><input type="search" name="q" value="{{ q }}" maxlength="64" autofocus autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+  <div class="row"><button class="btn" type="submit">Search</button></div>
+</form>
+{% if q %}
+{% for group in groups %}
+<section class="found" aria-labelledby="{{ group.kind }}">
+  <h2 id="{{ group.kind }}">{{ group.name }}</h2>
+  <ul class="found-list">
+  {% for one in group.results %}
+    <li>
+      {%- if group.kind == "vm" and one.href %}<a href="{{ machine_path(one.host, one.name) }}">
+      {%- elif group.kind == "delete" %}<a href="{{ delete_path(one.name, one.host) }}">
+      {%- elif group.kind == "operation" %}<a href="{{ operation_path(one.name) }}">
+      {%- elif group.kind == "setting" %}<a href="{{ settings_path(one.name) }}">
+      {%- else %}<span class="unlinked">{% endif -%}
+      <b>{{ one.title }}</b> <span class="small muted">{{ one.sub }}</span>{% if group.kind == "vm" and not one.href %}</span>{% else %}</a>{% endif %}
+      {%- if one.line %}<div class="cline ifcmd"><code>{{ one.line }}</code>{% if one.whole %}<button class="copy" type="button" data-copy="{{ one.line }}">Copy</button>{% endif %}</div>{% endif -%}
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% else %}
+<p class="empty">No VM, operation or setting matches “{{ q }}”.</p>
+{% endfor %}
+{% endif %}
+{% endblock %}

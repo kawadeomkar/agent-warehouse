@@ -8,23 +8,39 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Final, Literal, TypeIs
 
 from claude_vm.control.service import api
 from claude_vm.control.service.page import session
 
-Nav = Literal["fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations"]
+Nav = Literal[
+    "fleet", "inbox", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "search"
+]
 Commands = Literal["off", "on"]
 Theme = Literal["auto", "light", "dark"]
 ICONS: Final = frozenset(
-    {"fleet", "new", "runs", "settings", "hosts", "credentials", "control", "setup", "operations", "more"}
+    {
+        "fleet",
+        "inbox",
+        "new",
+        "runs",
+        "settings",
+        "hosts",
+        "credentials",
+        "control",
+        "setup",
+        "operations",
+        "more",
+        "search",
+    }
 )
 COMMANDS: Final[tuple[Commands, ...]] = ("off", "on")
 THEMES: Final[tuple[Theme, ...]] = ("auto", "light", "dark")
 VIEW: Final = f"{session.COOKIE}-view"
 VIEW_LIFE: Final = 365 * 86400
 WARN: Final = 15 * 60
-BACK: Final = re.compile(r"/[A-Za-z0-9._~/-]*(?:\?[A-Za-z0-9._~%=&+-]*)?")
+BADGE_MOST: Final = 99
+BACK: Final = re.compile(r"/[A-Za-z0-9._~/-]*(?:\?[A-Za-z0-9._~%=&+/:,@-]*)?")
 
 
 @dataclass(frozen=True)
@@ -45,9 +61,10 @@ VIEWS: Final = {made.value: made for made in (View(one, other) for one in COMMAN
 
 @dataclass(frozen=True)
 class Shell:
-    """The shell of one screen: the nav item it is under, marked aria-current, the session's device, the view chosen,
-    the page's own path the view's forms go back to, the session's minutes left and whether so few that the footer
-    warns (None, False: not known), and the count of jobs running where the caller may read it (0: none or unread)."""
+    """The shell of one screen: its nav item, the session's device, the view, the path the view's forms go back to,
+    the session's minutes left and whether the footer warns (None, False: not known), the jobs running (0: unread),
+    the fleet's hosts where two or more, the one ?host= names ("": every host), and the Inbox's count where read,
+    whether capped, and the seconds between the page's reads of it (0: unread, and never read again)."""
 
     active: Nav
     device: str
@@ -57,6 +74,18 @@ class Shell:
     left: int | None
     warn: bool
     running: int
+    hosts: tuple[str, ...] = ()
+    scope: str = ""
+    inbox: int = 0
+    capped: bool = False
+    poll: float = 0
+
+    @property
+    def badge(self) -> str:
+        """The Inbox's badge: its count, "N+" where capped, "99+" past BADGE_MOST; "" at 0."""
+        if self.inbox > BADGE_MOST:
+            return f"{BADGE_MOST}+"
+        return f"{self.inbox}+" if self.inbox and self.capped else str(self.inbox or "")
 
 
 def view(value: str | None) -> View:
@@ -105,6 +134,11 @@ def left(expires_at: int | None, now: float) -> tuple[int | None, bool]:
     return seconds // 60, seconds < WARN
 
 
+def may(caller: api.Caller, method: str) -> bool:
+    """Whether caller may ask method now: admitted to it and, where a review is owed, within that review (§16.11)."""
+    return method in caller.methods and (caller.review is None or method in caller.review)
+
+
 async def read(served: api.Api, caller: api.Caller, method: str) -> Mapping[str, object]:
     """method's answer as dispatch gives it to caller, or, where a review owed holds caller from it, the review's
     error, unasked, so that no refusal is written (§16.11)."""
@@ -121,6 +155,29 @@ async def counted(served: api.Api, caller: api.Caller | None, method: str, membe
     answer = (await read(served, caller, method)).get("result")
     listed = answer.get(member) if isinstance(answer, Mapping) else None
     return len(listed) if isinstance(listed, list) else 0
+
+
+async def tallied(served: api.Api, caller: api.Caller | None, method: str) -> tuple[int, bool]:
+    """The total of the counts of method's answer and whether it says capped, read as read does and only where caller
+    is admitted to method; (0, False) where it is not, or the answer is an error or counts no whole number."""
+    if caller is None or method not in caller.methods:
+        return 0, False
+    return totalled(await read(served, caller, method))
+
+
+def totalled(answer: Mapping[str, object]) -> tuple[int, bool]:
+    """What needs the person in an answer of inbox.read's shape, counts.total but its setup tasks, and whether it says
+    capped; (0, False) where it is an error or either count is no whole number."""
+    result = answer.get("result")
+    counts = result.get("counts") if isinstance(result, Mapping) else None
+    total, setup = (counts.get("total"), counts.get("setup", 0)) if isinstance(counts, Mapping) else (None, None)
+    if not isinstance(result, Mapping) or not _whole(total) or not _whole(setup):
+        return 0, False
+    return max(0, total - setup), result.get("capped") is True
+
+
+def _whole(value: object) -> TypeIs[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def icon_href(name: object) -> str:

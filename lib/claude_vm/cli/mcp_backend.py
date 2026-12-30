@@ -114,8 +114,8 @@ OWN_TOOLS: dict[str, tuple[str, Schema]] = {
     ),
     "approval_read": (
         "Read-only, with a control VM: one approval a request of this server's waits for, by the ID its refusal said: "
-        "whether it still waits for the user, who approves it on the controller's page or at a terminal (an agent "
-        "cannot), and its job once approved.",
+        "whether it still waits for the user, who approves or refuses it on the controller's page or approves it at a "
+        "terminal (an agent cannot), whether the user refused it, and its job once approved.",
         {
             "type": "object",
             "properties": {

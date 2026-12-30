@@ -1,21 +1,12 @@
 {% extends "base.html" %}
-{% block main %}
-<p class="brand">agent-warehouse</p>
-<div class="card">
-  {% if asked %}
-  <h2>{{ asked.title }}</h2>
-  <p class="small muted">Asked by {{ asked.device }}, {{ asked.kind }}{% if asked.ends %} · ends at {{ asked.ends }}, in {{ asked.minutes }} min{% endif %}</p>
+{% macro facts(asked) %}
   {% for one in asked.going %}<p><b>{{ one.name }}</b> <span class="muted">{% if one.host %}{{ one.host }} · {% endif %}VM {{ one.vmid }}{% if one.state %} · {{ one.state }}{% endif %}</span></p>{% endfor %}
   {% for said in asked.effects %}<p class="small">{{ said }}</p>{% endfor %}
   {% if asked.command %}<div class="cline"><code>{{ asked.command }}</code></div>{% else %}<ul class="small">{% for one in asked.arguments %}<li>{{ one }}</li>{% endfor %}</ul>{% endif %}
-  {% if asked.typed %}
-  <label class="field"><span>Names</span><input type="text" id="typed" data-names="{{ asked.names }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><small id="differs">{% if asked.agent %}An agent gives no names.{% else %}The request gave no names.{% endif %} Type them, comma-separated, before your passkey approves.</small></label>
-  {% endif %}
-  <div class="row stretch"><button class="btn danger" type="button" id="go" data-approval="{{ asked.approval }}"{% if asked.typed %} disabled{% endif %}>Approve with passkey</button></div>
-  <p class="warnline bad" id="said" role="alert" hidden></p>
-  <p class="okline" id="done" hidden></p>
+{% endmacro %}
+{% macro exactly(asked, heading) %}
   <details class="sect">
-    <summary><b>What exactly is approved</b></summary>
+    <summary><b>{{ heading }}</b></summary>
     <dl class="kv">
       <dt>Operation</dt><dd>{{ asked.method }}</dd>
       <dt>Arguments</dt><dd>{% for one in asked.arguments %}{{ one }}<br>{% else %}none{% endfor %}</dd>
@@ -25,10 +16,53 @@
       {% if asked.ends %}<dt>Ends</dt><dd>{{ asked.ends }}</dd>{% endif %}
     </dl>
   </details>
-  {% else %}
-  <h2>Nothing to approve</h2>
-  <p class="warnline bad">{{ said }}</p>
+{% endmacro %}
+{% block main %}
+<p class="brand">agent-warehouse</p>
+{% if refused %}
+<div class="card" data-state="refused">
+  <h2>Refused</h2>
+  <p class="okline" role="status">Nothing ran. The device that asked is told it was refused, never by whom.</p>
+  {% if asked %}
+  <p><b>{{ asked.title }}</b></p>
+  <p class="small muted">Asked by {{ asked.device }}, {{ asked.kind }}</p>
+  {{ facts(asked) }}
+  {{ exactly(asked, "What was asked") }}
   {% endif %}
 </div>
-<p class="note">Your passkey signs this one operation. It is checked by the same service on the control VM that serves this page.</p>
+{% elif asked %}
+<div class="card" data-state="waiting">
+  <h2>{{ asked.title }}</h2>
+  <p class="small muted">Asked by {{ asked.device }}, {{ asked.kind }}{% if asked.ends %} · ends at {{ asked.ends }}, in {{ asked.minutes }} min{% endif %}</p>
+  {{ facts(asked) }}
+  {% if asked.typed %}
+  <label class="field"><span>Names</span><input type="text" id="typed" data-names="{{ asked.names }}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><small id="differs">{% if asked.agent %}An agent gives no names.{% else %}The request gave no names.{% endif %} Type them, comma-separated, before your passkey approves.</small></label>
+  {% endif %}
+  {{ exactly(asked, "What exactly is approved") }}
+  <p class="warnline bad" id="said" role="alert" hidden></p>
+  <p class="okline" id="done" hidden></p>
+  <form id="refusing" method="post" action="{{ refuse_path(asked.approval) }}"><input type="hidden" name="request_id" value="{{ refusing }}"></form>
+  <div class="row stretch approvebar">
+    <button class="btn bad" type="submit" form="refusing" data-dialog="refuse">Refuse</button>
+    <button class="btn primary" type="button" id="go" data-approval="{{ asked.approval }}"{% if asked.typed %} disabled{% endif %}>Approve with passkey</button>
+  </div>
+</div>
+<dialog id="refuse" aria-labelledby="refuse-title">
+  <div class="dialogbody">
+    <h2 id="refuse-title">Refuse this request?</h2>
+    <p>Nothing runs, and no passkey is asked. The device that asked is told it was refused, never by whom; it can ask again.</p>
+    <div class="row end">
+      <form method="dialog"><button class="btn" type="submit" autofocus>Keep it</button></form>
+      <button class="btn bad" type="submit" form="refusing">Refuse this request</button>
+    </div>
+  </div>
+</dialog>
+<script type="module" src="/static/dialog.js"></script>
+{% else %}
+<div class="card">
+  <h2>Nothing to approve</h2>
+  <p class="warnline bad">{{ said }}</p>
+</div>
+{% endif %}
+{% if not refused %}<p class="note">Your passkey signs this one operation. It is checked by the same service on the control VM that serves this page.</p>{% endif %}
 {% endblock %}

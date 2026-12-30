@@ -25,9 +25,9 @@ the page's helper beside the browser job in `tests/browser/`, because git admits
   command-line journeys with no namespaces (`auto` falls back to `none`, the container refusing `unshare`), and
   `drive.py pack` and `fetch docker` bring their evidence back: proved 2026-12-27, `journey all` 73 checks held of 73
   in 372 s (init 1 s, deploy 363 s, status 5 s, destroy 2 s), fetched scanned clean. The page runs there too, once
-  the lane's image has Chromium's system libraries (its Dockerfile names them, from 2026-12-27): `journey page` 24
-  checks held, 4 pending, in 3 s; an older image lacks them, which the doctor lists, and the journey exits 2. `just
-  vagrant` needs VirtualBox and runs on no lane. Never make, start, stop or remove a lane.
+  the lane's image has Chromium's system libraries (its Dockerfile names them, from 2026-12-27): proved 2026-12-29,
+  `journey page` 45 checks held of 45, none pending, in 4 s; an older image lacks them, which the doctor lists, and the
+  journey exits 2. `just vagrant` needs VirtualBox and runs on no lane. Never make, start, stop or remove a lane.
 - **Never on this computer**: no `aw`, `pytest`, `just`, `uv sync` or Playwright here. `drive.py` and `verify_page.py`
   refuse macOS (exit 3).
 - **Never the owner's real Proxmox host, controller, VMs or tailnet**, and never the `agent-warehouse` MCP tools. A
@@ -114,7 +114,7 @@ The system play: `tools/env-run python -I tests/verify/drive.py system` (a VM la
 
 Each prints `evidence: ~/verify-evidence/<stamp>` first and last (a stamp is the run's time, `20261226T164214Z`; an
 `--evidence` folder of your own is named by one too), every check as `[ok]`, `[!!]` (a finding) or `[..]`
-(pending: the redesign's control is not on the page yet, neither pass nor finding), and exits 0 when every check held,
+(pending: a control the product does not draw yet, neither pass nor finding; no journey has one), and exits 0 when every check held,
 1 when one did not, 2 when a world could not be built or broke (its `world-error.txt`), when the `--evidence` folder
 exists already (no run's evidence is written over) or when the helper itself failed.
 

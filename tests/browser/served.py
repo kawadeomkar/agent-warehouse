@@ -52,10 +52,22 @@ ORIGIN = f"https://{NAME}"
 PHONE, PHONE2, STRANGER = "100.64.0.7", "100.64.0.11", "100.64.0.13"
 NODES = {PHONE: "nPHONE1", PHONE2: "nPHONE2", STRANGER: "nSTRANGER"}
 ROOT = api.Caller(frozenset({passkeys.LINK}), 0, names.Role.ROOT)
+# agent1's bridge, as admission states it for the agent's MCP server: a destroy it asks gives no names.
+AGENT = api.Caller(frozenset({names.DESTROY}), 1000, names.Role.BRIDGE, "agent1", agent=True)
 READ_JOB, OLDER_JOB = "3f9a0c1e7b2d4a58", "0a1b2c3d4e5f6071"
 RUN_JOB, QUIET_JOB, HIDDEN_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e", "7e8f9a0b1c2d3e4f"
+# A create of app waiting for its sign-in (its chained start's attempt waiting, its page claude's), a create of beta
+# that ended well and one of web that failed at configure, each with its events: the run screen's three ends.
+WAIT_JOB, WAIT_START = "8f9a0b1c2d3e4f50", "9f0a1b2c3d4e5f60"
+READY_JOB, FAILED_JOB = "a0b1c2d3e4f50617", "b1c2d3e4f5061728"
+# A list of the fleet's repositories made four minutes before (github.repos), so New VM's list is answered at once.
+LIST_JOB = "d3e4f5061728394a"
+REPOSITORIES = ("agent-warehouse", "dotfiles", "my-app", "my-lib", "web")
+ATTEMPT = "5a" * 16
+CLAUDE_PAGE = "https://claude.ai/oauth/authorize?code=true&client_id=stand-in&state=" + "s" * 43
 HANDLE = "9e1f" * 8
 MARKUP = '<img src="/x"> said <b>bold</b>'
+LONG_NAME = "ubuntu_noble_cloudimg_amd64_with_claude_code_the_vscode_server_and_the_fleets_own_tooling"
 WAIT = 20.0
 T = TypeVar("T")
 
@@ -141,10 +153,14 @@ class Served:
         assert caller is not None
         return caller
 
-    def approval(self) -> str:
-        """The page of a new approval of phone1's delete of alpha."""
-        asked = {"names": ["alpha"], "host": "pve", "confirm": "alpha", "request_id": f"r{time.monotonic_ns()}"}
-        answer = self.run(self.parts.api.dispatch(api.Request(names.DESTROY, asked), self.phone1()))
+    def approval(self, typed: bool = False) -> str:
+        """The page of a new approval of phone1's delete of alpha, or where typed of agent1's, which gives no names, so
+        the page asks them typed."""
+        asked = {"names": ["alpha"], "host": "pve", "request_id": f"r{time.monotonic_ns()}"}
+        if not typed:
+            asked[approvals.CONFIRM] = "alpha"
+        caller = AGENT if typed else self.phone1()
+        answer = self.run(self.parts.api.dispatch(api.Request(names.DESTROY, asked), caller))
         made = answer["error"]["data"][approvals.APPROVAL]
         return f"{approvals.PAGE}{made}"
 
@@ -277,9 +293,11 @@ def _certificate(folder: Path) -> str:
 
 
 def _put(connection: Any) -> None:
-    """phone1, a computer on its node with an SSH key, so no link's device, and editor1, an editor; phone1's live link
-    for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy."""
-    for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None)):
+    """phone1, a computer on its node with an SSH key, so no link's device, editor1, an editor, and agent1, an agent;
+    phone1's live link for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy the
+    streams' tests follow; and the run screen's three: a failed create, a good one, and one whose sign-in waits (its
+    start's attempt waiting); and a list of the repositories made four minutes before."""
+    for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None), ("agent1", "agent", None)):
         connection.execute(
             "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at, enrolled_by)"
             " VALUES (?, ?, ?, ?, ?, 0,"
@@ -306,14 +324,118 @@ def _put(connection: Any) -> None:
             " VALUES (?, 'deploy', 'running', ?, '{\"names\": [\"delta\"]}', ?, 1)",
             (job, f"r-{job}", now - 30),
         )
+    placed = {verbs.HOSTED: "pve", verbs.MANY: True}
+    for job, kind, state, given, began, ended in (
+        (FAILED_JOB, names.DEPLOY, "failed", {"names": ["web"], verbs.HOSTED: "nuc", verbs.MANY: True}, 3000, 2900),
+        (READY_JOB, names.DEPLOY, "succeeded", {"names": ["beta"], **placed}, 600, 450),
+        (WAIT_JOB, names.DEPLOY, "running", {"names": ["app"], **placed, "then": "signin"}, 90, None),
+        (WAIT_START, names.START_SIGNIN, "succeeded", {"attempt": ATTEMPT, "machine": "app"}, 60, 55),
+        (LIST_JOB, names.LIST_GITHUB, "succeeded", {}, 250, 240),
+    ):
+        asked = f"signin:{WAIT_JOB}:1" if job == WAIT_START else f"r-{job}"
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at, device)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+            (job, kind, state, asked, json.dumps(given), now - began, None if ended is None else now - ended),
+        )
+    held = {"id": ATTEMPT, "machine": "app", "state": "waiting", "page": CLAUDE_PAGE}
+    connection.execute(
+        "INSERT INTO signins (id, machine, identity, state, job, held, said, created_at, expires_at)"
+        " VALUES (?, 'app', ?, 'waiting', ?, ?, 'claude waits for its code', ?, ?)",
+        (ATTEMPT, "agent-warehouse-" + "a1" * 16, WAIT_START, json.dumps(held), now - 60, now + 3600),
+    )
+
+
+def _stages(title: str, *keys: str) -> dict[str, object]:
+    stages = [{"key": key, "label": key.capitalize()} for key in keys]
+    return {"kind": "run.declared", "machine": None, "text": "", "data": {"title": title, "stages": stages}}
+
+
+def _stage(key: str, at: float, outcome: str = "", **more: object) -> dict[str, object]:
+    data = {"outcome": outcome, **more} if outcome else {}
+    return {"kind": "stage", "machine": None, "text": key, "time": at, "data": data}
+
+
+def _runs(folder: Path) -> None:
+    """The three runs' events and the list's, each its time its own: half seconds and a skipped stage among the good
+    run's, so the script's rule and the server's are seen to agree on what rounds and what draws no time."""
+    began = time.time() - 600
+    ended = {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}}
+    failed = {**ended, "text": "configure failed on web", "data": {"outcome": "failed"}}
+    said = {
+        READY_JOB: [
+            {**_stages("Create beta", "provision", "configure", "ssh-config"), "time": began},
+            _stage("provision", began + 0.25),
+            _stage("provision", began + 38.75, "done"),
+            _stage("configure", began + 40),
+            _stage("configure", began + 144, "done"),
+            _stage("ssh-config", began + 150, "skipped"),
+            {**ended, "time": began + 150},
+        ],
+        FAILED_JOB: [
+            {**_stages("Create web", "provision", "configure"), "time": began},
+            _stage("provision", began + 1),
+            _stage("provision", began + 31, "done"),
+            _stage("configure", began + 32),
+            _stage("configure", began + 95, "failed", why="apt's lock was held by unattended-upgrades"),
+            {**failed, "time": began + 95},
+        ],
+        WAIT_JOB: [
+            {**_stages("Create app", "provision", "configure", "signin"), "time": began},
+            _stage("provision", began + 2),
+            _stage("provision", began + 40, "done"),
+            _stage("configure", began + 41),
+            _stage("configure", began + 145, "done"),
+            _stage("signin", began + 146),
+        ],
+        LIST_JOB: [
+            {
+                "kind": names.LIST_GITHUB,
+                "machine": None,
+                "text": f"{len(REPOSITORIES)} repositories listed.",
+                "data": {
+                    "names": list(REPOSITORIES),
+                    "private": True,
+                    "listed": len(REPOSITORIES),
+                    "used": "login",
+                    "refused": [],
+                },
+            },
+            {**ended, "time": began + 2},
+        ],
+    }
+    for job, events in said.items():
+        (folder / job).mkdir()
+        lines = [json.dumps({"seq": seq, "time": int(began), **event}) for seq, event in enumerate(events, 1)]
+        (folder / job / "events.jsonl").write_text("".join(f"{line}\n" for line in lines))
+
+
+def _room(now: int) -> dict[str, object]:
+    """pve's room as its read reports it, for /hosts: its node read by the read's own capacity rows, a storage, the
+    template built 40 days before, under a long name with no break, which a phone must wrap, and the VMs
+    there that are not the fleet's."""
+    from claude_vm.status import model
+
+    gib = 1 << 30
+    node = {"node": "pve", "status": "online", "maxcpu": 16, "cpu": 0.3, "maxmem": 64 * gib, "mem": 20 * gib}
+    storage = {"storage": "local-lvm", "node": "pve", "type": "lvmthin", "used": 34 * gib, "total": 141 * gib}
+    return {
+        "capacity": model.status_clean(model.status_capacity([node], [], "", "")),
+        "storages": [{**storage, "ours": 12 * gib, "provisioned": None, "shared": False}],
+        "template": {"name": LONG_NAME, "node": "pve", "built": now - 40 * 86400},
+        "others": {"count": 3, "vcpus": 6, "mem": 12 * gib, "running": 2, "nodes": ["pve"]},
+    }
 
 
 def _documents(folder: Path) -> None:
     fleet = _fleet()
     for host, read in fleet["hosts"].items():
         report = {**read["report"], "now": int(time.time()) - 120}
+        # Each VM made 12 days before now, as a VM's page's About says it.
+        report["vms"] = [{**vm, "created": int(time.time()) - 12 * 86400} for vm in report["vms"]]
         if host == "pve":
             report["attention"] = [*report["attention"], _item("todo", "alpha", MARKUP)]
+            report |= _room(int(time.time()))
         _document(folder, READ_JOB, host, report)
 
 
@@ -377,6 +499,7 @@ def served() -> Iterator[Served]:
         async with await store.Store.open(folder / "store.sqlite") as opened:
             await opened.write(_put)
             _documents(jobs)
+            _runs(jobs)
             trail = await audit.Trail.open(opened, str(folder / "journal"))
             key = ec.generate_private_key(ec.SECP256R1())
             made = main.parts(

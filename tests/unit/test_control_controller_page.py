@@ -31,6 +31,7 @@ from test_control_approvals import COPY, CREDENTIAL, OTHER_SCALAR, RP, Soft, Uni
 from test_control_keyfiles import _key
 from test_control_passkeys import NODES, PHONE, STRANGER, Holder, Page, _code, _none, _put
 
+from claude_vm.control.client import status as told
 from claude_vm.control.names import Role
 from claude_vm.control.service import (
     admission,
@@ -49,10 +50,11 @@ from claude_vm.control.service import (
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.keyfiles import ADDRESS, Left
 from claude_vm.control.service.page import app as page_app
-from claude_vm.control.service.page import control, guard, session
+from claude_vm.control.service.page import control, guard, runs, session
 from claude_vm.fleet import sealed as sealing
 
 NOW = 1_800_000_000
+RUN = "0123456789abcdef"
 JUMP = "/etc/agent-warehouse/jump_authorized_keys"
 BRIDGE = "/etc/agent-warehouse/authorized_keys"
 EDITOR_KEY = _key(2)
@@ -187,7 +189,10 @@ async def _control(tmp_path: Path) -> AsyncIterator[tuple[Page, More]]:
         )
         served = api.Api("3.1.0", operations, audit=trail.refused)
         admitted = admission.Admission(served, opened, {}, writer, clock=lambda: clock[0], revoked=nothing)
-        app = page_app.application(page_app.Page(RP, served, admitted, work, holder, trail.act, whois, passkeys=held))
+        made = page_app.Page(
+            RP, served, admitted, work, holder, trail.act, whois, passkeys=held, clock=lambda: clock[0]
+        )
+        app = page_app.application(made)
         transport = httpx2.ASGITransport(app=app)
         try:
             async with httpx2.AsyncClient(
@@ -228,7 +233,9 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     tmp_path: Path,
 ) -> None:
     async with _control(tmp_path) as (page, more):
+        page.clock[0] = NOW - 7200
         await page.enrol(Soft())
+        page.clock[0] = NOW
         refused = (await page.get("/control", STRANGER)).status_code
         assert more.trail is not None
         await page.store.write(_agent)
@@ -243,16 +250,23 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
             await page.api.dispatch(asked, AGENT)
         await more.trail.act(SERVICE, passkeys.SIGNIN, approvals.COUNTER)
         await more.trail.act(SERVICE, passkeys.REVOKE, passkeys.UNWRITTEN, "laptop1")
-        await page.post(f"/call/{controller.REBOOT}", {"request_id": "r0"})
-        await page.store.write(
-            lambda connection: connection.execute(
-                "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES "
-                "('j1', 'deploy', 'running', (SELECT id FROM devices WHERE name = 'phone1'), 'r9', '{}', ?)",
-                (NOW,),
+        reboot = (await page.post(f"/call/{controller.REBOOT}", {"request_id": "r0"})).json()
+        refusing = {"approval": reboot["error"]["data"]["approval"], "request_id": "r1"}
+        assert "result" in (await page.post(f"/call/{approvals.REFUSE}", refusing)).json()
+        for job, kind in ((RUN, "deploy"), ("J1", "destroy")):
+            await page.store.write(
+                lambda connection, job=job, kind=kind: connection.execute(
+                    "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES "
+                    "(?, ?, 'running', (SELECT id FROM devices WHERE name = 'phone1'), ?, '{}', ?)",
+                    (job, kind, f"r{job}", NOW),
+                )
             )
-        )
         shown = await page.get("/control")
         unsigned = await page.client.get("/control", headers={"x-forwarded-for": PHONE})
+        stored = await page.rows(
+            "SELECT devices.name, devices.kind, devices.fingerprint, max(sessions.created_at) FROM devices "
+            "LEFT JOIN sessions ON sessions.device = devices.id WHERE devices.revoked_at IS NULL GROUP BY devices.name"
+        )
     text = " ".join(shown.text.split())
     assert refused == 403 and unsigned.status_code == 303 and unsigned.headers["location"] == "/signin"
     assert shown.status_code == 200 and 'data-ceremony="control"' in text
@@ -265,19 +279,28 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     assert "6 days" in age and "3.1.0" in age
     devices = {name: words for part, name, words, _ in drawn.rows if part == "Devices" and name}
     for name, said in (
-        ("laptop1", ("Computer", "key SHA256:laptop1", "uses the page")),
-        ("editor1", ("Editor", "opens no machine", "key SHA256:editor1")),
-        ("phone1", ("Computer", "uses the page", "this device")),
+        ("laptop1", ("key SHA256:laptop1", "uses the page")),
+        ("editor1", ("opens no machine", "key SHA256:editor1")),
+        ("phone1", ("uses the page",)),
+        ("agent1", ("asks, never approves",)),
     ):
         assert sum(each == name for part, each, _, _ in drawn.rows if part == "Devices") == 1
         assert all(words in devices[name] for words in said), (name, devices[name])
-    [passkey] = [words for part, name, words, _ in drawn.rows if (part, name) == ("Passkeys", "phone1")]
+    cells = {name: (row["Kind"], row["This device"], row["Signed in"]) for part, name, row in drawn.table}
+    kinds = {name: "phone" if (kind, key) == ("computer", None) else kind for name, kind, key, _ in stored}
+    seen = {name: told.ago(NOW - at) if at is not None else control.UNSEEN for name, _, _, at in stored}
+    assert {part for part, _, _ in drawn.table} == {"Devices"} and len(drawn.table) == len(stored) == 4
+    this = {name: "This device" if name == "phone1" else "" for name in kinds}
+    assert cells == {name: (kinds[name].capitalize(), this[name], seen[name]) for name in kinds}
+    assert set(kinds.values()) == {"phone", "computer", "editor", "agent"} and seen["phone1"] != control.UNSEEN
+    [passkey] = [words for part, name, words, _ in drawn.rows if (part, name) == ("Passkeys and recovery", "phone1")]
     assert "not used yet" in passkey
     trail = [(name, words) for part, name, words, _ in drawn.rows if part == "Sign-ins and changes"]
     for title, who in (
         ("Passkey enrolled", "phone1"),
         ("A sign-in refused", "counter.not_rising"),
         ("A restart asked, waiting for a passkey", "phone1"),
+        ("Approval refused", "phone1"),
         ("Device revoked; its key file not yet written", "laptop1"),
     ):
         assert [name for name, words in trail if name == title and who in words] == [title], (title, trail)
@@ -286,9 +309,16 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     assert [line for line in drawn.warnings if line.startswith(guarded)] != []
     unadmitted = control.UNADMITTED_SAID.format(counts="agent1 1")
     assert [line for line in drawn.warnings if line.startswith(unadmitted)] != [] and control.RESTART in drawn.warnings
-    [job] = [words for part, name, words, _ in drawn.rows if (part, name) == ("Running now", "deploy")]
-    assert job.startswith("started by phone1")
+    jobs_drawn = {name: words for part, name, words, _ in drawn.rows if part == "Running now"}
+    assert jobs_drawn.keys() == {"deploy", "destroy"} and jobs_drawn["deploy"].startswith("started by phone1")
+    linked = [(href, words.split()[0]) for href, words in drawn.links if href.startswith("/runs/")]
+    assert linked == [(runs.path(RUN), "deploy")]
+    [(advanced, folded), (_, alone)] = drawn.within[controller.REBOOT]
+    assert (advanced, folded, alone) == ("Advanced", False, False)
+    assert drawn.within[passkeys.REVOKE] == (("Devices", True),)
+    assert [said for part, said in drawn.summaries if part == "Advanced"] != []
     assert {"id": "enrol", "method": "post"}.items() <= drawn.forms["enrol"].items() and "link" in drawn.inputs
+    assert "act" not in drawn.forms["enrol"].get("class", "").split()
     assert drawn.forms[controller.REBOOT]["data-wait"] == control.RESTART_WAIT
     notes = (control.REVOKE_NOTE, control.HELD_NOTE, control.PASSKEY_NOTE, control.APPROVE_NOTE)
     assert set(notes) <= set(drawn.notes)
@@ -396,25 +426,35 @@ def _forms(drawn: str, method: str) -> list[dict[str, str]]:
 
 class _Drawn(html.parser.HTMLParser):
     """A drawn page as a person reads it: its links, each bold name with the words beside it (and their class) under the
-    section whose summary names it, each summary's words, its spans by class, its notes and warnings, its forms by id or
-    data-method and its inputs' names."""
+    section whose summary names it, each table row's bold name and cells by column under its section, each summary's
+    words, its spans by class, its notes and warnings, its forms by id or data-method with the sections they sit in
+    (each one's summary and whether it is drawn open), and its inputs' names."""
 
     def __init__(self) -> None:
         super().__init__()
         self.links, self.spans = list[tuple[str, str]](), list[tuple[str, str]]()
         self.summaries = list[tuple[str, str]]()
         self.rows, self.notes, self.warnings = list[tuple[str, str, str, str]](), list[str](), list[str]()
+        self.table, self.heads = list[tuple[str, str, dict[str, str]]](), list[str]()
         self.forms, self.inputs = dict[str, dict[str, str]](), set[str]()
+        self.within, self.folds = dict[str, tuple[tuple[str, bool], ...]](), list[list[Any]]()
         self.part, self.bold, self.open = "", None, list[tuple[str, dict[str, str], list[str]]]()
+        self.cells, self.named = list[str](), ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         given = {key: value or "" for key, value in attrs}
         self.bold = self.bold if tag == "span" else None
-        if tag == "form":
-            self.forms[given.get("id") or given.get("data-method", "")] = given
+        if tag == "details":
+            self.folds.append(["", "open" in given])
+        elif tag == "tr":
+            self.cells, self.named = [], ""
+        elif tag == "form":
+            key = given.get("id") or given.get("data-method", "")
+            self.forms[key] = given
+            self.within[key] = tuple((name, opened) for name, opened in self.folds)
         elif tag == "input" and given.get("name"):
             self.inputs.add(given["name"])
-        elif tag in ("a", "b", "span", "p", "summary"):
+        elif tag in ("a", "b", "span", "p", "summary", "th", "td"):
             self.open.append((tag, given, []))
 
     def handle_data(self, data: str) -> None:
@@ -422,17 +462,27 @@ class _Drawn(html.parser.HTMLParser):
             text.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "details" and self.folds:
+            self.folds.pop()
+        elif tag == "tr" and self.cells:
+            self.table.append((self.part, self.named, dict(zip(self.heads, self.cells, strict=True))))
         if not self.open or self.open[-1][0] != tag:
             return
         _, given, parts = self.open.pop()
         text, kind = " ".join("".join(parts).split()), given.get("class", "")
         summary = any(each == "summary" for each, _, _ in self.open)
-        if tag == "a":
+        if tag == "th":
+            self.heads.append(text)
+        elif tag == "td":
+            self.cells.append(text)
+        elif tag == "a":
             self.links.append((given.get("href", ""), text))
         elif tag == "b" and summary:
             self.part = text
+            for fold in self.folds[-1:]:
+                fold[0] = text
         elif tag == "b":
-            self.bold = text
+            self.bold, self.named = text, self.named or text
         elif tag == "span" and summary:
             self.summaries.append((self.part, text))
         elif tag == "span" and self.bold is not None:
@@ -553,7 +603,7 @@ async def test_a_name_the_agents_cap_counts_is_shown_and_freed_by_a_person_s_app
         query = "SELECT outcome, subject FROM audit WHERE operation = ? AND subject IS NOT NULL"
         acts = await page.rows(query, controls.FREE)
         trail = (await page.get("/control")).text
-    assert "Agents' VMs" in shown and "2 of agents_vm_cap&#39;s 3" in shown
+    assert "Agents' VMs" in shown and control.AGENTS_SAID.format(count=2, most=3) in shown
     assert shown.count('data-method="agents.free"') == 1 and 'name="name" value="gamma"' in shown
     assert {**freed["result"], "approval": None} == {"name": "gamma", "freed": True, "approval": None}
     assert _code(running) == jobs.RUNNING and _code(uncounted) == jobs.UNCOUNTED
@@ -604,7 +654,8 @@ async def test_an_editor_given_a_machine_gets_its_jump_line_and_none_without_one
     editor = next(one for one in listed["devices"] if one["name"] == "editor1")
     listed_laptop = next(one for one in listed["devices"] if one["name"] == "laptop1")
     assert editor["machines"] == ["alpha", "beta", "ghost"] and "machines" not in listed_laptop
-    assert "Editor · may open alpha, beta, ghost" in shown and 'name="machines" value="alpha,beta,ghost"' in shown
+    [said] = [words for part, name, words, _ in _drawn(shown).rows if (part, name) == ("Devices", "editor1")]
+    assert said.startswith("may open alpha, beta, ghost") and 'name="machines" value="alpha,beta,ghost"' in shown
     assert "Parts left out of the key files now: 1;" in shown
     assert taken["result"]["machines"] == [] and none == ()
     assert _code(computer) == "machines.device"
@@ -660,6 +711,18 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
             False,
         ),
         ({"operation": "device.machines", "outcome": "admitted"}, "Editor's machines set", "", False),
+        (
+            {"operation": approvals.REFUSE, "outcome": approvals.REFUSED, "device": "phone1"},
+            "Approval refused",
+            "by phone1",
+            False,
+        ),
+        (
+            {"operation": "device.revoke", "outcome": approvals.REFUSED, "device": "agent1"},
+            "A revoke refused",
+            approvals.REFUSED,
+            True,
+        ),
     ]
     said = [control.entry({**row, "at": NOW - 60}, NOW) for row, _, _, _ in rows]
     assert [(one.title, one.failed) for one in said] == [(title, failed) for _, title, _, failed in rows]
@@ -673,10 +736,14 @@ def test_the_trail_says_each_act_in_words_and_counts_the_day_s_refusals_and_a_pa
         NOW,
     )
     unadmitted = control.UNADMITTED_SAID.format(counts="no device 3")
-    assert drawn.failed == 7 and len(drawn.trail) == 5
+    assert drawn.failed == 7 and len(drawn.trail) == len(rows)
     assert drawn.summary == (unadmitted, control.LEFT_SAID.format(count=2))
     assert drawn.health.warnings == (control.LOCKED, control.WAITING.format(units="aw-service"), control.DISK)
     assert drawn.health.sealed and drawn.health.pill == "warn"
+    unsaid = {**sealed, "sealed": None, "restart_pending": None, "restart": []}
+    unread = ({"error": {"message": "gone"}}, {"result": unsaid})
+    said = [control.control("control", {health.HEALTH: answer}, NOW).health for answer in unread]
+    assert [(one.sealed, one.restart) for one in said] == [(None, None)] * 2
     unanswered = (("devices", "gone"), ("jobs", "no answer"), ("recovery keys", "no answer"))
     assert drawn.notices == tuple(control.UNANSWERED.format(what=what, said=why) for what, why in unanswered)
     assert control.span(59) == "under a minute" and control.span(7300) == "2 hours" and control.span(86400) == "1 day"

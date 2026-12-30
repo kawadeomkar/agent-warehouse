@@ -1,0 +1,87 @@
+{% extends "shell.html" %}
+{% from "macros.html" import road %}
+{% block main %}
+<header class="ph"><h1>Inbox</h1></header>
+<p class="sub muted small">{{ inbox.sub }}</p>
+{% if inbox.said %}<p class="warnline bad" role="alert">{{ inbox.said }}</p>{% endif %}
+{% if inbox.approvals %}
+<section class="card inbox" id="approvals" aria-labelledby="approvals-head">
+  <h2 id="approvals-head">Approvals <span class="count">{% if inbox.capped %}{{ inbox.approvals|length }}+{% else %}{{ inbox.approvals|length }}{% endif %}</span></h2>
+  <ul class="inrows">
+  {%- for a in inbox.approvals %}
+    <li class="inrow">
+      <div class="grow"><p class="inrow-said">{{ a.title }}</p><p class="small muted">Asked by {{ a.device }}, {{ a.kind }}{% if a.minutes is not none %} · <span class="ends">ends in {{ a.minutes }} min</span>{% endif %}</p></div>
+      <div class="inrow-acts">
+        <a class="btn primary" href="{{ approval_path(a.approval) }}">Review</a>
+        <form id="{{ a.form }}" method="post" action="{{ refuse_path(a.approval) }}"><input type="hidden" name="request_id" value="{{ a.request_id }}"><button class="btn bad" type="submit" data-dialog="{{ a.dialog }}">Refuse</button></form>
+      </div>
+    </li>
+  {%- endfor %}
+  </ul>
+</section>
+{% for a in inbox.approvals %}
+<dialog id="{{ a.dialog }}" aria-labelledby="{{ a.heading }}">
+  <div class="dialogbody">
+    <h2 id="{{ a.heading }}">Refuse this request?</h2>
+    <p>{{ a.title }}</p>
+    <p>Nothing runs, and no passkey is asked. The device that asked is told it was refused, never by whom; it can ask again.</p>
+    <div class="row end">
+      <form method="dialog"><button class="btn" type="submit" autofocus>Keep it</button></form>
+      <button class="btn bad" type="submit" form="{{ a.form }}">Refuse this request</button>
+    </div>
+  </div>
+</dialog>
+{% endfor %}
+{% endif %}
+{% if inbox.waiting %}
+<section class="card inbox" id="waiting" aria-labelledby="waiting-head">
+  <h2 id="waiting-head">Waiting for you <span class="count">{{ inbox.waiting|length }}</span></h2>
+  <ul class="inrows">
+  {%- for w in inbox.waiting %}
+    <li class="inrow">
+      <div class="grow"><p class="inrow-said"><b>{{ w.machine }}</b> waits for its Claude sign-in</p>{% if w.minutes is not none %}<p class="small muted"><span class="ends">ends in {{ w.minutes }} min</span></p>{% endif %}</div>
+      <div class="inrow-acts"><a class="btn" href="{{ run_path(w.job) }}">Open<span class="vh"> the sign-in of {{ w.machine }}</span></a></div>
+    </li>
+  {%- endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if inbox.todo %}
+<section class="card inbox" id="todo" aria-labelledby="todo-head">
+  <h2 id="todo-head">To do <span class="count">{{ inbox.todo|length }}</span></h2>
+  <ul class="inrows">
+  {%- for t in inbox.todo %}
+    <li class="inrow">
+      <div class="grow"><p class="inrow-said">{% if t.linked %}<a href="{{ machine_path(t.host, t.name) }}">{{ t.name }}</a>: {% elif t.name %}<b>{{ t.name }}</b>: {% endif %}{{ t.said.text }}</p>{% if t.said.shown %}<div class="cline ifcmd"><code>{{ t.said.shown }}</code></div>{% endif %}</div>
+      {% if t.said.road %}<div class="inrow-acts">{{ road(t.said.road, "btn") }}</div>{% elif t.said.command %}<div class="inrow-acts"><button class="copy" type="button" data-copy="{{ t.said.command }}">Copy</button></div>{% endif %}
+    </li>
+  {%- endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if inbox.setup %}
+<section class="card inbox" id="left" aria-labelledby="left-head">
+  <h2 id="left-head">Setup <span class="count">{{ inbox.setup|length }}</span></h2>
+  <ul class="inrows">
+  {%- for s in inbox.setup %}
+    <li class="inrow">
+      <div class="grow"><p class="inrow-said">{{ s.title }}</p><p class="small muted">{{ s.status }}</p></div>
+      <div class="inrow-acts"><a class="btn" href="/setup">Set up<span class="vh"> {{ s.title }}</span></a></div>
+    </li>
+  {%- endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if not (inbox.said or inbox.approvals or inbox.waiting or inbox.todo or inbox.setup) %}
+<div class="empty" id="nothing"><p><b>Nothing needs you</b></p><p class="small">No approval, sign-in, to-do or setup task waits.</p></div>
+{% endif %}
+{% if notify %}
+<section class="card inbox" id="notify" aria-labelledby="notify-head">
+  <h2 id="notify-head">Notifications <span class="pill {{ notify.pill }}">{{ notify.status }}</span></h2>
+  <p class="muted small">{{ notify.task.said }}</p>
+  {% with t = notify %}{% include "taskform.html" %}{% endwith %}
+</section>
+{% if push_key %}<script type="module" src="/static/push.js"></script>{% endif %}
+{% endif %}
+<script type="module" src="/static/dialog.js"></script>
+{% endblock %}

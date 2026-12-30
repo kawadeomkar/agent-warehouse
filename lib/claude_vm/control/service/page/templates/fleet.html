@@ -1,6 +1,13 @@
 {% extends "shell.html" %}
+{% from "icons.html" import icon %}
+{% from "macros.html" import road, menu %}
 {% block main %}
-<header class="ph"><h1>Fleet</h1><a class="btn" href="/new">New VM</a><a class="btn" href="/runs">Runs</a><a class="small" href="/control">Controller</a><a class="small" href="/operations">All operations</a></header>
+{% set count = fleet.machines %}{% set hosts = fleet.groups|length %}
+<header class="ph fleet-head">
+  <div class="grow"><h1>Fleet</h1><p class="small muted">{{ count }} {{ "machine" if count == 1 else "machines" }} on {{ hosts }} {{ "host" if hosts == 1 else "hosts" }}{% if fleet.newest %} · {{ fleet.newest.words }}{% endif %}</p></div>
+  {% if refresh %}<form class="refresh" method="post" action="/refresh"><button class="btn" type="submit">Refresh</button></form>{% endif %}
+  <a class="btn primary" href="/new">New VM</a>
+</header>
 {% if locked %}
 <div class="card signcard">
   <h2>The store is locked</h2>
@@ -20,38 +27,66 @@
   {% if notice.shown %}<div class="cline"><code>{{ notice.shown }}</code>{% if notice.command %}<button class="copy" type="button" data-copy="{{ notice.command }}">Copy</button>{% endif %}</div>{% endif %}
 </div>
 {% endif %}{% endfor %}
-{% for group in fleet.groups %}
+{% set needs = fleet.needs %}
+{% if needs %}
+<div class="card needs" id="needs">
+  <h2>{{ needs|length }} {{ "thing needs" if needs|length == 1 else "things need" }} you</h2>
+  <ul class="need-list">
+  {%- for n in needs[:3] %}
+    <li class="need">
+      <p class="need-said">{% if n.linked %}<a href="{{ machine_path(n.host, n.name) }}">{{ n.name }}</a>{% else %}<b>{{ n.name }}</b>{% endif %} on {{ n.host }}: {{ n.said.text }}</p>
+      {% if n.said.road %}<div class="need-act">{{ road(n.said.road, "btn") }}</div>{% elif n.said.command %}<div class="need-act"><button class="copy" type="button" data-copy="{{ n.said.command }}">Copy</button></div>{% endif %}
+      {% if n.said.shown %}<div class="cline ifcmd"><code>{{ n.said.shown }}</code></div>{% endif %}
+    </li>
+  {%- endfor %}
+  </ul>
+</div>
+{% endif %}
+{% for group in fleet.groups %}{% set outer = loop %}
 <section class="group">
-  <header class="gh"><h2>{{ group.host }}</h2><span class="muted small">{{ group.machines|length }} machine{% if group.machines|length != 1 %}s{% endif %}</span><span class="age{% if group.age.old %} old{% endif %}" title="job {{ group.age.job }}">{{ group.age.words }}{% if group.age.before %}, before the restart{% endif %}</span>{% if group.age.clock %} <time class="small muted" datetime="{{ group.age.at }}">{{ group.age.clock }}</time>{% endif %}</header>
+  <header class="gh"><h2>{{ group.host }}</h2><span class="muted small">{{ group.machines|length }} {{ "machine" if group.machines|length == 1 else "machines" }}</span><span class="age{% if group.age.old %} old{% endif %}" title="job {{ group.age.job }}">{{ group.age.words }}{% if group.age.before %}, before the restart{% endif %}</span>{% if group.age.clock %} <time class="small muted" datetime="{{ group.age.at }}">{{ group.age.clock }}</time>{% endif %}{% if refresh %}<form class="refresh" method="post" action="/refresh"><button class="btn sm" type="submit">Refresh</button></form>{% endif %}</header>
   {% if group.age.missed %}<p class="warnline">{{ group.age.missed }}</p>{% endif %}
   {% for line in group.lines %}
   <p class="{% if line.level == 'todo' %}note{% else %}warnline{% endif %}">{{ line.text }}</p>{% if line.shown %}<div class="cline"><code>{{ line.shown }}</code>{% if line.command %}<button class="copy" type="button" data-copy="{{ line.command }}">Copy</button>{% endif %}</div>{% endif %}
   {% endfor %}
-  {% for m in group.machines %}
-  <article class="mc{% if locked %} faded{% endif %}">
-    <div class="mc-top">
-      <div class="mc-id">{% if m.linked %}<a class="mname" href="{{ machine_path(m.host, m.name) }}">{{ m.name }}</a>{% else %}<span class="mname">{{ m.name }}</span>{% endif %}{% if m.adopted %}<span class="tag">adopted</span>{% endif %}<span class="pill {{ m.pill }}">{{ m.state }}</span></div>
-      <div class="mc-act">
-        {% if m.action %}<span class="cmd"><span class="small">{{ m.action.text }}</span><code>{{ m.action.command }}</code><button class="copy" type="button" data-copy="{{ m.action.command }}">Copy</button></span>
-        {% elif m.remote_on %}<a class="btn" href="https://claude.ai/code" rel="noopener noreferrer" target="_blank">Open in the Claude app</a>{% endif %}
-      </div>
-    </div>
-    {% for w in m.warnings %}<p class="warnline">{{ w.text }}</p>{% if w != m.action %}{% if w.shown %}<div class="cline"><code>{{ w.shown }}</code>{% if w.command %}<button class="copy" type="button" data-copy="{{ w.command }}">Copy</button>{% endif %}</div>{% endif %}{% endif %}{% endfor %}
-    <details class="more">
-      <summary aria-label="More about {{ m.name }}"><span class="summarks">{% for s in m.signins %}<span class="prov" data-s="{{ s.mark }}" title="{{ s.name }}: {{ s.words }}"><span class="dot"></span>{{ s.name }}</span>{% endfor %}</span></summary>
-      <div class="morebody">
-        <ul class="signins">{% for s in m.signins %}<li class="prov" data-s="{{ s.mark }}"><span class="dot"></span><b>{{ s.name }}</b> <span class="muted">{{ s.words }}</span></li>{% endfor %}</ul>
-        <dl class="kv">
-          {% set next = m.warnings + m.steps %}<dt>Next step</dt><dd>{% if next %}{{ next[0].text }}{% else %}None listed{% endif %}</dd>
-          {% if m.size %}<dt>Size</dt><dd>{{ m.size }}</dd>{% endif %}
-        </dl>
-        {% if m.code %}<span class="small"><b>On your computer</b>, in your editor:</span>
-        <div class="cline"><code>{{ m.code }}</code><button class="copy" type="button" data-copy="{{ m.code }}">Copy</button></div>{% endif %}
-        {% if m.linked %}<a href="{{ machine_path(m.host, m.name) }}">All of {{ m.name }}</a>{% endif %}
-      </div>
-    </details>
-  </article>
-  {% endfor %}
+  {% if group.machines %}
+  <table class="table fleet{% if locked %} faded{% endif %}" role="table" aria-label="Machines on {{ group.host }}">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">VM</th><th role="columnheader" scope="col" class="wide">Up</th><th role="columnheader" scope="col">CPU</th><th role="columnheader" scope="col">Memory</th><th role="columnheader" scope="col" class="wide">Disk</th><th role="columnheader" scope="col">Sign-ins</th><th role="columnheader" scope="col"><span class="vh">Next step</span></th><th role="columnheader" scope="col"><span class="vh">Actions</span></th></tr></thead>
+    <tbody role="rowgroup">
+    {%- for m in group.machines %}
+    <tr class="vm" role="row">
+      <td class="vm-id" role="cell">
+        <span class="vm-name"><span class="glyph {{ m.pill }}" aria-hidden="true">{% if m.pill == "ok" %}●{% else %}○{% endif %}</span>{% if m.linked %}<a class="mname" href="{{ machine_path(m.host, m.name) }}">{{ m.name }}</a>{% else %}<span class="mname">{{ m.name }}</span>{% endif %}{% if m.adopted %}<span class="tag">adopted</span>{% endif %}</span>
+        <span class="small muted">{% if m.vmid %}VM {{ m.vmid }} · {% endif %}{{ m.state }}</span>
+        {% if m.cpu or m.memory %}<span class="meta small muted">{% if m.up %}{{ m.up }} up · {% endif %}{% if m.cpu %}CPU {{ m.cpu.words }} · {% endif %}{% if m.memory %}{{ m.memory.words }} {% endif %}at the read</span>{% endif %}
+      </td>
+      <td class="wide" role="cell" data-label="Up">{% if m.up %}{{ m.up }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="fig" role="cell" data-label="CPU">{% if m.cpu %}<meter min="0" max="1" value="{{ m.cpu.share }}" aria-label="CPU at the read"></meter><span class="small">{{ m.cpu.words }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="fig" role="cell" data-label="Memory">{% if m.memory %}<meter min="0" max="1" value="{{ m.memory.share }}" aria-label="Memory at the read"></meter><span class="small">{{ m.memory.words }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="wide" role="cell" data-label="Disk">{% if m.disk_size %}{{ m.disk_size }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="signs" role="cell" data-label="Sign-ins">{% if m.pill == "ok" and m.signins %}<ul class="marks">{% for s in m.signins %}<li class="prov" data-s="{{ s.mark }}"><span class="dot"></span><span>{{ s.name }}<span class="{% if s.mark == 'ok' %}vh{% else %}small{% endif %}">: {{ s.words }}</span></span></li>{% endfor %}</ul>{% else %}<span class="small muted">Sign-ins not read</span>{% endif %}</td>
+      <td class="vm-act" role="cell">
+        {%- if m.action and m.action.road %}{% if m.warnings %}{{ road(m.action.road, "btn primary") }}{% else %}{{ road(m.action.road, "btn") }}{% endif %}
+        {%- elif m.action %}<button class="copy" type="button" data-copy="{{ m.action.command }}">Copy</button>
+        {%- elif m.remote_on %}<a class="btn" href="https://claude.ai/code" rel="noopener noreferrer" target="_blank">Open in Claude</a>{% endif %}
+        {%- if m.action %}<span class="why small muted">{{ m.action.text }}</span><code class="aline ifcmd">{{ m.action.shown }}</code>{% endif %}
+      </td>
+      <td class="vm-more" role="cell">{% if m.menu or (m.deletable and m.destroys) %}<button class="more-btn" type="button" popovertarget="{{ outer.index }}-{{ loop.index }}" title="Actions for {{ m.name }}">{{ icon("more") }}<span class="vh">Actions for {{ m.name }}</span></button>{{ menu(m, outer.index, loop.index) }}{% endif %}</td>
+    </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 </section>
 {% endfor %}
+{% if rooms %}
+<section class="group capacity">
+  <h2>Capacity</h2>
+  <ul class="rooms">
+  {%- for r in rooms %}
+    <li class="room"><b>{{ r.name }}</b><span class="stat">CPU {{ r.busy }}% of {{ r.threads }} {{ "thread" if r.threads == 1 else "threads" }}<meter min="0" max="100" value="{{ r.busy }}" aria-label="CPU of {{ r.name }} at the read"></meter></span><span class="stat">Memory {{ r.memory }}<meter min="0" max="100" value="{{ r.used }}" aria-label="Memory of {{ r.name }} at the read"></meter></span><span class="small muted">{{ r.age.words }}</span></li>
+  {%- endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

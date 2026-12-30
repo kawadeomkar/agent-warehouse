@@ -7,8 +7,11 @@ current: a host the newest read did not read says so, with that read's own lines
 beside the older documents, and no state is drawn without its age. Every value a machine or Proxmox supplied is one line
 of plain text that the template engine escapes; a command is shown as said and offered with Copy only where it is an aw
 line the one check reads and the printer writes the same, and the Claude app's link is a constant, never a URL a machine
-printed. The status operation is a stand-in answering in its shape (L21b's `status_read.shown`), driven in the test's
-own process.
+printed. A running machine's CPU, memory and time up are drawn as at the read. A line the page can run is a form whose
+fields read back to that line: a deploy posted to its operation's form, a sign-in to the machine's own path, which
+answers its run or the machine's page with the refusal; Refresh asks a status read now. ?host= holds the fleet to one
+of its hosts. The status operation is a stand-in answering in its shape (L21b's `status_read.shown`), and the deploy,
+sign-in and read-now operations stand-ins in theirs, driven in the test's own process.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import dataclasses
 import json
 import re
 import shlex
+import time
 import urllib.parse
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
@@ -35,9 +39,11 @@ from starlette.routing import BaseRoute, Match
 from claude_vm.cli import parse, status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import status_read
-from claude_vm.control.service import admission, api, approvals, attention, main, store
+from claude_vm.control.keys.store import GITHUB_LOGIN
+from claude_vm.control.service import admission, api, approvals, attention, holder, listing, main, store
 from claude_vm.control.service.page import app as page_app
-from claude_vm.control.service.page import ceremony, screens, session
+from claude_vm.control.service.page import ceremony, fleetwide, operations, screens, session
+from claude_vm.control.service.page import runs as page_runs
 from claude_vm.schema import printer
 from claude_vm.text import one_line
 
@@ -80,8 +86,11 @@ def _vm(name: str, vmid: int, claude: Mapping[str, object] = SIGNED_IN, state: s
         "vcpus": 4,
         "maxmem": 8 * GIB,
         "maxdisk": 64 * GIB,
+        **({"cpu": 0.25, "mem": 2 * GIB, "uptime": 3 * 3600} if state == "running" else {}),
         "needs_ssh": state == "running",
         "ssh": ssh,
+        "created": NOW - 3 * 86400,
+        "own_repos": None,
     }
 
 
@@ -105,6 +114,7 @@ def _report(vms: list[dict[str, Any]], items: list[dict[str, Any]] | None = None
 def _fleet() -> dict[str, Any]:
     beta = _vm("beta", 102, SIGNED_OUT)
     beta["ssh"]["claude"]["url"] = EVIL
+    beta["own_repos"] = ["api", "shared-lib"]
     pve = _report(
         [_vm("alpha", 101), beta, _vm("app", 103, state="stopped")],
         [
@@ -151,6 +161,14 @@ class Listed:
         return self.said
 
 
+POSTED = {
+    "origin": f"https://{NAME}",
+    "sec-fetch-site": "same-origin",
+    "content-type": "application/x-www-form-urlencoded",
+}
+CROSS_SITE = {**POSTED, "origin": "https://evil.example", "sec-fetch-site": "cross-site"}
+
+
 @dataclass
 class Screens:
     client: httpx2.AsyncClient
@@ -159,16 +177,49 @@ class Screens:
     listed: Listed
     cookie: dict[str, str]
     routes: list[BaseRoute]
+    called: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+    replies: dict[str, object] = field(default_factory=dict)
+    served: api.Api | None = None
+    by: list[str] = field(default_factory=list)
+    kept: list[frozenset[str] | None] = field(default_factory=lambda: [None])
 
     async def page(self, path: str, address: str = PHONE, cookie: bool = True) -> httpx2.Response:
         headers = {"x-forwarded-for": address, "x-forwarded-host": NAME}
         return await self.client.get(path, headers={**headers, **(self.cookie if cookie else {})})
 
+    async def post(
+        self, path: str, body: Mapping[str, str] | None = None, headers: Mapping[str, str] = POSTED
+    ) -> httpx2.Response:
+        headers = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME, **headers, **self.cookie}
+        sent = urllib.parse.urlencode(body) if body is not None else ""
+        return await self.client.post(path, content=sent, headers=headers)
+
 
 @contextlib.asynccontextmanager
-async def _screens(tmp_path: Path, documents: Path | None = None) -> AsyncIterator[Screens]:
+async def _screens(tmp_path: Path, documents: Path | None = None, acting: bool = False) -> AsyncIterator[Screens]:
+    """The screens over the status stand-in (documents' read where given); where acting, the deploy, sign-in,
+    read-now and runs' list operations as stand-ins in their shapes, each call kept with its caller's device and each
+    answered from replies by its method (the runs' list none at first)."""
     answers: list[object] = [_fleet()]
     asked: list[api.Caller] = []
+    called: list[tuple[str, dict[str, object]]] = []
+    replies: dict[str, object] = {listing.LOGS: {"jobs": []}}
+    by: list[str] = []
+    kept: list[frozenset[str] | None] = [None]
+
+    async def held() -> holder.Names | None:
+        return None if kept[-1] is None else holder.Names(kept[-1])
+
+    def stand_in(method: str) -> api.Handler:
+        async def answer(given: Mapping[str, object], caller: api.Caller) -> object:
+            called.append((method, dict(given)))
+            by.append(str(caller.device))
+            said = replies[method]
+            if isinstance(said, api.Refused):
+                raise said
+            return said
+
+        return answer
 
     async def status(given: Mapping[str, object], caller: api.Caller) -> object:
         asked.append(caller)
@@ -195,11 +246,40 @@ async def _screens(tmp_path: Path, documents: Path | None = None) -> AsyncIterat
         made = api.Operation(screens.STATUS, "status", status)
         if documents is not None:
             made = status_read.shown(opened, status_read.Documents(documents), lambda: NOW)
-        served = api.Api("3.1.0", (made,))
+        request = {"request_id": api.Own("value", approvals._ID.fullmatch, True), "validate_only": api.Own("flag")}
+        machine = api.Own("value", lambda value: re.fullmatch(r"[a-z][a-z0-9.-]*", value), True)
+        acts = (
+            api.Operation("deploy", "deploy", stand_in("deploy"), own=request),
+            api.Operation(
+                names.START_SIGNIN,
+                None,
+                stand_in(names.START_SIGNIN),
+                own={**request, "machine": machine, "host": api.Own("value")},
+            ),
+            api.Operation(
+                names.START_TAILSCALE, None, stand_in(names.START_TAILSCALE), own={**request, "machine": machine}
+            ),
+            api.Operation(
+                names.RENEW_GITHUB,
+                None,
+                stand_in(names.RENEW_GITHUB),
+                own={**request, "signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value")},
+            ),
+            api.Operation(status_read.REFRESH, None, stand_in(status_read.REFRESH)),
+            api.Operation(
+                listing.LOGS,
+                "logs",
+                stand_in(listing.LOGS),
+                own={listing.MACHINE: api.Own("value"), listing.HOST: api.Own("value")},
+            ),
+        )
+        served = api.Api("3.1.0", (made, *(acts if acting else ())))
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         listed = Listed()
         none = cast(Any, None)
-        page = page_app.Page(NAME, served, admitted, none, none, act, whois, attention=listed)
+        page = page_app.Page(
+            NAME, served, admitted, none, none, act, whois, attention=listed, hosts=Standing().hosts, held=held
+        )
         token = await session.opened(opened, "phone1", "nPHONE1", clock=lambda: NOW)
         assert token is not None
         for job, ended in ((OLDER, NOW - 1000), (JOB, NOW - 60)) if documents is not None else ():
@@ -213,7 +293,8 @@ async def _screens(tmp_path: Path, documents: Path | None = None) -> AsyncIterat
             )
         transport = httpx2.ASGITransport(app=page_app.application(page))
         async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
-            yield Screens(client, answers, asked, listed, {"cookie": f"{session.COOKIE}={token}"}, _routes(page))
+            cookie = {"cookie": f"{session.COOKIE}={token}"}
+            yield Screens(client, answers, asked, listed, cookie, _routes(page), called, replies, served, by, kept)
 
 
 def _routes(page: page_app.Page) -> list[BaseRoute]:
@@ -280,11 +361,15 @@ def _words(body: str) -> str:
 
 class _Marked(HTMLParser):
     """Each host's header on the fleet's page (its machines' count, its age's words, whether old, and its clock), each
-    disabled control's words, and each term with its description, every value one line."""
+    meter's value and name, each need's link and words, each disabled control's words, and each term with its
+    description, every value one line."""
 
     def __init__(self) -> None:
         super().__init__()
         self.hosts: dict[str, dict[str, object]] = {}
+        self.meters: list[tuple[str, str]] = []
+        self.needs: list[tuple[str, str]] = []
+        self.need: list[str] | None = None
         self.disabled: list[str] = []
         self.terms: list[tuple[str, str]] = []
         self.header: dict[str, object] | None = None
@@ -293,6 +378,12 @@ class _Marked(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         given = dict(attrs)
         classes = str(given.get("class") or "").split()
+        if tag == "meter":
+            self.meters.append((str(given.get("value")), str(given.get("aria-label"))))
+        if tag == "li" and "need" in classes:
+            self.need = ["", ""]
+        elif tag == "a" and self.need is not None and not self.need[0]:
+            self.need[0] = str(given.get("href"))
         if tag == "header" and "gh" in classes:
             self.header = {}
             return
@@ -301,7 +392,7 @@ class _Marked(HTMLParser):
             field = {"h2": "host", "time": "clock"}.get(tag, "age" if "age" in classes else "count")
             if field == "age":
                 self.header["old"] = "old" in classes
-        elif given.get("aria-disabled") == "true":
+        elif given.get("aria-disabled") == "true" or (tag == "button" and "disabled" in given):
             field = "disabled"
         elif tag in ("dt", "dd"):
             field = tag
@@ -311,8 +402,13 @@ class _Marked(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self.field:
             self.held.append(data)
+        if self.need is not None:
+            self.need[1] += data
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "li" and self.need is not None:
+            self.needs.append((self.need[0], " ".join(self.need[1].split())))
+            self.need = None
         if tag == "header" and self.header is not None:
             self.hosts[str(self.header.pop("host"))] = self.header
             self.header = None
@@ -335,6 +431,70 @@ def _marked(body: str) -> _Marked:
     marked.feed(body)
     marked.close()
     return marked
+
+
+@dataclass
+class _Road:
+    """A form the page posts a line by: the popover it is in ("" for none), its path, its fields, its button's words,
+    and the line shown beside it."""
+
+    menu: str
+    action: str
+    fields: dict[str, str]
+    words: str = ""
+    line: str = ""
+    where: str = ""
+
+
+class _Roads(HTMLParser):
+    """Each form of class road on a page, with the line of class aline after it and the first class of the list item
+    it is in, and each popover's ID."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.roads: list[_Road] = []
+        self.popovers: list[str] = []
+        self.menu, self.into, self.depth, self.where = "", "", 0, ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = {key: value or "" for key, value in attrs}
+        classes = given.get("class", "").split()
+        if "popover" in given:
+            self.popovers.append(given.get("id", ""))
+            self.menu, self.depth = given.get("id", ""), 0
+        if tag == "div" and self.menu:
+            self.depth += 1
+        if tag == "li":
+            self.where = classes[0] if classes else ""
+        if tag == "form" and "road" in classes:
+            self.roads.append(_Road(self.menu, given["action"], {}, where=self.where))
+        elif tag == "input" and self.roads and not self.roads[-1].words:
+            self.roads[-1].fields[given["name"]] = given.get("value", "")
+        elif tag == "button" and self.roads and not self.roads[-1].words:
+            self.into = "words"
+        elif tag == "code" and "aline" in classes and self.roads and not self.roads[-1].line:
+            self.into = "line"
+
+    def handle_data(self, data: str) -> None:
+        if self.into:
+            road = self.roads[-1]
+            setattr(road, self.into, (getattr(road, self.into) + data).strip())
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("button", "code"):
+            self.into = ""
+        if tag == "li":
+            self.where = ""
+        if tag == "div" and self.menu:
+            self.depth -= 1
+            self.menu = self.menu if self.depth else ""
+
+
+def _roads(body: str) -> _Roads:
+    roads = _Roads()
+    roads.feed(body)
+    roads.close()
+    return roads
 
 
 @pytest.mark.anyio
@@ -363,7 +523,7 @@ async def test_each_host_s_machines_say_how_long_ago_their_document_was_read_and
         )
         web = (await shown.page("/vm/nuc/web")).text
         one = _words(web)
-        assert "On nuc · VM 201 · Read 2 h ago" in one and f"by status read job {OLDER}" in one and missed in one
+        assert "Read 2 h ago" in one and f"by status read job {OLDER}" in one and missed in one
         assert 'class="age old"' in web and WARM.search(one) is None
 
         fleet = _fleet()
@@ -383,43 +543,146 @@ async def test_each_host_s_machines_say_how_long_ago_their_document_was_read_and
         )
         assert answer.text.count('class="age old"') == 2 and f"aw logs {FAILED}" in _read(answer.text).copies
         assert WARM.search(text) is None
+        # A running machine's figures, each as at the read: never a stopped one's.
+        meters = [(value, name) for value, name in _marked(answer.text).meters if name.endswith("at the read")]
+        assert (
+            meters == [("0.25", "CPU at the read"), ("0.25", "Memory at the read")] * 3
+            and text.count("at the read") == 3
+        )
+
+
+ALPHA = status_inputs._commands("alpha", "pve")
+UNHOSTED = status_inputs._commands("alpha", "")
+REMOTE = printer.line("deploy", {"names": ["alpha"], "tags": "claude_code"}, refused=False, host_flag="pve")
+# A machine's page's next steps, alpha's, and app's deploy its document already lists, each line and the road of its
+# button: its words, the path it posts to and its fields but the request's; None where the line keeps Copy alone.
+STEPS = [
+    ("alpha", ALPHA["reconfigure"], ("Configure again", "deploy", {"only": "configure", "host": "pve"})),
+    ("alpha", REMOTE, ("Restart Remote Control", "deploy", {"tags": "claude_code", "host": "pve"})),
+    ("alpha", ALPHA["claude_login"], ("Sign in to Claude", "/vm/pve/alpha", {"signin": "claude"})),
+    ("alpha", UNHOSTED["github_login"], ("Sign in to GitHub", "/vm/pve/alpha", {"signin": "github"})),
+    ("alpha", UNHOSTED["tailscale_login"], ("Sign in to Tailscale", "/vm/pve/alpha", {"signin": "tailscale"})),
+    # GitHub's line with --host, which the controller's login refuses it: no road.
+    ("alpha", ALPHA["github_login"], None),
+    ("app", START, ("Deploy", "deploy", {"host": "pve"})),
+    # A line held whole that is no deploy or sign-in.
+    ("alpha", REPAIR, None),
+]
+# About's repositories of each machine's page: its own list's names, or, where it has none (None), the fleet's
+# setting, linked.
+REPOS = [("/vm/pve/alpha", None), ("/vm/pve/beta", ["api", "shared-lib"])]
+# When _vm's documents say each VM was made, as About's time gives it.
+CREATED = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 3 * 86400))
 
 
 @pytest.mark.anyio
 async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_constant_claude_app_link(
     tmp_path: Path,
 ) -> None:
-    async with _screens(tmp_path) as shown:
+    async with _screens(tmp_path, acting=True) as shown:
         alpha = (await shown.page("/vm/pve/alpha")).text
         said, words = _read(alpha), _words(alpha)
         assert not _strays(alpha, shown.routes) and screens.REMOTE_CONTROL in said.hrefs
-        assert "Claude signed in GitHub octo Tailscale running" in words and "None listed." in words
-        assert 'data-s="bad"' not in alpha
-        assert said.copies == ["aw code alpha --host pve"]
-        assert "4 cores · 8.0 GiB memory · 64 GiB disk" in words
+        assert "Claude signed in" in words and "GitHub octo" in words and "Tailscale running" in words
+        assert "None listed." in words and 'data-s="bad"' not in alpha
+        assert set(said.copies) == {"aw code alpha --host pve"}
+        assert f'<time datetime="{CREATED}">' in alpha
+        # The sign-ins' rows each post their provider's sign-in, the line beside it the menu's.
+        rows = [road for road in _roads(alpha).roads if road.where == "signrow"]
+        assert [(road.words, road.fields["signin"]) for road in rows] == [
+            ("Sign in to Claude", "claude"),
+            ("Sign in to GitHub", "github"),
+            ("Sign in to Tailscale", "tailscale"),
+        ]
+        for path, own in REPOS:
+            page = (await shown.page(path)).text
+            listed = dict(_marked(page).terms)["Repositories"]
+            linked = fleetwide.settings_path(screens.PROJECTS) in _read(page).hrefs
+            assert linked is (own is None) and all(name in listed for name in own or ()), (path, listed)
 
         beta = (await shown.page("/vm/pve/beta")).text
         said, words = _read(beta), _words(beta)
         assert not _strays(beta, shown.routes) and screens.REMOTE_CONTROL not in said.hrefs and EVIL not in said.copies
         assert "Open in the Claude app" in _marked(beta).disabled
         assert "Remote Control: waits for the login" in words and "Claude not signed in" in words
-        assert said.copies == [LOGIN, LOGIN, "aw code beta --host pve"] and LOGIN.endswith("--host pve")
-        assert f"open {EVIL} to finish" in words and f"<code>{EVIL}</code>" in beta
+        assert LOGIN.endswith("--host pve") and EVIL in words and f"open {EVIL} to finish" in words
+        assert EVIL not in said.hrefs and "aw code beta --host pve" in said.copies
 
         web = (await shown.page("/vm/nuc/web")).text
         assert screens.REMOTE_CONTROL not in _read(web).hrefs and "Remote Control: stopped" in _words(web)
+        assert "4 cores · 8.0 GiB memory · 64 GiB disk" in _words(web)
         app = (await shown.page("/vm/pve/app")).text
         assert "Claude not read: it is stopped" in _words(app) and 'data-s="bad"' not in app
         assert 'data-s="off"' in app and screens.REMOTE_CONTROL not in _read(app).hrefs
+        assert not [road for road in _roads(app).roads if road.where == "signrow"]
+
+        fleet = _fleet()
+        report = fleet["hosts"]["pve"]["report"]
+        report["attention"] = [
+            *report["attention"],
+            *(_item("todo", name, f"step {at}", line) for at, (name, line, _) in enumerate(STEPS) if name == "alpha"),
+        ]
+        shown.answers.append(fleet)
+        for name, line, road in STEPS:
+            page = (await shown.page(screens.path("pve", name))).text
+            mine = [one for one in _roads(page).roads if one.where == "nstep" and one.line == line]
+            if road is None:
+                assert not mine and line in _read(page).copies, line
+                continue
+            words, action, values = road
+            assert len(mine) == 1, (line, mine)
+            assert mine[0].words == words and re.fullmatch(r"[0-9a-f]{32}", mine[0].fields.pop("request_id"))
+            if action == "deploy":
+                given = operations.arguments(operations.schema("deploy"), mine[0].fields)
+                wanted = {"names": [name], **{key: True if value == "on" else value for key, value in values.items()}}
+                assert mine[0].action == operations.path("deploy") and given == wanted, (line, mine[0])
+            else:
+                assert (mine[0].action, mine[0].fields) == (action, values), (line, mine[0])
 
         fleet = _fleet()
         del fleet["hosts"]["nuc"]
         shown.answers.append(fleet)
         whole = (await shown.page("/")).text
         said = _read(whole)
-        assert not _strays(whole, shown.routes) and "aw code alpha" in said.copies and START in said.copies
+        # The fleet's second host, not read here, still has every line name its host.
+        assert not _strays(whole, shown.routes) and "aw code alpha --host pve" in said.copies
+        assert START in [road.line for road in _roads(whole).roads]
         assert "storage1 is 91% full" in _words(whole) and "did not read" not in _words(whole)
-        assert ("Next step", "Claude is not signed in, so Remote Control is off") in _marked(whole).terms
+        need = (screens.path("pve", "beta"), "Claude is not signed in, so Remote Control is off")
+        assert any(href == need[0] and need[1] in words for href, words in _marked(whole).needs), _marked(whole).needs
+
+
+# A machine's runs as logs answers them, newest first: one past the five drawn, one with no screen (an ID of no job's
+# form), each a verb's.
+LOGGED = [
+    {"id": f"{at:016x}", "kind": "deploy", "state": "succeeded", "started": NOW - 60 * at, "device": "phone1"}
+    | {"command": "aw deploy alpha --host pve", "host": "pve", "machines": ["alpha"]}
+    for at in range(1, 6)
+]
+LOGGED = [{**LOGGED[0], "id": "not a job"}, *LOGGED[1:], {**LOGGED[0], "id": "f" * 16}]
+
+
+@pytest.mark.anyio
+async def test_a_machine_s_recent_runs_are_logs_filtered_by_its_name_and_host_as_the_caller_each_linked_to_its_run(
+    tmp_path: Path,
+) -> None:
+    async with _screens(tmp_path, acting=True) as shown:
+        shown.replies[listing.LOGS] = {"jobs": LOGGED}
+        page = (await shown.page("/vm/pve/alpha")).text
+        each = zip(shown.called, shown.by, strict=True)
+        logged = [(given, device) for (method, given), device in each if method == listing.LOGS]
+        assert logged == [({listing.MACHINE: "alpha", listing.HOST: "pve"}, "phone1")]
+        runs = [href for href in _read(page).hrefs if href.startswith("/runs/")]
+        assert sorted(runs) == sorted(page_runs.path(one["id"]) for one in LOGGED[1:5]), runs
+        assert not _strays(page, shown.routes)
+        shown.replies[listing.LOGS] = api.Refused("internal")
+        assert shown.served is not None
+        refused = _words((await shown.page("/vm/pve/alpha")).text)
+        assert str(shown.served.error("internal")["message"]) in refused
+    (tmp_path / "unlisted").mkdir()
+    async with _screens(tmp_path / "unlisted") as shown:
+        page = (await shown.page("/vm/pve/alpha")).text
+        assert "#runs" not in _read(page).hrefs and "runs" not in _read(page).ids
 
 
 @pytest.mark.anyio
@@ -594,3 +857,163 @@ async def test_an_age_is_old_once_the_next_read_is_past_due_and_a_time_to_come_i
         (screens.UNSAID, True),
     ]
     assert "clock" not in drawn[-2] and "clock" not in drawn[-1], drawn
+
+
+def _items(name: str, host: str, twin: bool = False) -> list[tuple[str, str, dict[str, object]]]:
+    """Each item of name's menu on host, by its words: the method it asks and the values its line reads back to,
+    GitHub's and Tailscale's sign-ins with no --host, which the controller's login refuses them, and none of theirs
+    where two hosts hold the name (twin); a stopped VM's, its start alone."""
+    if name == "app":
+        return [("Start", "deploy", {"start": True, "host": host})]
+    unhosted = [
+        ("Sign in to GitHub", names.RENEW_GITHUB, {"only": "github"}),
+        ("Sign in to Tailscale", names.START_TAILSCALE, {"only": "tailscale"}),
+    ]
+    return [
+        ("Sign in to Claude", names.START_SIGNIN, {"only": "claude", "host": host}),
+        *([] if twin else unhosted),
+        ("Configure again", "deploy", {"only": "configure", "host": host}),
+        ("Restart Remote Control", "deploy", {"tags": "claude_code", "host": host}),
+        ("Dry run", "deploy", {"check": True, "host": host}),
+    ]
+
+
+def _twinned() -> dict[str, Any]:
+    fleet = _fleet()
+    fleet["hosts"]["nuc"]["report"]["vms"] = [_vm("alpha", 201)]
+    return fleet
+
+
+def _one_read() -> dict[str, Any]:
+    fleet = _fleet()
+    del fleet["hosts"]["nuc"]
+    return fleet
+
+
+# A VM whose name holds to no pattern, its step a deploy of another name's: drawn with Copy alone, never a form.
+UNLINKED = "gamma <b>"
+CONFIGURE = printer.line("deploy", {"names": ["gamma"], "only": "configure"}, refused=False, host_flag="pve")
+# The fleet's documents, each VM's host and name, and whether two hosts hold the name.
+MENUS = [
+    (_fleet, [("pve", "alpha", False), ("pve", "app", False)], None),
+    # The fleet's second host not yet read: every line names its host all the same.
+    (_one_read, [("pve", "alpha", False), ("pve", "app", False)], None),
+    # A name two hosts hold: GitHub's and Tailscale's lines could name neither VM.
+    (_twinned, [("pve", "alpha", True), ("nuc", "alpha", True)], None),
+    # The key holder keeps no GitHub login, which only the terminal's device flow makes: GitHub's line to copy alone.
+    (_fleet, [("pve", "alpha", False)], frozenset({"claude_token"})),
+]
+
+
+@pytest.mark.anyio
+async def test_each_menu_item_posts_the_fields_its_line_reads_back_to_and_a_start_waits_for_its_approval(
+    tmp_path: Path,
+) -> None:
+    async with _screens(tmp_path, acting=True) as shown:
+        for documents, machines, kept in MENUS:
+            shown.kept.append(kept)
+            first = kept is not None and GITHUB_LOGIN not in kept
+            answer = documents()
+            report = answer["hosts"]["pve"]["report"]
+            report["vms"] = [*report["vms"], _vm(UNLINKED, 109)]
+            report["attention"] = [*report["attention"], _item("todo", UNLINKED, "configure it", CONFIGURE)]
+            shown.answers.append(answer)
+            page = (await shown.page("/")).text
+            found = _roads(page)
+            menus = [one for one in found.popovers if one not in ("more", "scope")]
+            assert menus and all(re.fullmatch(r"[0-9]+-[0-9]+", one) for one in menus), found.popovers
+            assert CONFIGURE in _read(page).copies and not [
+                road for road in found.roads if "gamma" in road.fields.get("names", "")
+            ]
+            for host, name, twin in machines:
+                path = screens.path(host, name)
+                mine = [
+                    road
+                    for road in found.roads
+                    if road.menu
+                    and (path == road.action or (road.fields.get("names") == name and road.fields.get("host") == host))
+                ]
+                items = [item for item in _items(name, host, twin) if not (first and item[1] == names.RENEW_GITHUB)]
+                assert [road.words for road in mine] == [words for words, _, _ in items], (documents, host, name)
+                github = f"aw login {name} --only github"
+                assert (github in _read(page).copies) is (first and name != "app"), (documents, host, name)
+                for road, (_, method, values) in zip(mine, items, strict=True):
+                    verb = "deploy" if method == "deploy" else "login"
+                    assert operations.whole(verb, {"names": [name], **values}, road.line), (road, values)
+                    assert re.fullmatch(r"[0-9a-f]{32}", road.fields.pop("request_id"))
+                    if method != "deploy":
+                        assert road.action == path and road.fields == {"signin": values["only"]}
+                        continue
+                    given = operations.arguments(operations.schema("deploy"), road.fields)
+                    assert road.action == operations.path("deploy") and given == {"names": [name], **values}, road
+                    start = "start" in road.fields
+                    shown.replies["deploy"] = (
+                        api.Refused(approvals.REQUIRED, approval="0" * 32, link="l", operation="o", digest="d")
+                        if start
+                        else {"id": JOB}
+                    )
+                    answered = await shown.post(road.action, {**road.fields, "request_id": "1" * 32})
+                    assert answered.status_code == (202 if start else 303), road
+                    assert shown.called[-1] == ("deploy", {**given, "request_id": "1" * 32})
+
+
+@pytest.mark.anyio
+async def test_a_sign_in_posted_to_a_machine_s_path_asks_its_method_and_goes_to_the_run_or_says_the_refusal(
+    tmp_path: Path,
+) -> None:
+    rid = "2" * 32
+    asked = {
+        "claude": (names.START_SIGNIN, {"machine": "alpha", "host": "pve", "request_id": rid}),
+        "tailscale": (names.START_TAILSCALE, {"machine": "alpha", "request_id": rid}),
+        "github": (names.RENEW_GITHUB, {"deliver": True, "names": "alpha", "request_id": rid}),
+    }
+    async with _screens(tmp_path, acting=True) as shown:
+        for provider, (method, wanted) in asked.items():
+            shown.replies[method] = {"attempt": "a" * 32, "job_id": JOB, "state": "starting"}
+            answer = await shown.post("/vm/pve/alpha", {"signin": provider, "request_id": rid})
+            assert (answer.status_code, answer.headers["location"]) == (303, f"/runs/{JOB}"), provider
+            assert shown.called[-1] == (method, wanted)
+        shown.replies[names.START_SIGNIN] = api.Refused("internal")
+        refused = await shown.post("/vm/pve/alpha", {"signin": "claude", "request_id": rid})
+        assert shown.served is not None
+        message = str(shown.served.error("internal")["message"])
+        assert refused.status_code == 422 and message in _words(refused.text) and "alpha" in _words(refused.text)
+        held = len(shown.called)
+        for body in (
+            {"signin": "claude"},
+            {"signin": "gitlab", "request_id": rid},
+            {"signin": "claude", "request_id": "x"},
+        ):
+            assert (await shown.post("/vm/pve/alpha", body)).status_code == 400, body
+        assert (await shown.post("/vm/pve/-alpha", {"signin": "claude", "request_id": rid})).status_code == 404
+        crossed = await shown.post("/vm/pve/alpha", {"signin": "claude", "request_id": rid}, CROSS_SITE)
+        assert crossed.status_code == 403 and (await shown.post("/refresh", None, CROSS_SITE)).status_code == 403
+        assert len(shown.called) == held
+
+        for said, went in (({"state": "running", "job_id": JOB}, f"/runs/{JOB}"), ({"state": "due"}, "/")):
+            shown.replies[status_read.REFRESH] = said
+            answer = await shown.post("/refresh")
+            assert (answer.status_code, answer.headers["location"]) == (303, went)
+        assert shown.called[-1] == (status_read.REFRESH, {})
+        assert (await shown.post("/refresh", {"x": "1"})).status_code == 400
+
+
+@pytest.mark.anyio
+async def test_the_fleet_is_held_to_the_host_its_query_names_where_that_is_one_of_the_fleet_s(tmp_path: Path) -> None:
+    async with _screens(tmp_path) as shown:
+        scoped = {}
+        for query in ("", "?host=pve", "?host=nuc", "?host=mars", "?host=PVE", "?host="):
+            scoped[query] = sorted(_marked((await shown.page("/" + query)).text).hosts)
+        # A host of the fleet's no read has landed for: none of the others' machines drawn under its name.
+        shown.answers.append(_one_read())
+        unread = (await shown.page("/?host=nuc")).text
+    assert _marked(unread).hosts == {} and screens.HOST_UNREAD.format(host="nuc") in _words(unread)
+    both = ["nuc", "pve"]
+    assert scoped == {
+        "": both,
+        "?host=pve": ["pve"],
+        "?host=nuc": ["nuc"],
+        "?host=mars": both,
+        "?host=PVE": both,
+        "?host=": both,
+    }

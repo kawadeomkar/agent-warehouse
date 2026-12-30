@@ -11,14 +11,13 @@ Run on a lane whose checkout environment has the browser group and Chromium (pag
 
 The entries, in order: fleet (the fleet's view at a phone's width and a desktop's), sign-in (phone2's first passkey by
 its one-time link, then a sign-in by it, a sign-out and a sign-in again), approval (phone1's delete of alpha approved
-by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved) and
-redesign (the controls of the redesign's journeys: Refuse on an approval, a new VM's repositories, the sign-ins
-waiting; notifications per device, a check since card B4).
+by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved, then
+one refused by its Refuse and dialog, nothing run) and redesign (the controls the redesign added: a new VM's
+repositories and the sign-ins waiting on a run and in the Inbox, then notifications per device on /setup).
 
 Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
 screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
-the scratch store and its count of rows). A redesign control not on the page yet is a pending check, never a pass;
-once its card lands, the same check drives it.
+the scratch store and its count of rows). Every control the journey looks for is one the page draws: none is pending.
 """
 
 from __future__ import annotations
@@ -186,7 +185,8 @@ def sign_in(d: Driven) -> Any:
 
 def approval(d: Driven, context: Any) -> None:
     """phone1's delete of alpha approved by phone2's passkey; then one the browser refuses, its authenticator unable
-    to verify the user, which approves nothing; then the redesign's Refuse, pending until its card lands."""
+    to verify the user, which approves nothing; then Refuse (S7), through its dialog: the refused state, no job and
+    the page no longer waiting."""
     from served import ORIGIN, PHONE
 
     (page,) = context.pages
@@ -212,39 +212,78 @@ def approval(d: Driven, context: Any) -> None:
     d.check("approval-refused", "and nothing is approved", page.locator("#done").is_hidden())
     d.keep("approval-refused-by-browser", page, PHONE_PX)
     devtools.send("WebAuthn.setUserVerified", {"authenticatorId": made_by, "isUserVerified": True})
-    page.goto(f"{ORIGIN}{d.served.approval()}")
-    refuse = page.get_by_role("button", name="Refuse")
-    if refuse.count() == 0:
-        d.evidence.pending(d.feature, "approval-refuse", "Refuse on an approval refuses it", "UI plan B2, screen S7")
-    else:
-        refuse.click()
-        d.check("approval-refuse", "a refused approval runs nothing", page.locator("#done").is_hidden())
-        d.keep("approval-refused", page, PHONE_PX)
+    asked = d.served.approval()
+    page.goto(f"{ORIGIN}{asked}")
+    jobs = d.served.rows("SELECT count(*) FROM jobs")
+    page.get_by_role("button", name="Refuse", exact=True).click()
+    sure = page.get_by_role("button", name="Refuse this request", exact=True)
+    d.check("approval-refuse", "Refuse asks first, in its dialog", sure.is_visible())
+    d.keep("approval-refuse-dialog", page, PHONE_PX)
+    with page.expect_navigation():
+        sure.click()
+    state = page.locator("main .card").first.get_attribute("data-state")
+    d.check("approval-refuse", "the page then shows the refused state", state == "refused", state)
+    after = d.served.rows("SELECT count(*) FROM jobs")
+    d.check("approval-refuse", "a refused approval runs nothing", after == jobs, (jobs, after))
+    d.check("approval-refuse", "nothing broke", d.keep("approval-refused", page, PHONE_PX) == [])
+    reloaded = page.goto(f"{ORIGIN}{asked}")
+    status = None if reloaded is None else reloaded.status
+    gone = "No approval waits under that ID" in str(page.locator("main").text_content())
+    d.check("approval-refuse", "its page then says it no longer waits", status == 404 and gone, status)
     d.served.forwarding.address = PHONE
     context.close()
 
 
 def redesign(d: Driven) -> None:
-    """The redesign's journeys, each driven where its control is on the page and pending where it is not yet: a new
-    VM with repositories (S3, B7), the sign-ins waiting (S4, S6: the Inbox, B3) and notifications per device (B4)."""
-    from served import ORIGIN, PHONE
+    """The controls the redesign added, each driven: a new VM's repositories, the fresh list ticked into its command
+    (S3, B7), the sign-ins waiting (the run's card, S4; the Inbox, S6 and B3), then notifications per device on /setup
+    (B4)."""
+    from playwright.sync_api import Error as PlaywrightError
+    from served import ORIGIN, PHONE, REPOSITORIES, WAIT_JOB, WAIT_START
 
     d.served.forwarding.address = PHONE
     context = d.context(PHONE_PX)
     page = context.new_page()
     page.goto(f"{ORIGIN}/new")
-    repositories = page.get_by_role("group", name=re.compile("Repositor"))
-    if repositories.count() == 0:
-        d.evidence.pending(d.feature, "new-vm-repos", "New VM offers repositories to clone", "UI plan B7, screen S3")
-    else:
-        d.check("new-vm-repos", "each repository is a checkbox", repositories.get_by_role("checkbox").count() >= 1)
+    page.get_by_role("button", name="Change").click()
+    repositories = page.get_by_role("group", name="Repositories")
+    boxes = repositories.get_by_role("checkbox")
+    try:
+        boxes.first.wait_for(timeout=5000)
+    except PlaywrightError:
+        pass
+    offered = boxes.evaluate_all("(found) => found.map((box) => [box.value, box.checked])")
+    every = [[name, True] for name in REPOSITORIES]
+    d.check("new-vm-repos", "each repository listed is a checkbox, ticked as the default", offered == every, offered)
+    listed = re.search(r"Listed \d+ min ago", repositories.inner_text())
+    d.check("new-vm-repos", "it says when the list was made", listed is not None, repositories.inner_text())
+    with page.expect_response(f"{ORIGIN}/new/check") as ticked:
+        repositories.get_by_role("checkbox", name="my-app", exact=True).uncheck()
+    line = ticked.value.json().get("line", "")
+    rest = ",".join(name for name in REPOSITORIES if name != "my-app")
+    d.check("new-vm-repos", "the ones still ticked are the command's --repos", f"--repos {rest} " in line, line)
     d.keep("new-vm", page, PHONE_PX)
+    page.goto(f"{ORIGIN}/runs/{WAIT_JOB}")
+    card = page.locator("#signin")
+    card.get_by_role("textbox", name="Code").wait_for()
+    link = card.get_by_role("link", name="Open claude.ai sign-in")
+    opens = [link.count() == 1 and link.get_attribute(name) for name in ("target", "rel")]
+    d.check("signins-run", "the waiting run's card shows", card.is_visible())
+    d.check("signins-run", "its link opens claude.ai in a new tab", opens == ["_blank", "noopener noreferrer"], opens)
+    broken = d.keep("signins-run", page, PHONE_PX)
+    d.check("signins-run", "nothing broke", broken == [], broken)
     answer = page.goto(f"{ORIGIN}/inbox")
-    if answer is None or answer.status == 404:
-        d.evidence.pending(d.feature, "signins-waiting", "the Inbox lists the sign-ins waiting", "UI plan B3, S4, S6")
-    else:
-        d.check("signins-waiting", "/inbox answers 200", answer.status == 200, answer.status)
-        d.keep("inbox", page, PHONE_PX)
+    status = answer and answer.status
+    d.check("signins-waiting", "/inbox answers 200", status == 200, status)
+    waiting = page.get_by_role("region", name=re.compile(r"^Waiting for you"))
+    row = waiting.get_by_role("listitem").filter(has_text="app waits for its Claude sign-in")
+    opens = row.get_by_role("link", name=re.compile(r"^Open"))
+    said = waiting.inner_text() if waiting.count() == 1 else "no Waiting for you section"
+    d.check("signins-waiting", "its Waiting section lists app's sign-in that waits", row.count() == 1, said)
+    went = opens.get_attribute("href") if opens.count() == 1 else None
+    d.check("signins-waiting", "its Open goes to the sign-in's run", went == f"/runs/{WAIT_START}", went)
+    broken = d.keep("inbox", page, PHONE_PX)
+    d.check("signins-waiting", "nothing broke", broken == [], broken)
     page.goto(f"{ORIGIN}/setup")
     d.keep("setup", page, PHONE_PX)
     notifications(d, page)

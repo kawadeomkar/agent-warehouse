@@ -453,7 +453,7 @@ def test_the_control_vm_guide_says_how_a_phone_puts_the_page_on_its_home_screen(
         "open the phone's link in Safari and make the passkey there; then, in Safari, Share, then Add to Home Screen.",
         "Open the page from that icon and sign in once with the passkey,",
         "Notifications are offered only there",
-        "go to Set up, then Notifications (`/setup#notifications`",
+        "go to Setup, then Turn on notifications (`/setup#notifications`",
         "so it is never reloaded",
     )
     assert [each for each in wanted if each not in devices] == []

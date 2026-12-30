@@ -13,7 +13,7 @@ without a control VM has in the place of each.
 
 | # | What a control VM gives | What a fleet without one has instead |
 |---|---|---|
-| 1 | A page, and every operation from a phone | The command line. The page is the control VM's client |
+| 1 | A page on a phone or a computer: the fleet, what waits for you, new VMs and runs, and every operation but a computer's own, which it shows as the line to run there | The command line. The page is the control VM's client |
 | 2 | Notifications on each device that turns them on: a run of its own that ended or whose sign-in waits, an agent's sign-in that waits, an approval another device asked | The terminal's bell and the tab's title, for a run at a terminal; nothing for a detached job |
 | 3 | A run that goes on while the computer is asleep, closed or off | A detached run outlives its terminal and its session, and never its computer |
 | 4 | A scheduler: a daily look, and warnings before a login or a credential lapses | `status` when asked, or from your own scheduler; a lapse is seen after it happens |
@@ -85,7 +85,10 @@ go on after a reboot with no device connected. GitHub's renewal runs only where 
 and the controller keeps a GitHub login, or setup's GitHub way is the sign-in.
 The list of repositories the page's New VM form offers is a short job that reaches GitHub alone, with the
 controller's GitHub login, else `github_token`, else no token, and says the repositories' names and nothing else; a
-list under an hour old is answered again without a job. An agent's device cannot ask for it.
+list under an hour old is answered again without a job. An agent's device cannot ask for it. New VM ticks from it the
+repositories to clone, ticked at first as `github_projects` (or all of them, where it names none), says whether the
+name is on the host already and each host's room at its last read, and shows the `aw deploy` line it asks for; with no
+script the names are typed.
 The files a run writes go to the job's own folder and go with it. A deploy at the control VM opens its host the same
 way, and the service hands it the control VM's machines.yml and SSH aliases as text, so it refuses what a deploy at a
 computer refuses; machines.yml is never written. Two things it cannot see yet refuse the deploy, naming them: a new VM's
@@ -146,11 +149,11 @@ to the plan, then makes it again; once its store is made, it goes on only as it 
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
-written down. The page's Set up says while a second approver is missing, and its Add a phone opens the controller's
-Add a device with A phone chosen; once the phone's passkey is enrolled, Set up names the phone instead. Where the one
-approver left is a phone, it says a computer is missing, and its Add a computer chooses A computer. A key or
-passphrase of the wrong shape is asked at most three times in all, the run showing at the terminal alone its length (a
-passphrase's never), its prefix and each character refused by place and code point, never what was typed.
+written down. The page's Setup screen says while a second approver is missing, and its Add a phone opens the
+Controller screen's Add a device with A phone chosen; once the phone's passkey is enrolled, Setup names the phone
+instead. Where the one approver left is a phone, it says a computer is missing, and its Add a computer chooses A
+computer. A key or passphrase of the wrong shape is asked at most three times in all, the run showing at the terminal
+alone its length (a passphrase's never), its prefix and each character refused by place and code point, never what was typed.
 
 The plan also names the fleet's export, a file in your home folder (`aw-fleet-…-….age`), or where `--export <file>`
 says (outside the fleet's folder and any git work tree: give it where your home folder is one). `aw control` writes
@@ -343,17 +346,23 @@ A request the asking device must send again once approved (an update, a reboot, 
 an agent's change at `every_change`) does not run where the passkey that approved it was removed, or its computer
 revoked, in between: ask again.
 
-The controller also takes a refusal, from a computer and with no passkey, since a refusal only ends a request and
-never starts anything: it lists a computer's page the approvals that wait, and a refused one ends there and then. The
-device that asked reads it as refused, never by whom, and its command, a terminal's, an agent's or MCP's, stops with
-one line saying so and does not wait again. The page's Refuse button comes with its new approval screen; until then,
-an approval nobody approves ends unsigned at its expiry, five minutes after it was asked.
+You can also refuse a request, from a computer's page and with no passkey, since a refusal only ends it and never starts
+anything. The approval's page has Refuse beside Approve with passkey, and the Inbox lists the approvals that wait, each
+with Review, which opens its page, and Refuse. With the page's script, Refuse asks you once more in a dialog; without
+it, it refuses at once. The page then says the request is refused and that nothing ran. A refused approval ends there
+and then, and its page then says no approval waits. The device that asked reads it as refused, never by whom, and its
+command, a terminal's, an agent's or MCP's, stops with one line saying so and does not wait again. An approval nobody
+approves or refuses ends unsigned at its expiry, five minutes after it was asked.
 
 A secret is replaced behind your passkey too, on the page's Credentials or with `aw vault <name>` at a computer, and the
 one secret the controller's key holder takes out, `anthropic_api_key`, is removed with `aw vault anthropic_api_key
 --remove`, which waits for your passkey and sends the name alone; every other `--remove` is refused, nothing asked.
-Credentials lists the fleet's secrets, set or not set and never a value, with each host's read-only API token, which the
-controller's status reads use, and GitHub's sign-in where the controller keeps one.
+Credentials lists the fleet's secrets, never a value, with each host's read-only API token, which the controller's
+status reads use, and GitHub's sign-in where the controller keeps one. Each says what the controller's jobs last found
+of it (Working, Refused or Ended; Not checked before any job has), or else Set or Not set (Not known while the
+controller's key holder is locked or does not answer), and when it was last checked. Test on a host's read-only token
+starts a status read, and on GitHub's sign-in a renewal; Remove on `anthropic_api_key` takes it out behind your passkey,
+as `aw vault anthropic_api_key --remove` does.
 
 The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your
 passkey (the default), or, set to `typed:<device>`, at that one computer's terminal. Then every request on the list
@@ -373,27 +382,57 @@ Each computer, phone, agents' server and editor that reaches the control VM is a
 and, for a computer or a phone, its own passkey. At an enrolled computer, `aw control --add-device phone` (or
 `computer`, `agent`, `editor`) makes a single-use link for one, behind your passkey: an agent's or an editor's key is
 made at that computer, a phone opens the link itself, and a new computer, with the fleet's folder copied to it, joins
-by it with `aw control --join`. The controller's page lists every device and revokes one at your passkey's approval.
+by it with `aw control --join`. The page's Controller screen lists every device with its kind (a computer, a phone, an
+agent or an editor), which one is the device you are on, and when each one's newest sign-in to the page began (not
+signed in once it signs out or its sign-in ends), and revokes one at your passkey's approval. Under Running now it
+links each job that runs to its run's page.
 
 On an iPhone, open the phone's link in Safari and make the passkey there; then, in Safari, Share, then Add to Home
 Screen. Open the page from that icon and sign in once with the passkey, since the Home Screen app keeps its sign-in
-apart from Safari's. Notifications are offered only there, in the Home Screen app, and never asked by themselves:
-in that app, go to Set up, then Notifications (`/setup#notifications`, which the enrolment's end links), and turn
-them on. Each device answers for itself: Turn on tells that device of a run it started that ended or whose sign-in
-waits, of a sign-in an agent started that waits (told to every computer that is on), and of an approval another device
-asked (at most one push for an asker's approvals in a minute, an approval told to no one not counted), and Not now
-silences that device alone and takes its subscription out. A push names no VM, run or approval: it opens the page it is
-about. A one-time link is spent by one load of its page, so it is never reloaded: for a fresh one, run
-`aw control --add-device phone` again.
+apart from Safari's. Notifications are offered only there, in the Home Screen app, and never asked by themselves: in
+that app, go to Setup, then Turn on notifications (`/setup#notifications`, which the enrolment's end links), or to the
+same switch at the foot of the Inbox, and choose Turn on. Each device answers for itself: Turn on tells that device of a
+run it started that ended or whose sign-in waits, of a sign-in an agent started that waits (told to every computer that
+is on), and of an approval another device asked (at most one push for an asker's approvals in a minute, an approval told
+to no one not counted), and Not now silences that device alone and takes its subscription out. A push names no VM, run
+or approval: it opens the page it is about. A one-time link is spent by one load of its page, so it is never reloaded:
+for a fresh one, run `aw control --add-device phone` again.
 
-The Home Screen app has no address bar, so every screen is reached by the page's own navigation: on a phone, the tabs
-at the foot (Fleet, New VM, Runs) and More for the rest (Settings, Hosts, Credentials, Controller, Setup, All
-operations); on a computer, the sidebar, narrowed to a rail of icons in a narrow window. All operations
+The Home Screen app has no address bar, so every screen is reached by the page's own navigation. On a phone, the tabs
+at the foot are Fleet, Inbox, New VM and Runs, and More holds the rest (Settings, Hosts, Credentials, Controller,
+Setup, All operations); on a computer, the sidebar holds them all, narrowed to a rail of icons in a narrow window. The
+Inbox's badge counts what needs you, and Runs counts the jobs running. To find a VM, an operation or a setting by
+name, use Search: on a computer press ⌘K (Ctrl-K) or `/`, type, and press Enter to go to the result chosen (↑ and ↓
+choose another, Escape closes it); on a phone tap the search icon at the top. With two Proxmox hosts or more, the
+sidebar's host button (on a phone, the chip at the top of the fleet) shows one host's VMs alone, or All hosts. The
+sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the command line a form stands for
+beside it, and the theme (Auto follows the system's; the sign-in, unlock, enrol and approval pages follow it too), each
+remembered on this device for a year; it says how long this sign-in has left (twelve hours from it, in amber under the
+last 15 minutes), and holds Sign out.
+
+The screens, in the navigation's order. The fleet puts what needs you first, three things at most (one on a phone), then
+a table of each host's VMs (a card each on a phone) with their state and their CPU and memory as the last status read
+found them, and each host's room; Refresh asks for a read now and draws the fleet again when it ends. A VM's ⋯ menu
+signs it in to Claude, GitHub or Tailscale, configures it again, restarts Remote Control, dry-runs its deploy, starts it
+where it is stopped (after your passkey's approval), copies its `aw code` line, or deletes it. A VM's page, opened from
+its name, lists its next steps each with its button (or Copy where the page cannot run it), its sign-ins with a button
+each, how to open it (in the Claude app while Remote Control runs, else why not, and its `aw code` line), its CPU,
+memory and disk as the last read found them, its five newest runs, and About: its host, VM ID, when it was made, its
+size and its repositories. On a phone, Overview, Runs and About jump to each part, and a bar at the foot holds the first
+step's button and the ⋯ menu. Its Delete asks you to type the VM's name in a dialog (a whole-screen sheet on a phone)
+and then goes to your passkey's approval; without the page's script it opens the delete screen, which asks the same. The
+Inbox (`/inbox`) holds what waits for you: Approvals, each with Review, which opens its page, and Refuse; Waiting for
+you, the Claude sign-ins waiting for their code, each with Open to the sign-in's run; To do, the problems and to-dos of
+the last status read, each with the button that fixes it or its line to copy; and Setup, the setup tasks left; then this
+device's notifications switch. Its badge leaves the setup tasks out, and is checked again every 30 seconds while the
+page is shown. New VM is the form above, which shows the `aw deploy` line it asks for. Runs shows All, Running, Failed
+or Mine (those this device started), out of the newest 200 runs, each row with its machines, host, device and age; on a
+computer a run you choose opens beside the list. A run that made a VM ends with its Ready card: the `aw code` line to
+copy and a link to the VM's page. Under Manage, Settings finds a setting by name or shows those changed and edits one at
+a time, Hosts shows each host's room, storage and template, Credentials is said under
+[Approvals](#approvals-at-a-control-vm), and the Controller and Setup screens are said above. All operations
 (`/operations`) lists each operation you may run from the page, with its form (a configure is `deploy` there,
-`/operations/deploy`). The sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the
-command line a form stands for beside it, and the theme (Auto follows the system's; the sign-in, unlock, enrol and
-approval pages follow it too), each remembered on this device for a year; it says how long this sign-in has left (twelve hours from it, in amber under the last 15 minutes), and
-holds Sign out. Runs counts the jobs running.
+`/operations/deploy`), and each one the page leaves to a computer as the line to run there.
 
 A revoke closes the device's connections to the control VM and ends its page sessions at once, and refuses every
 request it left waiting for an approval, and every approval its passkey gave that has not run yet: none of them runs.

@@ -2,27 +2,35 @@
 {% block main %}
 <p class="small"><a href="/">Fleet</a></p>
 <header class="ph"><h1>Hosts</h1></header>
-<p class="sub muted small">Each host the controller reads. It keeps no current host: a run reaches the host its --host names, or the fleet's one host.</p>
+<p class="sub muted small">Each host the controller reads, as of its newest read. It keeps no host chosen: a run reaches the host its --host names, or the fleet's one host.</p>
 {% for notice in notices %}<p class="{% if notice.level == 'todo' %}note{% else %}warnline{% endif %}">{{ notice.text }}</p>{% endfor %}
+<div class="hosts">
 {% for host in hosts %}
-<section class="card">
+<section class="card host">
   <div class="row spread"><h2>{{ host.name }}</h2><span class="age{% if host.age.old %} old{% endif %}" title="job {{ host.age.job }}">{{ host.age.words }}</span>{% if host.age.clock %} <time class="small muted" datetime="{{ host.age.at }}">{{ host.age.clock }}</time>{% endif %}</div>
   {% if host.age.missed %}<p class="warnline">{{ host.age.missed }}</p>{% endif %}
-  <div class="grid3">
-    <div class="stat"><b>Machines</b><span>{{ host.machines }} · {{ host.running }} running</span></div>
+  <div class="stats">
+    <div class="stat"><b>Machines</b><span>{{ host.machines }} of this project's VMs · {{ host.running }} running{% if host.others %} · + {{ host.others }} others{% endif %}</span></div>
+    {% for storage in host.storages %}
+    <div class="stat"><b>Storage {{ storage.name }}</b><span>{{ storage.used }}{% if storage.ours %} · {{ storage.ours }}{% endif %}{% if storage.shared %} · shared{% endif %}</span><meter min="0" max="100" value="{{ storage.percent }}" aria-label="Storage {{ storage.name }} used"></meter></div>
+    {% endfor %}
     {% if host.read %}
-    <div class="stat"><b>CPU</b><span>{{ host.threads }} threads · {{ host.busy }}% busy</span><meter min="0" max="100" value="{{ host.busy }}"></meter></div>
-    <div class="stat"><b>Memory</b><span>{{ host.memory }}</span><meter min="0" max="100" value="{{ host.used }}"></meter></div>
+    <div class="stat"><b>CPU</b><span>{{ host.threads }} threads · {{ host.busy }}% busy</span><meter min="0" max="100" value="{{ host.busy }}" aria-label="CPU busy"></meter></div>
+    <div class="stat"><b>Memory</b><span>{{ host.memory }}</span><meter min="0" max="100" value="{{ host.used }}" aria-label="Memory used"></meter></div>
     {% else %}
     <div class="stat"><b>CPU and memory</b><span class="muted">Not read with the API token</span></div>
+    {% endif %}
+    {% if host.template %}
+    <div class="stat"><b>Template</b><span>{{ host.template.name }}{% if host.template.missing %} · missing{% elif host.template.age %} · {{ host.template.age }}{% endif %}{% if host.template.custom %} · your own{% endif %}</span></div>
     {% endif %}
   </div>
 </section>
 {% else %}<p class="note">No host has been read yet.</p>
 {% endfor %}
-<section class="card">
-  <div class="row"><h2>Add a host</h2><span class="tag">your computer</span></div>
+<section class="card hostadd">
+  <div class="row"><h2>Add a host</h2><span class="tag">on your computer</span></div>
   <p class="muted small">A host's administrator's sign-in is given at a terminal, never on this page.</p>
   <div class="cline"><code>{{ add_line }}</code></div>
 </section>
+</div>
 {% endblock %}

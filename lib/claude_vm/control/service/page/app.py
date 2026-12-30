@@ -18,6 +18,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api, controls, credentials
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.holder import Names
+from claude_vm.control.service.inbox import READ as INBOX
 from claude_vm.control.service.jobs import FOLLOW, REQUEST_ID, UNKNOWN
 from claude_vm.control.service.page import (
     ceremony,
@@ -25,9 +26,11 @@ from claude_vm.control.service.page import (
     deleting,
     fleetwide,
     guard,
+    inbox,
     operations,
     runs,
     screens,
+    search,
     session,
     shell,
     stream,
@@ -55,6 +58,8 @@ SAME_ORIGIN: Final = "same-origin"
 INTERNAL: Final = "internal"
 BUSY: Final = 429
 CALLER: Final = "aw.caller"
+POLL: Final = 30.0
+TALLY_WAIT: Final = 0.5
 
 Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 
@@ -70,10 +75,10 @@ class Keys(Protocol):
 @dataclass(frozen=True)
 class Page:
     """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the trail's act
-    for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
-    streams open, the passkeys, the attention list, a run's sign-in attempts, how soon its card says to paste Claude's
-    code, the hosts, the key holder's names, the one-time links, whether a secret's replace waits approved, the push
-    key, the newest renewal of GitHub's login, each None not served; and the clock its routes and the shell read."""
+    for what the page serves itself, whois, the stream's beat, the fault hook, the streams open, the passkeys, the
+    attention list, a run's sign-in attempts, how soon to paste Claude's code, the hosts, the key holder's names, the
+    one-time links, whether a secret's replace waits approved, push.public's key and GitHub's login's newest renewal,
+    each None not served; the clock; the seconds between the Inbox's polls, and the most a shell waits on its count."""
 
     name: str
     api: api.Api
@@ -96,6 +101,8 @@ class Page:
     push_key: str | None = None
     renewed: Callable[[], Awaitable[Renewal | None]] | None = None
     clock: Callable[[], float] = time.time
+    poll: float = POLL
+    tally_wait: float = TALLY_WAIT
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -107,9 +114,10 @@ def refusal(code: str) -> dict[str, object]:
 
 
 def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
-    """The one template environment: autoescape on for every template, whatever its name, an undefined value an
-    error, and machine_path, delete_path, run_path, approval_path, operation_path and icon_href, the only ways a
-    template names a path of the page's, or a fragment of the shell's sprite, that holds a value."""
+    """The one template environment: autoescape on for every template, whatever its name, an undefined value an error,
+    and machine_path, delete_path, fleet_path, run_path, runs_path, approval_path, refuse_path, operation_path,
+    settings_path, icon_href and group_href, the only ways a template names a path of the page's, a fragment of the
+    shell's sprite or a section of /settings, that holds a value."""
     import jinja2
 
     made = jinja2.Environment(
@@ -120,10 +128,15 @@ def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
     )
     cast("dict[str, object]", made.globals)["machine_path"] = screens.path
     cast("dict[str, object]", made.globals)["delete_path"] = screens.delete_path
+    cast("dict[str, object]", made.globals)["fleet_path"] = screens.fleet_path
     cast("dict[str, object]", made.globals)["run_path"] = runs.path
+    cast("dict[str, object]", made.globals)["runs_path"] = runs.runs_path
     cast("dict[str, object]", made.globals)["approval_path"] = runs.approval_path
+    cast("dict[str, object]", made.globals)["refuse_path"] = runs.refuse_path
     cast("dict[str, object]", made.globals)["operation_path"] = operations.path
+    cast("dict[str, object]", made.globals)["settings_path"] = fleetwide.settings_path
     cast("dict[str, object]", made.globals)["icon_href"] = shell.icon_href
+    cast("dict[str, object]", made.globals)["group_href"] = fleetwide.group_href
     return made
 
 
@@ -136,22 +149,38 @@ async def render(
     code: int = 200,
     back: str | None = None,
     themed: bool = True,
+    tally: tuple[int, bool] | None = None,
 ) -> Response:
     """The template name drawn for request with context, in the theme its view cookie names (auto where not themed):
     in the shell under the nav item active, with the session's device as the guard found it, its view, time left and
-    running count (shelled), its view's forms going back to back or the request's own path, or, where active is None,
-    a bare page with no Shell built and nothing read."""
+    counts (shelled, the Inbox's tally where the screen read it), its view's forms going back to back or the request's
+    own path, or, where active is None, a bare page with no Shell built and nothing read."""
     drawn = dict(context)
     seen = shell.view(shell.sent(request.headers.get("cookie")))
     drawn["theme"] = seen.theme if themed else "auto"
     if active is not None:
-        drawn["shell"] = await shelled(request, active, seen, back)
+        drawn["shell"] = await shelled(request, active, seen, back, tally)
     return request.app.state.templates.TemplateResponse(request, name, drawn, status_code=code)
 
 
-async def shelled(request: Request, active: shell.Nav, seen: shell.View, back: str | None) -> shell.Shell:
+async def _tallied(page: Page, caller: api.Caller | None) -> tuple[int, bool]:
+    """The Inbox's tally read within page.tally_wait, so that a slow key holder holds no page; (0, False) past it, the
+    poll filling it in (§16.11)."""
+    import asyncio
+
+    try:
+        return await asyncio.wait_for(shell.tallied(page.api, caller, INBOX), page.tally_wait)
+    except TimeoutError:
+        return 0, False
+
+
+async def shelled(
+    request: Request, active: shell.Nav, seen: shell.View, back: str | None, tally: tuple[int, bool] | None = None
+) -> shell.Shell:
     """request's Shell in the view seen: the page to go back to, back or the request's own path, and, of the caller
-    caller_of found, the session's time left by the page's clock and the jobs running where it may read them."""
+    caller_of found, the session's time left by the page's clock, the jobs running and the Inbox's tally (tally, else
+    read) where it may read them, polled where it may; the fleet's hosts, from the fleet the deploy reads, where it has
+    two or more, and the one of them ?host= names."""
     page: Page = request.app.state.page
     caller = request.scope["state"].get(CALLER)
     query = request.url.query
@@ -159,8 +188,17 @@ async def shelled(request: Request, active: shell.Nav, seen: shell.View, back: s
     here = shell.back(here, functools.partial(routed, request))
     minutes, warn = shell.left(None if caller is None else caller.expires_at, page.clock())
     running = await shell.counted(page.api, caller, controls.RUNNING, "jobs")
+    polled = caller is not None and shell.may(caller, INBOX)
+    waits, capped = (tally or await _tallied(page, caller)) if polled else (0, False)
     device = request.scope["state"][guard.DEVICE]
-    return shell.Shell(active, device, seen.commands == "on", seen.theme, here, minutes, warn, running)
+    found = None if page.hosts is None else await page.hosts()
+    hosts = tuple(found) if found is not None and len(found) > 1 else ()
+    scope = screens.scope(request.query_params.get("host"), hosts)
+    commands = seen.commands == "on"
+    poll = page.poll if polled else 0
+    return shell.Shell(
+        active, device, commands, seen.theme, here, minutes, warn, running, hosts, scope, waits, capped, poll
+    )
 
 
 def routed(request: Request, path: str) -> bool:
@@ -332,13 +370,15 @@ def application(page: Page) -> guard.App:
     ]
     if page.passkeys is not None:
         routes.extend(ceremony.routes(page, page.passkeys, caller_of, posted))
-    routes.extend(screens.routes(page, caller_of, page.clock))
+    routes.extend(screens.routes(page, caller_of, posted, page.clock))
     routes.extend(control.routes(page, caller_of, page.clock))
     routes.extend(tasks.routes(page, caller_of, posted, refused))
     routes.extend(deleting.routes(page, caller_of, posted, page.clock))
     routes.extend(runs.routes(page, caller_of, posted, page.clock))
     routes.extend(fleetwide.routes(page, caller_of, posted, page.clock))
     routes.extend(operations.routes(page, caller_of, posted))
+    routes.extend(search.routes(page, caller_of, page.clock))
+    routes.extend(inbox.routes(page, caller_of, page.clock))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
     app.state.page = page

@@ -17,6 +17,7 @@ from claude_vm.control.job import apikey
 from claude_vm.control.keys.service import DEVICE_METHODS, INPUT_PUT, PUT
 from claude_vm.control.service import api, approvals, controls, credentials, jobs, settings, setup
 from claude_vm.control.service.audit import ADMITTED
+from claude_vm.control.service.page import control
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -107,7 +108,7 @@ def approvers(answer: Mapping[str, object]) -> Approvers | None:
     devices, keys = (result.get(key) for key in ("devices", "passkeys"))
     keyed = {str(one.get("device")) for one in keys if isinstance(one, Mapping)} if isinstance(keys, list) else set()
     listed = [one for one in devices if isinstance(one, Mapping)] if isinstance(devices, list) else []
-    named = [(str(one.get("name")), not one.get("fingerprint")) for one in listed if str(one.get("name")) in keyed]
+    named = [(str(one.get("name")), control.phone(one)) for one in listed if str(one.get("name")) in keyed]
     phones = [name for name, phone in named if phone]
     if len(named) < 2:
         return Approvers(UNCOMPUTED, "computer") if phones else Approvers(UNAPPROVED, "phone")

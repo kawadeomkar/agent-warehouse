@@ -1,11 +1,12 @@
 {% extends "base.html" %}
-{% block marks %} data-cmd="{% if shell.commands %}on{% else %}off{% endif %}"{% endblock %}
+{% block marks %} data-cmd="{% if shell.commands %}on{% else %}off{% endif %}"{% if shell.poll %} data-poll="{{ shell.poll }}"{% endif %}{% endblock %}
 {% block body %}
 {% from "icons.html" import icon %}
 {% from "macros.html" import primary, manage, foot %}
 <a class="skip" href="#main">Skip to the page</a>
 <svg class="sprite" hidden aria-hidden="true" focusable="false">
   <symbol id="i-fleet" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="4.5" rx="1.5"></rect><rect x="4" y="9.75" width="16" height="4.5" rx="1.5"></rect><rect x="4" y="16" width="16" height="4.5" rx="1.5"></rect><path d="M7.5 5.75h.01M7.5 12h.01M7.5 18.25h.01"></path></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5h4.5l1.5 2.5h4l1.5-2.5H20"></path><path d="M6.5 5h11L20 13.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18v-4.5z"></path></symbol>
   <symbol id="i-new" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol>
   <symbol id="i-runs" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M10 8.5v7l5.5-3.5z"></path></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path><circle cx="15" cy="7" r="2"></circle><circle cx="9" cy="17" r="2"></circle></symbol>
@@ -14,28 +15,56 @@
   <symbol id="i-control" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"></path></symbol>
   <symbol id="i-setup" viewBox="0 0 24 24"><path d="M4 7l2 2 4-4M13 7h7M4 17l2 2 4-4M13 17h7"></path></symbol>
   <symbol id="i-operations" viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 18h7"></path></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"></circle><path d="M15 15l5 5"></path></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"></circle><circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"></circle></symbol>
 </svg>
 <nav class="side" aria-label="Main">
   <p class="brand side-brand">agent-warehouse</p>
-  <div class="nav">{{ primary(shell) }}</div>
+  {% if shell.hosts %}<button class="scope-btn" type="button" popovertarget="scope" title="Hosts">{{ icon("hosts") }}<span class="label">{% if shell.scope %}{{ shell.scope }}{% else %}All hosts{% endif %}</span></button>{% endif %}
+  <div class="nav"><a class="find" href="/search" title="Search" aria-keyshortcuts="Meta+K Control+K /" data-palette{% if shell.active == "search" %} aria-current="page"{% endif %}>{{ icon("search") }}<span class="label">Search</span><kbd class="keys" aria-hidden="true">⌘K</kbd></a>{{ primary(shell) }}</div>
   <p class="nav-group" id="manage">Manage</p>
   <div class="nav" role="group" aria-labelledby="manage">{{ manage(shell) }}</div>
   <button class="rail-more" type="button" popovertarget="more" title="More">{{ icon("more") }}<span class="label">More</span></button>
   <div class="side-foot foot">{{ foot(shell) }}</div>
 </nav>
-<header class="bar"><span class="brand">agent-warehouse</span></header>
+<header class="bar"><span class="brand">agent-warehouse</span>{% if shell.hosts and shell.active == "fleet" %}<button class="chip scope-chip" type="button" popovertarget="scope">{% if shell.scope %}{{ shell.scope }}{% else %}All hosts{% endif %}<span class="vh">: choose the hosts shown</span></button>{% endif %}<a class="bar-find" href="/search" title="Search">{{ icon("search") }}<span class="vh">Search</span></a></header>
 <main class="main" id="main">
 {% block main %}{% endblock %}
 </main>
 <nav class="tabs" aria-label="Tabs">
   {{ primary(shell) }}
-  <button type="button" popovertarget="more"{% if shell.active not in ("fleet", "new", "runs") %} aria-current="true"{% endif %}>{{ icon("more") }}<span class="label">More</span></button>
+  <button type="button" popovertarget="more"{% if shell.active not in ("fleet", "inbox", "new", "runs") %} aria-current="true"{% endif %}>{{ icon("more") }}<span class="label">More</span></button>
 </nav>
 <div class="sheet" id="more" popover>
   <nav class="menu" aria-label="More">{{ manage(shell) }}</nav>
   <div class="foot">{{ foot(shell) }}</div>
 </div>
+{% if shell.hosts %}
+<div class="pop scope" id="scope" popover>
+  <div class="menu" role="group" aria-label="Hosts">
+    <a class="item" href="{{ fleet_path(none) }}"{% if not shell.scope %} aria-current="true"{% endif %}>All hosts</a>
+    {%- for one in shell.hosts %}
+    <a class="item" href="{{ fleet_path(one) }}"{% if one == shell.scope %} aria-current="true"{% endif %}>{{ one }}</a>
+    {%- endfor %}
+  </div>
+</div>
+{% endif %}
 <div class="toast" id="toast" role="status"></div>
+<dialog class="palette" id="palette" aria-label="Search">
+  <form class="pal" method="get" action="/search" role="search" aria-label="Search everything">
+    <label class="pal-field">{{ icon("search") }}<span class="vh">Find a VM, an operation or a setting</span><input id="palette-q" type="search" name="q" maxlength="64" role="combobox" aria-expanded="false" aria-controls="palette-list" aria-autocomplete="list" placeholder="Find a VM, an operation or a setting" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+    <div class="pal-body">
+      <div class="pal-results">
+        <div class="pal-list" id="palette-list" role="listbox" aria-label="Results" hidden></div>
+        <p class="pal-none small muted" id="palette-none" role="status"></p>
+      </div>
+      <div class="pal-line cline ifcmd" id="palette-line" hidden><code></code></div>
+    </div>
+    <p class="pal-keys small muted" aria-hidden="true"><kbd>↑</kbd> <kbd>↓</kbd> to choose · <kbd>↵</kbd> to go · <kbd>esc</kbd> to close</p>
+  </form>
+  <template id="palette-group"><div class="pal-group" role="group"><p class="pal-head small muted"></p></div></template>
+  <template id="palette-row"><a class="pal-row" role="option" aria-selected="false" tabindex="-1"><b class="pal-title"></b> <span class="pal-sub small muted"></span></a></template>
+</dialog>
 <script type="module" src="/static/shell.js"></script>
+<script type="module" src="/static/palette.js"></script>
 {% endblock %}

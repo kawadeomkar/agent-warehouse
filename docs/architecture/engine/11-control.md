@@ -2792,7 +2792,8 @@ before that fold's `AW_SEQ` for every row to have a copy. Sizing journald for it
 Once an act's transaction has committed, each row past the
 store's sent mark (`audit_sent`) is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
-for an act admitted, one for a refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
+for an act admitted, an approval given and a person's refusal of an approval among them (`audit.ACTED`), one for a
+refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
 `AW_OPERATION`, `AW_SUBJECT`, `AW_JOB` and `AW_OUTCOME`, an empty value where the row has none. journald adds the
 sender's uid, pid and unit, which no client can set, and neither the service's account nor a job's can remove an entry.
 Any local account can send a datagram of the same fields, a job's included, so only the service's own entries are read,
@@ -3414,8 +3415,9 @@ the theme (auto, light or dark), one of six values such as `on.dark`, and nothin
 strictly, from the request's own `Cookie` header with no unquoting, any other value being the default (off, auto) and
 never drawn, and only the server writes it, at `POST /view` (a session's form of one switch, the other kept as the
 cookie holds it, under the check below), which goes back to the page's own path, a screen drawn as a POST's answer
-its own GET, where the page routes it and to `/` otherwise; a view is no act on the fleet, so it calls no method and
-writes no audit row. A POST is taken only with the exact `Origin`, `https://`
+its own GET, where the page routes it and to `/` otherwise (`shell.BACK`: a path of the page's own with no dot
+segment, never `//`, and a query that may hold `/`, `:`, `,` and `@`, as a typed search's does); a view is no act on
+the fleet, so it calls no method and writes no audit row. A POST is taken only with the exact `Origin`, `https://`
 and the name, and `Sec-Fetch-Site: same-origin`, and its own content type; nothing changes on a GET; a body is at most
 64 KiB. Every method the page asks is served by `Api.dispatch` under the session's caller, so admission's refusals and
 their audit rows hold for the page as for the socket. A value posted for the key holder, a secret or a job's input, is
@@ -3447,20 +3449,49 @@ view, set on the root as `data-theme` and on the body as `data-cmd`, which shows
 session's time left by the page's clock, which the footer says, marked a warning under 15 minutes; and the count of
 jobs open, `job.list` read as the caller only where it may read it, and, while a rebuild's review is owed, not read at
 all, so that no refusal is written, as `/control` reads; the sidebar says it as "N running" in the accent, its dot
-pulsing only where motion is not reduced, and the rail and the tabs as a bare count); a bare
+pulsing only where motion is not reduced, and the rail and the tabs as a bare count; and the count of what waits for
+a person, `inbox.read`'s `counts.total` but its setup tasks (the approvals, sign-ins waiting and lines to do; the
+setup tasks left are listed on `/inbox` but never counted, as they leave only once done), "N+" where `capped`, "99+"
+past 99, read as the caller under the same rule, waited on at most `Page.tally_wait` (0.5 s) so that a key holder slow
+to answer the attention list's and setup's asks holds no page (past it the badge is drawn hidden and the poll fills it
+in), and on `/inbox` taken from that screen's own read rather than read twice, drawn as a badge on the Inbox item,
+after Fleet, hidden at 0; with `shell.js`, a shown page asks
+`/call/inbox.read` again every `Page.poll` seconds (30, drawn on the body as `data-poll`) and at once on being shown
+again, not while hidden, writing the count as text and leaving it as it was on any error, so a refusal never zeroes it;
+under a review there is no badge and no poll); a bare
 page (`signin`, `unlock`, `enrol`, `offline`, an approval's page) extends `base.html` itself and is drawn with no
 `Shell` built and nothing read, in the theme the view cookie names (but the offline page, which the worker keeps, in
 the system's), and a one-time link's page stays its own document. The shell is one markup in three
-shapes, by width alone: below 768 px a top bar, the tabs Fleet, New VM, Runs and More at the foot, More a sheet (a
+shapes, by width alone: below 768 px a top bar, the tabs Fleet, Inbox, New VM, Runs and More at the foot, More a sheet (a
 `popover`, no script) holding the rest; from 768 px a 64 px rail of icons, each item's words hidden but its name and its
 tooltip (a `title`); from 1024 px a 232 px sidebar with the words, the Manage group (Settings, Hosts, Credentials,
 Controller, Setup, All operations) and the footer: the Show commands switch, the theme, who is signed in and for how
-long, and Sign out, which below 1024 px are in More (the rail's More from 768 px). The switches are forms; with
-`shell.js` they post by `fetch` and redraw at once, with no reload, each post after the one before, so the cookie
-keeps the last press the page shows; one the controller does not keep flips back, More closing to say so. On a phone a Manage screen marks More current. It has a skip link to the main region, two navigations named
-apart (Main, the sidebar and rail, and Tabs), the screen's own item marked `aria-current`, an inline sprite of the
-icons, and no `<details>`; it links only what the page routes (`tests/unit/test_control_shell.py`,
-`test_control_screens.py`).
+long, and Sign out, which below 1024 px are in More (the rail's More from 768 px). Main's first item is Search, with
+⌘K beside its words in the sidebar and its icon in the rail, and the phone's top bar holds a search icon; both link
+`/search`, and so does every road with no script. `/search?q=` (`page/search.py`) finds the machines whose name or host
+holds `q`, the Delete of each deletable one, the operations `/operations` lists and the fleet-wide settings whose name,
+group or description holds it, at most 8 a group, each linked by its screen's own maker (`settings_path` links a
+setting as `/settings?q=<name>`); `q` is one line of at most 64 characters, clipped, and goes into no log line or audit
+row. Asked with `Accept: application/json`, it answers the same groups as JSON. It lists only what the session may ask
+now: `status` and `settings` are read only where the caller is admitted to them and, while a review is owed, where the
+review holds them, as the running count is, so a search writes no refusal; Delete is offered only where `destroy` is
+admitted, and goes to the delete screen, whose typed names and approval stay. With `palette.js`, ⌘K or Ctrl-K, `/`
+where the focus is in no field, or the sidebar's Search opens the palette, a `<dialog>`: what is typed is asked of
+`/search` as JSON, debounced, a newer ask aborting the older, each row cloned from a `<template>` with its words as text
+and its link set only where it is a path of the page's own; ↑ and ↓ choose, Enter follows the row chosen (with none
+chosen, the form goes to `/search`), Escape closes it with the focus given back, and from 1024 px the chosen
+operation's line shows beside the list behind Show commands (`tests/unit/test_control_search.py`). The switches are
+forms; with `shell.js` they post by `fetch` and redraw at once, with no reload, each post after the one before, so the
+cookie keeps the last press the page shows; one the controller does not keep flips back, More closing to say so. On a
+phone a Manage screen, and `/search`, marks More current. Where the fleet has two hosts or more, the shell carries them
+and the scope the request's `?host=` names, held to one of them (`Shell.hosts`, `Shell.scope`): the sidebar's button
+and, on the fleet, a chip in the phone's top bar open the scope, a popover outside the navigations listing All hosts
+and each host by `fleet_path(host)`, the one shown marked; with one host there is no scope control. It has a skip link
+to the main region, two navigations named apart (Main, the sidebar and rail, and Tabs), the screen's own item marked
+`aria-current`, an inline sprite of the icons, and no `<details>` of its own (a screen may fold its own sections in
+`main`: `/settings`' groups and editors, `/control`'s cards and Advanced, `/setup`'s tasks, `/operations`' two
+groups, a run's output, a credential's Replace); it links only what the page routes
+(`tests/unit/test_control_shell.py`, `test_control_screens.py`).
 
 On a phone (card L41, the hosting plan's 17.5) the page is one column below 768 px, scrolls sideways at no width from
 360 px, keeps a control at 44 px each way below 768 px (from there at least 24 px, for a computer's pointer: a button
@@ -3548,18 +3579,85 @@ never a URL a machine printed. A link that holds a value is a whole `machine_pat
 maker of such a path, which holds both to their patterns and makes each one segment, and the scan refuses any other
 (`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
 
+The fleet (card S1) is a heading with the count of machines and hosts and the newest read's age, Refresh where
+`status.refresh` is admitted, and New VM; what needs you, the machines' warnings and then their steps with a command,
+three at most (the first alone on a phone), each with its button or Copy; then a table per host, cards below 768 px
+from the same markup: each VM's state, its time up, CPU and memory as meters and its disk's size, each said as at the
+read (`cpu`, `mem`, `uptime` and `maxdisk` of the document, never drawn as current, and none for a VM that does not
+run), its sign-ins as a dot and the vendor's word, its suggested step and its menu; and a line per host of its room,
+`capacity.rooms` as `/hosts` reads it. A VM's menu, a popover anchored to its button by CSS alone from 768 px where the
+browser anchors one (a sheet on a phone, centred elsewhere), its ID made of the loop's indexes and never a name, holds
+the sign-ins to Claude, GitHub and Tailscale (GitHub's left out where the settings hand its login to no machine: the
+App's opt-in or `github_auth` off; its line kept to copy, never a button, where the key holder says it keeps no
+GitHub login, which only a terminal's `aw login --only github` makes, as `main.renews` drops the renewal then), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
+fleet's, Open on your computer (the `code` line, Copy) and Delete…, each item's line behind Show commands. A line is
+run from the page only on a road read back from that line, and only where the session is admitted to its method,
+otherwise it keeps its Copy: a deploy whose values are names, host, only, tags, check and start alone posts them to its
+operation's form (`/operations/deploy`, where Start waits for its approval as any deploy does), and a login of one VM
+with `--only` posts `signin` and a `request_id` to `POST /vm/<host>/<name>`, which takes those two fields exactly,
+asks `signin.start` with the machine and its host for Claude, `tailscale.start` with the machine, or GitHub's renewal
+delivered to the running VMs of that name, and answers 303 to the run, or the machine's page at 422 with the refusal's
+words. GitHub's and Tailscale's lines never carry `--host`, which the controller's login refuses them, so where two
+hosts hold a VM's name its menu leaves both out and keeps Claude's. Only the items the session is offered are drawn,
+and every line names its host where the fleet has two hosts or more, read or not. `POST /refresh`,
+with no field, asks `status.refresh` and answers 303 to the read's run, or to the fleet; with `shell.js` Refresh asks
+it by `/call`, follows the read's events to their end and draws the fleet again, asks once more where the answer is
+`due`, and draws at once where it is `recent`. `?host=` holds the fleet to one of its hosts, and says so where no read
+of that host has landed yet; any other value shows them all (`tests/unit/test_control_screens.py`, `tests/unit/test_control_shell.py`).
+
+A VM's page (card S2), `/vm/<host>/<name>`, is the same read of `status` drawn whole for one machine: a crumb to the
+fleet and its host's (`fleet_path`), its name, state, host, VM ID, time up and the read's age; Open in Claude where
+Remote Control runs, and the same menu as its row's. Its next steps are its warnings and then its steps, each sentence
+with its button on the same roads as the fleet's (a deploy to `/operations/deploy`, a sign-in to `POST
+/vm/<host>/<name>`), only where the session is admitted to the method, else Copy, the line under it behind Show
+commands; a line with no road keeps Copy alone. Beside them from 1024 px, under them before: Open it (the constant
+link to the Claude app's list where Remote Control runs, else a disabled button and, in words beside it, why; the
+`code` line with Copy), its sign-ins one row per provider with the menu's sign-in for each, and its CPU and memory as
+meters and its disk's size, each at the read. About says its host, VM ID, when its document says it was made
+(`created`, a date and how long ago, no device), its size, its repositories (its own list, `own_repos`, else the
+fleet's `github_projects`, linked to that setting), and its document's read. Recent runs are `logs` asked through
+`Api.dispatch` as the session's caller with `machine` and `host`, its filter of the jobs whose arguments name that
+machine and host, drawn as the runs' list draws them, five at most and newest first, each linked to its run by
+`run_path`; the filter keeps the verbs' jobs alone, so a sign-in or a status read is no recent run, and the section is
+drawn only where the caller is admitted to `logs`. On a phone the page is one column under three in-page links,
+Overview, Runs and About, which hide nothing, with a bar above the tabs holding the first step's button and the menu's;
+it folds nothing in a `details`. Its forms post only to `/operations/deploy`, `/vm/<host>/<name>` and `/delete`
+(`tests/unit/test_control_screens.py`, `tests/browser/test_page_on_a_phone.py`).
+
+`/inbox` (card S6, `page/inbox.py`) draws `inbox.read`, the page's one read of what waits (above): Approvals, each
+titled by its operation (an agent's typed delete as the agent asking), its asker's device and kind and its minutes left,
+with Review to its approval's page and Refuse posting to its refusal behind a dialog; Waiting for you, each sign-in by
+its machine and minutes left, with Open to its start's run (the waiting item's `job_id`); To do, each line's machine,
+linked where it is in the fleet, its words and its road, S1's `screens.road` on the line's `--host` or the fleet's one
+host, or else a Copy of its command; and Setup, each task left with Set up to `/setup`; a section with nothing is left
+out, and with nothing at all it says that nothing needs you. Under it, the reading device's notifications switch, the
+one form `/setup` draws (`taskform.html`), posting to `/setup`. While a rebuild's review is owed, which `inbox.read` is
+outside, it reads `approval.list` alone, as the caller through `shell.read` so that no refusal is written, and draws
+Approvals alone, with no switch (`tests/unit/test_control_inbox.py`).
+
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
 screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in
 `lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone, and a fourth, `saves.kept`
 (`lib/claude_vm/control/service/saves.py`, `PAGE`'s alone too: each recovery key's fingerprint and when it was kept,
-drawn under Recovery keys with a Remove button for `saves.unkeep`): `device.list` (the devices not
+drawn under Passkeys and recovery with a Remove button for `saves.unkeep`): `device.list` (the devices not
 revoked with each editor's machines, the session's own named, the passkeys not removed with when each last signed
 in or approved, and the agents' cap: `agents_vm_cap`, each name it counts and those only ended creates count, each
-drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
+drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals, refusals of an approval and the
 controller's acts, an ask of a method not admitted left out; the count of those refused in the last day, a revoke, an
-enrolment or an editor's machines whose key file was not written counted done, not refused; and, apart, the day's
+enrolment or an editor's machines whose key file was not written counted done, not refused, and so is a person's
+refusal of an approval (`audit.ACTED`), whose outcome names the refusal it ends the request with; and, apart, the day's
 audited refusals of the guard, the day's asks not admitted by device, and the parts of the key files left out now, as
-L8's writer would make them, each drawn as one line) and `job.list` (the jobs open now). An agent's ask of a method
+L8's writer would make them, each drawn as one line) and `job.list` (the jobs open now, each with its ID). Under a
+sub line of the release, the up time and whether the store is unlocked ("not read" where health did not say, as for
+Restart's summary), and the health card with its warnings, Unlock
+and a retire hold's Lift, the page draws four cards, two columns from 1024 px: Devices, a table of each device's name,
+its kind (a computer with no SSH key is a phone, the one rule `/setup`'s approvers read), which one is the session's
+own, and when its newest page session began (`seen_at`, the start of the newest one the store keeps; none once it
+signs out or the session is swept), with Revoke and
+Add a device, folded in place; Passkeys and recovery, one card; Running now, each job's row linked to its run's screen
+by `run_path`, called only on an ID `_job` has held to a job's pattern, so a malformed one is drawn with no link; and
+the trail. Last, Advanced, one `<details>` drawn folded, holds the agents' cap, the retire hold and the restart, each
+a one-line summary ("2 of 3 allowed", "none", "not needed") over its form and its note. An agent's ask of a method
 not admitted is audited once a minute for each device and method at most, 1024 kept, as the guard's refusals are. A read that fails is said and
 its part drawn empty; the rest of the page is drawn. Every act it offers is posted to `/call` and runs only behind a
 passkey's approval, as the page's module drives it: it asks with a fresh `request_id`, takes `approval.required`'s
@@ -3634,7 +3732,14 @@ in its place (`tests/unit/test_control_setup.py`).
 Deleting, and the page an approval is given on, are `page/deleting.py` over two templates. `/delete` names the machines
 of one host by `names` (comma-separated, each held to its pattern) and `host`, a link a template makes only with
 `delete_path(name, host)`, the environment's second maker of a path that holds a value, which the scan admits by name as
-it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released. It reads
+it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released, and only
+where the session is offered `destroy`. A VM's page (card S8) also holds the same form in `<dialog id="delete">`, one
+partial both pages include (`templates/deleteform.html`) over the facts `deleting.asking` gives both, its own fresh
+`request_id`; its Delete is the link to `/delete`, marked `data-dialog="delete"`, so with the page's script
+`static/dialog.js` opens the dialog in its place (a sheet the screen's height on a phone, Cancel and Continue held to
+its foot, Cancel and Escape closing it with the focus back on what opened it, or on the menu's button where the menu's
+Delete… did), and with none the link goes to `/delete`; the dialog's form posts to `/delete` as the screen's does, and
+the page's `ceremony` is `delete` where it draws one, so the same script keeps Continue off. It reads
 the fleet as the screens do and draws each machine with its host, VM ID and state, what goes with it as the settings
 make it (saved first and released unless the host's `destroy_save_sessions` or `destroy_release` is off, the page
 reading neither), the field the names are typed in above them, and the `aw destroy` line; a name no newest document
@@ -3661,9 +3766,22 @@ beside the passkey's button and says so there (`confirm.needed` otherwise). Its 
 options at each touch, so a fresh challenge after a refusal, and posts the assertion as the browser made it and the
 names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the page's reads, re-encodes
 or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). An approval no longer waiting is
-said as given already, ended, never made, or asked or approved by a device or passkey since revoked or removed (404),
-a fault of the service's as 503. The page draws no Refuse yet, though the service refuses an approval with
-`approval.refuse` and no passkey (above): one no person refuses ends unsigned at its expiry. Each machine's row says its state as the newest status read had it, with that read's age, or `not read` where
+said as given already, refused, ended, never made, or asked or approved by a device or passkey since revoked or removed
+(404), a fault of the service's as 503. Beside Approve with passkey (card S7) the page draws Refuse, which asks no
+passkey: a form posted to `/approvals/<id>/refuse`, a path a template makes only with `refuse_path`, with a
+`request_id` the page draws fresh each time. Its route answers a caller with no session 401, takes the post only with
+the page's exact Origin and `Sec-Fetch-Site` and its one field (403 and 400 otherwise), holds the ID to an approval's
+before it asks anything (404), and asks `approval.refuse` with that `request_id` as the session's caller through
+`Api.dispatch`, so the same post sent again is answered as the first was. Its answer draws the refused state: nothing
+ran, the device that asked is told it was refused, and the facts `approval.get` gave just before, with no button; a
+refusal the service gives is drawn as the approval's page draws it (404 not waiting, 403, 503, any other 409 with its
+words, a retire's hold among them). A refused approval is never shown again: `approval.get` then answers
+`approval.unknown`, so its page says it no longer waits, and the passkey's road finds nothing to approve. With the
+page's script, `static/dialog.js` turns Refuse's click into its dialog's `showModal()` (an element marked
+`data-dialog="<id>"` opens `<dialog id="<id>">`, its focus inside and given back on close), whose own submit button,
+"Refuse this request", posts the same form; with none, Refuse posts at once. On a phone Refuse and Approve with
+passkey are one bar held to the bottom of the screen. An approval no person refuses ends unsigned at its expiry. Each
+machine's row says its state as the newest status read had it, with that read's age, or `not read` where
 no one machine of the read has its name and VM ID (`deleting.now_state`), so a deploy that would start a stopped VM is
 seen as one; the state changes, so it is shown beside what the approval signs, never in it (card L38/L10, found live at
 L43's sitting).
@@ -3673,9 +3791,43 @@ A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. `validate_only` of an ask that may create a
+the command the form makes is shown as the printer writes it, with Copy. New VM (card S3) takes its name as `aw deploy`
+takes its words (`habits.names`, imported where it is asked): `a_b` is made `a-b`, and said so, and a word that comes
+to two names is refused under Name ("one VM at a time"), the deploy never asked for half of it, as is a stage of deploy
+(`habits.STAGES`), which `aw deploy` at no terminal refuses (`habits.stage`): neither draws a line. The name is said
+free on the chosen host, or there by that host's newest read (folded by `patterns.named_vm`), which Create configures
+at its own size: a taken name is no refusal, and the form then asks no size, as a deploy never resizes, the check
+saying so (`held`) and the summary and Size with it. Each host is a
+card with its room at its read, CPU threads and memory free of its nodes' totals and the read's age, from one `status`
+read through `capacity.rooms` on opening and from `validate_only`'s `capacity` block at each check, never drawn as
+now. Size is the host's settings (no flag, the default), two larger presets (4 cores, 8 GiB, 64 GiB; 8, 16, 128) or
+Custom, whose three fields CSS shows by `:has()`; a `size` off those four is a 400, and one with none is Custom, as a
+form posted before S3 was. `deploy.too_large` is said under Size, in the node's totals, never what is free. The
+repositories are the list `github.repos` makes (card B7): the script asks it, draws a list under its hour at once and
+otherwise follows its job's stream to the list's event, or follows a list's job already running that the form names
+(the newest admitted or running that `logs` lists to the caller) and starts none. Each name is held to `--repos`'s own
+pattern again and drawn as a checkbox by property and `textContent`, at most `MOST`, with "Listed N min ago", ticked at
+first as the default a deploy with no `--repos` clones: `github_projects`' names, read from `settings` as the caller,
+or every name where the controller keeps none. A name typed before the list came that it lacks is a ticked box of its
+own, marked typed, so it is seen and can be unticked. The boxes carry no field: the ticked names are the one `repos`
+field, held by `validate_only` and by the create as typed text is, and drawn again uncut. Ticks that are the default
+leave `--repos` out; any other set is exactly those, all of them as well where `github_projects` names some, since the
+list is `github_username`'s whole. None ticked leaves `--repos` out too, as `--repos` cannot ask to clone none, and
+the words under the list and the summary say the default is cloned. The page cannot read the GitHub App's opt-in
+(`settings` gives the store's rows, not the fleet's layer), so the list is offered there too, as `aw deploy --repos` is,
+and the words under it say that a deploy naming repositories may wait for an approval where the App is on. A list that fails for want of `github_username` says that the fleet names no GitHub account, with
+that setting's link, not a fault of the page's; any other failure says why, and with no script or no list the typed
+field stays, the road with no script. The plan beside it is the stages a whole deploy declares at a controller
+(`deploy.CHAIN`, with no editor's stage and no quiet one, the golden template's said as where golden images are on),
+with no time, and "Sign in to Claude" while its box is ticked, when the command bar adds that run's own line,
+`aw login <name> --only claude --host <host>`, beside the deploy's, Copy taking both. The bar shows from 768 px
+whatever Show commands says, and on a phone with it. From 1024 px the form is two columns, the plan, the line and
+Create kept in view; on a phone Size and Repositories are a sheet behind a summary's Change, and Create stays above
+the tabs. `validate_only` of an ask that may create a
 VM on a host (the whole chain or `--only provision`, not listed machines alone) carries the host's room, `capacity`
-(`service/capacity.py`, the one reader `/hosts` draws from too): its newest status document's nodes read, each with
+(`service/capacity.py`, the one reader `/hosts` draws from too, whose `stored` beside `rooms` reads the same
+document's storage rows, template and count of the VMs not the fleet's, each string one line and a row with a figure
+not a finite number left out, and adds nothing to the room a validation carries): its newest status document's nodes read, each with
 its CPU threads, memory and memory in use, their sums, the most threads and the most memory a node of them has, and
 the node a new VM is made on (`proxmox_node`, the template's) with `fits`. It is refused `deploy.too_large`, naming
 the host, that node and its threads and memory, where the size, `--cores` and `--memory`, else the host's `vm_cores`
@@ -3697,14 +3849,26 @@ run's screen. A refusal that is the request's own, its `request_id` taken alread
 fresh `request_id`, said to be sent as a new request. A create that waits for a person's approval is said so, with a
 link to the approval's page, a whole `approval_path(id)`, the page the approval is given on. `/runs` lists what `logs`
 answers, newest first, a command drawn only for a kind that is a verb (`logs` also says each verb's host and machines,
-and keeps one machine's or host's runs alone where asked, above), and a run's screen is one job the caller may
+and keeps one machine's or host's runs alone where asked, above): each row is titled by its kind and machines and says
+its host, the device that asked (or the controller) and its age. Its filters, All, Running (admitted, running or
+cancelling), Failed and Mine (the caller's device's), are a view of those rows alone, which the screen says are kept
+from the newest `LISTED_MOST` the controller lists, so they widen nothing `logs` keeps from the caller; `?host=` asks
+`logs` for that host's runs, and a show or host off its set or pattern is ignored. Each filter's link is a whole
+`runs_path(show, host)`. At 1024 px and wider, with the script, a row chosen opens its run beside the list, one at a
+time: the run's screen drawn from a template by the same script, the stream and timers of the one before closed, the
+row marked `aria-current`; narrower or with no script each row is a link. A run's screen is one job the caller may
 follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
 `delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
 alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
 its output. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
 without an event or a beat, as the page comes back to the front (`visibilitychange`, `pageshow`) and after an error, so
 a phone that slept takes up where it left, none lost or doubled. Cancel is drawn only while the job is admitted or
-running. The same screen reads, from `/runs/<id>/signins`, the sign-in attempts the create started or the job acted on,
+running. The server draws the steps first, from the events `logs` of the job answers, by the rule the script redraws
+them by (`runs.steps`): a step's time is its outcome's event's less the first of its events with none, and none is
+drawn while it runs or where a time is missing, not a finite number or out of order, so a screen with no script says
+the same as one with it. A run cancelled with no event written, closed before its start, says it was cancelled before it started. A
+create that succeeded ends with a Ready card for each machine it made whose sign-in, where it had one, is signed in:
+the `aw code` line, with Copy, and a link to the machine's page where its host is known. The same screen reads, from `/runs/<id>/signins`, the sign-in attempts the create started or the job acted on,
 the newest of each machine, so the create, the sign-in card and its paste field are one screen with no further tap:
 three taps, New VM, Create and the sign-in's link, reach claude.ai. The link is drawn only where it is the page claude
 printed and opens in a new tab, the run's screen staying where it was; beside the paste field the card says to paste the
@@ -3716,11 +3880,12 @@ host the create named, or, for a sign-in started on its own, the one host of the
 and no line where that cannot be told. Only the chain's own starts are drawn as the create's: `signin.start` refuses a
 client's `request_id` in the chain's form, `signin:<job>:<n>`. A paste is held to the code's form, `<code>#<state>`, in
 the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at the first code it
-refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
-(`tests/unit/test_control_runs.py`).
+refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered, and one whose job
+ended before claude answered says so in the service's own words, never as claude's (`tests/unit/test_control_runs.py`).
 
 Notifications (card L42) are `service/notices.py` over `service/push.py`. Each device turns them on or off for itself
-(card B4, the owner's decision D3): `/setup`'s notifications task is the reading device's own, its answer kept as
+(card B4, the owner's decision D3): `/setup`'s notifications task, drawn on `/inbox` too as the same form posting to
+`/setup` (card S6), is the reading device's own, its answer kept as
 `setup.notifications.<the device's row ID>` in the store's `settings`, so Not now on one device leaves every other
 device's as it was, and no answer is off; the fleet's one answer of before, `setup.notifications`, is never read.
 A device is told only while its own answer is on, it is not revoked and it holds a subscription, the store sealed or
@@ -3798,13 +3963,25 @@ it again from its cursor as it is shown, so the stream a page holds is the servi
 
 The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
 `/operations`, is `page/operations.py`; each is served to a session's caller alone and asks the service through
-`Api.dispatch` as that caller. `/settings` lists the fleet-wide settings the controller keeps (`settings`), by role, a
-secret's row never, and none where the read failed, and changes or resets one through `settings.set`: a setting of the
-approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
+`Api.dispatch` as that caller. `/settings` lists the fleet-wide settings the controller keeps (`settings`), by registry
+group under its label (`fleetwide.GROUPS`, a label for every group a fleet-wide row is in), a secret's row never, and
+none, nor its search, where the read failed. Find a setting is a GET of `/settings?q=`, the text held to one
+line of 64 characters, kept in its field's escaped value and, as any page's own address, in the view forms' `back`,
+which `shell.back` holds to a path of the page's own; in no log line or audit row. Changed only (`changed=1`) keeps
+the settings the controller holds a value of: the page reads `settings` with no arguments and filters its answer
+itself, a row kept where the text is in its name, its group's label or its description, case-folded; with scripts on,
+typing hides the rows drawn that don't match and opens each group that keeps one, its count hidden, with no request.
+Each row's editor is a `<details name="edit">`, so opening one closes the one open, and a row whose change was
+refused, or waits for its passkey, is drawn open with its group. It changes or resets one through `settings.set`: a
+setting of the approval list answers 202, and the page's script asks the passkey in place and sends the same request again, with the
 request ID it made for that send, which runs once; a save draws the page again. A value with the shape of a secret is
-refused as the operation refuses it, never said back. `/hosts` draws each host's machines, threads, CPU and memory from
-the status read jobs' newest documents (`capacity.rooms`) with their age, as the fleet's screens do, and no switch of a current host, which
-a client of a controller keeps none of; adding a host is `init`'s line at the computer. `/credentials` says each secret
+refused as the operation refuses it, never said back. `/hosts` draws a card per host from the status read jobs' newest
+documents, each figure as of that document's age, as the fleet's screens do: its machines and how many VMs there are
+not the fleet's, a meter per storage row with the fleet's own share of it, its threads, CPU and memory
+(`capacity.rooms`), and its template with how long ago it was built, worked out from `built` at the page's clock,
+never the report's `built_ago`, which was its age at the read (`capacity.stored`). It has no switch of a chosen host,
+which a client of a controller keeps none of; adding a host is `init`'s line at the computer, its address and name
+placeholders, so it has no Copy. `/credentials` says each secret
 of the vault's list, a host's for each host read, set or not set by `Holder.held`, not known where the key holder is
 sealed or silent, never a value. A secret of the fleet's is replaced only behind a passkey: `secret.replace`
 (`service/credentials.py`, the page's and a computer's, reason `secret`) asks the approval for the entry, never
@@ -3820,15 +3997,30 @@ newest document's time where that document was read, `refused` where its unread 
 key holder keeps it) `ends` when the newest succeeded `credentials.renew` job's `github.renewed` event says
 (`listing.renewal`, which reads that job's events file as `logs` does, a `Page` callback; a date gh wrote that is no
 real date is `unchecked`); every other, the hosts'
-change tokens among them, `unchecked`. A secret the key holder lets go (`REMOVABLE`) is taken out by the service's
-`secret.remove` (`credentials.removal`, the page's and a computer's, never an agent's, reason `secret`): a name outside
+change tokens among them, `unchecked`. Each row draws that as its pill (`fleetwide.credentials`, card S10): Working
+where read, or where GitHub's login ends later (the controller renews its eight-hour token itself, so an end hours away
+is never a warning), Ended where that end is past, Refused where refused, and else, by what the key holder keeps, Set,
+Not set or Not known, or Not checked for an audit token or the login, which a job checks and none has yet; Last
+checked is that job's time as an age at the page's clock, Not checked where none said. A row's Test is drawn only where
+the session's caller may ask its method now (`shell.may`): a host's audit token posts `/refresh` (`status.refresh`,
+which reads every host), and GitHub's login, where the key holder keeps it, posts `do=renew` to `/credentials`, a
+`credentials.renew` with no names, as its schedule asks it, which goes to its run's page; Refresh goes to the run's
+page where a read runs or just ran, else to Fleet, the read made due. No other row has one: a kept key cannot be checked
+by a service handed none, and the GitHub token and a host's change token have no road. A secret the key holder lets go
+(`REMOVABLE`) is taken out by the service's `secret.remove` (`credentials.removal`, the page's and a computer's, never
+an agent's, reason `secret`): a name outside
 `REMOVABLE` is refused `secret.kept` before any approval is made; else its approval is asked for the name alone, and
 the asker's repeat that spends it asks the key holder's own method of the same name, which admits the service's role
 alone (`holder.remove`), refused `controller.held` under a retire's hold, `secret.unset` where nothing is set, and
 `secret.unremoved` where the key holder did not take it out; each spend writes one audit row whose detail names the
 road, `page` or `computer`, beside the spend's own `admitted` row, which carries the approval and no detail, and
-setup's removal of the key, which carries neither. `/operations` lists
-each operation of a verb of the persons' the caller may ask, marked where the approval list may hold it, linked to its
+setup's removal of the key, which carries neither. On the page, Remove is drawn on a row of `REMOVABLE` the key holder
+keeps, where the caller may ask `secret.remove` and the device's kind may put, behind a confirming dialog: its form
+posts `do=remove` to `/credentials`, which dispatches `secret.remove` with the form's request ID and answers 202 with
+the approval, the script asking the passkey and sending the same request again, which removes it and draws the page
+again; with no script the 202 page says it waits. `/operations` lists
+each operation of a verb of the persons' the caller may ask now (while a rebuild's review is owed, only those of the
+review, so that no row it lists dispatches to a refusal), marked where the approval list may hold it, linked to its
 screen written by hand (`destroy`'s the fleet's, where each machine has its Delete) or else its form generated from the
 verb's JSON Schema (`mcp_backend`'s), posted through the same dispatch: a job's answer goes to its run's page, a read's
 answer and its line are drawn, with the script on as off, and a listed one waits for its approval; and each verb barred

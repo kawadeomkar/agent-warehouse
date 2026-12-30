@@ -28,7 +28,7 @@ from test_control_approvals import BY_COMPUTER
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, audit, jobs, store
+from claude_vm.control.service import api, approvals, audit, jobs, store
 from claude_vm.runs import job as runs
 
 SECRET = "zq:canned:secret"
@@ -195,7 +195,7 @@ def _expected(seq: int, digest: bytes, device: str, operation: str, job: str, ou
         "MESSAGE": f"{operation} {outcome}" + (f", job {job}" if job else ""),
         "PRIORITY": "5",
         "SYSLOG_IDENTIFIER": "agent-warehouse-audit",
-        "MESSAGE_ID": audit.MESSAGE_IDS[audit.kind(outcome)],
+        "MESSAGE_ID": audit.MESSAGE_IDS[audit.kind(operation, outcome)],
         "AW_SEQ": str(seq),
         "AW_HASH": digest.hex(),
         "AW_DEVICE": device,
@@ -351,12 +351,22 @@ async def test_each_committed_row_is_sent_to_journald_as_one_datagram_of_exactly
 
 
 @pytest.mark.parametrize(
-    ("outcome", "kind"),
-    [("admitted", audit.ADMITTED), ("lock.held", audit.REFUSED), ("method.not_admitted", audit.REFUSED)]
-    + [(ended, audit.ENDED) for ended in jobs.ENDED],
+    ("operation", "outcome", "kind"),
+    [
+        ("deploy", "admitted", audit.ADMITTED),
+        ("deploy", "lock.held", audit.REFUSED),
+        ("deploy", "method.not_admitted", audit.REFUSED),
+        # An approval given, by the passkey or by the names typed at a terminal, is an act admitted.
+        (approvals.APPROVE, approvals.APPROVED, audit.ADMITTED),
+        # A person's refusal ends the request: an act admitted, though its outcome is the refusal's code.
+        (approvals.REFUSE, approvals.REFUSED, audit.ADMITTED),
+        # The same code answered to the asker's request sent again is a refusal.
+        ("destroy", approvals.REFUSED, audit.REFUSED),
+    ]
+    + [("deploy", ended, audit.ENDED) for ended in jobs.ENDED],
 )
-def test_each_outcome_is_the_kind_of_event_its_message_id_names(outcome: str, kind: str) -> None:
-    assert audit.kind(outcome) == kind
+def test_each_outcome_is_the_kind_of_event_its_message_id_names(operation: str, outcome: str, kind: str) -> None:
+    assert audit.kind(operation, outcome) == kind
 
 
 def test_a_value_holding_a_newline_is_framed_by_its_length() -> None:

@@ -19,7 +19,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.service import jobs
+from claude_vm.control.service import approvals, jobs
 
 if TYPE_CHECKING:
     import asyncio
@@ -33,6 +33,7 @@ PRIORITY: Final = "5"
 ADMITTED: Final = "admitted"
 REFUSED: Final = "refused"
 ENDED: Final = "ended"
+ACTED: Final = frozenset({(approvals.REFUSE, approvals.REFUSED)})
 MESSAGE_IDS: Final = MappingProxyType(
     {
         ADMITTED: "f7b6033731b04d299a4bf52ba528f989",
@@ -179,9 +180,11 @@ def mark(seq: int, connection: sqlite3.Connection) -> None:
     )
 
 
-def kind(outcome: str) -> str:
-    """The kind of event an outcome is, which names its MESSAGE_ID."""
-    if outcome == ADMITTED:
+def kind(operation: str, outcome: str) -> str:
+    """The kind of event an operation's outcome is, which names its MESSAGE_ID: an act admitted where it is admitted
+    or an approval given, or where ACTED names the two (a person's refusal of an approval, whose outcome is the refusal
+    it ends the request with), a job's end, else a refusal."""
+    if outcome in (ADMITTED, approvals.APPROVED) or (operation, outcome) in ACTED:
         return ADMITTED
     return ENDED if outcome in jobs.ENDED else REFUSED
 
@@ -196,7 +199,7 @@ def fields(
         ("MESSAGE", sentence),
         ("PRIORITY", PRIORITY),
         ("SYSLOG_IDENTIFIER", IDENTIFIER),
-        ("MESSAGE_ID", MESSAGE_IDS[kind(outcome)]),
+        ("MESSAGE_ID", MESSAGE_IDS[kind(operation, outcome)]),
         ("AW_SEQ", str(seq)),
         ("AW_HASH", hashed.hex()),
         ("AW_DEVICE", device or ""),

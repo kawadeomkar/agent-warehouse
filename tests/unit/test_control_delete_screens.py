@@ -26,7 +26,7 @@ import httpx2
 import pytest
 from test_control_approvals import BY_COMPUTER, RP, Soft, Unit
 
-from claude_vm.control import names
+from claude_vm.control import names, restore
 from claude_vm.control.job import verbs
 from claude_vm.control.names import Role
 from claude_vm.control.service import (
@@ -45,7 +45,7 @@ from claude_vm.control.service import (
     store,
 )
 from claude_vm.control.service.page import app as page_app
-from claude_vm.control.service.page import deleting, screens, session
+from claude_vm.control.service.page import deleting, runs, screens, session
 
 NOW = 1_800_000_000
 PHONE = "100.64.0.7"
@@ -252,18 +252,41 @@ class _Page(HTMLParser):
         self.text: list[str] = []
         self.items: list[str] = []
         self.item: list[str] | None = None
+        self.states: list[str] = []
+        self.refusing: list[list[str]] = []
+        self.forms: dict[str, dict[str, str | None]] = {}
+        self.asked: dict[str, dict[str, str | None]] = {}
+        self.dialogs: list[tuple[str | None, str | None]] = []
+        self.ceremony: str | None = None
+        self.within = False
+        self.hrefs: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         said = dict(attrs)
         if tag == "li":
             self.item = []
         key = said.get("id") or said.get("name") or ""
+        if tag == "body":
+            self.ceremony = said.get("data-ceremony")
+        if tag == "form":
+            self.forms[key] = said
+            self.within = key == "asked"
+        if self.within and tag in ("input", "button") and key:
+            self.asked[key] = said
+        if said.get("data-dialog") is not None:
+            self.dialogs.append((said.get("href"), said.get("data-dialog")))
+        if tag == "a" and said.get("href"):
+            self.hrefs.append(str(said["href"]))
         if tag == "input":
             self.inputs[key] = said
         if tag == "button" and said.get("id"):
             self.buttons[key] = said
         if said.get("data-copy") is not None:
             self.copies.append(str(said["data-copy"]))
+        if said.get("data-state") is not None:
+            self.states.append(str(said["data-state"]))
+        if tag == "button" and said.get("form") == "refusing":
+            self.refusing.append(str(said.get("class")).split())
 
     def handle_data(self, data: str) -> None:
         self.text.append(data)
@@ -271,6 +294,8 @@ class _Page(HTMLParser):
             self.item.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "form":
+            self.within = False
         if tag == "li" and self.item is not None:
             self.items.append(" ".join("".join(self.item).split()))
             self.item = None
@@ -285,6 +310,18 @@ def _read(body: str) -> _Page:
     page.feed(body)
     page.close()
     return page
+
+
+ID = "request_id"
+
+
+def _fields(page: _Page) -> dict[str, dict[str, str | None]]:
+    """The delete form's inputs and buttons with their attributes, but the request's fresh ID and the field a dialog
+    puts its focus in."""
+    return {
+        key: {name: value for name, value in said.items() if name != "autofocus" and (key, name) != (ID, "value")}
+        for key, said in page.asked.items()
+    }
 
 
 def _approval(answer: httpx2.Response) -> str:
@@ -345,6 +382,83 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         assert deleting.STARTED.format(job=answer["result"]["id"]) in after.words
         assert resent.status_code == 200
         assert "go" not in after.buttons and "typed" not in after.inputs
+
+        # A machine's page draws /delete's form in its dialog, field for field: the same action, names, host and
+        # controls, a request's ID of its own, its Delete a link to /delete that opens the dialog with a script.
+        for machine, delete in (("/vm/pve/beta", "/delete?names=beta&host=pve"),):
+            dialog, page = _read((await browser.get(machine)).text), _read((await browser.get(delete)).text)
+            mine, theirs = _fields(dialog), _fields(page)
+            assert mine == theirs and dialog.forms["asked"] == page.forms["asked"], (mine, theirs)
+            assert dialog.asked["request_id"]["value"] != page.asked["request_id"]["value"]
+            assert (dialog.ceremony, page.ceremony) == ("delete", "delete")
+            assert (delete, "delete") in dialog.dialogs and "autofocus" in dialog.asked["typed"]
+
+        # While a rebuild's review is owed the session is offered no destroy: no Delete, in the menu or the dialog, on
+        # the machine's page or the fleet, and no ceremony.
+        await browser.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO settings (name, value, changed_at) VALUES (?, 'phone1', 0)", (restore.REVIEW,)
+            )
+        )
+        for path in ("/vm/pve/alpha", "/"):
+            answer = await browser.get(path)
+            seen = _read(answer.text)
+            assert answer.status_code == 200 and seen.ceremony == "" and not seen.dialogs, path
+            assert not [href for href in seen.hrefs if href.startswith("/delete")], (path, seen.hrefs)
+
+
+@pytest.mark.anyio
+async def test_refuse_ends_a_waiting_approval_with_no_passkey_and_the_page_says_it_is_refused_and_nothing_ran(
+    tmp_path: Path,
+) -> None:
+    """Card S7: the approval's page posts Refuse as a form, its request ID the page's own for each draw, Refuse and its
+    confirm in --bad text, never the delete's fill, and approval.refuse ends the approval with no passkey: the answer
+    draws the refused state with the asked facts and no Approve, nothing started, a later GET is no longer waiting, the
+    same refusal sent again is answered as the first and a fresh one is not; each refusal of the route has its status
+    and words."""
+    async with _browser(tmp_path) as browser:
+        approval = _approval(await browser.form("/delete", "names=alpha&host=pve&confirm=alpha&request_id=refuse-1"))
+        waiting = _read((await browser.get(f"/approvals/{approval}")).text)
+        request = str(waiting.inputs["request_id"]["value"])
+        again = _read((await browser.get(f"/approvals/{approval}")).text)
+        assert waiting.states == ["waiting"] and again.inputs["request_id"]["value"] not in (request, None)
+        # Refuse and its dialog's confirm are --bad text: DESIGN keeps the --bad fill for a delete's confirmation.
+        assert waiting.refusing == [["btn", "bad"], ["btn", "bad"]], waiting.refusing
+        refusing = runs.refuse_path(approval)
+        answer = await browser.form(refusing, f"request_id={request}")
+        drawn = _read(answer.text)
+        assert answer.status_code == 200 and drawn.states == ["refused"], answer.text
+        assert "go" not in drawn.buttons and "request_id" not in drawn.inputs and "Delete alpha on pve?" in drawn.words
+        assert browser.unit.started == [] and await browser.approvals() == 1
+        gone = await browser.get(f"/approvals/{approval}")
+        assert gone.status_code == 404 and deleting.UNWAITING in _read(gone.text).words
+        unknown = await browser.call(approvals.GET, json.dumps({"approval": approval}))
+        assert unknown["error"]["data"]["code"] == "approval.unknown"
+        resent = await browser.form(refusing, f"request_id={request}")
+        assert resent.status_code == 200 and _read(resent.text).states == ["refused"]
+        fresh = await browser.form(refusing, "request_id=refuse-again")
+        assert fresh.status_code == 404 and deleting.UNWAITING in _read(fresh.text).words
+
+        held = _approval(await browser.form("/delete", "names=alpha&host=pve&confirm=alpha&request_id=refuse-2"))
+        elsewhere = {**browser.headers(FORM), "origin": "https://elsewhere.example"}
+        refused = {
+            "unsigned": ("", runs.refuse_path(held), "request_id=r", None, 401),
+            "another origin": (browser.cookie, runs.refuse_path(held), "request_id=r", elsewhere, 403),
+            "an extra field": (browser.cookie, runs.refuse_path(held), "request_id=r&go=1", None, 400),
+            "a request ID off its pattern": (browser.cookie, runs.refuse_path(held), "request_id=a%20b", None, 400),
+            "an ID off its pattern": (browser.cookie, f"/approvals/{'A' * 32}/refuse", "request_id=r", None, 404),
+        }
+        signed = browser.cookie
+        for why, (cookie, path, body, headers, status) in refused.items():
+            browser.cookie = cookie
+            sent = headers or browser.headers(FORM)
+            assert (await browser.client.post(path, content=body.encode(), headers=sent)).status_code == status, why
+        browser.cookie = signed
+        holding = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop2', 0)"
+        await browser.store.write(lambda connection: connection.execute(holding, (jobs.HOLD,)))
+        under = await browser.form(runs.refuse_path(held), "request_id=refuse-3")
+        assert under.status_code == 409 and browser.served.error(api.HELD)["message"] in _read(under.text).words
+        assert (await browser.get(f"/approvals/{held}")).status_code == 200 and browser.unit.started == []
 
 
 def test_an_approval_s_page_shows_each_machine_s_state_as_the_newest_read_had_it_never_in_what_is_signed() -> None:
