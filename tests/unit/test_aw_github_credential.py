@@ -156,6 +156,11 @@ def _gh_calls(made: Machine) -> list[str]:
     return _lines(made.home.joinpath(*GH_CALLS))
 
 
+def _signed_out(made: Machine) -> int:
+    """The calls of gh that signed out the product's login by its account, whatever else the logout was told."""
+    return sum(call == LOGOUT or call.startswith(f"{LOGOUT} ") for call in _gh_calls(made))
+
+
 def _helpers(made: Machine) -> list[str]:
     return _git(made, "--get-all", "credential.https://github.com.helper")
 
@@ -288,7 +293,7 @@ def test_a_cleared_token_signs_out_only_the_marked_login_by_account_and_its_mark
     made = reach(stored=TOKENS["old"], marked=TOKENS["old"], two=True)
     heard = _heard(job)
     assert _run(job, made) == step.Ran("succeeded", ((STEP, True),))
-    assert _gh_calls(made).count(LOGOUT) == 1
+    assert _signed_out(made) == 1
     assert _stored(made) is None and not _marker(made).exists()
     reports, nexts = _said(heard)
     line = (
@@ -351,7 +356,7 @@ def test_a_cleared_token_leaves_every_login_the_product_did_not_make(job, reach,
 def test_the_web_method_signs_out_the_product_s_login_though_a_token_is_set(job, reach):
     made = reach(stored=TOKENS["vault"], marked=TOKENS["vault"])
     assert _run(job, made, TOKENS["vault"], github_auth_method="web").outcome == "succeeded"
-    assert _gh_calls(made).count(LOGOUT) == 1 and not _marker(made).exists()
+    assert _signed_out(made) == 1 and not _marker(made).exists()
 
 
 def test_a_machine_converges_to_signed_in_and_back_with_nothing_of_the_token_in_the_run_s_folder(job, reach):
@@ -361,7 +366,7 @@ def test_a_machine_converges_to_signed_in_and_back_with_nothing_of_the_token_in_
     assert _stored(made) == TOKENS["vault"]
     assert _run(job, made).outcome == "succeeded"
     assert _stored(made) is None and not _marker(made).exists()
-    assert _gh_calls(made).count(LOGIN) == 1 and _gh_calls(made).count(LOGOUT) == 1
+    assert _gh_calls(made).count(LOGIN) == 1 and _signed_out(made) == 1
     assert _leaks(job, heard, made) == []
 
 
@@ -376,7 +381,7 @@ def test_a_cleared_token_signs_out_the_product_s_login_whose_check_failed(job, r
     # Review 97's 1: taken for signed out, the marker went and the product's login stayed for good.
     made = reach(stored=TOKENS["old"], marked=TOKENS["old"], check=check)
     assert _run(job, made) == step.Ran("succeeded", ((STEP, True),))
-    assert _gh_calls(made).count(LOGOUT) == 1
+    assert _signed_out(made) == 1
     assert _stored(made) is None and not _marker(made).exists()
 
 

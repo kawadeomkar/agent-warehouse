@@ -151,7 +151,7 @@ false` it is deleted as it is.
 | Service | What `aw destroy` does first | What is left |
 |---|---|---|
 | Claude | stops Remote Control and the unit that starts it, then `claude auth logout` | the session stays in the Claude app's list, offline: Anthropic has no way to revoke a Claude Code login from outside |
-| GitHub | `gh auth logout` | the token, valid until you revoke it. Revoking the one this project's sign-in made means revoking GitHub CLI under [Settings → Applications](https://github.com/settings/applications), which signs out every `gh` you have, this machine's included, so `aw destroy` does not do it. The vault's `github_token`, which every VM shares, is never revoked |
+| GitHub | `gh auth logout --no-revoke` (a `gh` before 2.106.0: its plain logout, which revokes nothing) | the token, valid until you revoke it. Revoking the one this project's sign-in made means revoking GitHub CLI under [Settings → Applications](https://github.com/settings/applications), which signs out every `gh` you have, this machine's included, so `aw destroy` does not do it. The vault's `github_token`, which every VM shares, is never revoked, and on a controller neither is its own GitHub login, which it gives every VM |
 | Tailscale | logs the node out, then, from this machine, deletes its device with the API credential in the vault (see [Removing devices for you](tailscale.md#removing-devices-for-you)), only where the device's name is the VM's, or Tailscale's `-<n>` of it that no other VM joins as | nothing with a credential; without one, the device, logged out, until you delete it |
 
 Each step is best effort: one that fails is said, and the VM is deleted anyway, as you asked. The run ends

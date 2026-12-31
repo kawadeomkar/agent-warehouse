@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 from aw_kit import searched_for
-from aw_machine import Machine, _made_up_key, also_takes, offered, ssh_stand_in
+from aw_machine import PROGRAMS, Machine, _made_up_key, also_takes, offered, ssh_stand_in
+from aw_signins import REVOKED_LIST
 from fleet_fixture import Template
 from harness import FAKES, REPO, _executable, _pve, _start, _stop, _text
 from pki import proxmox_pki
@@ -219,6 +220,11 @@ def _calls(made: Machine) -> dict[str, str]:
     return {tool: _text(log) for tool, log in logs.items()}
 
 
+def _revoked(stand: Stand) -> list[str]:
+    """The tokens the stand-in machines' GitHub holds revoked (aw_signins.REVOKED_LIST)."""
+    return _text(stand.root / PROGRAMS / REVOKED_LIST).split()
+
+
 def _sudo(made: Machine) -> list[tuple[bool, bool, int, str]]:
     """Each sudo call made's stand-in took, in order: -n, -S, the lines it read, and its outcome."""
     return [(call["n"], call["S"], call["read"], call["outcome"]) for call in made.sudo_calls()]
@@ -392,23 +398,44 @@ def test_each_release_that_fails_is_said_and_never_stops_the_deletion(fake, stan
     assert _next(heard)[-1].startswith("Released - "), _next(heard)
 
 
-def test_a_token_the_device_flow_made_is_said_to_stay_valid_and_never_revoked(
-    fake, stand, api, job, heard, monkeypatch
+@pytest.mark.parametrize(
+    ("marker", "controller", "vault"),
+    [
+        (release.DEVICE_MARKER, False, ""),
+        # Live check F12: the controller's own token, which gh-login marks on every VM it signs in, read at a
+        # controller as a sign-in by hand, with advice to revoke it.
+        (gh_step.MARKER, True, ""),
+        # Only this case sees a github_token rotated out of the vault, still on the VM, said to be the vault's now.
+        (gh_step.MARKER, False, "ghp_rotatedin000000000000"),
+    ],
+)
+def test_a_token_this_project_made_is_said_by_whose_and_never_revoked(
+    fake, stand, api, job, heard, monkeypatch, marker, controller, vault
 ):
-    """gh's token whose digest the device flow's marker holds: signed out, said valid until revoked under GitHub CLI,
-    which signs out every gh, and the VM's NEXT STEPS line; nothing sent to GitHub."""
+    """gh's token whose digest a marker holds, the token gh 2.106.0's own logout would revoke (live check F13): signed
+    out and still valid at GitHub after it. The device flow's is said valid until revoked under GitHub CLI, which signs
+    out every gh, with the VM's NEXT STEPS line; gh-login's, not the vault's github_token now, as one the fleet signed
+    its VMs in with, the controller's login among them, with no advice to revoke it and nothing left."""
     alpha = _signed_in(stand, monkeypatch)
-    marker = alpha.home / release.DEVICE_MARKER
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(hashlib.sha256(GH_TOKEN.encode()).hexdigest() + "\n")
-    assert _released(("alpha",), job, {"tailscale_api_token": API_TOKEN}) == EXITS["done"], _ends(heard)
+    marked = alpha.home / marker
+    marked.parent.mkdir(parents=True, exist_ok=True)
+    marked.write_text(hashlib.sha256(GH_TOKEN.encode()).hexdigest() + "\n")
+    secrets = {"tailscale_api_token": API_TOKEN, **({"github_token": vault} if vault else {})}
+    assert _released(("alpha",), job, secrets, controller=controller) == EXITS["done"], _ends(heard)
     said = _reports(heard)
-    assert (
-        "GitHub: gh signed out; the token this project signed it in with stays valid until revoked at"
-        " https://github.com/settings/applications, under GitHub CLI - which signs out every gh you have, so destroy"
-        " does not; Tailscale: removed from your tailnet." in said
-    ), said
-    assert "github.com/settings/applications" in _next(heard)[-1] and ALPHA not in fake.listed()
+    if marker == release.DEVICE_MARKER:
+        assert (
+            "GitHub: gh signed out; the token this project signed it in with stays valid until revoked at"
+            " https://github.com/settings/applications, under GitHub CLI - which signs out every gh you have, so"
+            " destroy does not; Tailscale: removed from your tailnet." in said
+        ), said
+        assert "github.com/settings/applications" in _next(heard)[-1]
+    else:
+        [github] = [part for part in said.split("; ") if part.startswith("GitHub: ")]
+        assert "gh signed out" in github and "revoked at" not in github and "settings/" not in said, said
+        assert "controller's GitHub login" in github and "github_token is every VM's" not in github, said
+        assert _next(heard)[-1] == "", _next(heard)
+    assert GH_TOKEN not in _revoked(stand) and ALPHA not in fake.listed()
 
 
 @pytest.mark.parametrize(

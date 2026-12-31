@@ -1292,8 +1292,8 @@ by account, and the marker goes once gh holds no login; a login whose check fail
 by its digest and said as unchecked or refused, never "not signed in"; the marker is written wherever the login is the token's; gh is
 made git's helper where git has no entry of gh's. The acts are fixed commands of the runner: `gh auth login
 --with-token --insecure-storage` with the token on its standard input alone (a refusal fails quoting gh, but one for a
-missing scope under auto, which keeps listing and leaves gh signed out, the scopes named), the logout, the marker
-written on its command's standard input or removed, `gh auth setup-git`; the state is read again after a sign-in or a
+missing scope under auto, which keeps listing and leaves gh signed out, the scopes named), the logout (`LOGOUT`,
+never revoking), the marker written on its command's standard input or removed, `gh auth setup-git`; the state is read again after a sign-in or a
 sign-out, and nothing is ever revoked. The report is `status/lines.py`'s line with its NEXT STEPS record, but for a
 token short of a scope, a token beside a login of the person's own and a sign-in that follows, auth.yml's own
 sentences. The token joins the run's redaction list before anything is read, and no message, event, argument or
@@ -1485,8 +1485,14 @@ again, and the outcome is that state, never gh's words. A login gets the marker 
 token gh stored (made on the machine, as gh's step makes it), mode 0600, which `destroy`'s release reads and gh's step
 never does, and gh's step's report; an attempt that did not sign in fails the machine with why, the code's expiry or
 gh's last line, and the command for a fresh code. `attend` returns a `Signin`: the machine, `signed_in` or
-`cancelled`, the page, the code as a `Secret` and the account signed in; `None` where `due` does not hold. The base keeps `gh auth logout --hostname github.com` as the
-sign-out, which in gh 2.106.0 revokes that login's own token. `tests/unit/test_aw_signin_github.py` holds
+`cancelled`, the page, the code as a `Secret` and the account signed in; `None` where `due` does not hold. Every gh
+sign-out of the product's, layer 2's and a release's (`github.LOGOUT`), ends the login without revoking its token:
+from gh 2.106.0 a plain `gh auth logout` revokes the GitHub CLI OAuth token it holds, which ends that token wherever
+else it is held, and the controller hands one token to every VM it signs in (live check F13: one VM's release signed
+every VM and the controller out of GitHub). So it is `gh auth logout --hostname github.com --no-revoke`; a gh before
+2.106.0 refuses that flag and its plain logout revokes nothing (cli/cli's `pkg/cmd/auth/logout`), so it gets none, by
+the version `gh --version` says on the machine, and a version that cannot be read gets the flag: refused, never a
+revoke. `tests/unit/test_aw_signin_github.py` holds
 the device flow against `tests/unit/aw_signins.py`'s gh on stand-in machines, the endings
 with nothing of the flow left on the machine, the code in no event, record or text log, the default `show` in a
 detached run whose text log holds no code, `due`'s gates and the login it leaves unchecked, and a private repository
@@ -1883,9 +1889,13 @@ code ends the attempt as a refused code does, `Couldn't log in: …` and exit 1:
 X26 having sent no such callback. `claude --version` is `2.1.333 (Claude Code)`, or `2.1.296 (Claude Code)` under a file
 `fake-2.1.296` of the stand-in's own, and the fake's `fake-absent` holds for every call, the sign-in too: bash's line
 and 127. gh's device flow prints every line on standard error, an empty line first, and never reads its input, and its
-logout of a stored token with the `gho_` prefix, which the device flow gives, prints gh's revoke line and records it;
-with no login stored, or a `--user` that is not the stored login, the logout refuses in gh's words
-(`not logged in to any hosts`, `not logged in to github.com account <name>`), exit 1. The `sudo` runs as the same user,
+logout of a stored token with the `gho_` prefix, which the device flow gives, revokes it as gh 2.106.0's does: it
+prints gh's revoke line, records it, and puts the token on the stand-ins' shared list of revoked tokens
+(`FAKE_GH_REVOKED`), so a later `auth status` of that token on any machine is refused, HTTP 401; a token already
+revoked fails with gh's HTTP 404, its login kept, exit 1. With `--no-revoke` it revokes nothing and prints gh's
+warning. `gh --version` is 2.106.0's, or a file `fake-release`'s: a gh older than 2.106.0 revokes nothing and refuses
+`--no-revoke` as an unknown flag. With no login stored, or a `--user` that is not the stored login, the logout refuses
+in gh's words (`not logged in to any hosts`, `not logged in to github.com account <name>`), exit 1. The `sudo` runs as the same user,
 with sudo's `env_reset` and `secure_path` (`root/` its `HOME`, the machine's `PATH` whatever the caller's), takes `-l`,
 `-v`, `-k`, `-K` and the long options and refuses a shell, records each call's `-n` and `-S`, and, made with a password,
 refuses `-n` for want of one and on `-S` reads a line an attempt, each to its newline or carriage return: a wrong one is

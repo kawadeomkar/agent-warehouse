@@ -35,7 +35,7 @@ from pathlib import Path
 import pytest
 import test_aw_clones
 from aw_machine import Machine, filed, left, machine, ssh_stand_in, target
-from aw_signins import DEVICE_CODE, DEVICE_TOKEN, EXPIRED, REVOKED
+from aw_signins import DEVICE_CODE, DEVICE_TOKEN, EXPIRED
 from harness import REPO, _default_signals, _lines
 from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
@@ -767,16 +767,29 @@ def test_a_killed_run_leaves_nothing_of_the_flow_on_the_machine(job, reach, tmp_
 # ------------------------------------------------------------------ after the sign-in ----
 
 
-def test_signing_gh_out_of_the_device_flow_s_login_revokes_its_token_and_records_it(job, reach):
-    """gh 2.106.0's own logout revokes the login's OAuth token (X26 section 7), which the base keeps, and the owner
-    chose: the stand-in records the revoke, so a change to that behaviour is seen."""
-    made = reach()
+@pytest.mark.parametrize(
+    "release",
+    [
+        "2.106.0",
+        # An older gh refuses --no-revoke and revokes nothing: only this case sees its logout still end the login.
+        "2.105.0",
+    ],
+)
+def test_signing_gh_out_ends_its_login_and_never_revokes_the_token(job, reach, release):
+    """Live check F13: gh 2.106.0's own logout revokes the OAuth token it holds (X26 section 7), and the controller
+    hands one token to every VM, so one VM's sign-out signed every gh out. The logout ends the login, and the token
+    still passes GitHub's check after it, on a gh older than 2.106.0 too."""
+    made = reach(**{"fake-release": release})
     _attend(job, made)
     ctx = _ctx(job, made)
     out = asyncio.run(ctx.run(list(github.LOGOUT), limits=github.QUICK))
     assert isinstance(out, signin.runner.Done) and out.status == 0, out
-    assert REVOKED.format(login=USERNAME) in out.said
-    assert f"revoked github.com {USERNAME}" in _gh_log(made)
+    assert not (_gh(made) / "fake-token").exists()
+    (_gh(made) / "fake-token").write_text(DEVICE_TOKEN + "\n")
+    read = asyncio.run(ctx.run(list(github.STATUS), limits=github.QUICK))
+    assert isinstance(read, signin.runner.Done), read
+    [held] = json.loads("\n".join(read.lines))["hosts"]["github.com"]
+    assert held["state"] == "success", held
 
 
 def test_a_private_repository_is_cloned_after_the_device_flow(job, reach, api):
