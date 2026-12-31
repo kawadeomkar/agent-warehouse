@@ -367,13 +367,14 @@ async def test_a_deploy_s_grant_reads_the_fleet_s_claude_code_settings_by_a_verb
 
 
 @pytest.mark.anyio
-async def test_the_fleet_key_s_public_line_is_given_to_a_vm_making_kind_s_grant_alone_and_logged_never_its_secret(
+async def test_the_fleet_key_s_public_line_is_given_to_the_kinds_allowed_it_alone_and_logged_never_its_secret(
     tmp_path: Path,
 ) -> None:
     """Card L81: key.public gives a grant of a kind that makes VMs (Allowed.public: a deploy's, an image build's) the
-    fleet key's public line, which their VMs' first boot's keys take, a line of the release log by the key's name and
-    version; every other kind's grant is refused grant.refused, the service (no grant) method.not_admitted, and an
-    unset key secret.unset; the fleet key's secret is never said nor logged."""
+    fleet key's public line, which their VMs' first boot's keys take, and the status read's, which counts it as its
+    controller's own (live check F8), a line of the release log by the key's name and version; every other kind's grant
+    is refused grant.refused, the service (no grant) method.not_admitted, and an unset key secret.unset; the fleet
+    key's secret is never said nor logged."""
     folder = tmp_path / "keys"
     holder = _unsealed(folder)
     deploy = await _redeemed(holder, "job-0", names.DEPLOY)
@@ -389,7 +390,7 @@ async def test_the_fleet_key_s_public_line_is_given_to_a_vm_making_kind_s_grant_
             given[kind] = reply["result"]
         else:
             refused[kind] = _code(reply)
-    assert unset == "secret.unset" and set(given) == {names.DEPLOY, names.BUILD_IMAGES}
+    assert unset == "secret.unset" and set(given) == {names.DEPLOY, names.BUILD_IMAGES, names.READ_STATUS}
     assert all(each == {"key": line, "version": 1} for each in given.values())
     assert set(refused.values()) == {"grant.refused"} and set(refused) | set(given) == set(service.GRANTS)
     assert _code(await _call(holder, SERVICE, "key.public")) == "method.not_admitted"

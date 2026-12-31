@@ -297,9 +297,9 @@ async def managed(ctx: Context, host: str) -> dict[str, overrides.Value]:
 
 async def public(ctx: Context, host: str, where: paths.Home) -> tuple[str, ...]:
     """The public lines a VM the job makes on host takes in its first boot's keys besides vm_ssh_public_keys: the fleet
-    key's, which the job's ssh signs with through the relay, asked of the key holder where the grant's kind makes VMs
-    (Allowed.public), in the product's form naming the record's fleet and controller as the hand-over writes it
-    (keylines.product_line), none for another kind; fleet.Refused, naming it, where it is not given (card L81)."""
+    key's, which the job's ssh signs with through the relay, asked of the key holder where the grant allows it
+    (Allowed.public: the kinds that make VMs and open hosts here), in the product's form naming the record's fleet and
+    controller as the hand-over writes it (keylines.product_line), none for another; fleet.Refused where not given."""
     import asyncio
 
     from claude_vm.control.job.main import Refused as Unanswered

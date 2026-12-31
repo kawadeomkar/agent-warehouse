@@ -265,7 +265,7 @@ HOSTED: Final = frozenset(
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(
-            frozenset({store.AUDIT_TOKEN, store.PROBE_KEY, store.HOP_KEY}), hosted=True, facts=True
+            frozenset({store.AUDIT_TOKEN, store.PROBE_KEY, store.HOP_KEY}), hosted=True, facts=True, public=True
         ),
         names.CHECK_API_KEY: Allowed(frozenset()),
         names.LIST_GITHUB: Allowed(frozenset({store.GITHUB_ACCESS, "github_token"})),
@@ -1119,8 +1119,9 @@ class Holder:
 
     async def _key_public(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (Allowed.public), whose
-        first boot's keys take it (card L81), or the probe key's where given its name and the kind writes the read
-        job's line (Allowed.reader, card L84): a line of the release log by its name and version, never a value."""
+        first boot's keys take it (card L81), or reads them, counting it as the controller's own (live check F8); or the
+        probe key's where given its name and the kind writes the read job's line (Allowed.reader, card L84): a line of
+        the release log by its name and version, never a value."""
         grant, entry = self._grant(peer), given.get("name", store.FLEET_KEY)
         allowed = {store.FLEET_KEY: grant.allowed.public, store.PROBE_KEY: grant.allowed.reader}
         if not allowed.get(entry, False):

@@ -503,7 +503,8 @@ characters at most, by status's `found.py`, the engine's `files_outcome` (`guest
 (`keylines_read.py`'s), held equal by `tests/unit/test_aw_keylines.py`, so a file status names `--remove-key` reads
 (review 514's L4). It lists, as the VM user in its child, the key lines of those files, and names each line whose key
 neither `vm_ssh_public_keys` nor the fleet record's active `controllers` (card J13a; a retired one's line left is named,
-review 530's L4) list by its file, sshd's word for it, and fingerprint (`unlisted`, 64 at most, and `unlisted_more`, how
+review 530's L4; at a control VM whose record keeps no entry of its own, its fleet key, which its read job asks the key
+holder for: [§16.11](11-control.md), live check F8) list by its file, sshd's word for it, and fingerprint (`unlisted`, 64 at most, and `unlisted_more`, how
 many more, counted in one pass); `status/lines.py`'s `unlisted_keys` says them in one line with `--remove-key`'s form, on a
 VM and a listed machine alike, and where the probe was not root and read the default files, that only those two were
 (`tests/unit/test_aw_status_pool.py`, `tests/unit/test_aw_status_machines.py`; a controller's own line left out,
