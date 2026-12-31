@@ -3588,7 +3588,8 @@ from the same markup: each VM's state, its time up, CPU and memory as meters and
 read (`cpu`, `mem`, `uptime` and `maxdisk` of the document, never drawn as current, and none for a VM that does not
 run), its sign-ins as a dot and the vendor's word, its suggested step and its menu; and a line per host of its room,
 `capacity.rooms` as `/hosts` reads it. A VM's menu, a popover anchored to its button by CSS alone from 768 px where the
-browser anchors one (a sheet on a phone, centred elsewhere), its ID made of the loop's indexes and never a name, holds
+browser anchors one (a sheet on a phone, centred elsewhere), on the side of the button with more room and no taller
+than that room, scrolling inside itself, its ID made of the loop's indexes and never a name, holds
 the sign-ins to Claude, GitHub and Tailscale (GitHub's left out where the settings hand its login to no machine: the
 App's opt-in or `github_auth` off; its line kept to copy, never a button, where the key holder says it keeps no
 GitHub login or only one GitHub refused, which only a terminal's `aw login --only github` makes again, as `main.renews`

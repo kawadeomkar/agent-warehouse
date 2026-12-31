@@ -519,7 +519,10 @@ details.edit[open] > summary { background: var(--chip); }
 /* S1 the fleet: the header's Refresh and New VM; what needs you, its first item alone on a phone; a table per host,
    a card per VM on a phone from the same markup (the row a grid, its figures one meta line, its button full width);
    each VM's menu and the hosts' scope a bottom sheet on a phone and, from 768 px, a popover anchored to its button
-   where the browser anchors one (centred where it does not); and a line per host of its room. */
+   where the browser anchors one and orders its tries by room (centred where it lacks position-area or
+   position-try-order): on the side of the button with more room, no taller than that room (its position-area's 100%),
+   scrolling inside itself and keeping the wheel's overscroll from the page, so its last item is never past the
+   window; and a line per host of its room. */
 .fleet-head .grow { gap: 2px; }
 .needs h2 { font-size: var(--fs-h2); }
 .need-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -595,10 +598,12 @@ details.edit[open] > summary { background: var(--chip); }
   .pop .cancel { display: none; }
   .room { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); }
   .room .stat { flex: 1; min-width: 12em; }
-  @supports (position-area: block-end) {
+  @supports (position-area: block-end) and (position-try-order: most-block-size) {
     .pop[popover] {
       inset: auto; margin: var(--s1) 0; width: max-content; min-width: 240px; max-width: min(380px, calc(100vw - 32px));
-      max-height: 70dvh; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline;
+      max-height: calc(100% - 2 * var(--s1)); position-area: block-end span-inline-start;
+      position-try-order: most-block-size; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+      overscroll-behavior: contain;
     }
     .pop[popover]::backdrop { background: transparent; }
   }

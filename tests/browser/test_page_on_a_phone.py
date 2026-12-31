@@ -137,6 +137,16 @@ ON_TOP = """() => {
   const box = toast.getBoundingClientRect();
   return toast.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
 }"""
+# A menu's last item shown, scrolled to inside the menu: whether it lies inside the window and its middle is its own,
+# nothing drawn over it, and its box.
+REACHED = """(menu) => {
+  const last = [...menu.querySelectorAll(".item")].filter((item) => item.checkVisibility()).at(-1);
+  last.scrollIntoView({ block: "nearest" });
+  const box = last.getBoundingClientRect();
+  const inside = box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth;
+  const own = last.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  return [inside && own, [box.top, box.bottom, innerHeight]];
+}"""
 # The contrast of the current nav item's running count with the item's own background, by WCAG's formula; None where
 # no count is drawn.
 COUNTED = """() => {
@@ -666,16 +676,25 @@ def test_a_machine_s_menu_is_a_sheet_on_a_phone_and_beside_its_button_on_a_compu
     page_served: Served, chromium: Browser, shots: Path | None
 ) -> None:
     """S1's menu of a VM, opened by its button from the keyboard with the focus on its first item: at a phone's width
-    a sheet along the viewport's foot; at a computer's a popover under its button, or over it where the window has no
-    room below, across its column, where the browser anchors one. Escape closes it with the focus back on the button.
-    No console error and no policy violation. With --shots, each open on the fleet."""
+    a sheet along the viewport's foot; at a computer's a popover under or over its button, on the side with more room,
+    across its column, where the browser anchors one. Escape closes it with the focus back on the button.
+    No console error and no policy violation. Its last item, scrolled to inside the menu, lies inside the window with
+    nothing drawn over it. With --shots, each open on the fleet."""
     broken: list[str] = []
-    for width, height in (SHOTS[0], SHOTS[2]):
+    for width, height in (
+        SHOTS[0],
+        SHOTS[2],
+        # A short computer window, the button scrolled to its middle: the room above and below it each less than the
+        # menu, which fits whole on neither side, so only a height held to the side with more room keeps its last item
+        # inside the window (live check F2).
+        (DESKTOP, 500),
+    ):
         watched = _context(chromium, page_served, width, height=height)
         page = watched.context.new_page()
         page.goto(f"{ORIGIN}/")
         button = page.get_by_role("button", name="Actions for alpha")
         menu = page.locator(f"[id='{button.get_attribute('popovertarget')}']")
+        button.evaluate("(button) => button.scrollIntoView({ block: 'center' })")
         button.focus()
         menu.evaluate(TOGGLED)
         page.keyboard.press("Enter")
@@ -691,6 +710,8 @@ def test_a_machine_s_menu_is_a_sheet_on_a_phone_and_beside_its_button_on_a_compu
             over = at["y"] - 16 <= box["y"] + box["height"] <= at["y"] + 1
             assert under or over, (width, box, at)
             assert box["x"] <= at["x"] + at["width"] and box["x"] + box["width"] >= at["x"], (width, box, at)
+        reached, where = menu.evaluate(REACHED)
+        assert reached, (width, height, where)
         for scheme in ("light", "dark") if shots is not None else ():
             page.emulate_media(color_scheme=scheme)
             page.screenshot(path=shots / f"{width}x{height}-{scheme}-fleet-menu.png", animations="disabled")
