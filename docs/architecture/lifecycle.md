@@ -181,9 +181,9 @@ lock (`lib/claude_vm/engine/destroy.py`):
    `tar` into `destroy_sessions_dir` on this computer (`.sessions/` in a checkout), bounded in size as it arrives. A
    save that fails keeps the VM, neither released nor deleted. A running VM is deleted unsaved only where this run
    tried its `sshd` and nothing answered, or its guest agent was silent; any other failure to reach it keeps it.
-4. **The release**, with `destroy_release` on: Claude Code signed out, `gh` signed out (no token revoked), and the
-   Tailscale node logged out and its device deleted through Tailscale's API from this computer, only where its name
-   is the VM's. A release never stops the deletion; what is left to do by hand is the VM's NEXT STEPS line.
+4. **The release**, with `destroy_release` on: Claude Code signed out, `gh` signed out without revoking its token
+   (`--no-revoke`), and the Tailscale node logged out and its device deleted through Tailscale's API from this
+   computer, only where its name is the VM's. A release never stops the deletion; what is left to do by hand is the VM's NEXT STEPS line.
 5. **The deletion**, side by side: a running VM stopped, owned again from a read after the stop, then deleted in the
    run's shield, held to its identity and the read's digest, its task followed, and its absence confirmed from the
    listing, never from a refusal's words.

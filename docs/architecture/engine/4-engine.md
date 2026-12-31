@@ -1487,10 +1487,12 @@ line that answers it, exit 1. In the run, the live view made first:
   `claude auth status`, the token gh holds, `tailscaled`'s unit, `tailscale status --json`) is said `could not be
   read` and left, never as nothing signed in. **Claude Code**: Remote Control's units stopped by the pause, said (its
   session stays in the Claude app, offline); `claude auth status`, and where it is signed in `claude auth logout`, as
-  the machine's user. **GitHub**: gh signed out (`gh auth logout`) where it holds a token, and no token revoked, since
-  revoking one ends every GitHub CLI sign-in of the account; said by whose token it was, from the stored token's digest
-  alone: `github_token`'s (every VM's), the device flow's marker's (`~/.config/agent-warehouse/gh-device-login`), or one
-  this product did not make. **Tailscale**: `tailscaled` started where its unit is; `tailscale status --json` as root,
+  the machine's user. **GitHub**: gh signed out without revoking (`gh auth logout --no-revoke`, or a gh older than
+  2.106.0's plain logout, which revokes nothing: [§16.10](10-guest.md)) where it holds a token, since revoking one ends
+  it on every VM that holds it; said by whose token it was, from the stored token's digest alone: `github_token`'s
+  (every VM's); the one `~/.config/agent-warehouse/gh-login` records, a token the fleet signed its VMs in with (the
+  controller's GitHub login, its GitHub App's token or a `github_token`), not revoked and with no advice to revoke it,
+  nothing left to do (live check F12); the device flow's marker's (`~/.config/agent-warehouse/gh-device-login`); or one this product did not make. **Tailscale**: `tailscaled` started where its unit is; `tailscale status --json` as root,
   read again a second apart while it says `NoState`; the node logged out (a web sign-in under way, `AuthURL` and no node
   key, ended too); then, on this computer and never through the machine, the device deleted through Tailscale's API by
   the `Self.ID` the node reported, held to `vendors/tailscale.py`'s `NODE_ID` before anything is sent, by the
@@ -1864,7 +1866,7 @@ the vault's `ANTHROPIC_API_KEY`, taken out of `~/.claude/settings.json` through 
 only where its marker `claude-api-key` holds the key's digest, an `env` left empty dropped and the marker removed, and
 a key it does not record left and said (its stale marker removed), a file it cannot read as JSON that names the key
 failing the step with its marker kept; gh, signed out of its active account (`--user`) only where `gh-login`'s or
-`gh-device-login`'s digest is the token's, no token revoked; Tailscale only where `tailscale-joined` records a login:
+`gh-device-login`'s digest is the token's, no token revoked (`--no-revoke`); Tailscale only where `tailscale-joined` records a login:
 never read nor started where none does, never started where `tailscaled` is stopped (its login is left, the step
 failed, as where `tailscale` does not answer), and logged out where the node key is the marker's. A marker whose
 login is gone (another signed in) is removed; a marker whose binary is gone fails the step and stays; any other login

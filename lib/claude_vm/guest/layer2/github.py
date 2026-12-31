@@ -100,7 +100,14 @@ MARKER_MODE = "0600"
 HOST = "github.com"
 # The acts, each a fixed command.
 LOGIN = ("gh", "auth", "login", "--hostname", HOST, "--git-protocol", "https", "--with-token", "--insecure-storage")
-LOGOUT = ("gh", "auth", "logout", "--hostname", HOST)
+# §16.10
+UNREVOKED = r"""v=$(gh --version 2>/dev/null | sed -n '1s/^gh version \([0-9][0-9]*\)[.]\([0-9][0-9]*\)[.].*/\1 \2/p')
+if [ -n "$v" ] && { [ "${v% *}" -lt 2 ] || { [ "${v% *}" -eq 2 ] && [ "${v#* }" -lt 106 ]; }; } 2>/dev/null; then
+  exec gh auth logout --hostname github.com "$@"
+fi
+exec gh auth logout --hostname github.com "$@" --no-revoke
+"""
+LOGOUT = ("sh", "-c", UNREVOKED, "sh")
 SETUP_GIT = ("gh", "auth", "setup-git", "--hostname", HOST)
 STATUS = ("gh", "auth", "status", "--hostname", HOST, "--json", "hosts")
 HELPERS = ("git", "config", "--global", "--get-all", f"credential.https://{HOST}.helper")

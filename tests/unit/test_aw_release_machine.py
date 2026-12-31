@@ -595,6 +595,7 @@ def test_a_product_login_not_read_or_ended_or_its_program_gone_fails_its_step() 
     assert got["claude"].said.startswith("could not sign out") and got["gh"].said.startswith("the token gh holds")
     assert got["claude gone"].said == release.CLAUDE_GONE.format(method="npm"), got
     assert got["gh gone"].said == release.GH_GONE, got
+    assert "gh auth logout --hostname github.com --no-revoke by hand" in got["gh gone"].said, got
     down = release.DAEMON_DOWN.format(where=f"at {release.ADMIN}")
     node_left = asyncio.run(release.tailscale(_Answers(node), api, [], "a1" * 16, "absent"))
     assert node_left == release.Released(release.TAILSCALE, down, True), node_left

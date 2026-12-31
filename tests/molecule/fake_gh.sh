@@ -26,7 +26,10 @@
 # is recorded as the App's bot, agent-warehouse-fake[bot], with no scopes key,
 # as gh 2.81.0 and 2.107.0 record one (experiment X78). Every call is appended
 # to calls.log there. A hosts.yml there that names no github.com holds no
-# login, as gh reads it, fake-token or not.
+# login, as gh reads it, fake-token or not. A token GitHub revoked, a line of
+# the file FAKE_GH_REVOKED names (else fake-revoked there), which the unit
+# tests' gh writes at a logout that revokes (tests/unit/aw_signins.py), is
+# refused as GitHub refuses it (HTTP 401). `auth logout` takes --no-revoke.
 #
 # Faithful where it matters: the status JSON carries no token field (gh
 # empties it without --show-token, and omits it), so the role has to read the
@@ -249,6 +252,10 @@ case "$*" in
     esac
     refused=
     [ ! -e "$state/fake-refused" ] || refused=1
+    revoked="${FAKE_GH_REVOKED:-$state/fake-revoked}"
+    if [ -s "$token_file" ] && [ -e "$revoked" ] && grep -qxF -- "$(head -n 1 "$token_file")" "$revoked"; then
+      refused=1
+    fi
     if [ -n "$github" ] && [ -s "$token_file" ] && ! fake_github live "$(head -n 1 "$token_file")"; then
       refused=1
     fi
@@ -324,8 +331,8 @@ case "$*" in
     fi
     # gh's last word, which a later gh may put otherwise (fake-said).
     if [ -e "$state/fake-said" ]; then cat "$state/fake-said" >&2; else echo "✓ Logged in as $login" >&2; fi ;;
-  "auth logout --hostname github.com"|"auth logout --hostname github.com --user "*)
-    if [ -e "$state/fake-two-accounts" ] && [ "$*" = "auth logout --hostname github.com" ]; then
+  "auth logout --hostname github.com"|"auth logout --hostname github.com --user "*|"auth logout --hostname github.com --no-revoke")
+    if [ -e "$state/fake-two-accounts" ] && [ "${5:-}" != --user ]; then
       echo 'unable to determine which account to log out of, please specify `--hostname` and `--user`' >&2
       exit 1
     fi

@@ -13,8 +13,13 @@ fake_claude.sh and fake_gh.sh, sourced as they are, with their state files, whic
   another attempt's state or with no code as it refuses a code (the strict side: X26 sent none). `--version` is
   2.1.333's, or 2.1.296's under fake-2.1.296; fake-absent is the fake's, a machine without Claude Code.
 - gh prints every line of its device flow on standard error, an empty line first, and never reads its input; `auth
-  logout` of a stored token with the `gho_` prefix, which the device flow gives, prints gh's revoke line and records it
-  in calls.log, and with no login stored, or a --user that is not the stored login, it refuses in gh's words, exit 1.
+  logout` of a stored token with the `gho_` prefix, which the device flow gives, revokes it as gh 2.106.0 does
+  (cli/cli's pkg/cmd/auth/logout): it prints gh's revoke line, records it in calls.log and puts the token on the
+  stand-ins' GitHub's list of revoked tokens (REVOKED_LIST beside this file, which the wrapper names to today's fake as
+  FAKE_GH_REVOKED, so a later `auth status` of that token on any machine is refused, HTTP 401); a token already revoked
+  fails as gh fails (HTTP 404), its login kept, exit 1. With `--no-revoke` it revokes nothing and warns so. With no
+  login stored, or a --user that is not the stored login, it refuses in gh's words, exit 1. `--version` is 2.106.0's, or
+  fake-release's: a gh older than 2.106.0 revokes nothing and refuses `--no-revoke` as an unknown flag.
 
 Run on a machine as `<python> -E -s <this file> claude|gh <the program's words>`, by the wrappers `programs()` writes,
 with the standard library and tests/unit/servers.py, copied beside it: -I's path would leave its folder out.
@@ -38,6 +43,8 @@ from servers import Server
 CLAUDE_RELEASE = "2.1.333"
 OLD_RELEASE = "2.1.296"
 GH_RELEASE = "2.106.0"
+# The first gh whose logout revokes, and takes --no-revoke.
+REVOKING = (2, 106)
 
 OPENING = "Opening browser to sign in…"
 VISIT = "If the browser didn't open, visit:"
@@ -101,9 +108,17 @@ REVOKED = "✓ Revoked GitHub CLI OAuth token for {login} (github.com)"
 LOGGED_OUT = "✓ Logged out of github.com account {login}"
 NOT_LOGGED_IN = "not logged in to any hosts"
 NOT_THAT_ACCOUNT = "not logged in to github.com account {login}"
+NOT_REVOKED = "! Authentication token was not revoked."
+REVOKE_FAILED = (
+    "failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)\nLocal credentials were kept.\nRetry, or log out"
+    " locally without revoking:\n  gh auth logout --hostname github.com --user {login} --no-revoke"
+)
+UNKNOWN_FLAG = "unknown flag: --no-revoke"
+GH_VERSION = "gh version {release} (2026-11-25)\nhttps://github.com/cli/cli/releases/tag/v{release}"
+REVOKED_LIST = "github-revoked"
 
 DEVICE_FLOW = '"auth login --hostname github.com --git-protocol "*" --web --skip-ssh-key"*'
-LOGOUT = '"auth logout --hostname github.com"|"auth logout --hostname github.com --user "*'
+LOGOUT = '"auth logout --hostname github.com"|"auth logout --hostname github.com "*'
 
 
 def programs(folder: Path, python: str) -> dict[str, str]:
@@ -117,7 +132,8 @@ def programs(folder: Path, python: str) -> dict[str, str]:
             f'. "{folder / "fake_claude.sh"}"\n'
         ),
         "gh": (
-            f'#!/bin/sh\ncase "$*" in\n  {DEVICE_FLOW}|{LOGOUT}) exec "{python}" -E -s "{here}" gh "$@" ;;\nesac\n'
+            f'#!/bin/sh\nFAKE_GH_REVOKED="{folder / REVOKED_LIST}"\nexport FAKE_GH_REVOKED\n'
+            f'case "$*" in\n  {DEVICE_FLOW}|{LOGOUT}|--version) exec "{python}" -E -s "{here}" gh "$@" ;;\nesac\n'
             f'. "{folder / "fake_gh.sh"}"\n'
         ),
     }
@@ -332,8 +348,24 @@ def gh_device_flow(words: list[str], state: Path) -> int:
     return 0
 
 
+def _release(state: Path) -> str:
+    return (_knob(state, "fake-release") or GH_RELEASE.encode()).decode().strip()
+
+
+def _revoking(state: Path) -> bool:
+    return tuple(int(part) for part in _release(state).split(".")[:2]) >= REVOKING
+
+
+def _revoked(state: Path) -> Path:
+    return Path(os.environ.get("FAKE_GH_REVOKED") or state / "fake-revoked")
+
+
 def gh_logout(words: list[str], state: Path, log: Path) -> int:
     user = _after(words, "--user")
+    kept = "--no-revoke" in words
+    if kept and not _revoking(state):
+        _err(UNKNOWN_FLAG + "\n")
+        return 1
     if (state / "fake-two-accounts").exists() and user is None:
         _err(TWO_ACCOUNTS + "\n")
         return 1
@@ -346,12 +378,19 @@ def gh_logout(words: list[str], state: Path, log: Path) -> int:
     if user is not None and user != login:
         _err(NOT_THAT_ACCOUNT.format(login=user) + "\n")
         return 1
-    if held.startswith("gho_"):
+    if held.startswith("gho_") and not kept and _revoking(state):
+        revoked = _revoked(state)
+        if held in (revoked.read_text().split() if revoked.exists() else ()):
+            _err(REVOKE_FAILED.format(login=login) + "\n")
+            return 1
+        _note(revoked, held)
         _err(REVOKED.format(login=login) + "\n")
         _note(log, f"revoked github.com {login}")
     token.unlink(missing_ok=True)
     (state / "fake-source").unlink(missing_ok=True)
     _err(LOGGED_OUT.format(login=login) + "\n")
+    if kept:
+        _err(NOT_REVOKED + "\n")
     return 0
 
 
@@ -363,6 +402,9 @@ def gh(words: list[str]) -> int:
     _note(log, " ".join(words))
     if words[:2] == ["auth", "logout"]:
         return gh_logout(words, state, log)
+    if words == ["--version"]:
+        _out(GH_VERSION.format(release=_release(state)) + "\n")
+        return 0
     return gh_device_flow(words, state)
 
 

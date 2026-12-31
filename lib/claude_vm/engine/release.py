@@ -75,6 +75,10 @@ OURS = (
     " under GitHub CLI - which signs out every gh you have, so destroy does not"
 )
 VAULT = " (github_token is every VM's, so it is not revoked)"
+FLEET = (
+    " (a token this fleet signed its VMs in with - the controller's GitHub login, its GitHub App's token or a"
+    " github_token - so it is not revoked)"
+)
 HAND = (
     "; its token is not one this project recorded making (a sign-in by hand), and stays"
     " valid until revoked - at https://github.com/settings/tokens if it is a personal access token, or under GitHub CLI"
@@ -235,7 +239,8 @@ async def claude(machine: Machine, stopped: Sequence[str], service: str, method:
 
 
 async def github(machine: Machine, vault_token: Secret | None) -> Released:
-    """gh signed out as the machine's user, its token never revoked: said by whose token it held."""
+    """gh signed out as the machine's user, its token never revoked: said by whose token it held, the one gh-login
+    records (not github_token's now) as one the fleet signed its VMs in with."""
     found = await machine.run(_sh(gh_step.FIND))
     if not (_done(found) and list(found.lines) in (["found"], ["absent"])):
         raise ValueError(f"gh could not be looked for on the machine: {_failure(found)}")
@@ -249,13 +254,15 @@ async def github(machine: Machine, vault_token: Secret | None) -> Released:
         return Released(GITHUB, f"the token gh holds could not be read ({why}), so gh was not signed out", True)
     if stored == "none":
         return Released(GITHUB, "")
-    device = await machine.run(_sh(READ, DEVICE_MARKER))
-    mark = device.lines[0].strip() if _done(device) and device.lines else ""
+    device, login = [await machine.run(_sh(READ, path)) for path in (DEVICE_MARKER, gh_step.MARKER)]
+    mark, signed = (each.lines[0].strip() if _done(each) and each.lines else "" for each in (device, login))
     vault = vault_token is not None and hashlib.sha256(vault_token.reveal().encode()).hexdigest() == stored
     ours = DIGEST.fullmatch(mark) is not None and mark == stored and not vault
+    given = DIGEST.fullmatch(signed) is not None and signed == stored and not (vault or ours)
     out = await machine.run(list(gh_step.LOGOUT))
     clause = "gh signed out" if _done(out) else f"gh could not sign out ({_why(out).rstrip('.')})"
-    return Released(GITHUB, clause + (OURS if ours else VAULT if vault else HAND), ours or not vault)
+    whose = OURS if ours else VAULT if vault else FLEET if given else HAND
+    return Released(GITHUB, clause + whose, whose in (OURS, HAND))
 
 
 async def _settled(machine: Machine):
@@ -522,7 +529,8 @@ CLAUDE_GONE = (
 )
 GH_GONE = (
     "no gh was found to end the login its marker records: the token stays in ~/.config/gh, and the marker with it;"
-    " install gh again or run gh auth logout by hand, then release it again"
+    " install gh again and release it again, or run gh auth logout --hostname github.com --no-revoke by hand (a gh"
+    " before 2.106.0 takes no --no-revoke, and its plain logout revokes nothing)"
 )
 DAEMON_STATE = (
     '[ -e "$1" ] || { echo absent; exit 0; }; systemctl show tailscaled --property=ActiveState 2>/dev/null'
