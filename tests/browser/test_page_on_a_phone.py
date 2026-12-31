@@ -969,8 +969,9 @@ SKIPPED = "() => document.querySelectorAll('#steps > li').length === 3 && docume
 
 
 def _unstepped(route: Route) -> None:
-    """The run's screen with the steps the server drew taken out, so that the script's alone are seen."""
-    answer = route.fetch()
+    """The run's screen with the steps the server drew taken out, so that the script's alone are seen: fetched again
+    where its connection was reset on the way through the stand-ins (ECONNRESET), each try on a tunnel of its own."""
+    answer = route.fetch(max_retries=2)
     body = re.sub(r'(<ol class="steps" id="steps">).*?(</ol>)', r"\1\2", answer.text(), flags=re.DOTALL)
     route.fulfill(response=answer, body=body)
 
