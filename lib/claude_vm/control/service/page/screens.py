@@ -758,9 +758,9 @@ def offers(caller: api.Caller) -> frozenset[str]:
 
 async def offered_to(page: Page, caller: api.Caller) -> frozenset[str]:
     """What caller is offered: GitHub's renewal dropped where the settings hand its login to no machine, and FIRST, not
-    a method, in its place where the key holder keeps no GitHub login, which a renewal cannot deliver (main.renews) and
-    only the terminal's aw login --only github makes by GitHub's device flow, so that its line is kept to copy, never a
-    button."""
+    a method, in its place where the key holder keeps no GitHub login or only one GitHub refused, which a renewal
+    cannot deliver (main.renews) and only the terminal's aw login --only github makes again by GitHub's device flow,
+    so that its line is kept to copy, never a button."""
     from claude_vm.control.service.settings import SHOWN as SETTINGS
 
     offered = offers(caller)
@@ -773,8 +773,8 @@ async def offered_to(page: Page, caller: api.Caller) -> frozenset[str]:
 
 
 async def _unkept(page: Page) -> bool:
-    """Whether the key holder says it keeps no GitHub login; False where what it keeps cannot be read, as main.renews
-    keeps the renewal then."""
+    """Whether the key holder says it keeps no GitHub login, or one GitHub refused (live check F1: a delivery of it
+    fails REFUSED); False where what it keeps cannot be read, as main.renews keeps the renewal then."""
     from claude_vm.control.keys.store import GITHUB_LOGIN
 
     if page.held is None:
@@ -785,7 +785,7 @@ async def _unkept(page: Page) -> bool:
         if page.fault is not None:
             page.fault(names.RENEW_GITHUB, error)
         return False
-    return held is not None and GITHUB_LOGIN not in held.kept
+    return held is not None and (GITHUB_LOGIN not in held.kept or GITHUB_LOGIN in held.refused)
 
 
 def _unhanded(answer: Mapping[str, object]) -> bool:

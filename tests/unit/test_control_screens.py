@@ -181,7 +181,7 @@ class Screens:
     replies: dict[str, object] = field(default_factory=dict)
     served: api.Api | None = None
     by: list[str] = field(default_factory=list)
-    kept: list[frozenset[str] | None] = field(default_factory=lambda: [None])
+    kept: list[holder.Names | None] = field(default_factory=lambda: [None])
 
     async def page(self, path: str, address: str = PHONE, cookie: bool = True) -> httpx2.Response:
         headers = {"x-forwarded-for": address, "x-forwarded-host": NAME}
@@ -205,10 +205,10 @@ async def _screens(tmp_path: Path, documents: Path | None = None, acting: bool =
     called: list[tuple[str, dict[str, object]]] = []
     replies: dict[str, object] = {listing.LOGS: {"jobs": []}}
     by: list[str] = []
-    kept: list[frozenset[str] | None] = [None]
+    kept: list[holder.Names | None] = [None]
 
     async def held() -> holder.Names | None:
-        return None if kept[-1] is None else holder.Names(kept[-1])
+        return kept[-1]
 
     def stand_in(method: str) -> api.Handler:
         async def answer(given: Mapping[str, object], caller: api.Caller) -> object:
@@ -901,7 +901,9 @@ MENUS = [
     # A name two hosts hold: GitHub's and Tailscale's lines could name neither VM.
     (_twinned, [("pve", "alpha", True), ("nuc", "alpha", True)], None),
     # The key holder keeps no GitHub login, which only the terminal's device flow makes: GitHub's line to copy alone.
-    (_fleet, [("pve", "alpha", False)], frozenset({"claude_token"})),
+    (_fleet, [("pve", "alpha", False)], holder.Names(frozenset({"claude_token"}))),
+    # Live check F1: the login kept is one GitHub refused, which a delivery cannot hand on: GitHub's line to copy alone.
+    (_fleet, [("pve", "alpha", False)], holder.Names(frozenset({GITHUB_LOGIN}), frozenset({GITHUB_LOGIN}))),
 ]
 
 
@@ -912,7 +914,7 @@ async def test_each_menu_item_posts_the_fields_its_line_reads_back_to_and_a_star
     async with _screens(tmp_path, acting=True) as shown:
         for documents, machines, kept in MENUS:
             shown.kept.append(kept)
-            first = kept is not None and GITHUB_LOGIN not in kept
+            first = kept is not None and (GITHUB_LOGIN not in kept.kept or GITHUB_LOGIN in kept.refused)
             answer = documents()
             report = answer["hosts"]["pve"]["report"]
             report["vms"] = [*report["vms"], _vm(UNLINKED, 109)]

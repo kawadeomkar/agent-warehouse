@@ -246,12 +246,14 @@ class Reach:
 
 
 class Keyholder:
-    """The key holder, stood in on one socket: the devices taken, its seal open, each grant the units stand-in opened
-    redeemed by its job, each job's inputs as the service put them, taken once, and no secret set."""
+    """The key holder, stood in on one socket: the devices taken, its seal open (status, which a test may give names),
+    each grant the units stand-in opened redeemed by its job, each job's inputs as the service put them, taken once,
+    and no secret set."""
 
     def __init__(self) -> None:
         self.grants: dict[str, tuple[str, str, str]] = {}
         self.shelf: dict[tuple[str, str], str] = {}
+        self.status: dict[str, object] = {"sealed": False}
 
     async def connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One connection served to its end; a peer that resets it ends it, as a stop ends the service's."""
@@ -266,7 +268,7 @@ class Keyholder:
             method, params = request["method"], request.get("params", {})
             said: dict[str, object] = {"error": {"data": {"code": "input.none"}}}
             if method in (keys.DEVICES_SET, keys.STATUS):
-                said = {"result": {"sealed": False}}
+                said = {"result": self.status}
             elif method == keys.INPUT_PUT:
                 self.shelf[params["job_id"], params["name"]] = params["value"]
                 said = {"result": {}}
@@ -917,8 +919,12 @@ async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_f
     mark, so the status read's and the images' rows wait, the pool read's alone kept, while a pool read finds a mark
     naming no control VM yet or fails, the rows put again at each change alike; once one finds each naming it, its close
     puts them due now, the pool read's gone.
-    A status read's row kept is a mark read already, so a start after needs no pool read."""
+    A status read's row kept is a mark read already, so a start after needs no pool read. The renewal's row goes with
+    the close of the renewal that finds GitHub refusing the kept login, and comes back with the close of one that signed
+    in anew, though a delivery after failed it (live check F1)."""
     held, fleet = Keyholder(), Fleet()
+    held.status = {"sealed": False, "secrets": {"github_login": {}}, "refused": []}
+    renewals = iter([(["github_login"], "failed"), ([], "failed")])
     outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
 
     async def pools(ctx: job.Context) -> str:
@@ -927,15 +933,21 @@ async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_f
             ctx.emit(images.UNNAMED, "lab", images.WAITS.format(host="lab"))
         return outcome
 
+    async def signed(ctx: job.Context) -> str:
+        refused, outcome = next(renewals)
+        held.status = {**held.status, "refused": refused}
+        return outcome
+
     waiting = {images.POOL_ROW}
     hosts = {status_read.ROW, images.build_row("lab"), images.COLLECT_ROW}
-    units = Units(short, held, {**job.WORK, names.READ_POOLS: pools})
+    units = Units(short, held, {**job.WORK, names.READ_POOLS: pools, names.RENEW_GITHUB: signed})
     async with (
         _serving(short / "keys.sock", held.connected),
         _service(tmp_path, short, units, fleet, monkeypatch) as made,
     ):
         made.scheduler.clock = lambda: 5000
         put = await main.rows(made)
+        renewing = [github.ROW in {name for name, *_ in await _schedules(made)}]
         held_rows = (waiting | hosts) & {name for name, *_ in await _schedules(made)}
         seen = [(None, sorted(set(put) & (waiting | hosts)), held_rows)]
         for request in ("p1", "p2", "p3"):
@@ -948,6 +960,13 @@ async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_f
         await _pool_read(made, "0000000000000009", "failed")
         again = await main.rows(made)
         kept = (waiting | hosts) & {name for name, *_ in await _schedules(made)}
+        renewed = []
+        for request, row in (("r1", set()), ("r2", {github.ROW})):
+            reply = await made.api.dispatch(api.Request(names.RENEW_GITHUB, {jobs.REQUEST_ID: request}), _caller(made))
+            renewed.append(await _ended(made, str(reply["result"]["id"])))
+            await _watched(made, row)
+            renewing.append(github.ROW in {name for name, *_ in await _schedules(made)})
+    assert (renewed, renewing) == (["failed", "failed"], [True, False, True])
     assert seen == [
         (None, [images.POOL_ROW], waiting),
         ("succeeded", [], waiting),
@@ -1143,10 +1162,12 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
 
 
 LOGIN = holder.Names(frozenset({"github_login"}))
+REFUSED = holder.Names(frozenset({"github_login"}), frozenset({"github_login"}))
 NONE_KEPT = holder.Names(frozenset({"tailscale_auth_key"}))
 
 
-# test: review 735's M3, a renewal row only where it can succeed: a case per way of setup's GitHub task
+# test: review 735's M3, a renewal row only where it can succeed: a case per way of setup's GitHub task; live check F1,
+# a refused login keeps none under the way that keeps the row with no login (SIGN_IN), nor with one kept (None)
 @pytest.mark.parametrize(
     ("github_auth", "way", "held", "kept"),
     [
@@ -1159,6 +1180,8 @@ NONE_KEPT = holder.Names(frozenset({"tailscale_auth_key"}))
         (True, None, LOGIN, True),
         (True, "public", None, True),
         (False, setup.SIGN_IN, LOGIN, False),
+        (True, setup.SIGN_IN, REFUSED, False),
+        (True, None, REFUSED, False),
     ],
 )
 def test_the_renewal_s_row_is_kept_only_where_a_login_is_kept_or_setup_signs_one_in(
@@ -1166,7 +1189,7 @@ def test_the_renewal_s_row_is_kept_only_where_a_login_is_kept_or_setup_signs_one
 ) -> None:
     """A login kept, or setup's sign-in way that keeps one, or a key holder that cannot say (sealed) keeps the row; the
     App's way and the public one keep none of the owner's login, nor does a task left unanswered; github_auth off
-    keeps none whatever (X5)."""
+    keeps none whatever (X5), nor a login GitHub refused, whatever the way (live check F1)."""
     assert main.renews(github_auth, way, held) is kept
 
 
