@@ -32,7 +32,6 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator, Mapping
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -55,6 +54,8 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, jobs, starter
 from claude_vm.fleet import export, hopkeys, hosts, overrides, paths, record, sealed, vaultkey
 from claude_vm.guest import reader, system
+from claude_vm.guest.helper import held as held_probe
+from claude_vm.guest.helper import status_probe
 from claude_vm.pve import access, outside, pin
 from claude_vm.pve.client import Proxmox
 from claude_vm.runs import job as runs
@@ -62,6 +63,7 @@ from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 from claude_vm.ssh import hostkeys
 from claude_vm.status import held as status_held
+from claude_vm.status import inputs as vm_inputs
 from claude_vm.status import model
 from claude_vm.vendors import transport
 
@@ -71,6 +73,7 @@ STAND_IN = "stand_in"
 NOLOGIN = "/usr/sbin/nologin"
 READER = api.Caller(frozenset({names.READ_STATUS}), role=Role.ROOT)
 ADMIN = "admin@pve"
+KEY_FILES = {store.PROBE_KEY: "probe", store.HOP_KEY: "hop", store.FLEET_KEY: "fleet"}
 PASSWORD = "unit-test-administrator-password"
 
 
@@ -96,9 +99,10 @@ def held(home, tmp_path, pki, engine_guard, worker_fleet):
 
 @pytest.fixture
 def short() -> Iterator[Path]:
-    """A folder short enough for the agent's socket on macOS, with the probe key's pair and the hop key's made in it."""
+    """A folder short enough for the agent's socket on macOS, with the probe key's pair, the hop key's, the fleet key's
+    and a stranger's made in it."""
     with tempfile.TemporaryDirectory(prefix="l14-", dir="/tmp") as folder:
-        for name in ("probe", "hop"):
+        for name in ("probe", "hop", "fleet", "stranger"):
             made = subprocess.run(
                 ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", f"{folder}/{name}"],
                 capture_output=True, timeout=30,
@@ -120,7 +124,9 @@ NOTHING_HELD: Mapping[str, object] = {"held": [], "blank": [], "client": False, 
 class Holder:
     """The key holder as the job's grant reaches it: each name asked kept, answered from values or a token, a name
     unset refused as a store that keeps none; each host told about kept in told, answered facts, and the VMs' password
-    keyed as keyed says it (card L46j); a method asked for a host, both of refused, is refused (card L51)."""
+    keyed as keyed says it (card L46j); a method asked for a host, both of refused, is refused (card L51); a key's
+    public line as the store's key gives it (key.public), refused as the key holder refuses it where the read's grant
+    does not allow that key (Allowed.public for the fleet key's, Allowed.reader for the probe key's: live check F8)."""
 
     def __init__(
         self,
@@ -143,6 +149,11 @@ class Holder:
         if method == keys_service.STATUS_KEYED:
             self.told.append(f"keyed {params['host']}")
             return {"keyed": self.keyed}
+        if method == keys_service.KEY_PUBLIC:
+            name, grant = str(params.get("name", store.FLEET_KEY)), keys_service.GRANTS[names.READ_STATUS]
+            if not (grant.public if name == store.FLEET_KEY else name == store.PROBE_KEY and grant.reader):
+                raise api.Refused("grant.refused")
+            return {"key": store.public(Secret(self.values[name])), "version": 1}
         assert method == "secret.get"
         self.asked.append(str(params["name"]))
         if params["name"] in self.unset:
@@ -160,7 +171,7 @@ def _holder(short: Path, host: str, token: Secret) -> Holder:
     key = vaultkey.open(where, key_file="", key_command=())
     found = status_inputs._secrets(sealed.read(where, key) or {})
     facts = {**status_inputs._held(found).said(), "filed": sorted(sealed.host_keys(where, key))}
-    keys = {store.PROBE_KEY: (short / "probe").read_text(), store.HOP_KEY: (short / "hop").read_text()}
+    keys = {name: (short / file).read_text() for name, file in KEY_FILES.items()}
     keyed = desired.keyed(found.get(("vm_password", None)), found.get(("token", host)))
     return Holder({**keys, f"audit_token@{host}": token.reveal()}, frozenset(), facts, keyed)
 
@@ -393,11 +404,15 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     file alone, the job's own (status_read._listed_known), nas never, said as the key holder's (status_pool.UNFILED),
     with no deploy line. Card L84: pi, which opts in to aw-auto, holds the read job's line the hand-over writes on its
     person's account (reader.adopted_line), and the read logs in as that account with no command, its line's gate run
-    alone, and reads it: never as aw-auto, and never naming that line as one no list names, the record keeping the
-    probe key of its controller (review 718's and 727's H1). pc, which does not opt in, holds the controller's fleet
-    key line on its person's account beside it, named by neither (review 727's H2). rt, listed as root, whom no gate
-    reads, is said as handed over unread and never dialled, its key filed all the same (review 727's L2). Each VM is
-    read as aw-reader, which the hand-over's own step made there (review 730's M1, _handed_readers)."""
+    alone, and reads it: never as aw-auto, and never naming that line as one no list names (review 718's and 727's
+    H1). pc, which does not opt in, holds the controller's fleet key line on its person's account beside it, named by
+    neither (review 727's H2), a stranger's line beside them named alone: the import's record keeps no entry of its
+    controller, so the read counts that controller's own keys, the key holder's (live check F8): on a hosted VM too,
+    alpha's ask as the child gives it and the held probe hands it on naming the stranger's line beside the fleet key's
+    alone, and where the key holder refuses the fleet key's line, the refusal said and no VM's keys asked, so that no
+    line is named with --remove-key. rt, listed as root,
+    whom no gate reads, is said as handed over unread and never dialled, its key filed all the same (review 727's L2).
+    Each VM is read as aw-reader, which the hand-over's own step made there (review 730's M1, _handed_readers)."""
     from claude_vm.ssh import runner
 
     where = paths.home(REPO)
@@ -436,11 +451,10 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {users[one.name]}\n" for one in listed.values())
     (paths.fleet_dir(ours) / "machines.yml").write_text(lines.replace("\nnas:", "\n  automation: true\nnas:", 1))
     also_takes(tmp_path / "machines", listed["pi"], "aw-auto")
-    fleet_key = " ".join((short / "hop.pub").read_text().split()[:2])
-    record.write(ours, replace(named, controllers=(record.Controller(CONTROLLER, fleet_key, reader=probe),)))
+    fleet_key, stranger = (" ".join((short / f"{name}.pub").read_text().split()[:2]) for name in ("fleet", "stranger"))
     product = f"agent-warehouse:fleet={named.fleet}:controller={CONTROLLER}"
     me = pwd.getpwuid(os.getuid()).pw_name
-    for name, before in (("pi", ""), ("pc", f"{fleet_key} {product}\n")):
+    for name, before in (("pi", ""), ("pc", f"{fleet_key} {product}\n{stranger} someone\n")):
         line = reader.adopted_line(probe, me, f"{listed[name].home}/projects", comment=product)
         (listed[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
         (listed[name].home / ".ssh" / "authorized_keys").write_text(f"{before}{line}\n")
@@ -449,6 +463,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     assert relay.file(known, runner.listed_identity("rt"), listed["rt"].key)
     mark_pool(held.base, named.fleet, controller=CONTROLLER)
     settings = status_given.settings(ours, held.host, environ=os.environ)
+    fresh = json.dumps(settings)
     settings["fleet"]["route"] = "direct"
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
     holder = _holder(short, held.host, _audited(held, pki))
@@ -467,11 +482,12 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     assert all(_taken(command) for _, command in nas), nas
     checked = {option for call in listed["pi"].calls() for option in _options(call["argv"]) if "KnownHosts" in option}
     assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, (checked, machines_read["attention"])
-    for name in ("pi", "pc"):
+    for name, strangers in (("pi", []), ("pc", [stranger])):
         said = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == name]
         assert not [text for text, _ in said if text.startswith("not read")], said
-        assert not [text for text, _ in said if "no list names" in text], said
-        assert listed[name].calls(), name
+        unlisted = " ".join(text for text, _ in said if "no list names" in text)
+        named = [key for key in (fleet_key, probe, stranger) if hostkeys.parse(key).fingerprint in unlisted]
+        assert named == strangers and listed[name].calls(), (name, said)
     rt = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == "rt"]
     why = reader.unreadable("root", "/")
     assert rt == [(f"not read: {status_pool.UNREADER.format(user='root', name='rt', why=why)}", "")], rt
@@ -490,6 +506,18 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     for vm in (made[9010], made[9011]):
         checked = {option for call in vm.calls() for option in _options(call["argv"]) if "KnownHosts" in option}
         assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, checked
+    account = tmp_path / "alpha-account"
+    (account / ".ssh").mkdir(parents=True)
+    (account / ".ssh" / "authorized_keys").write_text(f"{fleet_key} {product}\n{stranger} someone\n")
+    for refused, unlisted in ((frozenset(), [stranger]), (frozenset({(keys_service.KEY_PUBLIC, None)}), None)):
+        holder.refused, hosted, reads = refused, json.loads(fresh), Secret((short / "probe").read_text())
+        status_given.owned(hosted, await status_read._own(ctx, {held.host: hosted}, reads))
+        found = reader.held(vm_inputs.for_vm(hosted, "alpha")["asked"])
+        asked = held_probe.hold(found, ["aw-reader", "/srv/projects"]).get("keys")
+        read = None if asked is None else status_probe.authorized(asked, str(account))
+        printed = None if read is None else [each["fingerprint"] for each in read["unlisted"]]
+        assert printed == (unlisted and [hostkeys.parse(key).fingerprint for key in unlisted]), (refused, read)
+    assert [data for kind, _, data in job.said if kind == status_read.UNKEYED] == [{"code": "grant.refused"}]
 
 
 async def _handed_readers(root: Path, made: list[Any], probe: str, monkeypatch) -> None:

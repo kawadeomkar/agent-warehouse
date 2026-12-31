@@ -53,6 +53,7 @@ LISTEN_STEP: Final = 0.02
 LISTEN_MOST: Final = 5.0
 LANDED: Final = "status.landed"
 NOT_LANDED: Final = "status.unread"
+UNKEYED: Final = "status.unkeyed"
 FORMAT: Final = 1
 SETTINGS: Final = "settings"
 SETTINGS_MOST: Final = 1 << 22
@@ -70,11 +71,14 @@ HOST_KEYS: Final = "host_keys"
 HELD: Final = "held"
 KNOWN: Final = "known"
 JOB_KNOWN: Final = "job_known_hosts"
+JOB_OWN: Final = "own_keys"
+OWN: Final = "own"
 KNOWN_FILE: Final = "known-{host}"
 KEYED: Final = "keyed"
 VALUES: Final = "values"
 UNWORKED: Final = "unworked"
 UNGIVEN: Final = "not read: the key holder refused the read what it reads this host with ({code})"
+UNKEYED_SAID: Final = "no machine's authorized keys read: the key holder gave no fleet key's line to count ({code})"
 UNFACTED: Final = (
     "not read: no host's read was handed the host keys the controller's key holder files, which each listed machine's"
     " key is checked in"
@@ -358,8 +362,11 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
                 raise Refused("The read job's ssh-agent did not take its key.")
             public = "" if hop is None else await _hop_added(ctx, hop, hosts, socket)
             known = _listed_known(asked) if LISTED in hosts else ""
+            own = await _own(ctx, hosts, key)
             reads = (
-                _one(ctx, child, host, settings, asked.get(host), deadline, public, known if host == LISTED else "")
+                _one(
+                    ctx, child, host, settings, asked.get(host), deadline, public, known if host == LISTED else "", own
+                )
                 for host, settings in hosts.items()
             )
             landed = await asyncio.gather(*reads)
@@ -390,13 +397,33 @@ async def _one(
     deadline: float,
     public: str,
     known: str | None = "",
+    own: Mapping[str, str] | None = None,
 ) -> bool:
     if isinstance(asked, api.Refused):
         return _unread(ctx, host, UNGIVEN.format(code=asked.code))
     if known is None:
         return _unread(ctx, host, UNFACTED)
-    token, handed = (None, {JOB_KNOWN: known} if known else None) if asked is None else (asked[0].reveal(), asked[1])
-    return await _read(ctx, child, host, settings, token, deadline, public, handed)
+    token, handed = (None, {JOB_KNOWN: known} if known else {}) if asked is None else (asked[0].reveal(), asked[1])
+    given: dict[str, object] = {**handed, **({JOB_OWN: own} if own else {})}
+    return await _read(ctx, child, host, settings, token, deadline, public, given)
+
+
+async def _own(ctx: Context, hosts: Mapping[str, Mapping[str, Any]], probe: Secret) -> dict[str, str] | None:
+    """The controller's own keys its reads are handed (JOB_OWN), where a host's settings carry the service's mark of a
+    record with no entry of it (OWN, status_given._unnamed; live check F8): the probe key's public line and the fleet
+    key's, asked of the key holder (key.public), that one left out where it answers none, its code said (UNKEYED);
+    None where no host's settings carry the mark."""
+    from claude_vm.control.job import main
+
+    if not any(OWN in settings for settings in hosts.values()):
+        return None
+    reader = store.public(probe)
+    try:
+        return {"key": await ctx.public(), "reader": reader}
+    except (api.Refused, main.Refused) as refused:
+        code = refused.code if isinstance(refused, api.Refused) else "unanswered"
+        ctx.emit(UNKEYED, None, UNKEYED_SAID.format(code=code), code=code)
+    return {"reader": reader}
 
 
 def _listed_known(asked: Mapping[str, Asked]) -> str | None:

@@ -36,6 +36,8 @@ JOB_CONTROL_REFUSED: Final = "control_refused"
 JOB_HOP_KEY: Final = "hop_key"
 JOB_HOPS: Final = "hops"
 JOB_KNOWN: Final = "job_known_hosts"
+JOB_OWN: Final = "own_keys"
+OWN: Final = "own"
 KEY_HOLDER: Final = "key_holder"
 HOST_KEYS: Final = "host_keys"
 NO_CONFIG: Final = "-F none"
@@ -65,7 +67,7 @@ def settings(
     (hostless's) as data, worked out with no vault (card L46j) at a controller, twins the names of host's VMs another
     host holds too, so no secret and no function in it; each VM's block unfilled, the vault's host keys none and
     desired none, which the child works out from what the job hands it, and the control VM's own ID as fleet keeps it
-    (record.own_id), which the pool's mark is judged by."""
+    (record.own_id), which the pool's mark is judged by; OWN where the record keeps no entry of it (_unnamed)."""
     from claude_vm.fleet import record as records
     from claude_vm.pve import outside
 
@@ -76,7 +78,7 @@ def settings(
         listed = config.pop("listed")
         assert isinstance(listed, dict)
         config["listed"] = {**listed, "home": None}
-        return config
+        return {**config, **_unnamed(fleet)}
     config = status_inputs.load(fleet, host, opts, environ=environ, unvaulted=True, controlled=True, twins=twins)
     config.pop("password")
     nothing_listed: dict[str, object] = {"home": None, "known_hosts": "", "machines": [], "refused": ""}
@@ -108,7 +110,49 @@ def settings(
         desired=None,
     )
     config["pool"] = pool
-    return config
+    return {**config, **_unnamed(fleet)}
+
+
+def _unnamed(fleet: paths.Home) -> dict[str, object]:
+    """OWN, the record's fleet and its controller, where that is the control VM's own (record.own_id) and the record
+    keeps no entry of it (the hand-over's import writes none: live check F8), which the read job's own keys stand in for
+    (owned); {} where the record keeps one, or names another controller or none."""
+    from claude_vm.fleet import record as records
+
+    ours, own = records.read(fleet), records.own_id(fleet)
+    if ours is None or not own or ours.controller != own or any(one.controller == own for one in ours.controllers):
+        return {}
+    return {OWN: {"fleet": ours.fleet, "controller": own}}
+
+
+def owned(config: dict[str, Any], keys: object) -> None:
+    """config's VM blocks given the controller's own keys where the service marked a record with no entry of it (OWN):
+    the fleet key's beside the active controllers', and on a listed machine the probe key's and the controller's ID
+    among the read job's (card L84), as that entry gives them (live check F8); where the job was handed no fleet key's
+    line (JOB_OWN), no block asks its keys, so no line is named. OWN taken out; Refused where either is of no form."""
+    own = config.pop(OWN, None)
+    if own is None:
+        return
+    if not (isinstance(own, dict) and all(isinstance(own.get(one), str) for one in ("fleet", "controller"))):
+        raise Refused("the record's own controller is its fleet's ID and its own")
+    given = keys if isinstance(keys, dict) else {}
+    if not all(isinstance(given.get(one, ""), str) for one in ("key", "reader")):
+        raise Refused("the controller's own keys are its fleet key's and its probe key's public lines")
+    hosted = [config.get("vm"), *(one.get("vm") for one in config.get("per_vm", {}).values())]
+    listed = [one.get("vm") for one in (config.get("listed") or {}).get("machines", [])]
+    if not given.get("key") or not given.get("reader"):
+        for block in (*hosted, *listed):
+            if isinstance(block, dict):
+                block["asked"].pop("keys", None)
+        return
+    for block in (*hosted, *listed):
+        asked = block["asked"]["keys"] if isinstance(block, dict) else {}
+        asked["controllers"] = [*asked.get("controllers", []), given["key"]]
+    for block in listed:
+        asked = block["asked"]["keys"] if isinstance(block, dict) else {}
+        read = asked.get("read") or {"fleet": own["fleet"], "controllers": [], "keys": []}
+        ids = list(dict.fromkeys([*read["controllers"], own["controller"]]))
+        asked["read"] = {**read, "controllers": ids, "keys": list(dict.fromkeys([*read["keys"], given["reader"]]))}
 
 
 @dataclass(frozen=True)
@@ -347,6 +391,7 @@ def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
         opts = _opts(given.pop(OPTS))
         control, refused = str(given.pop(JOB_CONTROL, "") or ""), str(given.pop(JOB_CONTROL_REFUSED, "") or "")
         readers(given, environ.get("HOME", "/nonexistent"), str(given.pop(JOB_KNOWN, "") or ""))
+        owned(given, given.pop(JOB_OWN, None))
         key, known = (str(given.pop(each, "") or "") for each in (JOB_HOP_KEY, JOB_HOPS))
         own_hop(given, opts, control, refused, key, known)
         held = handed(given)

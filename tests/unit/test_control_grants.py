@@ -143,7 +143,7 @@ CHANGE = Granted(REACHED, get=_of("hop_key", "token"), flags=_of("agent"))
 GITHUB = _of("github_login", "github_access", "github_refused", "github_delivered")
 TAILSCALE_API = _of("tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret")
 GRANTED: Mapping[str, Granted] = {
-    "status.read": Granted(REACHED, get=_of("audit_token", "probe_key", "hop_key"), flags=_of("facts")),
+    "status.read": Granted(REACHED, get=_of("audit_token", "probe_key", "hop_key"), flags=_of("facts", "public")),
     "apikey.check": Granted(NONE),
     "github.repos": Granted(NONE, get=_of("github_access", "github_token")),
     "signin.start": SIGNIN,
