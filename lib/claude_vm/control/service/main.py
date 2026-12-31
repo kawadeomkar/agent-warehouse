@@ -1085,11 +1085,15 @@ async def _reread(made: Jobs, scheduler: Scheduler, job: str, state: str = "") -
 
 async def _named(made: Parts, job: str, state: str) -> None:
     """Card L43's fourth round: the rows put again (rows) once a pool read's job has succeeded, so the rows a pool's
-    mark held are due once it names this controller; another kind's or end passed over, a fault said."""
+    mark held are due once it names this controller; and once a renewal's has ended, whatever its end (live check F1),
+    so the renewal's row renews drops while GitHub refuses the kept login goes with the run that found the refusal and
+    comes back with the sign-in that keeps a new login, a delivery after it failed or not, each of which changes the
+    key holder and not the fleet; another kind's or end passed over, a fault said."""
     from claude_vm.control.service import schedule
 
     try:
-        if state == schedule.SUCCEEDED and await made.jobs.kind(job) == names.READ_POOLS:
+        kind = await made.jobs.kind(job)
+        if kind == names.RENEW_GITHUB or (state == schedule.SUCCEEDED and kind == names.READ_POOLS):
             await rows(made)
     except Exception as error:
         _fault("rows")(job, error)
@@ -1206,12 +1210,15 @@ def renewal(fleet: Fleet) -> Plan:
 
 
 def renews(github_auth: bool, way: str | None, held: Names | None) -> bool:
-    """Whether the renewal's row is kept (§16.11): the fleet signs gh in (github_auth) and a login is kept, or setup's
-    GitHub way (way) is the sign-in that keeps one, or what the key holder keeps (held) cannot be read."""
+    """Whether the renewal's row is kept (§16.11): the fleet signs gh in (github_auth), and what the key holder keeps
+    (held) cannot be read, or GitHub refused no login it keeps (live check F1: each run would fail until a sign-in) and
+    a login is kept or setup's GitHub way (way) is the sign-in that keeps one."""
     from claude_vm.control.keys.store import GITHUB_LOGIN
     from claude_vm.control.service import setup
 
-    return github_auth and (way == setup.SIGN_IN or held is None or GITHUB_LOGIN in held.kept)
+    if not github_auth or held is None:
+        return github_auth
+    return GITHUB_LOGIN not in held.refused and (way == setup.SIGN_IN or GITHUB_LOGIN in held.kept)
 
 
 async def _renewing(made: Parts) -> bool:

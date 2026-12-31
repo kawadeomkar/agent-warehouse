@@ -2517,10 +2517,12 @@ brokered chain is another login than any the owner makes with gh by hand, and th
 delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
 calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
 ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
-to fifty minutes in eight hours), kept only where it can succeed (`main.renews`): the fleet signs gh in on its VMs
-(`Fleet.github_auth`) and a login is kept, or setup's GitHub way is the sign-in that keeps one, or what the key holder
-keeps cannot be read; so a fleet with `github_auth: false`, or setup's App or public way, has no renewal failing at each
-period (X5, review 735's M3), the starter's grant, what the renewal reads of the controller's fleet, and status's
+to fifty minutes in eight hours), kept only where it can succeed (`main.renews`) and put again once a renewal ends, whatever its end
+(`main._named`): the fleet signs gh in on its VMs (`Fleet.github_auth`), and what the key holder keeps cannot be read,
+or GitHub refused no login it keeps (`Names.refused`, emptied by the sign-in that keeps a new login, which changes the
+key holder and not the fleet) and a login is kept or setup's GitHub way is the sign-in that keeps one; so a fleet with
+`github_auth: false`, setup's App or public way, or a login GitHub refused has no renewal failing at each period (X5,
+review 735's M3, 3.2.0-rc.1's live check F1), the starter's grant, what the renewal reads of the controller's fleet, and status's
 lines and the attention list's items for a dead token. What it reads of the fleet is written in its inputs as the job
 starts, since the fleet's home is the service's alone: each machine the newest reads that landed its host found
 running, by its name and identity (`main.renewal`'s `Plan.inputs`, the service's `Fleet.renewing`, `github.Facts`,
@@ -3589,7 +3591,8 @@ run), its sign-ins as a dot and the vendor's word, its suggested step and its me
 browser anchors one (a sheet on a phone, centred elsewhere), its ID made of the loop's indexes and never a name, holds
 the sign-ins to Claude, GitHub and Tailscale (GitHub's left out where the settings hand its login to no machine: the
 App's opt-in or `github_auth` off; its line kept to copy, never a button, where the key holder says it keeps no
-GitHub login, which only a terminal's `aw login --only github` makes, as `main.renews` drops the renewal then), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
+GitHub login or only one GitHub refused, which only a terminal's `aw login --only github` makes again, as `main.renews`
+drops the renewal then), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
 fleet's, Open on your computer (the `code` line, Copy) and Delete…, each item's line behind Show commands. A line is
 run from the page only on a road read back from that line, and only where the session is admitted to its method,
 otherwise it keeps its Copy: a deploy whose values are names, host, only, tags, check and start alone posts them to its
