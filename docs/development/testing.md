@@ -183,9 +183,10 @@ What it holds, in `tests/browser/test_page_on_a_phone.py` (the push's worker in 
   a press the controller does not keep flips back and says so above any sheet; and its Sign out ends the session: the
   page goes to `/signin`, and the old cookie given back opens nothing;
 - the dialogs and the menu, each opened by the keyboard: a VM's ⋯ menu is a sheet along the foot at a phone's width
-  and a popover beside its button at a computer's; a VM's Delete opens its dialog the screen's height with the names
-  field focused, Continue going once the names are typed, and with no script goes to `/delete`; an approval's Refuse
-  opens its dialog in place of its post, and on a short phone its names field, focused, stays above the sticky bar, and
+  and a popover beside its button at a computer's, its last item inside the window with nothing drawn over it, in a
+  short window too; a VM's Delete opens its dialog the screen's height with the names field focused, Continue going
+  once the names are typed, and with no script goes to `/delete`; an approval's Refuse opens its dialog in place of
+  its post, and on a short phone its names field, focused, stays above the sticky bar, and
   Approve with passkey keeps its 44 px; Escape closes each with the focus back on what opened it, and nothing refused;
 - the inbox's badge: a shown page asks `inbox.read` at each poll, its clock run short, and a sign-in that came to wait
   raises the badge with no reload; a read refused leaves it as it was, one capped says "N+" and one past 99 "99+", the
