@@ -1,7 +1,8 @@
 """The first run's second leg on the page, /setup: the task list with each task's status, and one form a task: the VM
 defaults written through settings.set, each other task's answers kept through setup.answer, under the session's
 caller, and a secret a choice needs checked first by a job of names.CHECK_API_KEY, its input, then handed to the key
-holder's secret.put once secret.replace's approval of it is spent, and kept nowhere (§16.11)."""
+holder's secret.put once secret.replace's approval of it is spent, and kept nowhere; GitHub's sign-in, where it is
+chosen and still to be made, started at the save, its run's page next (§16.11)."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from claude_vm.control.job import apikey
 from claude_vm.control.keys.service import DEVICE_METHODS, INPUT_PUT, PUT
 from claude_vm.control.service import api, approvals, controls, credentials, jobs, settings, setup
 from claude_vm.control.service.audit import ADMITTED
-from claude_vm.control.service.page import control
+from claude_vm.control.service.page import control, runs, screens
 
 if TYPE_CHECKING:
     from starlette.requests import Request
@@ -57,6 +58,7 @@ CHECKS: Final = 60.0
 UNSTARTED: Final = "The key's check did not start, so the key was not kept: {message}."
 UNHANDED: Final = "The key holder did not take the key for its check, so it was not kept: {message}."
 UNANSWERED: Final = "The key's check ended with no answer, so the key was not kept: paste it again."
+UNSIGNED: Final = "Your answer is kept, but the sign-in to GitHub did not start: {message}."
 LATE: Final = "The key's check did not end within {seconds:.0f} seconds, so the key was not kept: paste it again."
 PILLS: Final = {setup.Status.COMPLETED: "ok", setup.Status.PROBLEM: "bad", setup.Status.IN_PROGRESS: "warn"}
 
@@ -187,6 +189,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
         caller: api.Caller,
         problem: Mapping[str, str] | None = None,
         echoed: tuple[str, Mapping[str, str], str] | None = None,
+        holding: str = "",
     ) -> Response:
         answer = await page.api.dispatch(api.Request(setup.TASKS, {}), caller)
         tasks, notice, done = shown(answer, problem)
@@ -196,7 +199,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
             tasks = [replace(one, answers=values) if one.task.name == name else one for one in tasks]
         listed = await page.api.dispatch(api.Request(controls.DEVICES, {}), caller)
         context = {"ceremony": "", "title": "Set up", "tasks": tasks, "notice": notice, "done": done}
-        context |= {"approvers": approvers(listed)}
+        context |= {"approvers": approvers(listed), "holding": holding}
         context |= {"request_id": asking, "push_key": page.push_key or ""}
         return await render(request, "setup.html", context, active="setup", code=400 if problem else 200)
 
@@ -348,6 +351,20 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
             problem = problem or await handed(caller, task.secret[1], secret)
             if problem:
                 return await drawn(request, caller, {task.name: problem})
+        if task.name == setup.GITHUB and given["way"] == setup.SIGN_IN:
+            return await signed(request, caller, task)
         return RedirectResponse("/setup", 303)
+
+    async def signed(request: Request, caller: api.Caller, task: setup.Task) -> Response:
+        answer = await page.api.dispatch(api.Request(setup.TASKS, {}), caller)
+        if not setup.unsigned(answer.get("result")):
+            return RedirectResponse("/setup", 303)
+        asked = {setup.SIGN_IN: True, jobs.REQUEST_ID: secrets.token_hex(16)}
+        answer = await page.api.dispatch(api.Request(names.RENEW_GITHUB, asked), caller)
+        job, error = screens._job(answer), screens._mapping(answer.get("error"))
+        if job:
+            return RedirectResponse(runs.path(job), 303)
+        message = screens._text(error.get("message"), screens.LINE_MOST) or "no answer"
+        return await drawn(request, caller, {task.name: UNSIGNED.format(message=message)}, holding=runs.holding(answer))
 
     return [Route("/setup", listed, methods=["GET"]), Route("/setup", answered, methods=["POST"])]

@@ -2,7 +2,7 @@
 newest first, LISTED_MOST at most, each with its kind, state, start, end, the device that asked, its command, and a
 verb's host and machines read from its stored arguments, those of one MACHINE or HOST alone where given; with a job,
 its events from a byte of its events file on, PAGE_MOST bytes at most, whole lines alone, and its state. renewal reads
-when GitHub's login ends, as the newest renewal that said it wrote it."""
+when GitHub's login ends, or that GitHub refused it, as the newest renewal or check that said so wrote it."""
 
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ MACHINE: Final = "machine"
 HOST: Final = "host"
 LISTED_MOST: Final = 200
 RENEWALS_MOST: Final = 8
+SIGNIN: Final = "signin"
+FAILED: Final = "failed"
 PAGE_MOST: Final = 1 << 17
 COMMAND_MOST: Final = 400
 HERE: Final = "logs.here"
@@ -43,28 +45,52 @@ REFUSALS: Final[Mapping[str, api.Error]] = {
 
 @dataclass(frozen=True)
 class Renewal:
-    """What a renewal of GitHub's login said of it: when the login ends, as gh wrote it, and when it was said."""
+    """What a renewal or a check of GitHub's login said of it: when the login ends, as gh wrote it ("" where a renewal
+    found it refused), when it was said, and whether it said that GitHub refuses it."""
 
     expires: str
     said_at: float
+    refused: bool = False
 
 
 def renewal(opened: Store, folder: Path | str = names.JOBS_STATE) -> Callable[[], Awaitable[Renewal | None]]:
-    """The newest of opened's last RENEWALS_MOST succeeded names.RENEW_GITHUB jobs whose events, each file under
-    folder, say when the login ends (github.RENEWED's expires): None where none does. Dates alone, never a value."""
+    """The last word of opened's names.RENEW_GITHUB jobs on GitHub's login, from their events under folder: the newest
+    renewal's (github.RENEWED's expires) or the newest check's, whichever is later, but a check's refusal stands while
+    the renewals since name the same end, as none of them had GitHub answer for the login: None where none said any.
+    Dates and states alone, never a value."""
 
     async def newest() -> Renewal | None:
         import asyncio
 
-        found = await opened.read(_renewals)
-        return await asyncio.to_thread(_renewed, Path(folder), found)
+        renewals, checks = await opened.read(_renewals)
+        renewed = await asyncio.to_thread(_renewed, Path(folder), renewals)
+        checked = await asyncio.to_thread(_renewed, Path(folder), checks)
+        if renewed is None or checked is None:
+            return renewed or checked
+        stands = checked.refused and checked.expires == renewed.expires
+        return checked if stands or checked.said_at > renewed.said_at else renewed
 
     return newest
 
 
-def _renewals(connection: sqlite3.Connection) -> list[str]:
-    query = "SELECT id FROM jobs WHERE kind = ? AND state = ? ORDER BY ended_at DESC, id DESC LIMIT ?"
-    return [str(row[0]) for row in connection.execute(query, (names.RENEW_GITHUB, jobs.SUCCEEDED, RENEWALS_MOST))]
+def _renewals(connection: sqlite3.Connection) -> tuple[list[str], list[str]]:
+    """The last RENEWALS_MOST succeeded and RENEWALS_MOST failed renewals, and as many checks, each newest first."""
+    query = (
+        "SELECT ended_at, id FROM jobs WHERE kind = ? AND state = ? AND coalesce(json_extract(arguments, ?), 0) = ?"
+        " ORDER BY ended_at DESC, id DESC LIMIT ?"
+    )
+
+    def newest(check: bool) -> list[str]:
+        found = [
+            (float(ended or 0), str(job))
+            for state in (jobs.SUCCEEDED, FAILED)
+            for ended, job in connection.execute(
+                query, (names.RENEW_GITHUB, state, "$.check", check, RENEWALS_MOST)
+            ).fetchall()
+        ]
+        return [job for _, job in sorted(found, reverse=True)]
+
+    return newest(False), newest(True)
 
 
 def _renewed(folder: Path, found: list[str]) -> Renewal | None:
@@ -77,10 +103,13 @@ def _renewed(folder: Path, found: list[str]) -> Renewal | None:
         for notice in filter(None, map(jobs._notice, reversed(lines))):
             event = notice.event
             data, said_at = event.get("data"), event.get("time")
-            expires = data.get("expires") if isinstance(data, Mapping) else None
-            if event.get("kind") != github.RENEWED or not isinstance(expires, str):
+            if not isinstance(data, Mapping) or isinstance(said_at, bool) or not isinstance(said_at, (int, float)):
                 continue
-            if github.EXPIRY.fullmatch(expires) and isinstance(said_at, (int, float)) and not isinstance(said_at, bool):
+            expires, signin = data.get("expires"), event.get("kind") == SIGNIN and data.get("provider") == github.ROW
+            if signin and data.get("state") == "wanted" and data.get("refused") is True:
+                return Renewal(expires if isinstance(expires, str) else "", float(said_at), refused=True)
+            said = event.get("kind") == github.RENEWED or (signin and data.get("state") == "works")
+            if said and isinstance(expires, str) and github.EXPIRY.fullmatch(expires):
                 return Renewal(expires, float(said_at))
     return None
 

@@ -55,6 +55,7 @@
       {%- for s in m.signins %}{% set act = m.signing.get(s.key) %}
         <li class="signrow"><span class="prov" data-s="{{ s.mark }}"><span class="dot"></span><span><b>{{ s.name }}</b> <span class="muted">{{ s.words }}</span></span></span>
         {%- if act and act.road %}{{ road(act.road, "btn sm primary" if s.mark in ("need", "bad") else "btn sm") }}<code class="aline ifcmd">{{ act.line }}</code>
+        {%- elif act and act.first %}<a class="btn sm" href="/credentials#github_login">{{ act.words }}</a>
         {%- elif act %}<p class="small muted">{{ act.words }}:</p><div class="cline"><code>{{ act.line }}</code><button class="copy" type="button" data-copy="{{ act.line }}">Copy</button></div>{% endif %}</li>
       {%- else %}
         <li class="muted">Not read</li>

@@ -1,9 +1,11 @@
 """What a person reads for a job, in one place: each kind of names.JOB_KINDS in plain words, and a run's title, its
-kind's words and the machines it names, the same on its row, its page and the line that says it failed
+kind's words (a GitHub renewal's by what it asks) and the machines it names, the same on its row, its page and the
+line that says it failed
 (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import Final
 
@@ -35,6 +37,7 @@ KINDS: Final = {
     names.RETIRE_KEYED: "Give a VM back its keys",
     names.RETIRE_HANDED: "Hand the fleet back",
 }
+RENEWALS: Final = {"signin": "Sign in to GitHub", "check": "Check GitHub's sign-in"}
 
 
 def worded(kind: str) -> str:
@@ -49,5 +52,16 @@ def titled(kind: str, machines: Sequence[str] = ()) -> str:
 
 def stored(kind: str, arguments: str) -> str:
     """A job's title from its stored arguments, by the machines logs lists of them."""
+    if kind == names.RENEW_GITHUB:
+        return _renewal(arguments)
     machines = listing._reached(kind, arguments)["machines"]
     return titled(kind, machines if isinstance(machines, list) else ())
+
+
+def _renewal(arguments: str) -> str:
+    try:
+        given = json.loads(arguments)
+    except (ValueError, RecursionError):
+        given = None
+    asked = given if isinstance(given, dict) else {}
+    return next((words for flag, words in RENEWALS.items() if asked.get(flag) is True), worded(names.RENEW_GITHUB))

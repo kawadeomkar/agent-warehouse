@@ -5,10 +5,13 @@ value one line of plain text (docs/architecture/engine/11-control.md §16.11).""
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import names
 from claude_vm.control.client import status as told
 from claude_vm.control.service import admission, api, approvals, audit, controls, health, saves, titles
 from claude_vm.control.service.audit import ADMITTED
@@ -338,12 +341,13 @@ def entry(one: Mapping[str, object], now: float) -> Entry:
     return Entry(_ago(one.get("at"), now) or "at a time it does not say", title, ", ".join(words), failed)
 
 
-def _job(one: Mapping[str, object], now: float) -> Job:
+def _job(one: Mapping[str, object], now: float, renewals: Mapping[str, str]) -> Job:
     device, ago = _text(one.get("device")), _ago(one.get("created_at"), now)
     words = f"started by {device}" if device else "started by the controller"
     said = one.get("id")
     ident = said if isinstance(said, str) and patterns.full("job_id", said) else ""
-    title, state = titles.worded(_text(one.get("kind"))), _text(one.get("state")).capitalize()
+    title = renewals.get(ident) or titles.worded(_text(one.get("kind")))
+    state = _text(one.get("state")).capitalize()
     return Job(title, f"{words} {ago}".strip(), state, ident)
 
 
@@ -357,9 +361,11 @@ def control(
     name: str,
     answers: Mapping[str, Mapping[str, object]],
     now: float,
+    renewals: Mapping[str, str] = MappingProxyType({}),
 ) -> Control:
     """The page from the answers of health and the page's four reads (controls.DEVICES, TRAIL and RUNNING, and
-    saves.KEPT) at now: each read that was not answered said as a notice, its part drawn empty."""
+    saves.KEPT) at now: each read that was not answered said as a notice, its part drawn empty; renewals, the title of
+    each running GitHub renewal (runs.renewals_of)."""
     card, unread = _health(name, answers.get(health.HEALTH, {}))
     notices = [unread] if unread is not None else []
     read = ((controls.DEVICES, "devices"), (controls.TRAIL, "audit trail"), (controls.RUNNING, "jobs"))
@@ -381,7 +387,7 @@ def control(
     named = ", ".join(f"{_text(one.get('device')) or 'no device'} {_count(one.get('count'))}" for one in askers)
     summary += [UNADMITTED_SAID.format(counts=named)] if named else []
     summary += [LEFT_SAID.format(count=left)] if left else []
-    jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
+    jobs = tuple(_job(one, now, renewals) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
     agents = _agents(listed.get("agents") if isinstance(listed, Mapping) else None)
     kept = tuple(_recovery(one, now) for one in _listed(answers.get(saves.KEPT, {}), "recoveries"))
     review = isinstance(listed, Mapping) and listed.get("review") is True
@@ -417,6 +423,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
     from starlette.responses import RedirectResponse
     from starlette.routing import Route
 
+    from claude_vm.control.service.page import runs
     from claude_vm.control.service.page.app import render
 
     reads: Sequence[str] = (health.HEALTH, controls.DEVICES, controls.TRAIL, controls.RUNNING, saves.KEPT)
@@ -426,7 +433,10 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         if caller is None:
             return RedirectResponse("/signin", 303)
         answers = {method: await shell.read(page.api, caller, method) for method in reads}
-        drawn = control(page.name.partition(".")[0], answers, clock())
+        listed = _listed(answers[controls.RUNNING], "jobs")
+        plain = [str(one.get("id")) for one in listed if one.get("kind") == names.RENEW_GITHUB]
+        renewals = await page.jobs.store.read(functools.partial(runs.renewals_of, plain)) if plain else {}
+        drawn = control(page.name.partition(".")[0], answers, clock(), renewals)
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
         context |= {"adding": request.query_params.get("add", "")}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}

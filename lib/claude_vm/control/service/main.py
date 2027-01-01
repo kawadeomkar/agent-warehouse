@@ -605,7 +605,8 @@ def parts(
     async def documents() -> object:
         return await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
 
-    renew = {"signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value", _vm_names)}
+    flags = ("signin", "deliver", github.CHECK)
+    renew = {**{each: api.Own("flag") for each in flags}, "names": api.Own("value", _vm_names)}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     adopted = {MACHINE: api.Own("value", runner.LISTED_IDENTITY.fullmatch, needed=True)}
     proving = {**adopted, prove.KEY: api.Own("value", _host_key, needed=True)}
@@ -1071,12 +1072,15 @@ REREAD_SUCCEEDED: Final = frozenset(
 async def _reread(made: Jobs, scheduler: Scheduler, job: str, state: str = "") -> None:
     """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a job whose end changes
     what status shows has closed (Jobs' ended): a deploy's or a destroy's whatever its end, a VM made, started or
-    deleted; a sign-in's, a join's or a delivery's that succeeded (REREAD_SUCCEEDED, card L21k); another passed over."""
-    from claude_vm.control.job import status_read
+    deleted; a sign-in's, a join's or a delivery's that succeeded (REREAD_SUCCEEDED, card L21k); another, and a check
+    of GitHub's login, passed over."""
+    from claude_vm.control.job import github, status_read
     from claude_vm.control.service import schedule
 
     try:
         kind = await made.kind(job)
+        if kind == names.RENEW_GITHUB and await made.store.read(functools.partial(_asks, job, github.CHECK)):
+            return
         if kind in REREAD_ENDED or (kind in REREAD_SUCCEEDED and state == schedule.SUCCEEDED):
             await scheduler.due(status_read.ROW, scheduler.clock())
     except Exception as error:
@@ -1086,17 +1090,25 @@ async def _reread(made: Jobs, scheduler: Scheduler, job: str, state: str = "") -
 async def _named(made: Parts, job: str, state: str) -> None:
     """Card L43's fourth round: the rows put again (rows) once a pool read's job has succeeded, so the rows a pool's
     mark held are due once it names this controller; and once a renewal's has ended, whatever its end (live check F1),
-    so the renewal's row renews drops while GitHub refuses the kept login goes with the run that found the refusal and
-    comes back with the sign-in that keeps a new login, a delivery after it failed or not, each of which changes the
-    key holder and not the fleet; another kind's or end passed over, a fault said."""
+    so the renewal's row goes with the run that found GitHub refusing the login and comes back with the sign-in that
+    keeps a new one, whatever its delivery; and the row due at once as a sign-in ends, whose lock refused each renewal
+    while it waited (card L8). Another kind or end is passed over, a fault said."""
+    from claude_vm.control.job import github
     from claude_vm.control.service import schedule
 
     try:
         kind = await made.jobs.kind(job)
         if kind == names.RENEW_GITHUB or (state == schedule.SUCCEEDED and kind == names.READ_POOLS):
             await rows(made)
+        if kind == names.RENEW_GITHUB and await made.store.read(functools.partial(_asks, job, "signin")):
+            await made.scheduler.due(github.ROW, made.scheduler.clock())
     except Exception as error:
         _fault("rows")(job, error)
+
+
+def _asks(job: str, argument: str, connection: sqlite3.Connection) -> bool:
+    query = "SELECT 1 FROM jobs WHERE id = ? AND json_extract(arguments, ?)"
+    return connection.execute(query, (job, f"$.{argument}")).fetchone() is not None
 
 
 async def _marked(made: Parts) -> bool:
@@ -1198,13 +1210,15 @@ async def _unread(made: Jobs, job: str, kind: str) -> list[object]:
 
 
 def renewal(fleet: Fleet) -> Plan:
-    """The renewal's plan (github.PLAN), what fleet reads for it (Fleet.renewing) in its inputs at its start."""
+    """The renewal's plan (github.PLAN), what fleet reads for it (Fleet.renewing) in its inputs at its start, no
+    machine for a check, which reaches none."""
     import dataclasses
 
     from claude_vm.control.job import github
 
-    async def facts(_arguments: Mapping[str, object]) -> Mapping[str, object]:
-        return {github.FACTS: (await fleet.renewing()).said()}
+    async def facts(arguments: Mapping[str, object]) -> Mapping[str, object]:
+        read = github.UNREAD if arguments.get(github.CHECK) is True else await fleet.renewing()
+        return {github.FACTS: read.said()}
 
     return dataclasses.replace(github.PLAN, inputs=facts)
 

@@ -41,7 +41,7 @@
   <p class="pop-head"><b>{{ m.name }}</b> <span class="small muted">on {{ m.host }}</span></p>
   <div class="menu acts" role="group" aria-label="What to do with {{ m.name }}">
   {%- for act in m.menu %}
-    <div class="act-item">{% if act.road %}{{ road(act.road, "item") }}{% else %}<button class="item" type="button" data-copy="{{ act.line }}">{{ act.words }}</button>{% endif %}<code class="aline ifcmd">{{ act.line }}</code></div>
+    <div class="act-item">{% if act.road %}{{ road(act.road, "item") }}{% elif act.first %}<a class="item" href="/credentials#github_login">{{ act.words }}</a>{% else %}<button class="item" type="button" data-copy="{{ act.line }}">{{ act.words }}</button>{% endif %}<code class="aline ifcmd">{{ act.line }}</code></div>
   {%- endfor %}
   {%- if m.deletable and m.destroys %}
     <a class="item danger" href="{{ delete_path(m.name, m.host) }}"{% if dialog %} data-dialog="{{ dialog }}"{% endif %}>Delete…</a>

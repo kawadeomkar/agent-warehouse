@@ -390,8 +390,13 @@ starts, the run refused naming the setting (`GIVE_OFF`); where the renewal finds
 in the same words, and where on some alone those take the token and the rest are said off. A delivery that fails says
 why on its line and in the job's log, and the machine's settings layer 2's step runs with carry the run's own, as a
 configure's do (`reach.step_settings`: `vm_name`, `host_flag`, and `vm_repos` and `vm_push` from the record as the
-place carries them; card L21l). An `--only` with no name (`aw status --only
-sign-ins` reads
+place carries them; card L21l). `--only github` with no name signs the controller itself in (`_Queue.own`, card L8): a
+login with no name already speaks of every VM's sign-ins rather than one's, and GitHub's is the one login the
+controller keeps itself. It asks GitHub first by a check (`credentials.renew` with `check`, below), says so where
+GitHub takes the login and starts nothing, and only where none is kept or GitHub refuses it asks a renewal with `signin`
+and no name, its code and page said as above; with nobody to ask it leaves its line, an agent's device starts nothing,
+and `github_auth` off refuses it as above. Where another run holds the renewal's lock, as a sign-in waiting with its
+terminal closed does, the line that follows that run is said (`_why`, every refusal of a held lock alike). Any other `--only` with no name, or none (`aw status --only sign-ins` reads
 every VM's), and `--set`, `--take-over-past` or `--detach` are refused with nothing asked. `--host` (card B6, the
 owner's word: the page adds no sign-in the command line lacks) is Claude's sign-in alone, given to each `signin.start`
 as its `host`, so a name two hosts hold is signed in on that host's VM, and each line the run says that names a VM
@@ -2534,11 +2539,24 @@ renewal that delivers, or under the opt-in a mint now (`mint_said`), never gh's 
 device flow on the controller, a renewal with `signin`, its code and GitHub's page events of an observed sign-in whose
 machine is the controller; it asks `read:public_key` on top of gh's own scopes, as X34's logins did, so that the
 brokered chain is another login than any the owner makes with gh by hand, and the fleet's `github_login_scopes`. What a
-delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
-calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
+delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. The
+sign-in needs no VM: a person starts it from Credentials, from Set up's Connect GitHub or by `aw login --only github`
+(card L8), and only once its login is kept does its `signin` event say `signed_in`, with when a VM is given the token
+(`github.signed`): each running VM in the same job where the delivery reaches it, else by the next renewal, or none
+where `github_auth` is off or the GitHub App mints each VM's. A renewal asked with `check`, which goes with no other
+argument, is Credentials' Test (`lib/claude_vm/control/job/github_check.py`): under the same lock and grant it asks
+github.com's API, never another address `github_projects_api_url` names, for the account of the token the login itself
+holds (never the one kept beside it, which a renewal cut between its puts leaves behind), runs no gh, puts nothing in
+the key holder and clears nothing, and is handed no machine, so its grant opens no host key. So no check stops or starts
+the renewals: a refusal is kept only where a renewal finds one, and Setup, Credentials' pill and the renewal's row go by
+it. It asks each time, whatever is kept. GitHub's answer is a `signin` event, state `works`, with the login's end and
+never the account; its refusal before the token's own end, and any answer where a renewal's refusal is kept, ends the job
+with state `wanted` and `refused` in the event; a token past its end fails the job saying that the next renewal asks for
+a new one, or, where `github_auth` is off, that nothing renews the login, and GitHub not answering fails it saying so. What calls the renewal is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
 ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
 to fifty minutes in eight hours), kept only where it can succeed (`main.renews`) and put again once a renewal ends, whatever its end
-(`main._named`): the fleet signs gh in on its VMs (`Fleet.github_auth`), and what the key holder keeps cannot be read,
+(`main._named`, which also makes it due at once as a sign-in ends, whatever its end, since its lock refused each renewal
+due while it waited on the person, card L8): the fleet signs gh in on its VMs (`Fleet.github_auth`), and what the key holder keeps cannot be read,
 or GitHub refused no login it keeps (`Names.refused`, emptied by the sign-in that keeps a new login, which changes the
 key holder and not the fleet) and a login is kept or setup's GitHub way is the sign-in that keeps one; so a fleet with
 `github_auth: false`, setup's App or public way, or a login GitHub refused has no renewal failing at each period (X5,
@@ -2553,14 +2571,14 @@ gh has run and only where it is due a delivery (`github.Running`, `github.reache
 place among them, or one reached that is another, is that machine's failed delivery, said with its next step, the
 others delivered to (review 632's M2). A failed delivery, the reach's or the step's on the machine, fails the run at
 its end only where a person asked for the delivery: `deliver` or `names`, as `aw login <names> --only github` and a
-VM's Sign in to GitHub on the page ask. The scheduler's row and Credentials' Test of the login ask neither, so their
+VM's Sign in to GitHub on the page ask. The scheduler's row and a sign-in with no VM ask neither, so their
 runs succeed once the token is kept and fail only where the login does, gh's refresh or GitHub's refusal (live check
 F10: one VM the controller could not reach failed a run every five minutes, each a failure in Runs and Fleet's item,
 the token kept). The record is unchanged, so each run offers that VM the token again, said as its failed delivery, and
 the VM's to-do is status's: its not read item where the status read cannot reach it either, else status's GitHub line,
 that GitHub refused the token gh holds there, a to-do whose step is `aw login <name> --only github`, once gh there
 holds no token GitHub takes, which
-a refresh brings at once; a renewal that succeeds makes the status read due (`REREAD_SUCCEEDED`). The
+a refresh brings at once; a renewal that succeeds makes the status read due (`REREAD_SUCCEEDED`), a check never. The
 reach keeps one hop agent per host for the
 job (`reach.hop_file`), so machines on two hosts in one renewal each sign through their own host's; an agent that did
 not take the hop's key is ended and its socket removed, never reused, so the next machine on that host is refused alike.
@@ -3630,9 +3648,8 @@ run), its sign-ins as a dot and the vendor's word, its suggested step and its me
 browser anchors one (a sheet on a phone, centred elsewhere), on the side of the button with more room and no taller
 than that room, scrolling inside itself, its ID made of the loop's indexes and never a name, holds
 the sign-ins to Claude, GitHub and Tailscale (GitHub's left out where the settings hand its login to no machine: the
-App's opt-in or `github_auth` off; its line kept to copy, never a button, where the key holder says it keeps no
-GitHub login or only one GitHub refused, which only a terminal's `aw login --only github` makes again, as `main.renews`
-drops the renewal then), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
+App's opt-in or `github_auth` off; a link to Credentials, never a button, where the key holder says it keeps no
+GitHub login or only one GitHub refused, as `main.renews` drops the renewal then and the controller is signed in there), Configure again, Restart Remote Control, Dry run, Start for a stopped VM of the
 fleet's, Open on your computer (the `code` line, Copy) and Delete…, each item's line behind Show commands. A line is
 run from the page only on a road read back from that line, and only where the session is admitted to its method,
 otherwise it keeps its Copy: a deploy whose values are names, host, only, tags, check and start alone posts them to its
@@ -3750,7 +3767,11 @@ the service's notices (below). `setup.tasks`
 works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
 those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
 documents list, and whether the controller sends notifications, which it does only with its signing key (below), so
-that task cannot start without one; a task
+that task cannot start without one. GitHub's, never answered, is Completed where the key holder keeps a login, and a
+problem where GitHub refused it, since a person may have signed the controller in elsewhere (card L8); a save of its
+sign-in way with no login kept, or one GitHub refused, keeps the answer and then starts that sign-in, a
+`credentials.renew` with `signin` and no name, and goes to its run's page (`setup.unsigned`), a start refused said on
+the task, with a link to the run that holds the lock where one does (`runs.holding`), as Credentials says it. A task
 that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
 An API key a choice on `/setup` needs is checked first: the page starts a job of `apikey.check`
 (`lib/claude_vm/control/job/apikey.py`, the page's method alone, its grant none of the store's secrets) with no
@@ -3904,7 +3925,8 @@ from the newest `LISTED_MOST` the controller lists, so they widen nothing `logs`
 `runs_path(show, host)`. At 1024 px and wider, with the script, a row chosen opens its run beside the list, one at a
 time: the run's screen drawn from a template by the same script, the stream and timers of the one before closed, the
 row marked `aria-current`; narrower or with no script each row is a link. A run's screen is one job the caller may
-follow, under the title of its row: its kind in plain words and the machines it names, which `titles.py` alone makes,
+follow, under the title of its row: its kind in plain words (a GitHub renewal's by what its arguments ask: a sign-in, a
+check or a renewal) and the machines it names, which `titles.py` alone makes,
 for the attention list's line of a job that failed and the controller's page as well (the title `run.declared` gives is
 the terminal's). Its link is a whole `run_path(id)`, a maker of a path beside `machine_path` and `delete_path`, which
 holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
@@ -4045,8 +4067,12 @@ said of its credential (`fleetwide.health`, card B8), states and dates alone, no
 anywhere: each host's audit token (`audit_token@<host>`, a row of its own beside the host's token) `read` at its
 newest document's time where that document was read, `refused` where its unread line is Proxmox's refusal of the token
 (`status/model.py`'s `TOKEN_REFUSED`), there or in a read failed since; GitHub's login (`github_login`, a row where the
-key holder keeps it) `ends` when the newest succeeded `credentials.renew` job's `github.renewed` event says
-(`listing.renewal`, which reads that job's events file as `logs` does, a `Page` callback; a date gh wrote that is no
+key holder keeps it, or says it keeps none and the caller may sign the controller in) `ends` when the newest
+`credentials.renew` job's `github.renewed` event, or its check's, says, and `refused` where the key holder keeps
+GitHub's refusal of it (`Names.refused`) or the newest check found it refused, which the key holder keeps nothing of:
+that refusal stands over each renewal since that names the same end, as it refreshed nothing and GitHub was not asked,
+until a refresh or a sign-in gives the login a new end or a check finds it taken
+(`listing.renewal`, which reads those jobs' events files as `logs` does, a `Page` callback; a date gh wrote that is no
 real date is `unchecked`); every other, the hosts'
 change tokens among them, `unchecked`. Each row draws that as its pill (`fleetwide.credentials`, card S10): Working
 where read, or where GitHub's login ends later (the controller renews its eight-hour token itself, so an end hours away
@@ -4054,8 +4080,14 @@ is never a warning), Ended where that end is past, Refused where refused, and el
 Not set or Not known, or Not checked for an audit token or the login, which a job checks and none has yet; Last
 checked is that job's time as an age at the page's clock, Not checked where none said. A row's Test is drawn only where
 the session's caller may ask its method now (`shell.may`): a host's audit token posts `/refresh` (`status.refresh`,
-which reads every host), and GitHub's login, where the key holder keeps it, posts `do=renew` to `/credentials`, a
-`credentials.renew` with no names, as its schedule asks it, which goes to its run's page; Refresh goes to the run's
+which reads every host), and GitHub's login, where the key holder keeps it, posts `do=test` to `/credentials`, a
+`credentials.renew` with `check`, which asks GitHub whether it still takes the login and renews and delivers nothing
+(card L8), and goes to its run's page. GitHub's row alone also signs the controller in, by `do=signin`, a
+`credentials.renew` with `signin` and no name, under a request ID of its own: Sign in beside Test where no login is kept
+or GitHub refuses it, and Sign in again under Details where GitHub takes it. Its run's page draws the sign-in's card
+from the run's `signin` events (`runs.js`, since no attempt of `service/signins.py` holds it): the code with Copy and a
+link to GitHub's device page alone while it waits, then how it ended, and for a login GitHub refuses a link to
+Credentials; Refresh goes to the run's
 page where a read runs or just ran, else to Fleet, the read made due. No other row has one: a kept key cannot be checked
 by a service handed none, and the GitHub token and a host's change token have no road. A secret the key holder lets go
 (`REMOVABLE`) is taken out by the service's `secret.remove` (`credentials.removal`, the page's and a computer's, never

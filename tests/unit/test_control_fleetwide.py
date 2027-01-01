@@ -34,7 +34,7 @@ from test_control_screens import WARM
 
 from claude_vm.cli import mcp_backend, parse
 from claude_vm.control import names
-from claude_vm.control.job import github, status_read
+from claude_vm.control.job import github, github_check, main, status_read
 from claude_vm.control.keys import store as key_store
 from claude_vm.control.keys.service import PUT
 from claude_vm.control.service import admission, api, approvals, audit, capacity, credentials, listing, store
@@ -46,6 +46,7 @@ from claude_vm.control.service.page import fleetwide, operations, screens, sessi
 from claude_vm.fleet import registry
 from claude_vm.schema.words import VERBS
 from claude_vm.status import model
+from claude_vm.vendors.github import Denied
 
 NOW = 1_000_000
 NAME = "control.stand-in.ts.net"
@@ -192,7 +193,9 @@ async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Ma
 
 
 @contextlib.asynccontextmanager
-async def _shown(tmp_path: Path, kept_names: Sequence[str] | None = None) -> AsyncIterator[Shown]:
+async def _shown(
+    tmp_path: Path, kept_names: Sequence[str] | None = None, refused: Sequence[str] = ()
+) -> AsyncIterator[Shown]:
     asked: list[tuple[str, dict[str, object]]] = []
     answers: dict[str, object] = {"status": _status(), "logs": {"jobs": [{"id": JOB, "kind": "deploy"}]}}
     answers |= {status_read.REFRESH: {"state": "running", status_read.JOB_ID: JOB}, names.RENEW_GITHUB: {"id": JOB}}
@@ -221,7 +224,7 @@ async def _shown(tmp_path: Path, kept_names: Sequence[str] | None = None) -> Asy
     async def held() -> Names | None:
         if kept_names is None:
             raise OSError("the key holder did not answer")
-        return Names(frozenset(kept_names))
+        return Names(frozenset(kept_names), frozenset(refused))
 
     async def renewed() -> listing.Renewal | None:
         return renewals[-1] if renewals else None
@@ -241,6 +244,7 @@ async def _shown(tmp_path: Path, kept_names: Sequence[str] | None = None) -> Asy
         keys = Keys()
         approving = approvals.Approvals(opened, trail.job, _machines, f"https://{NAME}", lambda: NOW)
         request = {"request_id": api.Own("value", approvals._ID.fullmatch), "validate_only": api.Own("flag")}
+        renewing = {**request, github.CHECK: api.Own("flag"), "signin": api.Own("flag")}
         served = api.Api(
             "3.1.0",
             (
@@ -251,7 +255,7 @@ async def _shown(tmp_path: Path, kept_names: Sequence[str] | None = None) -> Asy
                 credentials.operation(approving, _told),
                 credentials.removal(approving, keys.remove),
                 api.Operation(status_read.REFRESH, None, stand_in(status_read.REFRESH)),
-                api.Operation(names.RENEW_GITHUB, None, stand_in(names.RENEW_GITHUB), own=request),
+                api.Operation(names.RENEW_GITHUB, None, stand_in(names.RENEW_GITHUB), own=renewing),
             ),
         )
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
@@ -681,6 +685,105 @@ async def test_credentials_say_what_the_newest_status_read_and_github_renewal_sa
     assert unreal[key_store.GITHUB_LOGIN] == fleetwide.Health()
 
 
+LOGIN = key_store.GITHUB_LOGIN
+REFUSED, OLD = listing.Renewal("", NOW - 30, refused=True), listing.Renewal("1970-02-01T00:00:00Z", NOW - 30)
+BOTH = [fleetwide.TEST, fleetwide.SIGN_IN]
+SIGN_INS = (
+    # what the key holder keeps and GitHub refused, what a job last said (REFUSED: a check's, which keeps nothing) ->
+    # the pill, the row's forms in turn
+    ((), (), None, ("Not set", ""), [fleetwide.SIGN_IN]),
+    ((), (), REFUSED, ("Not set", ""), [fleetwide.SIGN_IN]),
+    ((LOGIN,), (), None, ("Not checked", ""), BOTH),
+    ((LOGIN,), (), REFUSED, ("Refused", "bad"), BOTH),
+    ((LOGIN,), (), OLD, ("Working", "ok"), BOTH),
+    ((LOGIN,), (LOGIN,), None, ("Refused", "bad"), BOTH),
+    ((LOGIN,), (LOGIN,), OLD, ("Refused", "bad"), BOTH),
+)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("held", "refused", "last", "pill", "forms"), SIGN_INS)
+async def test_the_github_row_says_what_the_key_holder_keeps_and_signs_the_controller_in_with_no_vm(
+    tmp_path: Path,
+    held: Sequence[str],
+    refused: Sequence[str],
+    last: listing.Renewal | None,
+    pill: tuple[str, str],
+    forms: Sequence[str],
+) -> None:
+    """Card L8: GitHub's row is there with no login kept, and its Sign in starts the renewal's sign-in, no VM named,
+    and goes to its run, which shows the code. It stands beside Test where the login is missing or GitHub refuses it,
+    and as Sign in again under Details where GitHub takes it. Refused is the key holder's word or the newest
+    check's (review L8-2's M1: a Test GitHub refused left a green Set)."""
+    async with _shown(tmp_path, held, refused) as shown:
+        shown.renewals += [last] if last is not None else []
+        page = await shown.get("/credentials")
+        row = _credentials(page.text)[LOGIN]
+        assert row.pill == pill and row.forms == [("/credentials", do) for do in forms]
+        assert ("Sign in again" in page.text) is (bool(held) and pill[0] != "Refused")
+        asked = {"name": LOGIN, "value": "", "do": fleetwide.SIGN_IN, "request_id": "7" * 32}
+        went = await shown.post("/credentials", asked)
+        assert (went.status_code, went.headers["location"]) == (303, f"/runs/{JOB}")
+        assert shown.asked[-1] == (names.RENEW_GITHUB, {"signin": True, "request_id": "7" * 32})
+        ids = re.findall(r'name="request_id" value="([0-9a-f]{32})"', page.text)
+        assert len(set(ids)) >= len(set(forms))
+        shown.answers[names.RENEW_GITHUB] = api.Refused("internal")
+        said = await shown.post("/credentials", {**asked, "request_id": "6" * 32})
+        assert said.status_code == 422 and str(shown.page.api.error("internal")["message"]) in _words(said.text)
+        assert "Open that run" not in said.text
+        held = {"holder": "a" * 16, "resource": github.LOCK, "kind": names.RENEW_GITHUB}
+        shown.answers[names.RENEW_GITHUB] = api.Refused("lock.held", **held)
+        said = await shown.post("/credentials", {**asked, "request_id": "5" * 32})
+        assert said.status_code == 422 and f'<a href="/runs/{"a" * 16}">Open that run</a>' in said.text
+
+
+@pytest.mark.anyio
+async def test_a_check_github_refused_stands_until_a_sign_in_a_refresh_or_a_check_that_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L8: each job's word on GitHub's login, read from its own events though a refused check fails. Review L8-2's
+    M1: the renewal five minutes after a Test GitHub refused found nothing to refresh, asked GitHub nothing, and
+    Credentials said Working over a dead login. However many such renewals follow, the newest check's word stands."""
+    hub, keys = test_control_github.stood_in(tmp_path, monkeypatch), test_control_github.Keys()
+    monkeypatch.setattr(main.Context, "settings", lambda self: {})
+    jobs_at, ran = tmp_path / "jobs", 0
+    row = "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) VALUES (?, ?, ?, ?, ?, 0, ?)"
+
+    async def ends(opened: store.Store, answer: Exception | None = None, **arguments: bool) -> listing.Renewal:
+        nonlocal ran
+        ran += 1
+        job, state = f"{ran:016d}", "succeeded"
+        check = github_check.Checker(test_control_github._Asked(answer), hub.now)
+        work = github.Renew(gh=str(hub.gh), machines=test_control_github._given([]), check=check)
+        async with test_control_github._context(tmp_path, keys, **arguments) as ctx:
+            try:
+                assert await work(ctx) == state
+            except github.SignInAgain:
+                state = "failed"
+        (jobs_at / test_control_github.JOB).rename(jobs_at / job)
+        given = (job, names.RENEW_GITHUB, state, job * 2, json.dumps(arguments), ran)
+        await opened.write(lambda connection: connection.execute(row, given))
+        said = await listing.renewal(opened, jobs_at)()
+        assert said is not None and said.expires == keys.kept[key_store.GITHUB_EXPIRES]
+        return said
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        assert not (await ends(opened, signin=True)).refused
+        assert not (await ends(opened, check=True)).refused
+        refused = await ends(opened, Denied("GET /user"), check=True)
+        said = fleetwide.health({}, refused)[LOGIN]
+        assert refused.refused and (said.state, said.at) == (fleetwide.REFUSED, refused.said_at)
+        for _ in range(listing.RENEWALS_MOST + 1):
+            assert await ends(opened) == refused
+        assert not (await ends(opened, check=True)).refused
+        for _ in range(listing.RENEWALS_MOST + 1):
+            assert not (await ends(opened)).refused
+        for arguments, later in (({"signin": True}, 3600), ({}, test_control_github.LIFE)):
+            assert (await ends(opened, Denied("GET /user"), check=True)).refused
+            hub.at(hub.now() + later)
+            assert not (await ends(opened, **arguments)).refused
+
+
 OWN_ENTRIES = ("fleet_ssh_key", "probe_key", "hop_key", "github_app_key", "audit_token@pve", "vault_key", "token@pve")
 
 
@@ -709,7 +812,7 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         assert (rows["github_token"].checked, rows["github_token"].at) == (fleetwide.NOT_CHECKED, "")
         tests = {entry for entry, row in rows.items() if ("/refresh", "") in row.forms}
         assert tests == {"audit_token@nuc", "audit_token@pve"}
-        assert [entry for entry, row in rows.items() if ("/credentials", fleetwide.RENEW) in row.forms] == [
+        assert [entry for entry, row in rows.items() if ("/credentials", fleetwide.TEST) in row.forms] == [
             key_store.GITHUB_LOGIN
         ]
         removes = {entry for entry, row in rows.items() if ("/credentials", fleetwide.REMOVE) in row.forms}
@@ -731,10 +834,11 @@ async def test_a_credential_is_said_set_or_not_never_its_value_and_a_new_one_goe
         refreshed = await shown.post("/refresh", {})
         assert (refreshed.status_code, refreshed.headers["location"]) == (303, f"/runs/{JOB}")
         assert shown.asked[-1] == (status_read.REFRESH, {})
-        renew = {"name": key_store.GITHUB_LOGIN, "value": "", "do": fleetwide.RENEW, "request_id": "9" * 32}
+        renew = {"name": key_store.GITHUB_LOGIN, "value": "", "do": fleetwide.TEST, "request_id": "9" * 32}
         renewed = await shown.post("/credentials", renew)
         assert (renewed.status_code, renewed.headers["location"]) == (303, f"/runs/{JOB}")
-        assert shown.asked[-1] == (names.RENEW_GITHUB, {"request_id": "9" * 32})
+        # test: GitHub is asked whether it takes the login, never a renewal, which read its expiry alone (finding F14).
+        assert shown.asked[-1] == (names.RENEW_GITHUB, {github.CHECK: True, "request_id": "9" * 32})
         assert _read(page.text).names == {"name", "value", "do", "request_id"} and 'value="token@pve"' not in page.text
         assert re.search(r'<input type="password" name="value"[^>]* required>', page.text)
         ask = {"name": "github_token", "value": "", "do": "ask", "request_id": "2" * 32}

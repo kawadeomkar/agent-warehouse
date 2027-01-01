@@ -5,8 +5,8 @@ Each VM named is signed in to Claude in turn through the controller's attempts: 
 code typed hidden here sent only as the complete's argument, and read again; a refusal or a refused code fails that VM
 alone and the next goes on; Enter alone cancels its attempt and skips it; a Ctrl-C at the code cancels the attempt and
 stops the run; an agent's device says the link and asks no code. Tailscale's web login follows each VM's (card L21m) and
-GitHub's token is given to them all last (card L21l), --only taking any one of the three; no name, or an option a client
-does not take, is refused unasked.
+GitHub's token is given to them all last (card L21l), --only taking any one of the three; no name but with --only
+github, which signs the controller itself in (card L8), or an option a client does not take, is refused unasked.
 Review 652's round: a cancel that misses said, a Ctrl-C during a job stopping the run, a code of another form asked
 again and any other failure cancelling the attempt, NEXT STEPS and the VMs not begun, nothing started with nobody to
 ask, a failed job's why and log, an unreachable controller said once, --detach refused, a read before the job's end.
@@ -29,7 +29,7 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.client import follow, login, remote, state, transport
-from claude_vm.control.job import github
+from claude_vm.control.job import github, github_check
 from claude_vm.guest.signin import claude
 from claude_vm.runs import ask
 from claude_vm.schema import printer
@@ -269,6 +269,9 @@ def test_a_ctrl_c_at_the_code_cancels_the_attempt_and_stops_the_run_and_an_agent
     ("values", "said"),
     [
         ({}, "aw login names no VM"),
+        ({}, "aw login --only github signs the controller itself in to GitHub"),
+        ({"only": "claude"}, "aw login --only claude names no VM"),
+        ({"only": "github", "host": "lab"}, "--host is not built yet"),
         ({"names": ["alpha"], "take_over_past": "1h"}, "--take-over-past is not built yet"),
         ({"names": ["alpha"], "host": "lab", "only": "tailscale"}, "--host is not built yet"),
         ({"names": ["alpha"]}, "--detach is not built yet"),
@@ -914,6 +917,87 @@ def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_b
     else:
         assert (got, len(asked), TOOK in out) == (EXITS["failed"], 1, False) and out.rstrip().endswith(line)
         assert all(f"{text}\n" in out for _, text, _ in minted) and names.MINT_GITHUB in out
+
+
+OWN = "aw login --only github"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "signed in",
+        "none kept",
+        "refused",
+        "nobody",
+        "an agent",
+        "github_auth off",
+        "GitHub down",
+        "its code waits elsewhere",
+        "not completed",
+        "a ctrl-c",
+        "unreachable",
+    ],
+)
+def test_only_github_with_no_vm_signs_the_controller_itself_in(tmp_path: Path, case: str) -> None:
+    """Card L8: aw login --only github with no VM, which a client refused, asks GitHub first whether it takes the
+    controller's login, and only where none is kept or GitHub refuses it starts the controller's sign-in, its code and
+    page shown here; no VM is named, and the last line says when the VMs are given the token. An agent starts nothing,
+    nobody to ask leaves the line, and a failure or a Ctrl-C leaves it too. Where another run holds the lock, as a
+    sign-in whose terminal was closed does, its line is said (review L8-2's L1)."""
+    works = ("signin", github_check.WORKS, {"provider": "github", "state": "works"})
+    why = github.REFUSED if case == "refused" else github.UNKEPT
+    wanted = ("signin", why, {"provider": "github", "state": "wanted"})
+    code = ("signin", f"enter ABCD-1234 at {GH_PAGE}", {"provider": "github", "state": "waiting", "page": GH_PAGE})
+    ended = github.SIGNED.format(next=github.GIVEN.format(minutes=5))
+    signed = ("signin", ended, {"provider": "github", "state": "signed_in"})
+    late = ("signin", "the sign-in to GitHub was not completed", {"provider": "github", "state": "wanted"})
+    first, said = _given(1, *{"signed in": [works], "GitHub down": []}.get(case, [wanted]))
+    second, then = _given(2, code, late if case == "not completed" else signed)
+    ends = {} if case == "signed in" else {_ident(first): "failed"}
+    ends |= {"not completed": {_ident(second): "failed"}, "a ctrl-c": {_ident(second): "cancelled"}}.get(case, {})
+    fleet = {"github_auth": case != "github_auth off"}
+    holder = "a" * 16
+    holds = {"holder": holder, "resource": github.LOCK, "kind": RENEW}
+    held = transport.Answered("lock.held", "a lock the request takes is held by another run", holds)
+    controller = Controller(
+        {
+            SETTINGS: [{"settings": {}, "stale": {}, "fleet": fleet}],
+            RENEW: [held if case == "its code waits elsewhere" else first, second],
+        },
+        jobs=ends,
+        events={**said, **then},
+        interrupts={_ident(second): 1} if case == "a ctrl-c" else {},
+        unopened=(1,) if case == "unreachable" else (),
+    )
+    values = {"names": [], "only": "github"}
+    got, out, err, _ = _login(tmp_path, values, controller, [], answers=case != "nobody", agent=case == "an agent")
+    asked = [{key for key in given if key != "request_id"} for kind, given in controller.calls if kind == RENEW]
+    left = out.rstrip().endswith(OWN)
+    if case == "signed in":
+        assert (got, asked, err, left) == (EXITS["done"], [{"check"}], "", False)
+        assert f"GitHub: {github_check.WORKS}\n" in out and controller.opened_pages == []
+    elif case in ("none kept", "refused"):
+        assert (got, asked, err, left) == (EXITS["done"], [{"check"}, {"signin"}], "", False)
+        assert login.OWN_FIRST in out and f"GitHub: enter ABCD-1234 at {GH_PAGE}" in out
+        assert controller.opened_pages == [GH_PAGE] and out.rstrip().endswith(f"GitHub: {ended}")
+    elif case == "nobody":
+        assert (got, asked, err, left) == (EXITS["done"], [{"check"}], "", True) and github.UNKEPT in out
+    elif case == "an agent":
+        assert (got, controller.calls, err, left) == (EXITS["done"], [], "", True) and "never by an agent" in out
+    elif case == "github_auth off":
+        assert (got, asked, out) == (EXITS["refused"], [], "") and "aw settings github_auth" in err
+    elif case == "GitHub down":
+        assert (got, asked, left) == (EXITS["failed"], [{"check"}], True) and f"{OWN} tries again" in err
+    elif case == "its code waits elsewhere":
+        assert (got, asked, left) == (EXITS["failed"], [{"check"}], True)
+        assert f"; aw logs {holder} --follow shows it" in err
+    elif case == "not completed":
+        assert (got, asked, left) == (EXITS["failed"], [{"check"}, {"signin"}], True) and late[1] in err
+    elif case == "a ctrl-c":
+        assert (got, len(asked), left) == (EXITS["cancelled"], 2, True) and "Stopped before" in err
+        assert follow.CANCEL in [method for method, _ in controller.calls]
+    else:
+        assert (got, asked, left) == (EXITS["refused"], [], True) and err
 
 
 @pytest.mark.parametrize("case", ["the fleet's off", "each VM's off", "one VM's off"])

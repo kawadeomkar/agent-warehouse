@@ -42,7 +42,9 @@ PLAN: Final = jobs.Plan(lambda arguments: {}, lambda arguments: [STAGE])
 
 
 class Client(Protocol):
-    """GitHub's API as the listing asks it (vendors/github.py's GitHub)."""
+    """GitHub's API as the listing and the login's check ask it (vendors/github.py's GitHub)."""
+
+    def account(self, token: Secret) -> object: ...
 
     def repositories(
         self, name: str, token: Secret | None = None, include_forks: bool = False, include_archived: bool = False

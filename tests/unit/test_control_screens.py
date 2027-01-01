@@ -925,9 +925,9 @@ MENUS = [
     (_one_read, [("pve", "alpha", False), ("pve", "app", False)], None),
     # A name two hosts hold: GitHub's and Tailscale's lines could name neither VM.
     (_twinned, [("pve", "alpha", True), ("nuc", "alpha", True)], None),
-    # The key holder keeps no GitHub login, which only the terminal's device flow makes: GitHub's line to copy alone.
+    # The key holder keeps no GitHub login, which a VM's menu does not make: GitHub's item leads to Credentials.
     (_fleet, [("pve", "alpha", False)], holder.Names(frozenset({"claude_token"}))),
-    # Live check F1: the login kept is one GitHub refused, which a delivery cannot hand on: GitHub's line to copy alone.
+    # Live check F1: the login kept is one GitHub refused, which a delivery cannot hand on: it leads there alike.
     (_fleet, [("pve", "alpha", False)], holder.Names(frozenset({GITHUB_LOGIN}), frozenset({GITHUB_LOGIN}))),
 ]
 
@@ -962,8 +962,8 @@ async def test_each_menu_item_posts_the_fields_its_line_reads_back_to_and_a_star
                 ]
                 items = [item for item in _items(name, host, twin) if not (first and item[1] == names.RENEW_GITHUB)]
                 assert [road.words for road in mine] == [words for words, _, _ in items], (documents, host, name)
-                github = f"aw login {name} --only github"
-                assert (github in _read(page).copies) is (first and name != "app"), (documents, host, name)
+                led = 'href="/credentials#github_login">Sign in to GitHub at Credentials</a>'
+                assert (led in page) is first and f"aw login {name} --only github" not in _read(page).copies
                 for road, (_, method, values) in zip(mine, items, strict=True):
                     verb = "deploy" if method == "deploy" else "login"
                     assert operations.whole(verb, {"names": [name], **values}, road.line), (road, values)

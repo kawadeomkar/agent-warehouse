@@ -8,7 +8,7 @@
 {% for t in tasks %}
 <details class="sect task" id="{{ t.task.name }}"{% if t.opened %} open{% endif %}>
   <summary><b>{{ t.task.title }}</b>{% if t.task.optional %} <span class="muted small">optional</span>{% endif %} <span class="pill {{ t.pill }}">{{ t.status }}</span></summary>
-  {% if t.problem %}<div class="problem" role="alert"><h2>There is a problem</h2><p>{{ t.problem }}</p></div>{% endif %}
+  {% if t.problem %}<div class="problem" role="alert"><h2>There is a problem</h2><p>{{ t.problem }}{% if holding %} <a href="{{ run_path(holding) }}">Open that run</a>{% endif %}</p></div>{% endif %}
   <p class="muted small">{{ t.task.said }}</p>
   {% if t.why %}<p class="{% if t.pill == 'bad' %}warnline bad{% else %}note{% endif %}">{{ t.why }}</p>{% endif %}
   {% if t.status == "Cannot start yet" %}

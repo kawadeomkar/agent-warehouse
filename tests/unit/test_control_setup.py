@@ -33,7 +33,7 @@ import markupsafe
 import pytest
 
 from claude_vm.control import names
-from claude_vm.control.job import apikey
+from claude_vm.control.job import apikey, github
 from claude_vm.control.keys.store import GITHUB_APP_ID, GITHUB_LOGIN
 from claude_vm.control.service import (
     admission,
@@ -89,7 +89,12 @@ APP = {"github": {"way": "app"}}
 KEY = {"claude": {"way": "key"}}
 EACH = {"claude": {"way": "each"}}
 STATUSES = [
-    ("github", _facts(), (S.NOT_STARTED, "")),
+    ("github", _facts(held=NONE), (S.NOT_STARTED, "")),
+    ("github", _facts(held=frozenset({GITHUB_APP_ID})), (S.NOT_STARTED, "")),
+    # test: signed in from elsewhere, the task never answered, is done, not "Not started" (finding F3, card L8).
+    ("github", _facts(), (S.COMPLETED, "")),
+    ("github", _facts(refused=frozenset({GITHUB_LOGIN})), (S.PROBLEM, setup.REFUSED_LOGIN)),
+    ("github", _facts(held=None), (S.NOT_STARTED, "")),
     ("github", _facts(GH), (S.COMPLETED, "")),
     ("github", _facts(GH, NONE), (S.IN_PROGRESS, setup.WAITING_LOGIN)),
     ("github", _facts(GH, refused=frozenset({GITHUB_LOGIN})), (S.PROBLEM, setup.REFUSED_LOGIN)),
@@ -355,7 +360,8 @@ async def _shown(tmp_path: Path, read_at: int = NOW - 120) -> AsyncIterator[Show
         started = jobs.Jobs(opened, starter, trail.job, keys.folder, step=0.01)
         checking = started.operation(names.CHECK_API_KEY, None, apikey.PLAN)
         replacing = credentials.operation(listing, _untold)
-        operations = (*made.operations(), *settings.operations(opened, listing), checking, replacing)
+        signing = started.operation(names.RENEW_GITHUB, None, github.PLAN, {"signin": api.Own("flag")})
+        operations = (*made.operations(), *settings.operations(opened, listing), checking, replacing, signing)
         operations += controls.Controls(opened, listing, trail.act, _unwritten, {}.get, lambda: NOW).operations()
         served = api.Api("3.1.0", (api.Operation(screens.STATUS, "status", status), *operations))
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
@@ -562,6 +568,29 @@ async def test_an_answer_is_the_service_s_kept_changeable_audited_and_refused_ou
     assert [json.loads(str(stored[name])) for name in setup.ROWS[:4]] == [4, 8192, "64G", ["my-app", "my-lib"]]
     assert '"way":"public"' in str(stored["setup.github"]) and '"by":"phone1"' in str(stored["setup.github"])
     assert not any(isinstance(cell, str) and TOKEN in cell for row in whole for cell in row)
+
+
+@pytest.mark.anyio
+async def test_connect_github_starts_the_controller_s_sign_in_where_it_is_still_to_be_made(tmp_path: Path) -> None:
+    """Card L8: saving Connect GitHub's sign-in, with no login kept or one GitHub refuses, keeps the answer and starts
+    the renewal's sign-in, no VM named, and goes to its run, which shows the code; with a good login it starts nothing,
+    and a start refused is said on the task, the answer kept. The list counts a login kept elsewhere as done."""
+    async with _shown(tmp_path) as shown:
+        shown.starter.lives = True
+        went = await shown.answer("task=github&way=signin")
+        assert went.status_code == 303 and re.fullmatch(r"/runs/[0-9a-f]{16}", went.headers["location"])
+        assert shown.starter.started == [{"signin": True}]
+        assert await shown.rows("SELECT name FROM settings WHERE name = 'setup.github'") == [("setup.github",)]
+        busy = await shown.answer("task=github&way=signin")
+        assert busy.status_code == 400 and "the sign-in to GitHub did not start" in busy.text
+        assert f'<a href="{went.headers["location"]}">Open that run</a>' in busy.text
+        assert len(shown.starter.started) == 1
+        shown.holding.held = holder.Names(frozenset({GITHUB_LOGIN}))
+        kept = await shown.answer("task=github&way=signin")
+        assert (kept.status_code, kept.headers["location"], len(shown.starter.started)) == (303, "/setup", 1)
+        await shown.store.write(lambda connection: connection.execute("DELETE FROM settings"))
+        listed = await shown.client.get("/setup", headers=shown.headers)
+        assert _pills(listed.text)[0] == ("ok", "Completed") and _done(listed.text) == (1, 5)
 
 
 @pytest.mark.anyio

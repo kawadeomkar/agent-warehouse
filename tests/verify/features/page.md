@@ -33,6 +33,10 @@ sidebar from 1024 px). Every journey below drives a control the page draws: none
   answers (the browser job's, made four minutes before), each a checkbox in the Repositories group, ticked at first as
   the default a deploy with no `--repos` clones (every one, as the browser job keeps no `github_projects`), says when
   the list was made, and the ones still ticked after one is unticked are the command's `--repos`.
+- The controller's own sign-in to GitHub (card L8): `/credentials`' row "GitHub sign-in" says Not set where the
+  controller keeps none, and its button "Sign in" starts the sign-in with no VM named and goes to its run, whose card
+  "The controller's GitHub sign-in" holds the code, with Copy, and the link "Open GitHub's page", then says it is signed
+  in and when the VMs are given the token.
 
 ## How to get to it (user POV)
 
@@ -92,6 +96,11 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
    at `/setup` (radio "Not now", button Save). Checks: the store keeps it as phone1's own answer alone,
    `setup.notifications.<phone1's row ID>` (card B4, decision D3); then `/setup` opened as phone2, whose task still says
    "Not started". With no phone2 (the sign-in entry not run) that is a failure, said.
+7. `github-credentials`, `github-waiting`, `github-signed-in` (the entry `github`): `/credentials` at 390, the row
+   `tr#github_login` with the pill Not set; its button "Sign in" goes to `/runs/<job>`, a `credentials.renew` whose
+   arguments are `signin` alone in the store and whose heading is "Sign in to GitHub". The browser job starts no job, so the journey appends the job's two
+   `signin` events itself, with the renewal's own words: the card then holds the code, a link to GitHub's device page,
+   and last the sentence that says when a VM is given the token; nothing broke on any of the three.
 
 ## Gotchas
 

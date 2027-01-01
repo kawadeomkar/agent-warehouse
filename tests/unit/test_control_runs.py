@@ -21,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import functools
+import html
 import html.parser
 import json
 import re
@@ -1082,6 +1083,33 @@ async def test_the_runs_filters_keep_a_view_of_what_logs_answered_by_links_runs_
         # A run's page is under its row's title.
         pages = [_screen((await screens.get(runs.path(job))).text).words("title") for job in every]
         assert pages == TITLED.findall(whole)
+
+
+# A GitHub renewal's stored arguments, and its title.
+RENEWALS: Final = {
+    "{}": "Renew GitHub's sign-in",
+    '{"deliver": true, "names": "alpha"}': "Renew GitHub's sign-in",
+    '{"signin": true}': "Sign in to GitHub",
+    '{"check": true}': "Check GitHub's sign-in",
+    "{not json": "Renew GitHub's sign-in",
+}
+
+
+@pytest.mark.anyio
+async def test_a_github_renewal_is_titled_by_what_it_asks_in_the_list_and_on_its_page(tmp_path: Path) -> None:
+    """Review L8-1's L3: Credentials' Test, which renews nothing, and a sign-in were each titled as a renewal."""
+    made = [
+        (f"{at:016x}", names.RENEW_GITHUB, "failed", f"r{at}", given, NOW - at) for at, given in enumerate(RENEWALS)
+    ]
+    async with _screens(tmp_path) as screens:
+        await screens.store.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES (?, ?, ?, ?, ?, ?)", made
+            )
+        )
+        listed = re.findall(r'<b class="runtitle">([^<]*)</b>', (await screens.get("/runs")).text)
+        pages = [_screen((await screens.get(runs.path(job))).text).words("title") for job, *_ in made]
+    assert [html.unescape(one) for one in listed] == pages == list(RENEWALS.values())
 
 
 def test_the_script_reopens_its_stream_by_its_own_cursor_and_draws_with_text_alone() -> None:
