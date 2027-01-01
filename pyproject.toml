@@ -69,7 +69,7 @@ docs = [
 # The MCP server through which Claude Code sessions in other projects run these recipes (tools/mcp, which just mcp
 # registers): the Model Context Protocol's Python SDK, on the 2026-07-28 revision Claude Code speaks.
 mcp = [
-    "mcp==2.4.0",
+    "mcp==2.4.1",
 ]
 # The add-on's own (lib/claude_vm/control/): fido2 for approvals and the page's login, segno for the QR code, and
 # Starlette and uvicorn for its service, at the versions the MCP SDK, which brings them to every install with mcp, has.
