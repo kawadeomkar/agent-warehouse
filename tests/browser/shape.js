@@ -1,7 +1,8 @@
 // The shell's shape at the viewport's width, every folded section opened first: nothing wider than the viewport, every
 // control at least 24 px each way (WCAG 2.2's 2.5.8), and the shell its width asks for: the tabs below 768 px, from 768
 // the rail of icons, 64 px wide, each link named with its label hidden, from 1024 the sidebar with its labels, 232 px
-// wide, never two at once, the screen never under the rail or the sidebar, and from 1280 the screen held to 1200 px.
+// wide, never two at once, the screen never under the rail or the sidebar, and from 1280 the screen held to 1200 px;
+// and each sign-in's chip of the fleet whole in its cell.
 // Each rule broken, said.
 (() => {
   for (const folded of document.querySelectorAll("details")) folded.open = true;
@@ -28,6 +29,26 @@
     const box = (ticked && el.closest("label") ? el.closest("label") : el).getBoundingClientRect();
     const size = `${Math.round(box.width)}x${Math.round(box.height)}`;
     if (box.height < 23.5 || box.width < 23.5) out.push(`${named(el)} is ${size}`);
+  }
+  // A sign-in's chip in the fleet's table: whole in its cell, its words' letters on one line each.
+  for (const chip of document.querySelectorAll(".marks .prov")) {
+    if (!seen(chip)) continue;
+    const cell = chip.closest("td").getBoundingClientRect();
+    const box = chip.getBoundingClientRect();
+    if (box.right > cell.right + 0.5 || box.bottom > cell.bottom + 0.5) out.push(`${named(chip)} is past its cell`);
+    const nodes = document.createTreeWalker(chip, NodeFilter.SHOW_TEXT);
+    for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+      if (node.parentElement.closest(".vh")) continue;
+      for (const word of node.data.matchAll(/\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const lines = new Set([...range.getClientRects()].map((line) => Math.round(line.top)));
+        const last = range.getBoundingClientRect();
+        if (lines.size > 1) out.push(`${named(chip)} breaks "${word[0]}"`);
+        if (last.right > box.right + 0.5 || last.bottom > box.bottom + 0.5) out.push(`${named(chip)} cuts "${word[0]}"`);
+      }
+    }
   }
   const main = document.querySelector("main");
   const screen = main ? main.getBoundingClientRect() : null;

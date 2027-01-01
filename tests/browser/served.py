@@ -451,6 +451,10 @@ def _documents(folder: Path, job: str, at: int) -> None:
         if host == "pve":
             report["attention"] = [*report["attention"], _item("todo", "alpha", MARKUP)]
             report |= _room(int(time.time()))
+        else:
+            # web answers Proxmox and not SSH: no sign-in of its is read, the longest words a chip says.
+            report["vms"] = [{**vm, "ssh": {"unreachable": "timed out"}} for vm in report["vms"]]
+            report["attention"] = [*report["attention"], _item("unread", "web", "not read over SSH: timed out")]
         _document(folder, job, host, report)
 
 
