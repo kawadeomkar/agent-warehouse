@@ -20,7 +20,7 @@ from claude_vm.cli.started import held as folder_held
 from claude_vm.mcp import cancels
 from claude_vm.mcp.results import ERROR_ROOM, LIMIT, WARNINGS, capped, error_result, text_result
 from claude_vm.runs import job as jobs
-from claude_vm.schema import printer
+from claude_vm.schema import printer, switches
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
 from claude_vm.text import visible_text
@@ -697,6 +697,13 @@ def tools(server: Any) -> "list[Tool]":
         except ValueError as error:
             raise ToolError(str(error)) from error
 
+    def switched(words: list[str] | None) -> None:
+        """A call's set held to the switch-off list (schema/switches.py) before anything runs: refused, naming the
+        list, where an entry is not a setting of it at the value that switches it off."""
+        refusal = switches.refusal(words or [])
+        if refusal:
+            raise ToolError(f"error: {refusal}: nothing was started")
+
     def gated(tool: str, ctx: Context, terminal: Line | None = None) -> Any:
         config = server.check(vault=False)
         if tool in GATED_TOOLS:
@@ -785,11 +792,14 @@ def tools(server: Any) -> "list[Tool]":
         repos: str = "",
         project: str = "",
         host: str = "",
+        set: list[str] | None = None,
         wait_seconds: int | None = None,
     ) -> str:
         ready("deploy", ctx)
+        switched(set)
         arguments = {"names": names or [], "only": only, "check": check, "tags": tags, "start": start}
         arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "project": project, "host": host}
+        arguments["set"] = set or []
         argv = command("deploy", arguments)
         unplaced, listed = False, None
         if names and not host and not check and only in ("", "provision") and not device(server):
@@ -826,13 +836,16 @@ def tools(server: Any) -> "list[Tool]":
         editor: str = "",
         host: str = "",
         session: str = "",
+        set: list[str] | None = None,
         wait_seconds: int | None = None,
     ) -> str:
         config = ready("code", ctx)
+        switched(set)
         refusal = shared.session_refusal(config, server.environ, session)
         if refusal:
             raise ToolError(refusal)
-        arguments = {"name": name, "project": project, "editor": editor, "host": host, "session": session}
+        arguments: dict[str, Any] = {"name": name, "project": project, "editor": editor, "host": host}
+        arguments |= {"session": session, "set": set or []}
         return await run("code", command("code", arguments), wait_seconds, ctx)
 
     async def install(ctx: Context, wait_seconds: int | None = None) -> str:

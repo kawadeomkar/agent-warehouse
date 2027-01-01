@@ -486,6 +486,15 @@ the same locks and opens the vault as a terminal's run does
   does. A name is only compared with what GitHub lists for `github_username`, so an agent can bring no other owner's
   repository onto a VM, while changing the fleet's list is a `settings_set`, which asks twice. The list narrows what is
   cloned, not what the VM can reach: `gh` there holds the same login as on any other VM.
+- **What an agent may switch off for one run.** `deploy`'s and `code`'s `set` take only the switch-off list,
+  `lib/claude_vm/schema/switches.py`: every `claude_*_sync`, `repo_sync`, `repo_sync_ignored`, `deploy_code`,
+  `deploy_sign_in` and `claude_code_remote_control`, each only as `false`, the value that does less - no other name, and
+  no other value, not even a setting's own default given explicitly. Doing less needs no dialog: it copies, opens or
+  starts less than the fleet's settings would, and never changes where a credential goes, what runs as root or who
+  reaches a VM. Every other tool refuses `set`, and any other value is `settings_set`'s, with its dialog. The server
+  holds each entry to the list before anything runs, each reaching `aw` as one argument, and a call with anything else
+  is refused naming the list. With a control VM the job holds an agent device's `--set` to the same list
+  (`control/job/verbs.py`'s `_unset`), whatever reached the controller; a person's `--set` is unchanged.
 - **What an agent can have carried.** A `deploy` or `code` call carries the repository the session works in to the
   VM's checkout of it, as `aw code` started there would: the server tells the run the folder from
   `CLAUDE_PROJECT_DIR`, which Claude Code sets to the folder the session runs in and a project's settings `env` cannot

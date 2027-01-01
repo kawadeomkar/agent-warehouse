@@ -506,6 +506,10 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
                         why = words.TAKE_OVER_PAST_REFUSED
                     if option.long == "take-over" and name == "init":
                         why = words.IMPORT_REFUSED
+                    # deploy's and code's set, each entry held to the switch-off list.
+                    if option.long == "set" and tool in ("deploy", "code"):
+                        assert given == PROPERTY, tool
+                        continue
                     assert given == words.refused(why), (name, option.long)
                 if option.short == "v":
                     assert given == words.refused(words.VERBOSE_REFUSED), name

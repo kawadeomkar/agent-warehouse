@@ -185,6 +185,23 @@ CPU threads and memory, how much is in use and free, and what its VMs and contai
 than the node itself is refused before anything is created, and a VM that exists is not resized. To carry the conversation over, it passes its own session's ID to `code` - the ID of a conversation of that
 folder, written in the last minute - and stops working where it was.
 
+## A VM with nothing of yours on it
+
+An agent that wants a VM with nothing of this computer's on it - no Claude state copied, no sign-in page, no editor -
+switches those off for its own run with `deploy`'s `set`, a list of `name=false`, and leaves your settings as they are:
+
+```
+deploy(names=["scratch"], set=["deploy_sign_in=false", "deploy_code=false", "claude_sessions_sync=false"])
+```
+
+`deploy` and `code` take only the switch-off list, each only as `false`: `claude_sessions_sync`, `claude_memory_sync`,
+`claude_history_sync`, `claude_instructions_sync`, `claude_settings_sync`, `claude_plugins_sync`,
+`claude_extensions_sync`, `repo_sync`, `repo_sync_ignored`, `deploy_code`, `deploy_sign_in` and
+`claude_code_remote_control`. Switching something off for one run needs no dialog, since it does less than your
+settings would. Any other setting, or any other value, is refused before anything runs, naming the list; changing a
+setting for every run stays `settings_set`'s, which you confirm. With a control VM the controller holds an agent's
+job to the same list.
+
 ## The branch it runs
 
 In a checkout, the settings and the vault are the checkout's own, in its `.aw/` folder, and other sessions may switch
@@ -207,7 +224,8 @@ With a control VM, the controller holds what an agent may do, by who asks: an ag
   name, and `deploy` and `destroy` take the host as the agent gives it, or the fleet's one host: the controller says
   which a run reaches when it is asked. A run the controller started answers with its job's ID, which `logs` and `log`
   read; `release` is yours, at a terminal. Through a shell on your computer, though, an agent is your computer: what
-  holds it there is the list below and a job's own check of `--set`.
+  holds it there is the list below and a job's own check of `--set`, which takes from an agent's device only the
+  switch-off list ([A VM with nothing of yours on it](#a-vm-with-nothing-of-yours-on-it)).
 - **A listed request waits for you.** A destroy, a change to the whole fleet with no names (`deploy` with
   `only="configure"` or `tags`, and no names), and the start of a stopped VM (`deploy` with `start`) are refused
   `approval.required`, with the approval's ID, the link to the page it is approved on, the operation and its digest, and

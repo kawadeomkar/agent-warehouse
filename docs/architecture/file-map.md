@@ -185,7 +185,9 @@ lib/claude_vm/schema/             the command line as data (§7.19, §16.2), lit
                                   and each value's placeholder; check.py, the one check every entry runs on a verb's
                                   values; rules.py, the rules between options, each a function that says its
                                   sentence; printer.py, the printer of a command, the one way a line a person types is
-                                  written, and said, the one way a sentence names a command
+                                  written, and said, the one way a sentence names a command; switches.py, the
+                                  switch-off list, the settings an agent gives for one run, each to the value that
+                                  does less
 lib/claude_vm/cli/                aw, the program: the command line read against the table, help, the dispatch;
                                   main.py, the entry tools/aw runs; parse.py, the words read with argparse; habits.py,
                                   the command line's habits, which are no rule

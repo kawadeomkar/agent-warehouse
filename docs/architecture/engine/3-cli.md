@@ -743,8 +743,9 @@ through a shell; each fixed value the table writes (`--json`, `init --no-prompt`
 is a job), and in `given` those the server works out for each call (`--confirm`'s names, `--attended`), each a value
 (an empty one is the server's fault, `TypeError`, since `--confirm=` with no names would reach the default VM), the only
 words before the verb, since `aw` reads its settings from the fleet's files. A call is refused with `Refused`, before any
-child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set`,
-`-v`, `--take-over`, `logs --follow`, which would wait until the job ends, and the rest), before `given` is looked at,
+child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set` but
+on `deploy` and `code`, `-v`, `--take-over`, `logs --follow`, which would wait until the job ends, and the rest), before
+`given` is looked at,
 so a `destroy` call that names `confirm` hears the table's sentence; a verb's word that starts with
 `-`, which `aw` would read as an option, while an option's value that does is written `--long=value`, one word; then
 what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings

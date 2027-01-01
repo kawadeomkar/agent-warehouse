@@ -174,8 +174,10 @@ def _named(names: list[str]) -> str:
 
 
 def _having(option: Option) -> list[str]:
-    """The verbs whose row has option, in the table's order."""
-    return [name for name, verb in VERBS.items() if option in verb.options]
+    """The verbs whose row has option, by its spelling, in the table's order: --set is one option to a person, whatever
+    its fate for an agent's tool."""
+    spelled = (option.long, option.short)
+    return [name for name, verb in VERBS.items() if any((each.long, each.short) == spelled for each in verb.options)]
 
 
 def closing(width: int | None = None) -> list[str]:

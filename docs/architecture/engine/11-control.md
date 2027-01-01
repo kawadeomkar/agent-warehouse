@@ -203,8 +203,8 @@ any job, an agent only the jobs its own device admitted (`tests/unit/test_contro
 client's first Ctrl-C sends, admits a job as `job.follow` does, refuses one that has ended (`job.over`), sets the row
 `cancelling` with its audit row in one transaction and only then asks the job's unit to stop (the starter's `cancel`),
 naming the device that asked; `hello` lists it among the extensions, so a client one release older degrades by that
-list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set`, `-v` and every other
-of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
+list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set` but on `deploy`, `-v`
+and every other of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
 `<method>.<argument>:agent` before any handler runs, the MCP's gate held again at the API
 (`tests/unit/test_control_api.py`). Every refusal of an agent's request is a row of the audit trail: the dispatch
 writes it for a method there is none of (under `method`, never the name the agent sent, so an agent's asks are never
@@ -1149,7 +1149,9 @@ is refused before its dialog, a terminal's, and its instructions and tools' desc
 its ID and the line that follows it, since no folder here holds it (`cli/mcp_runs.py`'s `Controlled`). A folder put
 under `controller/agents/` by hand, a copy of the computer's own among them, is taken as the device it names: whoever
 can write the account's files is the computer already, and through a shell at the computer an agent is the computer, the
-approvals' list and the job's `--set` check holding it there (`tests/unit/test_control_agents_server.py`).
+approvals' list and the job's `--set` check holding it there (`tests/unit/test_control_agents_server.py`): an agent's
+job gives only the switch-off list, each setting only as the value that does less (`schema/switches.py`, `_unset`;
+`tests/unit/test_control_verbs.py`).
 
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current

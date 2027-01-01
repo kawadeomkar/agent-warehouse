@@ -572,7 +572,9 @@ async def test_an_agent_never_gives_an_argument_its_tool_refuses_whatever_the_op
     served = api.Api(RELEASE, tuple(api.Operation(verb, verb, _echo) for verb in VERBS))
     person, agent = api.Caller(frozenset(VERBS)), api.Caller(frozenset(VERBS), agent=True)
     refused = {verb: api.refused_to_agents(row) for verb, row in VERBS.items()}
-    assert "push" in refused["deploy"] and "adopt" in refused["deploy"] and "set" in refused["deploy"]
+    # deploy's set reaches the job, which holds an agent's to the switch-off list (test_control_verbs.py).
+    assert "push" in refused["deploy"] and "adopt" in refused["deploy"] and "set" not in refused["deploy"]
+    assert "set" in refused["login"] and "set" in refused["destroy"]
     checked = set()
     for verb, row in VERBS.items():
         tools = row.tools if isinstance(row.tools, tuple) else ()
@@ -633,7 +635,7 @@ async def test_an_agent_s_refusals_are_audited_once_a_minute_and_a_person_s_wher
     asks = [
         (agents[0], "signin", {}),
         (agents[0], "Settings!", {}),
-        (agents[0], deploy, {"names": ["x30-d1"], "set": ["agents_vm_cap=50"]}),
+        (agents[0], deploy, {"names": ["x30-d1"], "push": "on"}),
         (agents[0], deploy, {"names": ["x30-d1"], "agents_vm_cap": 50}),
         (agents[1], "signin", {}),
         (None, "", {}),
@@ -653,7 +655,7 @@ async def test_an_agent_s_refusals_are_audited_once_a_minute_and_a_person_s_wher
         reply = await served.dispatch(api.Request(method, given), caller)
         said.append(reply["error"]["data"]["code"])  # type: ignore[index]
     unknown, refused = "method.unknown", f"{deploy}.unopened"
-    assert said == [unknown, unknown, f"{deploy}.set:agent", f"{deploy}:unknown", unknown, refused, "lock.held"] + [
+    assert said == [unknown, unknown, f"{deploy}.push:agent", f"{deploy}:unknown", unknown, refused, "lock.held"] + [
         "method.not_admitted",
         unknown,
         refused,
@@ -662,7 +664,7 @@ async def test_an_agent_s_refusals_are_audited_once_a_minute_and_a_person_s_wher
     ]
     assert rows == [
         ("agent1", api.UNNAMED, unknown),
-        ("agent1", deploy, f"{deploy}.set:agent"),
+        ("agent1", deploy, f"{deploy}.push:agent"),
         ("agent2", api.UNNAMED, unknown),
         ("agent1", deploy, refused),
         ("agent1", "hidden", "method.not_admitted"),

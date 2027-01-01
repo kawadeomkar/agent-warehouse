@@ -60,7 +60,7 @@ from claude_vm.mcp.results import LIMIT, NOTE
 from claude_vm.mcp.server import Server
 from claude_vm.runs import detached
 from claude_vm.runs import job as jobs
-from claude_vm.schema import printer
+from claude_vm.schema import printer, switches
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import Line
 
@@ -868,6 +868,29 @@ def test_every_child_starts_in_the_checkout_and_deploy_and_code_carry_from_the_s
         ("deploy", [real, "elsewhere"]),
         ("login", None),
     ]
+
+
+def test_deploy_and_code_take_the_switch_off_list_for_one_run_and_refuse_any_other_set_before_anything_runs(
+    world,
+) -> None:
+    """An agent switches a setting off for one run with no dialog, by deploy's or code's set, each entry one word of
+    aw's line; a setting off the list, or one of it at another value, its default or false spelled otherwise
+    among them, is refused naming the list, and nothing starts."""
+    refused = _calls(
+        world,
+        ("deploy", {"names": ["alpha"], "set": ["vm_cores=4"]}),
+        ("deploy", {"names": ["alpha"], "set": ["claude_memory_sync=false", "deploy_code=true"]}),
+        ("code", {"name": "alpha", "set": ["repo_sync=no"]}),
+    )
+    for result in refused:
+        assert result.is_error and switches.LISTED in _text(result), _text(result)
+    assert not any("--detach" in each["argv"] for each in world.notes("program"))
+    words = ["claude_memory_sync=false", "deploy_sign_in=false"]
+    started = _calls(world, ("deploy", {"names": ["alpha"], "set": words}), ("code", {"name": "alpha", "set": words}))
+    assert [result.is_error for result in started] == [False, False], [_text(result) for result in started]
+    for note in [each for each in world.notes("program") if "--detach" in each["argv"]]:
+        argv = note["argv"]
+        assert [argv[at + 1] for at, word in enumerate(argv) if word == "--set"] == words, argv
 
 
 def test_install_is_refused_where_python3_on_the_path_aw_mcp_recorded_is_a_virtualenv_of_another(world) -> None:

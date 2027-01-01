@@ -275,7 +275,7 @@ HOST_ASKED = (
 # Why a tool does not take a word new to the table.
 SET_REFUSED = (
     "a value for one run would reach past settings_set's list and its value rules with no dialog: an agent changes a "
-    "setting through settings_set alone"
+    "setting through settings_set alone, and switches one off for one run through deploy's or code's set"
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
 REMOVE_KEY_REFUSED = "it takes a key off each machine's account: the person's, at a terminal"
@@ -327,17 +327,12 @@ TAKE_OVER_PAST = _flag(
     refused(TAKE_OVER_PAST_REFUSED),
 )
 # A setting's value for one run, on every verb that reads the fleet's settings to do its work.
-SET = Option(
-    "set",
-    None,
-    "repeatable",
-    "assignment",
-    "set",
+SET_HELP = (
     "One setting's value for this run alone, never a secret, held to its type as settings --value holds it: "
-    "--set <name>=<value>, once for each",
-    refused(SET_REFUSED),
-    "name=value",
+    "--set <name>=<value>, once for each"
 )
+SET = Option("set", None, "repeatable", "assignment", "set", SET_HELP, refused(SET_REFUSED), "name=value")
+SET_OFF = Option("set", None, "repeatable", "assignment", "set", SET_HELP, PROPERTY, "name=value")
 # The system layer's verbosity, on the same verbs but status, which runs no system layer.
 VERBOSITY_MOST = 5
 VERBOSE = Option(
@@ -717,7 +712,7 @@ _VERBS: tuple[Verb, ...] = (
                 "its record",
                 refused(TAKE_OVER_REFUSED),
             ),
-            SET,
+            SET_OFF,
             VERBOSE,
         ),
         rules=(
@@ -772,7 +767,7 @@ _VERBS: tuple[Verb, ...] = (
                 "project brought to the session's pushed commit, ready for claude --resume",
             ),
             TAKE_OVER_PAST,
-            SET,
+            SET_OFF,
             VERBOSE,
         ),
         rules=("code.1", "code.2", "check.project.2"),

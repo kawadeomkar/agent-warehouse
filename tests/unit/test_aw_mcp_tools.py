@@ -114,11 +114,13 @@ def _refusal(tool: str, arguments: dict) -> str:
 
 
 def _taken(item: Option | Words) -> object:
-    """A value of item that its pattern takes: its own example, or its pattern's first; true for a flag."""
+    """A value of item that its pattern takes: its own example, or its pattern's first, in a list for words or an
+    option given more than once; true for a flag."""
     if isinstance(item, Option) and item.kind == "flag":
         return True
     example = item.example or PATTERNS[item.pattern].examples[0]
-    return [example] if isinstance(item, Words) and item.plural else example
+    listed = item.plural if isinstance(item, Words) else item.kind == "repeatable"
+    return [example] if listed else example
 
 
 def _said_in(argv: list[str], item: Option | Words, value: object) -> bool:
@@ -129,7 +131,8 @@ def _said_in(argv: list[str], item: Option | Words, value: object) -> bool:
     if item.kind == "flag":
         return spelled in argv
     pairs = list(zip(argv, argv[1:], strict=False))
-    return (spelled, value) in pairs or f"{spelled}={value}" in argv
+    values = value if isinstance(value, list) else [value]
+    return all((spelled, each) in pairs or f"{spelled}={each}" in argv for each in values)
 
 
 def _sample(item: Option | Words) -> object:
@@ -264,7 +267,7 @@ def test_each_word_a_tool_does_not_take_is_refused_before_any_child_starts(monke
             tried += 1
     # --set and -v on each verb that takes them, the four of hosts, init's and install's, --take-over and the rest.
     assert tried >= 40, tried
-    assert _refusal("deploy", {"set": ["vm_cores=4"]}).endswith(printer.said(words.SET_REFUSED))
+    assert _refusal("login", {"set": ["deploy_sign_in=false"]}).endswith(printer.said(words.SET_REFUSED))
     assert _refusal("logs", {"job": "1", "follow": True}).endswith(printer.said(words.FOLLOW_REFUSED))
     assert _refusal("deploy", {"bogus": 1}) == "error: the deploy tool has no argument bogus"
     assert _refusal("deploy", {"Bad Name!": 1}) == "error: the deploy tool has no argument of that name"
@@ -338,7 +341,7 @@ def test_each_schema_is_valid_of_exact_types_and_its_patterns_the_table_s_anchor
                 re.compile(where["pattern"])
     deploy = Draft202012Validator(schema("deploy"))
     assert deploy.is_valid({"names": ["alpha"], "cores": "8", "check": True, "repos": "one,two"})
-    for bad in ({"cores": 8}, {"check": "true"}, {"names": "alpha"}, {"cores": "08"}, {"repos": "a b"}, {"set": []}):
+    for bad in ({"cores": 8}, {"check": "true"}, {"names": "alpha"}, {"cores": "08"}, {"repos": "a b"}, {"set": "a=b"}):
         assert not deploy.is_valid(bad), bad
     code = Draft202012Validator(schema("code"))
     assert code.is_valid({"name": "alpha"}) and not code.is_valid({}) and not code.is_valid({"name": ["alpha"]})

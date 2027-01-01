@@ -64,7 +64,7 @@ from claude_vm.engine import configure, create, deploy, fleet, golden, template
 from claude_vm.fleet import overrides, paths, secrets
 from claude_vm.runs import job as runs
 from claude_vm.runs import live, view
-from claude_vm.schema import printer
+from claude_vm.schema import printer, switches
 from claude_vm.schema.words import EXITS
 
 HOST = "pve"
@@ -558,26 +558,39 @@ def test_every_setting_is_on_the_allow_list_or_refused_with_its_reason_and_an_ag
         listed = settable | set(refused)
         assert rows == listed, (verb, rows - listed, listed - rows)
         assert all(refused.values()) and set(verbs.ROUTED) | set(ASKED_FOR) <= set(refused)
-    assert "vm_cores" in ALLOWED and "github_projects_depth" not in ALLOWED
+    # An agent's switch-off list is settings a deploy takes at a controller and settings_set may change.
+    assert set(switches.OFF) <= verbs.SETTABLE[names.DEPLOY] and set(switches.OFF) <= set(ALLOWED)
     unlisted = verbs.UNSET.format(name="vm_cores", why=verbs.UNKNOWN_SET)
     assert verbs._unset(["vm_cores=4"], False, "a verb with no list") == unlisted
     assert verbs._unset(["vm_cores=4"], False, names.DEPLOY) is None
 
 
-def test_an_agent_s_job_gives_by_set_only_the_settings_an_agent_may_change() -> None:
+def test_an_agent_s_job_gives_by_set_only_a_setting_of_the_switch_off_list_switched_off() -> None:
     opened: list[tuple[bool, object]] = []
 
     async def opening(ctx: Ctx, host: str, words: object) -> images.Opened:
         opened.append((ctx.agent, words))
         raise fleet.Refused("opened")
 
-    asked = [(True, "vm_cores=4"), (False, "github_projects_depth=1"), (True, "github_projects_depth=1")]
+    asked = [
+        (True, "deploy_code=false"),
+        (False, "github_projects_depth=1"),
+        (False, "deploy_code=true"),
+        (True, "github_projects_depth=1"),
+        # A setting of settings_set's list, and one of the switch-off list at another value, its default among them.
+        (True, "vm_cores=4"),
+        (True, "deploy_code=true"),
+        (True, "deploy_code=no"),
+    ]
+    said = []
     for agent, word in asked:
         ctx = Ctx({"names": ["alpha"], "set": [word]}, agent=agent)
         asyncio.run(verbs.Deploy(opening, homed=_homed)(ctx))  # type: ignore[arg-type]
-    said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
-    assert opened == [(True, ("vm_cores=4",)), (False, ("github_projects_depth=1",))]
-    assert said == [verbs.UNALLOWED.format(name="github_projects_depth")]
+        said += [event["text"] for event in ctx.events if event["kind"] == drawn.SAID and "--set" in event["text"]]
+    taken = [(True, "deploy_code=false"), (False, "github_projects_depth=1"), (False, "deploy_code=true")]
+    assert opened == [(agent, (word,)) for agent, word in taken]
+    names = ("github_projects_depth", "vm_cores", "deploy_code", "deploy_code")
+    assert said == [verbs.UNALLOWED.format(name=name, listed=switches.LISTED) for name in names]
 
 
 @pytest.mark.parametrize(
