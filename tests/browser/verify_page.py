@@ -41,6 +41,7 @@ from drive import EVIDENCE, Evidence, network, redacted, shown, stamp
 
 PHONE_PX, DESKTOP_PX = 390, 1280
 ENTRIES = ("fleet", "sign-in", "approval", "redesign")
+SHAPE = Path(__file__).with_name("shape.js").read_text()
 # The browser job's own watch of the page's policy (tests/browser/test_page_on_a_phone.py's WATCHED).
 WATCHED = """
 window.__aw_violations = [];
@@ -126,9 +127,45 @@ def fleet(d: Driven) -> None:
         d.check(entry, "the heading Fleet", main.get_by_role("heading", name="Fleet").count() == 1)
         d.check(entry, "alpha is listed, a link to its page", page.get_by_role("link", name="alpha").count() >= 1)
         d.check(entry, "New VM is a link", main.get_by_role("link", name="New VM").count() == 1)
+        needs = page.locator("#needs h2").inner_text()
+        cut = page.evaluate(SHAPE)
+        d.check(entry, "every control and each sign-in's chip is whole", cut == [], cut)
         broken = d.keep("fleet", page, width)
         d.check(entry, "nothing broke: no console error, no policy violation", broken == [], broken)
+        main.get_by_role("link", name="See all in the Inbox").click()
+        page.get_by_role("heading", name="Inbox", exact=True).wait_for()
+        said = main.locator("p.sub").first.inner_text()
+        d.check(entry, "the Inbox says the number of things that need you the fleet says", said.startswith(needs), said)
         context.close()
+    refreshed(d)
+
+
+def refreshed(d: Driven) -> None:
+    """Refresh pressed once: its read waited for, followed to its end, and the fleet drawn from it."""
+    from served import ORIGIN
+
+    from claude_vm.control import names
+
+    job = "5e6f708192a3b4c5"
+    d.served.write("INSERT INTO schedules (name, operation, arguments) VALUES (?1, ?1, '{}')", names.READ_STATUS)
+    context = d.context(DESKTOP_PX)
+    page = context.new_page()
+    page.goto(f"{ORIGIN}/")
+    main, said = page.locator("main"), page.locator("header.ph [role=status]")
+    main.get_by_role("button", name="Refresh").first.click()
+    said.filter(has_text="waiting for it to start").wait_for()
+    d.served.reading(job)
+    said.filter(has_text="Reading every host").wait_for()
+    d.keep("refreshing", page, DESKTOP_PX)
+    d.served.reading(job, ended=True)
+    main.get_by_text("Read just now").first.wait_for()
+    ages = main.locator("section.group .age").all_inner_texts()
+    read = all(age.startswith("Read just now") for age in ages)
+    d.check("refreshed", "one press of Refresh draws what its read found", read, ages)
+    broken = d.keep("refreshed", page, DESKTOP_PX)
+    d.check("refreshed", "nothing broke", broken == [], broken)
+    context.close()
+    d.served.write("DELETE FROM schedules")
 
 
 def sign_in(d: Driven) -> Any:
@@ -236,10 +273,10 @@ def approval(d: Driven, context: Any) -> None:
 
 def redesign(d: Driven) -> None:
     """The controls the redesign added, each driven: a new VM's repositories, the fresh list ticked into its command
-    (S3, B7), the sign-ins waiting (the run's card, S4; the Inbox, S6 and B3), then notifications per device on /setup
-    (B4)."""
+    (S3, B7), the sign-ins waiting (the run's card, S4; the Inbox, S6 and B3), a run that ended, under its row's title,
+    then notifications per device on /setup (B4)."""
     from playwright.sync_api import Error as PlaywrightError
-    from served import ORIGIN, PHONE, REPOSITORIES, WAIT_JOB, WAIT_START
+    from served import ORIGIN, PHONE, READY_JOB, REPOSITORIES, WAIT_JOB, WAIT_START
 
     d.served.forwarding.address = PHONE
     context = d.context(PHONE_PX)
@@ -272,6 +309,19 @@ def redesign(d: Driven) -> None:
     d.check("signins-run", "its link opens claude.ai in a new tab", opens == ["_blank", "noopener noreferrer"], opens)
     broken = d.keep("signins-run", page, PHONE_PX)
     d.check("signins-run", "nothing broke", broken == [], broken)
+    page.goto(f"{ORIGIN}/runs")
+    titles = page.locator(".runtitle").all_inner_texts()
+    raw = [title for title in titles if re.fullmatch(r"[a-z]+([._][a-z]+)+", title)]
+    d.check("runs", "each run is titled in plain words", titles != [] and raw == [], raw or titles)
+    titled = page.locator(f'a[href="/runs/{READY_JOB}"] .runtitle').inner_text()
+    d.keep("runs", page, PHONE_PX)
+    page.goto(f"{ORIGIN}/runs/{READY_JOB}")
+    heading = page.locator("main").get_by_role("heading", level=1).inner_text()
+    d.check("run-ended", "its page is under its row's title", heading == titled, [heading, titled])
+    unneeded = page.locator("#steps > li").filter(has_text="not run").all_inner_texts()
+    d.check("run-ended", "a step it never needed says so", len(unneeded) == 1, unneeded)
+    broken = d.keep("run-ended", page, PHONE_PX)
+    d.check("run-ended", "nothing broke", broken == [], broken)
     answer = page.goto(f"{ORIGIN}/inbox")
     status = answer and answer.status
     d.check("signins-waiting", "/inbox answers 200", status == 200, status)
