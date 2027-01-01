@@ -138,6 +138,20 @@ class Served:
             for at, event in enumerate(events, seq + 1):
                 appended.write(json.dumps({"seq": at, "time": int(time.time()), **event}) + "\n")
 
+    def reading(self, job: str, ended: bool = False) -> None:
+        """The schedule's read of every host, running as job, or ended now with what each host answered."""
+        now = int(time.time())
+        if not ended:
+            given = json.dumps(status_read.arguments(dict.fromkeys(("nuc", "pve"), {})))
+            self.write(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                " VALUES (?, ?, 'running', ?, ?, ?)",
+                *(job, names.READ_STATUS, job, given, now),
+            )
+            return
+        _documents(self.folder, job, now)
+        self.write("UPDATE jobs SET state = 'succeeded', ended_at = ? WHERE id = ?", now, job)
+
     def cut(self, down: bool) -> None:
         """Every tunnel the proxy holds ended, and the proxy leading nowhere while down, as a phone off its tailnet."""
         self.loop.call_soon_threadsafe(self.tunnels.cut, down)
@@ -428,16 +442,16 @@ def _room(now: int) -> dict[str, object]:
     }
 
 
-def _documents(folder: Path) -> None:
+def _documents(folder: Path, job: str, at: int) -> None:
     fleet = _fleet()
     for host, read in fleet["hosts"].items():
-        report = {**read["report"], "now": int(time.time()) - 120}
+        report = {**read["report"], "now": at}
         # Each VM made 12 days before now, as a VM's page's About says it.
         report["vms"] = [{**vm, "created": int(time.time()) - 12 * 86400} for vm in report["vms"]]
         if host == "pve":
             report["attention"] = [*report["attention"], _item("todo", "alpha", MARKUP)]
             report |= _room(int(time.time()))
-        _document(folder, READ_JOB, host, report)
+        _document(folder, job, host, report)
 
 
 @contextlib.contextmanager
@@ -499,7 +513,7 @@ def served() -> Iterator[Served]:
         jobs.mkdir()
         async with await store.Store.open(folder / "store.sqlite") as opened:
             await opened.write(_put)
-            _documents(jobs)
+            _documents(jobs, READ_JOB, int(time.time()) - 120)
             _runs(jobs)
             trail = await audit.Trail.open(opened, str(folder / "journal"))
             key = ec.generate_private_key(ec.SECP256R1())

@@ -3640,8 +3640,11 @@ words. GitHub's and Tailscale's lines never carry `--host`, which the controller
 hosts hold a VM's name its menu leaves both out and keeps Claude's. Only the items the session is offered are drawn,
 and every line names its host where the fleet has two hosts or more, read or not. `POST /refresh`,
 with no field, asks `status.refresh` and answers 303 to the read's run, or to the fleet; with `shell.js` Refresh asks
-it by `/call`, follows the read's events to their end and draws the fleet again, asks once more where the answer is
-`due`, and draws at once where it is `recent`. `?host=` holds the fleet to one of its hosts, and says so where no read
+it by `/call`, asks again every 2 s while the answer is `due` (two minutes at most, and not while the page is hidden),
+follows the read's events to their end and draws the fleet again, and draws at once where the answer is `recent`. A
+stream cut before the read's end, or silent for 35 s (`stream.js`, the one rule of a silent stream, a run's screen's
+too), is no end: what runs is asked again. What it waits for is said in the page's header, over no button, and Runs'
+count holds the read followed, though the schedule starts it. `?host=` holds the fleet to one of its hosts, and says so where no read
 of that host has landed yet; any other value shows them all (`tests/unit/test_control_screens.py`, `tests/unit/test_control_shell.py`).
 
 A VM's page (card S2), `/vm/<host>/<name>`, is the same read of `status` drawn whole for one machine: a crumb to the

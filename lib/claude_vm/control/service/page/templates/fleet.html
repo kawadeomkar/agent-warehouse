@@ -4,7 +4,7 @@
 {% block main %}
 {% set count = fleet.machines %}{% set hosts = fleet.groups|length %}
 <header class="ph fleet-head">
-  <div class="grow"><h1>Fleet</h1><p class="small muted">{{ count }} {{ "machine" if count == 1 else "machines" }} on {{ hosts }} {{ "host" if hosts == 1 else "hosts" }}{% if fleet.newest %} · {{ fleet.newest.words }}{% endif %}</p></div>
+  <div class="grow"><h1>Fleet</h1><p class="small muted">{{ count }} {{ "machine" if count == 1 else "machines" }} on {{ hosts }} {{ "host" if hosts == 1 else "hosts" }}{% if fleet.newest %} · {{ fleet.newest.words }}{% endif %}</p>{% if refresh %}<p class="small" data-reading role="status"></p>{% endif %}</div>
   {% if refresh %}<form class="refresh" method="post" action="/refresh"><button class="btn" type="submit">Refresh</button></form>{% endif %}
   <a class="btn primary" href="/new">New VM</a>
 </header>

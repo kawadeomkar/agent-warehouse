@@ -375,8 +375,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   service/retiring.py, the retire's hold: an export, the holder's hand-back and key job admitted, nothing else (L25a);
                                   its lift, and the sign-ins waiting cancelled (L62);
                                   service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
-                                  its shell (shell.py, shell.js), search and its palette (search.py, palette.js), the
-                                  inbox's screen (inbox.py) and the dialogs (dialog.js);
+                                  its shell (shell.py, shell.js), when a job's stream is silent (stream.js),
+                                  search and its palette (search.py, palette.js), the inbox's screen (inbox.py) and the dialogs (dialog.js);
                                   service/setup.py, the first run's task list the page draws at /setup (L40);
                                   service/credentials.py, a fleet secret replaced at the page behind its approval (L39);
                                   service/capacity.py, each host's room from the status read's newest documents (B5);

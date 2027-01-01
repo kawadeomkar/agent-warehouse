@@ -1053,7 +1053,7 @@ async def test_the_runs_filters_keep_a_view_of_what_logs_answered_by_links_runs_
 
 
 def test_the_script_reopens_its_stream_by_its_own_cursor_and_draws_with_text_alone() -> None:
-    stale = re.search(r"const STALE = (\d+);", SCRIPT)
+    stale = re.search(r"const STALE = (\d+);", (page_app.TEMPLATES.parent / "static" / "stream.js").read_text())
     assert stale is not None and int(stale[1]) > 2 * stream.HEARTBEAT * 1000
     for held in ('link.rel = "noopener noreferrer"', "PAGE.test(attempt.page)"):
         assert held in SCRIPT, held

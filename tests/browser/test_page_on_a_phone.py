@@ -19,7 +19,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1097,6 +1097,87 @@ SHOWN = """(state) => {
   Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));
 }"""
+
+
+READING = "5e6f708192a3b4c5"
+
+
+@pytest.fixture
+def scheduled(page_served: Served) -> Iterator[None]:
+    """The schedule's row of the status read, as Refresh makes it due, and no read of it left behind."""
+    page_served.write("INSERT INTO schedules (name, operation, arguments) VALUES (?1, ?1, '{}')", names.READ_STATUS)
+    yield
+    page_served.write("DELETE FROM schedules")
+    page_served.write("DELETE FROM jobs WHERE id = ?", READING)
+
+
+def _until(page: Page, seconds: int, held: Callable[[], bool]) -> None:
+    """The page's clock run seconds at a time until held, the service answering between."""
+    for _ in range(200):
+        if held():
+            return
+        page.clock.run_for(seconds * 1000)
+        page.wait_for_timeout(20)
+    raise AssertionError("not held by the page's clock")
+
+
+def test_the_fleet_s_refresh_waits_for_its_read_follows_it_past_a_silent_and_a_cut_stream_and_draws_what_it_read(
+    page_served: Served, chromium: Browser, scheduled: None
+) -> None:
+    """Live check's F7: Refresh asked while the read is only due goes on asking until the read runs, with no second
+    press, said in the header and over no button; the read counts as running. A stream that says nothing, as a phone
+    that changed network holds it, and one cut before the read's end draw nothing again: what runs is followed anew.
+    Its end draws the fleet, its ages the new read's."""
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    streams: list[str] = []
+    page.on("request", lambda request: streams.append(request.url) if f"/{READING}/events" in request.url else None)
+    page.clock.install()
+    page.goto(f"{ORIGIN}/")
+    ages, running = page.locator("section.group .age"), page.locator('nav[aria-label="Main"] [data-n]').first
+    expect(ages.first).to_have_text(re.compile(r"[2-9] m ago"))
+    before = int(running.text_content() or "0")
+    page.evaluate("document.body.dataset.before = 'the press'")
+    undrawn = page.locator("body[data-before]")
+    page.get_by_role("button", name="Refresh").first.click()
+    said = page.locator("header.ph [role=status]")
+    expect(said).to_have_text("The read is asked for: waiting for it to start.")
+    for _ in range(2):  # the second ask, past which a press was once given up on, and the third
+        with page.expect_response("**/call/status.refresh"):
+            page.clock.run_for(2_000)
+    expect(said).to_have_text("The read is asked for: waiting for it to start.")
+    page_served.reading(READING)
+    _until(page, 2, lambda: len(streams) == 1)
+    expect(said).to_have_text("Reading every host: this page is drawn again when the read ends.")
+    expect(running).to_have_text(str(before + 1))
+    expect(page.locator("#toast")).to_be_empty()
+    page_served.hush()
+    _until(page, 2, lambda: len(streams) == 2)
+    page_served.cut(False)
+    _until(page, 2, lambda: len(streams) == 3)
+    expect(undrawn).to_have_count(1)
+    page_served.reading(READING, ended=True)
+    expect(undrawn).to_have_count(0)
+    expect(ages).to_have_text([re.compile("just now")] * ages.count())
+    assert _cut(watched, page) == []
+    watched.context.close()
+
+
+def test_a_refresh_whose_read_s_streams_are_all_refused_ends_saying_the_read_still_runs(
+    page_served: Served, chromium: Browser, scheduled: None
+) -> None:
+    page_served.reading(READING)
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    page.clock.install()
+    page.route("**/events?*", lambda route: route.fulfill(status=429))
+    page.goto(f"{ORIGIN}/")
+    button, said = page.get_by_role("button", name="Refresh").first, page.locator("header.ph [role=status]")
+    button.click()
+    expect(button).to_be_disabled()
+    _until(page, 2, button.is_enabled)
+    expect(said).to_have_text("The read is still running: Runs shows it.")
+    watched.context.close()
 
 
 def _held(page_served: Served, job: str) -> bool:
