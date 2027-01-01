@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.client import status as told
-from claude_vm.control.service import admission, api, approvals, audit, controls, health, saves
+from claude_vm.control.service import admission, api, approvals, audit, controls, health, saves, titles
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.page import shell
 from claude_vm.schema import patterns, printer
@@ -343,7 +343,8 @@ def _job(one: Mapping[str, object], now: float) -> Job:
     words = f"started by {device}" if device else "started by the controller"
     said = one.get("id")
     ident = said if isinstance(said, str) and patterns.full("job_id", said) else ""
-    return Job(_text(one.get("kind")), f"{words} {ago}".strip(), _text(one.get("state")).capitalize(), ident)
+    title, state = titles.worded(_text(one.get("kind"))), _text(one.get("state")).capitalize()
+    return Job(title, f"{words} {ago}".strip(), state, ident)
 
 
 def _listed(answer: Mapping[str, object], key: str) -> list[Mapping[str, object]]:

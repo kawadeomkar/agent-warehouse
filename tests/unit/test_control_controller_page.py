@@ -310,9 +310,10 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     unadmitted = control.UNADMITTED_SAID.format(counts="agent1 1")
     assert [line for line in drawn.warnings if line.startswith(unadmitted)] != [] and control.RESTART in drawn.warnings
     jobs_drawn = {name: words for part, name, words, _ in drawn.rows if part == "Running now"}
-    assert jobs_drawn.keys() == {"deploy", "destroy"} and jobs_drawn["deploy"].startswith("started by phone1")
+    assert jobs_drawn.keys() == {"Create or configure", "Delete"}
+    assert jobs_drawn["Create or configure"].startswith("started by phone1")
     linked = [(href, words.split()[0]) for href, words in drawn.links if href.startswith("/runs/")]
-    assert linked == [(runs.path(RUN), "deploy")]
+    assert linked == [(runs.path(RUN), "Create")]
     [(advanced, folded), (_, alone)] = drawn.within[controller.REBOOT]
     assert (advanced, folded, alone) == ("Advanced", False, False)
     assert drawn.within[passkeys.REVOKE] == (("Devices", True),)

@@ -3837,8 +3837,9 @@ A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. New VM (card S3) takes its name as `aw deploy`
-takes its words (`habits.names`, imported where it is asked): `a_b` is made `a-b`, and said so, and a word that comes
+the command the form makes is shown as the printer writes it, with Copy, its `--host` left out where the fleet has one
+host, as in its menus' lines. New VM (card S3) takes its name as `aw deploy` takes its words (`habits.names`, imported
+where it is asked): `a_b` is made `a-b`, and said so, and a word that comes
 to two names is refused under Name ("one VM at a time"), the deploy never asked for half of it, as is a stage of deploy
 (`habits.STAGES`), which `aw deploy` at no terminal refuses (`habits.stage`): neither draws a line. The name is said
 free on the chosen host, or there by that host's newest read (folded by `patterns.named_vm`), which Create configures
@@ -3903,8 +3904,10 @@ from the newest `LISTED_MOST` the controller lists, so they widen nothing `logs`
 `runs_path(show, host)`. At 1024 px and wider, with the script, a row chosen opens its run beside the list, one at a
 time: the run's screen drawn from a template by the same script, the stream and timers of the one before closed, the
 row marked `aria-current`; narrower or with no script each row is a link. A run's screen is one job the caller may
-follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
-`delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
+follow, under the title of its row: its kind in plain words and the machines it names, which `titles.py` alone makes,
+for the attention list's line of a job that failed and the controller's page as well (the title `run.declared` gives is
+the terminal's). Its link is a whole `run_path(id)`, a maker of a path beside `machine_path` and `delete_path`, which
+holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
 alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
 its output. A step the run skipped says so; one it never began is said not run once the run's own `end` event says it
 succeeded (a deploy at a controller runs no sign-in), and stays as it was at any other end. How long ago the run started

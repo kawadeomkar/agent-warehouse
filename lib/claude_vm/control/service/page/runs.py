@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control import names
 from claude_vm.control.client import status as told
 from claude_vm.control.job import verbs
-from claude_vm.control.service import api, approvals, capacity, jobs, listing
+from claude_vm.control.service import api, approvals, capacity, jobs, listing, titles
 from claude_vm.control.service.page import screens
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
@@ -123,16 +123,6 @@ STATES: Final = {
     "declined": ("Declined", ""),
     "lost": ("Lost", "bad"),
 }
-KINDS: Final = {
-    DEPLOY: "Create or configure",
-    names.DESTROY: "Delete",
-    names.START_SIGNIN: "Sign in to Claude",
-    names.COMPLETE_SIGNIN: "Send Claude's code",
-    names.CANCEL_SIGNIN: "Cancel Claude's sign-in",
-    names.START_TAILSCALE: "Sign in to Tailscale",
-    names.CHECK_TAILSCALE: "Check Tailscale's sign-in",
-    names.READ_STATUS: "Read status",
-}
 TEXT_MOST: Final = 400
 DECLARED: Final = "run.declared"
 STAGE: Final = "stage"
@@ -147,6 +137,7 @@ REFUSE: Final = "/refuse"
 METHODS: Final = {"cancel": jobs.CANCEL, "start": names.START_SIGNIN, "complete": names.COMPLETE_SIGNIN}
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
+Held = frozenset[str] | None
 Posted = Callable[["Request", str], int | None]
 
 
@@ -468,14 +459,20 @@ def roomed(block: object) -> capacity.Room | None:
     return capacity.Room(str(block["host"]), _at(block.get("read_at")), tuple(nodes))
 
 
-def line(made: Mapping[str, object]) -> str:
-    """The command the form makes, as the printer writes it, the host as its flag; "" where it writes none."""
-    host = made.get("host")
+def line(made: Mapping[str, object], alone: str = "") -> str:
+    """The command the form makes, as the printer writes it, the host as its flag but the fleet's one host, alone; ""
+    where it writes none."""
+    host = "" if made.get("host") == alone else made.get("host")
     values = {name: value for name, value in made.items() if name not in ("host", jobs.THEN)}
     try:
         return printer.as_aw(Line(DEPLOY, values, host if isinstance(host, str) else ""))
     except ValueError:
         return ""
+
+
+def sole(hosts: Sequence[str]) -> str:
+    """The fleet's one host; "" where it has several, or none is known."""
+    return hosts[0] if len(hosts) == 1 else ""
 
 
 def refusals(answer: Mapping[str, object]) -> tuple[dict[str, str], list[str]]:
@@ -520,7 +517,8 @@ def _too_large(data: Mapping[str, object]) -> str:
 
 
 def _held(one: Mapping[str, object]) -> str:
-    return HELD.format(**{key: one_line(one.get(key), TEXT_MOST) for key in ("holder", "kind", "resource")})
+    said = {key: one_line(one.get(key), TEXT_MOST) for key in ("holder", "kind", "resource")}
+    return HELD.format(**{**said, "kind": titles.worded(said["kind"])})
 
 
 def _code(answer: Mapping[str, object]) -> str:
@@ -556,11 +554,10 @@ def _run(one: Mapping[str, object], now: float) -> Run:
     listed = named if verb and isinstance(named, list) else []
     machines = tuple(name for name in listed if isinstance(name, str) and patterns.full("vm_name", name))
     began = isinstance(started, (int, float)) and told.number(started)
-    title = KINDS.get(kind, kind)
     return Run(
         id=ident,
         linked=patterns.full("job_id", ident),
-        title=f"{title} {', '.join(machines)}" if machines else title,
+        title=titles.titled(kind, machines),
         command=one_line(one.get("command"), TEXT_MOST) if verb else "",
         device=one_line(one.get("device"), 64),
         ago=told.ago(now - started) if began else "",
@@ -734,18 +731,20 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         return tuple(sorted(str(host) for host in found if patterns.full("current_host", str(host)))), []
 
     def drawn(
-        given: Mapping[str, str], answer: Mapping[str, object], vm: Named, host: str, there: frozenset[str] | None
+        given: Mapping[str, str], answer: Mapping[str, object], vm: Named, where: tuple[str, str], there: Held
     ) -> Form:
+        """The form drawn again: where, its host and the fleet's one host, which its lines leave out."""
+        host, alone = where
         values = {name: one_line(given.get(name, ""), TEXT_MOST) for name in FIELDS if name != "repos"}
         repos = given.get("repos", "")
         values["repos"] = one_line(repos, max(len(repos), 1))
         fields, said = refusals(answer)
         fields = fields if vm.one else {**fields, "name": vm.refused}
         signin = given.get(SIGNIN) == ON
-        made = line(arguments(given, there or frozenset())) if vm.one else ""
+        made = line(arguments(given, there or frozenset()), alone) if vm.one else ""
         one = vm.one and len(vm.names) == 1 and "name" not in fields
         held = one and there is not None and patterns.named_vm(vm.names[0]) in there
-        login = _said("login", vm.names[0], host, only="claude") if one and signin else ""
+        login = _said("login", vm.names[0], "" if host == alone else host, only="claude") if one and signin else ""
         named_words = name_said(vm, host, there) if one else ""
         form = Form(values, (), fields, tuple(said), made, signin=signin, approval=waits(answer), named=named_words)
         return dataclasses.replace(form, held=held, login=login)
@@ -753,7 +752,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     def chosen(given: Mapping[str, str], found: Sequence[str]) -> str:
         """The host the form names, or the fleet's one host where it names none."""
         host = given.get("host", "").strip()
-        return host if host else found[0] if len(found) == 1 else ""
+        return host or sole(found)
 
     async def read(caller: api.Caller) -> Mapping[str, object]:
         """The status operation's answer, as the caller: each host's newest document."""
@@ -810,7 +809,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         found, said = await hosts()
         values = dict.fromkeys(FIELDS, "") | {"host": found[0] if found else "", SIZE: SETTINGS}
         made = arguments(values | {SIGNIN: ON})
-        form = Form(values, found, said=tuple(said), line=line(made), request=secrets.token_hex(16))
+        form = Form(values, found, said=tuple(said), line=line(made, sole(found)), request=secrets.token_hex(16))
         return await form_drawn(request, caller, form)
 
     async def form_of(request: Request) -> tuple[api.Caller, dict[str, str]] | Response:
@@ -825,26 +824,26 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return refused(400)
         return caller, given
 
-    async def named_on(caller: api.Caller, given: Mapping[str, str]) -> tuple[Named, str, frozenset[str] | None]:
-        """The form's name as taken, its host, and the names that host's newest read holds (None: not read, or no one
-        name to look for)."""
+    async def named_on(caller: api.Caller, given: Mapping[str, str]) -> tuple[Named, tuple[str, str], Held]:
+        """The form's name as taken, its host and the fleet's one host, and the names that host's newest read holds
+        (None: not read, or no one name to look for)."""
         text = given.get("name", "").strip()
         vm = named(text) if text else Named(())
         found, _ = await hosts()
         host = chosen(given, found)
         if not vm.one or len(vm.names) != 1 or not host:
-            return vm, host, None
-        return vm, host, held_names(await read(caller), host)
+            return vm, (host, sole(found)), None
+        return vm, (host, sole(found)), held_names(await read(caller), host)
 
     async def check(request: Request) -> Response:
         got = await form_of(request)
         if not isinstance(got, tuple):
             return got
         caller, given = got
-        vm, host, there = await named_on(caller, given)
+        vm, where, there = await named_on(caller, given)
         params = {**arguments(given, there or frozenset()), jobs.VALIDATE_ONLY: True}
         answer = await page.api.dispatch(api.Request(DEPLOY, params), caller)
-        form = drawn(given, answer, vm, host, there)
+        form = drawn(given, answer, vm, where, there)
         result = answer.get("result")
         block = result.get(capacity.CAPACITY) if isinstance(result, Mapping) else None
         found = roomed(block)
@@ -858,7 +857,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if not isinstance(got, tuple):
             return got
         caller, given = got
-        vm, host, there = await named_on(caller, given)
+        vm, where, there = await named_on(caller, given)
         request_id = given.get("request_id", "")
         params = {**arguments(given, there or frozenset()), jobs.REQUEST_ID: request_id}
         answer = await page.api.dispatch(api.Request(DEPLOY, params), caller) if vm.one or not vm.names else {}
@@ -867,7 +866,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         if isinstance(job, str) and patterns.full("job_id", job):
             return RedirectResponse(path(job), 303)
         error = answer if "error" in answer or not vm.one else {"error": {"message": WAITS.format(said="no job")}}
-        form = drawn(given, error, vm, host, there)
+        form = drawn(given, error, vm, where, there)
         found, unread = await hosts()
         fresh = request_id if api._ID.fullmatch(request_id) and _code(answer) not in OWN else secrets.token_hex(16)
         again = dataclasses.replace(form, hosts=found, said=(*form.said, *unread), request=fresh)
@@ -913,7 +912,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         paged = one.get("events")
         events = [each.get("event") for each in paged if isinstance(each, Mapping)] if isinstance(paged, list) else []
         run = _run({**one, "kind": one.get("kind", ""), "command": ""}, clock())
-        title = _title(events) or run.title or "Run"
+        title = await page.jobs.store.read(functools.partial(_titled, job)) or "Run"
         run = dataclasses.replace(run, id=job, linked=True, title=title, command="", device="", host="", machines=())
         drawn = steps(events)
         said = {
@@ -1037,18 +1036,14 @@ def _placed(job: str, connection: sqlite3.Connection) -> _Place | None:
     return _Place(listed, str(given[verbs.HOSTED]), given.get(verbs.MANY) is True, given.get("check") is True)
 
 
+def _titled(job: str, connection: sqlite3.Connection) -> str:
+    """job's title, as its row in the runs' list says it; "" where the store holds no such job."""
+    row = connection.execute("SELECT kind, arguments FROM jobs WHERE id = ?", (job,)).fetchone()
+    return "" if row is None else titles.stored(str(row[0]), str(row[1]))
+
+
 def _hosted(job: str, connection: sqlite3.Connection) -> dict[str, str] | None:
     placed = _placed(job, connection)
     if placed is None:
         return None
     return {name: placed.hosted if placed.many else "" for name in placed.names}
-
-
-def _title(events: Sequence[object]) -> str:
-    """The title the last run.declared of events gives, as runs.js draws it; "" where none gives one."""
-    title = ""
-    for event in events:
-        data = event.get("data") if isinstance(event, Mapping) and event.get("kind") == DECLARED else None
-        said = data.get("title") if isinstance(data, Mapping) else None
-        title = one_line(said, TEXT_MOST) if isinstance(said, str) and said else title
-    return title

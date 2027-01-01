@@ -733,7 +733,7 @@ async def test_a_dismissed_item_is_marked_and_forgotten_once_its_cause_is_gone(t
         assert [(item.kind, item.machine, item.line["level"], item.line["text"]) for item in items] == [
             (items[0].kind, "alpha", "unread", "not read over SSH"),
             (attention.SEALED, attention.CONTROLLER, "problem", attention.SEALED_SAID),
-            ("jobs.lost", "0000000000000004", "problem", f"job 0000000000000004, {names.READ_STATUS}, ended lost"),
+            ("jobs.lost", "0000000000000004", "problem", "Lost: Read status"),
             (items[3].kind, "alpha", "problem", "its root disk is 91% full"),
         ]
         assert items[2].line["command"] == "aw logs 0000000000000004"

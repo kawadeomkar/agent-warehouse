@@ -972,7 +972,7 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     page.goto(f"{ORIGIN}/runs")
     page.locator(f'a[data-job="{WAIT_JOB}"]').click()
     pane = page.locator("#pane")
-    expect(pane.locator("#title")).to_have_text("Create app")
+    expect(pane.locator("#title")).to_have_text("Create or configure app")
     expect(pane.get_by_role("link", name="Open claude.ai sign-in")).to_be_visible()
     assert page.url == f"{ORIGIN}/runs" and _held(page_served, WAIT_JOB)
     page.locator(f'a[data-job="{READY_JOB}"]').click()
