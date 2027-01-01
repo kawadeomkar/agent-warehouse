@@ -32,9 +32,11 @@ from pki import proxmox_pki
 from test_aw_configure import Swapped, _aw, _configured, _fed, _provisioned
 from test_aw_create import Made, _making, _ok
 
+from claude_vm import route
 from claude_vm.cli import status_given, status_inputs
-from claude_vm.engine import configure, report
+from claude_vm.engine import configure, report, routes
 from claude_vm.fleet import paths, secrets
+from claude_vm.mcp.results import capped
 from claude_vm.run import next_steps as todays
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model, rundir
@@ -42,6 +44,7 @@ from claude_vm.runs.stages import DEPLOY
 from claude_vm.runs.view import View
 from claude_vm.schema import printer
 from claude_vm.status import found, lines
+from claude_vm.text import one_line, without_account
 
 LIB = REPO / "lib" / "claude_vm"
 # The folders whose every report is said through `say`, and the one module that emits them.
@@ -224,6 +227,51 @@ def _tailscale(**given: object) -> dict:
         "login_command": "LOGIN",
     }
     return {**facts, **given}
+
+
+def _joined(tailnet: str) -> str:
+    """A joined VM's line as the product says it."""
+    facts = {"dns_name": "alpha.tail1234.ts.net", "tailnet": tailnet, "ipv4": "100.101.102.103"}
+    return lines.tailscale_report(_tailscale(backend="Running", joined=True, login_ours=True, **facts), "aw")["line"]
+
+
+# The line, and as an agent is handed it (card L11).
+ACCOUNT = "owner@example.com"
+JOINED = _joined(ACCOUNT)
+MASKED = "on Tailscale in the tailnet <account> as alpha.tail1234.ts.net (100.101.102.103)."
+# What an agent needs of a hop, in the product's words.
+HOP = {"user": "me", "host": "pve.example.com", "port": 2222, "key": "/Users/me/My Keys/id_lab"}
+HOPS = [
+    route.hop_via(HOP),
+    route.hop_login_line(HOP),
+    routes.OWN_JUMP.format(name="alpha", jump=route.ssh_jump("-o ProxyJump=me@pve.example.com"), label="lab"),
+]
+
+
+@pytest.mark.parametrize(
+    ("tailnet", "beside", "handed"),
+    [
+        (ACCOUNT, f"Signed in as {ACCOUNT} (max plan).\n{ACCOUNT}.", "Signed in as <account> (max plan).\n<account>."),
+        (ACCOUNT, *["the-owner@example.com other@example.com owner@example.com.au"] * 2),
+        ("example.com", "example.com me@example.com host.example.com", "<account> me@example.com host.example.com"),
+        # A plain word may be a VM's name too.
+        ("alpha", *["alpha is up"] * 2),
+        ("My Own Net", *["My Own Net"] * 2),
+    ],
+)
+def test_an_agent_is_handed_account_for_the_tailnet_s_name_and_every_other_login_and_host(
+    tailnet, beside, handed
+) -> None:
+    answer = {"line": _joined(tailnet), "beside": [beside, *HOPS], "exit": 0}
+    assert without_account(answer) == {"line": MASKED, "beside": [handed, *HOPS], "exit": 0}
+    # An answer that does not hold the sentence is handed over as it is.
+    assert without_account([beside, *HOPS]) == [beside, *HOPS]
+
+
+def test_a_line_or_a_result_cut_short_holds_no_part_of_the_account() -> None:
+    cut = [without_account(one_line(JOINED, limit)) for limit in range(30, len(JOINED))]
+    cut += [capped(f"{JOINED}\n{'.' * 200}\n{JOINED}", limit) for limit in range(60, 300)]
+    assert [said for said in cut if "owner" in said or "example" in said] == []
 
 
 @pytest.mark.parametrize(

@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 from claude_vm.mcp import checkout
 from claude_vm.mcp.config import Config
 from claude_vm.mcp.results import Json, error_result, json_result
+from claude_vm.text import without_account
 
 NAME = "agent-warehouse"
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
@@ -150,6 +151,18 @@ class Server:
         if self.environ.get("SSH_CONNECTION"):
             return "0"
         return "1" if self.environ.get("CLAUDE_CODE_ENTRYPOINT") == "cli" else "0"
+
+
+def handed(result: Any) -> Any:
+    """A tool's result as the agent is handed it, without the tailnet's account (text.without_account): a JSON tool's
+    from its structured part, which its text says again."""
+    if not isinstance(result, CallToolResult):
+        return result
+    structured = without_account(result.structured_content)
+    said = [part.text for part in result.content if isinstance(part, TextContent)]
+    texts = without_account(said) if structured is None else [json.dumps(structured)]
+    content = [TextContent(type="text", text=text) for text in texts]
+    return result.model_copy(update={"content": content, "structured_content": structured})
 
 
 # What a hosts result cut to fit keeps of aw hosts --json: keys the document promises (test_aw_mcp_server.py).

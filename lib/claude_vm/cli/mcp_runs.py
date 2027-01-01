@@ -23,7 +23,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.schema import printer, switches
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
-from claude_vm.text import visible_text
+from claude_vm.text import visible_text, without_account
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver.tools.base import Tool
@@ -653,7 +653,7 @@ async def follow(
                 if line.strip():
                     count += 1
                     last = time.monotonic()
-                    await ctx.report_progress(count, None, line.strip()[:PROGRESS_CHARACTERS])
+                    await ctx.report_progress(count, None, without_account(line.strip())[:PROGRESS_CHARACTERS])
             if text:
                 continue
             if state is None:

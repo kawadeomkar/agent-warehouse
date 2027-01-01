@@ -18,6 +18,9 @@ command to run.
 Uncut, it is how a playbook or a role quotes what a VM or a tool printed in a
 message of its own.
 
+without_account is what an agent is handed in place of an answer: the tailnet's account, which is often the
+owner's e-mail address, said as ACCOUNT (§16.3).
+
 full_stop and and_list are the words those messages are built with, so each is
 written once: a quoted reason ending its sentence, a list said as "a, b and c".
 """
@@ -27,7 +30,8 @@ from __future__ import annotations
 import re
 import shutil
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
 # Each escape sequence whole: a string sequence (OSC, DCS, SOS, PM, APC) up to
 # its terminator, or the end of its line when it has none; a CSI with its
@@ -73,6 +77,11 @@ def plain_text(text: object) -> str:
 # than its own: visible_text makes each a space.
 _FORMAT_CATEGORIES = frozenset({"Cf", "Zl", "Zp"})
 _SPACES = re.compile(r" {2,}")
+ACCOUNT = "<account>"
+TAILNET = "in the tailnet "
+_TAILNET = re.compile(rf"{TAILNET}([^\n]{{1,100}}?(?= as \S+ \()|\S+)")
+# A name of an address's or a domain's form, whole: what stands beside it is no part of it.
+_NAME = re.compile(r"(?<![\w%+-])[\w%+-]+(?:[.@][\w%+-]+)+")
 
 
 def visible_text(text: object) -> str:
@@ -83,6 +92,29 @@ def visible_text(text: object) -> str:
     written, as one_line's does.
     """
     return "".join(" " if unicodedata.category(ch) in _FORMAT_CATEGORIES else ch for ch in plain_text(text))
+
+
+def without_account(answer: Any) -> Any:
+    """An answer, a text or a JSON value, as an agent is handed it: ACCOUNT for the tailnet's name in the product's own
+    sentence (TAILNET, status/lines.py's), and for that name wherever else it stands whole in the same answer, where it
+    has the form of an address or a domain: a plain word may be a VM's name too. A JSON value's keys stay."""
+    names: set[str] = set()
+
+    def sentence(text: str) -> str:
+        names.update(_TAILNET.findall(text))
+        return _TAILNET.sub(TAILNET + ACCOUNT, text)
+
+    handed = _each(answer, sentence)
+    return _each(handed, lambda text: _NAME.sub(lambda one: ACCOUNT if one[0] in names else one[0], text))
+
+
+def _each(value: Any, said: Callable[[str], str]) -> Any:
+    """A JSON value with each string of it, but its keys, as said gives it."""
+    if isinstance(value, str):
+        return said(value)
+    if isinstance(value, Mapping):
+        return {key: _each(item, said) for key, item in value.items()}
+    return [_each(item, said) for item in value] if isinstance(value, (list, tuple)) else value
 
 
 def one_line(text: object, limit: int | None = 120) -> str:

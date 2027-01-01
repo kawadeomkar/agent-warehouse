@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Final, cast
 from claude_vm.control.names import Role
 from claude_vm.schema import check, rules
 from claude_vm.schema.words import VERBOSITY_MOST, VERBS, Option, Verb, Words, fate
+from claude_vm.text import without_account
 
 if TYPE_CHECKING:
     import asyncio
@@ -151,17 +152,19 @@ class Audited(Refused):
 
 class Notices:
     """A connection's notifications to its client, each a JSON-RPC message of no ID written whole between the replies,
-    and the tasks that send them, which end with the connection."""
+    and the tasks that send them, which end with the connection; agent, whether the client is an agent's device."""
 
     def __init__(self, writer: asyncio.StreamWriter) -> None:
+        self.agent = False
         self._writer = writer
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
     async def send(self, method: str, params: Mapping[str, object]) -> bool:
-        """Whether the notification was written whole: False once its connection is closing or lost."""
+        """Whether the notification was written whole, an agent's without the tailnet's account: False once its
+        connection is closing or lost."""
         if self._writer.is_closing():
             return False
-        message = {"jsonrpc": JSONRPC, "method": method, "params": params}
+        message = {"jsonrpc": JSONRPC, "method": method, "params": without_account(params) if self.agent else params}
         said = json.dumps(message, allow_nan=False, separators=(",", ":"))
         try:
             self._writer.write(f"{said}\n".encode())
@@ -304,7 +307,11 @@ class Api:
         """The one way a request is served, the socket's and a form's alike: {"result": ...}, or {"error": ...} with a
         code of the table; a method the caller is not admitted to, and an agent's request refused where its handler
         wrote no row, are given to audit; a refusal by a code or facts the table has not got, or any other exception or
-        a handler's exit, is internal."""
+        a handler's exit, is internal. An agent is answered without the tailnet's account (text.without_account)."""
+        answer = await self._dispatched(request, caller)
+        return without_account(answer) if caller.agent else answer
+
+    async def _dispatched(self, request: Request, caller: Caller) -> dict[str, object]:
         operation = self.operations.get(request.method)
         if operation is None:
             if caller.agent:
@@ -408,6 +415,7 @@ async def serve(sock: socket.socket, api: Api, admit: Admit, bulk: Bulk | None =
                     await bulk(caller, writer)
                 return
             if caller is not None:
+                notices.agent = caller.agent
                 caller = replace(caller, notices=notices)
             while caller is not None:
                 try:

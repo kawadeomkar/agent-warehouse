@@ -288,5 +288,18 @@ chosen, comes back with it as `warnings`. A result stays under 40 000 characters
 Claude Code would save it to a file in the session's folder, which `aw code` copies to the VMs. No tool takes or
 returns a secret.
 
+**Your tailnet's account is left out.** A joined VM's line names its tailnet, and a personal tailnet is named after the
+account that owns it, which is usually your e-mail address. An agent reads `<account>` there, and wherever else the same
+name stands in the same answer: a run's result, its progress, `status`, `log` and the rest. With a control VM, the
+controller leaves it out of what it answers an agent's device too. Nothing else is hidden: an answer that does not say
+the tailnet, such as `settings` with your Git e-mail address, is handed over as it is, and so are VM names,
+addresses, hosts and logins.
+
+You see the account as before: at a terminal, on the controller's page, in `aw status --json` and in the log files. Only
+a copy of a control VM's log that an agent saves (`logs` with `save`) has `<account>` in it, as the agent was answered.
+
+This does not hide your address from an agent that looks. One with a login on a VM can ask Tailscale there
+(`tailscale status --json`), and one with a shell on your computer can run `aw status` or read a log's file.
+
 How the server is built, and why: [§16.3](../architecture/engine/3-cli.md#163-cli--the-aw-program) and
 [Agents through MCP](../architecture/security-model.md#agents-through-mcp).

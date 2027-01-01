@@ -229,6 +229,12 @@ failure. Covered by
 controls and zero-width characters among them) replaced by a space, its lines, tabs and indents kept: a
 line that reads in the order it was written. What a live run kept of a report's lines (2.x's live engine, §7.5). Covered by `tests/unit/test_text_filter.py`.
 
+**`without_account(answer)`** — an answer, a text or a JSON value, as an agent is handed it: `<account>` for the
+tailnet's name in the product's own sentence (`TAILNET`, which `status/lines.py` writes it with), and for that name
+wherever else it stands whole in the same answer, where it has the form of an address or a domain. Nothing else is
+hidden. Only an agent's answer goes through it ([Agents through MCP](security-model.md#agents-through-mcp)). Covered by
+`tests/unit/test_aw_report.py`.
+
 **`one_line(text, limit=120)`** — `visible_text`, which removes every control character but tab and
 newline (a carriage return is removed, not made a space), then each newline and tab replaced by a space,
 runs of spaces collapsed, and the whole cut to `limit`, ending in "…", or never cut with `limit` none; what
@@ -948,7 +954,8 @@ What the server takes from this subpackage, module by module:
   `main` with no tracked change, unless `--any-branch`; and once what the server runs changes - `tools/mcp` or
   `lib/claude_vm/` - every tool but `jobs`, `job` and `cancel` answers "restart this server with /mcp".
 - **`results.py`**: what the model reads, through `visible_text` (§7.4), every result under 40 000 characters, a
-  report cut to the keys that say the most, its warnings kept.
+  report cut to the keys that say the most, its warnings kept; `server.py`'s `handed` takes the tailnet's account out of
+  each result (`without_account`, §7.4).
 - **`cancels.py`**: why a call was cancelled, which the SDK does not say: the server reads its stdin through a pipe a
   thread feeds, noting each `notifications/cancelled`; a person's stop stops the run, any other cancellation leaves it
   to `job` (`cli/mcp_runs.py` follows the run).

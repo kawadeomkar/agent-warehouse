@@ -47,6 +47,9 @@ else's approval put in their tailnet shows:
 alpha: on Tailscale in the tailnet you@example.com as alpha.tail1234.ts.net (100.101.102.103).
 ```
 
+An agent that reads the line through the agents' server is handed `<account>` in the tailnet's place
+([What the agent reads](agents.md#what-the-agent-reads)).
+
 ## Where a join is recorded
 
 Once a VM's Tailscale has had a login - by the key, the web login or by hand - or a sign-in of the project's has

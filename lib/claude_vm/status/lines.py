@@ -17,7 +17,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from ..text import one_line, plain_text
+from ..text import TAILNET, one_line, plain_text
 
 REKEY_WAY = (
     "run {deploy} at a terminal, which shows both keys and, on your y, puts the new one in place of the old here and in"
@@ -425,9 +425,7 @@ def _tailscale_line(case: str, facts: Facts, program: str) -> str:
     own, where only its admin approves a login, and Headscale sends its own constant ("headscale")."""
     vm, backend = facts["name"], facts["backend"]
     shown = plain_text(facts["dns_name"] or facts["self_name"] or facts["hostname"])
-    tailnet = (
-        f"in the tailnet {plain_text(facts['tailnet'])} " if facts["tailnet"] and not facts["login_server"] else ""
-    )
+    tailnet = f"{TAILNET}{plain_text(facts['tailnet'])} " if facts["tailnet"] and not facts["login_server"] else ""
     where = f"{tailnet}as {shown} ({facts['ipv4'] or 'no IPv4 address yet'})"
     configure, admin = facts["configure_command"], facts["admin_page"]
     if case == "check-no-package":

@@ -59,6 +59,7 @@ from claude_vm.mcp.environment import run_env
 from claude_vm.mcp.results import error_result, text_result
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
+from claude_vm.text import without_account
 
 if TYPE_CHECKING:
     from mcp.server.mcpserver.tools.base import Tool
@@ -421,16 +422,21 @@ def build(
     listed = {tool.name: tool for tool in built}
 
     class Served(MCPServer):
-        """The SDK's server, which first refuses an argument that is no property of the tool's schema."""
+        """The SDK's server, which first refuses an argument that is no property of the tool's schema, and hands over no
+        result or error with the tailnet's account in it (mcp/server.py's handed, text.without_account)."""
 
         @override
         async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
             tool = listed.get(name)
-            if tool is not None and server.config is not None:
-                refused = outside(server, tool, arguments or {})
-                if refused:
-                    raise ToolError(refused)
-            return await super().call_tool(name, arguments, context)
+            try:
+                if tool is not None and server.config is not None:
+                    refused = outside(server, tool, arguments or {})
+                    if refused:
+                        raise ToolError(refused)
+                return shared.handed(await super().call_tool(name, arguments, context))
+            except ToolError as error:
+                error.args = (without_account(str(error)),)
+                raise
 
     instructions = DEVICE_INSTRUCTIONS if mcp_runs.device(server) else INSTRUCTIONS
     return Served(name=shared.NAME, instructions=instructions, tools=built)

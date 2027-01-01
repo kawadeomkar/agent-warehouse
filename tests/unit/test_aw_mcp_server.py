@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 from harness import GIT_ENV, REPO
 from test_aw_host_verb import PROMISED_KEYS
+from test_aw_report import ACCOUNT, JOINED, MASKED
 
 from claude_vm.cli import mcp_backend, mcp_runs, mcp_serve
 from claude_vm.cli.mcp_serve import AGENT_DEVICE
@@ -469,6 +470,24 @@ def test_a_log_comes_back_with_no_escape_sequence_or_bidi_character(world) -> No
         text = _text(result)
         assert not result.is_error and "\x1b" not in text and "\u202e" not in text, repr(text)
         assert text.splitlines()[1:3] == ["red line", "name gpj.exe"], repr(text)
+
+
+def test_no_read_hands_an_agent_the_tailnet_s_account_and_each_keeps_the_vm_s_names_and_address(world) -> None:
+    """Card L11: the joined VM's line as status and the join's report say it, in a log, a report, a failed read's error
+    and a refusal of the server's own; and the account alone in the read's warnings, beside it."""
+    canned = world["root"] / "canned"
+    (canned / f"{JOB}.log").write_text(f"{JOINED}\n")
+    (canned / "status.json").write_text(json.dumps(REPORT | {"vms": [{"tailscale": {"line": JOINED}}]}))
+    (canned / "settings.json").write_text(f"{JOINED}\n")
+    (canned / "warn").write_text(f"a warning\n{ACCOUNT}\n")
+    calls = [("log", {"job": JOB}), ("logs", {"job": JOB}), ("status", {}), ("settings", {}), ("log", {"job": JOINED})]
+    log, logs, status, failed, refused = _talk(_args(world), _env(world), *calls)["results"]
+    for result in (log, logs, failed):
+        assert MASKED in _text(result).splitlines(), _text(result)
+    assert failed.is_error and refused.is_error and repr(MASKED) in _text(refused), _text(refused)
+    assert status.structured_content["warnings"] == "a warning\n<account>"
+    assert status.structured_content["vms"] == [{"tailscale": {"line": MASKED}}]
+    assert json.loads(_text(status)) == status.structured_content
 
 
 def test_a_report_says_what_the_run_warned_of_on_standard_error(world) -> None:

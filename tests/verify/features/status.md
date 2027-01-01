@@ -32,6 +32,11 @@ steps, each a folder under `status/`:
 3. `only-vms`: `aw status --only vms`. Checks: a report's exit; the stand-in machine's own `calls.log` gained no `ssh`
    call.
 4. `unread-no-guest`: `aw status`, the `ssh` stand-in answering no machine. Checks: exit 2.
+5. `joined`: `aw status --json` once delta has joined a tailnet (`vpn` set to `tailscale`, tests/molecule's fake
+   `tailscale`). Checks: a person reads the tailnet's account and the VM's tailnet name.
+6. `agent-joined`: the agents' server (`tools/mcp`, over stdio as Claude Code starts it) asked its `status` tool of the
+   same fleet; its answer is the step's `result.txt`. Checks: the VM's tailnet name is there, `<account>` stands in the
+   account's place, and the account is nowhere.
 
 An entry of its own: `drive.py run --feature status --entry <name> --world vm -- 'status --only capacity'`.
 
