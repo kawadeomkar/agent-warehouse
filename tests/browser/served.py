@@ -357,14 +357,15 @@ def _stage(key: str, at: float, outcome: str = "", **more: object) -> dict[str, 
 
 
 def _runs(folder: Path) -> None:
-    """The three runs' events and the list's, each its time its own: half seconds and a skipped stage among the good
-    run's, so the script's rule and the server's are seen to agree on what rounds and what draws no time."""
+    """The three runs' events and the list's, each its time its own: half seconds, a skipped stage and one never
+    begun among the good run's, so the script's rule and the server's are seen to agree on what rounds and what draws
+    no time."""
     began = time.time() - 600
     ended = {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}}
     failed = {**ended, "text": "configure failed on web", "data": {"outcome": "failed"}}
     said = {
         READY_JOB: [
-            {**_stages("Create beta", "provision", "configure", "ssh-config"), "time": began},
+            {**_stages("Create beta", "provision", "configure", "ssh-config", "signin"), "time": began},
             _stage("provision", began + 0.25),
             _stage("provision", began + 38.75, "done"),
             _stage("configure", began + 40),

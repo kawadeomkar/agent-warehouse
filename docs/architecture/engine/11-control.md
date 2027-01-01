@@ -3482,10 +3482,12 @@ Every page module draws through one helper, `app.render`. A screen's template ex
 it a `Shell` (`page/shell.py`: the nav item the screen is under and the session's device, as the guard found it; the
 view, set on the root as `data-theme` and on the body as `data-cmd`, which shows each `.ifcmd` line with no script; the
 session's time left by the page's clock, which the footer says, marked a warning under 15 minutes; and the count of
-jobs open, `job.list` read as the caller only where it may read it, and, while a rebuild's review is owed, not read at
-all, so that no refusal is written, as `/control` reads; the sidebar says it as "N running" in the accent, its dot
-pulsing only where motion is not reduced, and the rail and the tabs as a bare count; and the count of what waits for
-a person, `inbox.read`'s `counts.total` but its setup tasks (the approvals, sign-ins waiting and lines to do; the
+jobs open that a device asked for, a person's or an agent's (`device` of `job.list`), so that what the schedule starts
+by itself, a status read, a renewal or an export, moves no count, `job.list` read as the caller only where it may read it, and, while a rebuild's review is
+owed, not read at all, so that no refusal is written, as `/control` reads; the sidebar says it as "N running" in the
+accent, its dot pulsing only where motion is not reduced, and the rail and the tabs as a bare count, hidden at 0, and
+`shell.js` counts again with each of its reads of the Inbox's count (below) and as a run the page follows ends; and the
+count of what waits for a person, `inbox.read`'s `counts.total` but its setup tasks (the approvals, sign-ins waiting and lines to do; the
 setup tasks left are listed on `/inbox` but never counted, as they leave only once done), "N+" where `capped`, "99+"
 past 99, read as the caller under the same rule, waited on at most `Page.tally_wait` (0.5 s) so that a key holder slow
 to answer the attention list's and setup's asks holds no page (past it the badge is drawn hidden and the poll fills it
@@ -3897,7 +3899,9 @@ row marked `aria-current`; narrower or with no script each row is a link. A run'
 follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
 `delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
 alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
-its output. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
+its output. A step the run skipped says so; one it never began is said not run once the run's own `end` event says it
+succeeded (a deploy at a controller runs no sign-in), and stays as it was at any other end. How long ago the run started
+goes on from the age the server drew. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
 without an event or a beat, as the page comes back to the front (`visibilitychange`, `pageshow`) and after an error, so
 a phone that slept takes up where it left, none lost or doubled. Cancel is drawn only while the job is admitted or
 running. The server draws the steps first, from the events `logs` of the job answers, by the rule the script redraws

@@ -398,17 +398,18 @@ to no one not counted), and Not now silences that device alone and takes its sub
 or approval: it opens the page it is about. A one-time link is spent by one load of its page, so it is never reloaded:
 for a fresh one, run `aw control --add-device phone` again.
 
-The Home Screen app has no address bar, so every screen is reached by the page's own navigation. On a phone, the tabs
-at the foot are Fleet, Inbox, New VM and Runs, and More holds the rest (Settings, Hosts, Credentials, Controller,
-Setup, All operations); on a computer, the sidebar holds them all, narrowed to a rail of icons in a narrow window. The
-Inbox's badge counts what needs you, and Runs counts the jobs running. To find a VM, an operation or a setting by
-name, use Search: on a computer press ⌘K (Ctrl-K) or `/`, type, and press Enter to go to the result chosen (↑ and ↓
-choose another, Escape closes it); on a phone tap the search icon at the top. With two Proxmox hosts or more, the
-sidebar's host button (on a phone, the chip at the top of the fleet) shows one host's VMs alone, or All hosts. The
-sidebar's foot, or More on a phone and in the rail, holds Show commands, which puts the command line a form stands for
-beside it, and the theme (Auto follows the system's; the sign-in, unlock, enrol and approval pages follow it too), each
-remembered on this device for a year; it says how long this sign-in has left (twelve hours from it, in amber under the
-last 15 minutes), and holds Sign out.
+The Home Screen app has no address bar, so every screen is reached by the page's own navigation. On a phone, the tabs at
+the foot are Fleet, Inbox, New VM and Runs, and More holds the rest (Settings, Hosts, Credentials, Controller, Setup,
+All operations); on a computer, the sidebar holds them all, narrowed to a rail of icons in a narrow window. The Inbox's
+badge counts what needs you, and Runs counts the jobs running that you or an agent asked for, without those the control
+VM starts by itself (a status read, a renewal, an export). To find a VM, an operation or a setting by name, use Search:
+on a computer press ⌘K (Ctrl-K) or `/`, type, and press Enter to go to the result chosen (↑ and ↓ choose another, Escape
+closes it); on a phone tap the search icon at the top. With two Proxmox hosts or more, the sidebar's host button (on a
+phone, the chip at the top of the fleet) shows one host's VMs alone, or All hosts. The sidebar's foot, or More on a
+phone and in the rail, holds Show commands, which puts the command line a form stands for beside it, and the theme (Auto
+follows the system's; the sign-in, unlock, enrol and approval pages follow it too), each remembered on this device for a
+year; it says how long this sign-in has left (twelve hours from it, in amber under the last 15 minutes), and holds Sign
+out.
 
 The screens, in the navigation's order. The fleet puts what needs you first, three things at most (one on a phone), then
 a table of each host's VMs (a card each on a phone) with their state and their CPU and memory as the last status read

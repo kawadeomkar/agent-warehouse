@@ -749,7 +749,9 @@ dialog.deleting form#asked { display: flex; flex-direction: column; gap: var(--s
 .ready { background: var(--ok-bg); border-color: var(--ok-bg); }
 .ready h2 { color: var(--ok); }
 .ready > .btn { align-self: flex-start; }
-.steps time { margin-left: auto; color: var(--ink3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.steps time, .steps small { margin-left: auto; color: var(--ink3); font-size: var(--fs-meta); white-space: nowrap; }
+.steps time { font-variant-numeric: tabular-nums; }
+.steps small + time { margin-left: 0; }
 .signbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .runchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
 .runchips .chip { flex: none; }

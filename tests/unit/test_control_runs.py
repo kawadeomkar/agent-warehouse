@@ -362,8 +362,8 @@ def _drawn(body: str) -> _Drawn:
 
 class _Screen(html.parser.HTMLParser):
     """A runs screen's parts: its links in order, the filters' (each chip's link, the one current), each run's row
-    (its job), each element by id (its attributes and words), each step (its mark, its time's datetime and words),
-    each Ready card (its machine, whether hidden, its link), and the lines Copy gives."""
+    (its job), each element by id (its attributes and words), each step (its mark, its time's datetime and words,
+    a skip's words), each Ready card (its machine, whether hidden, its link), and the lines Copy gives."""
 
     VOID = frozenset({"input", "br", "img", "meta", "link", "hr", "source", "use"})
 
@@ -400,9 +400,9 @@ class _Screen(html.parser.HTMLParser):
         if given.get("data-ready") is not None:
             self.ready.append([str(given["data-ready"]), "hidden" in given, ""])
         if tag == "li" and self._in(lambda _, one: one.get("id") == "steps"):
-            self.steps.append([str(given.get("class")), None, None])
+            self.steps.append([str(given.get("class")), None, None, None])
         if tag == "time" and self.steps and self._in(lambda _, one: one.get("id") == "steps"):
-            self.steps[-1][1:] = [given.get("datetime"), ""]
+            self.steps[-1][1:3] = [given.get("datetime"), ""]
         if given.get("id") is not None:
             self.ids[str(given["id"])] = given
             self.said[str(given["id"])] = []
@@ -420,6 +420,8 @@ class _Screen(html.parser.HTMLParser):
                 self.said[str(given["id"])].append(data)
             if tag == "time" and self.steps:
                 self.steps[-1][2] = f"{self.steps[-1][2] or ''}{data}"
+            if tag == "small" and self.steps:
+                self.steps[-1][3] = data
 
     def words(self, ident: str) -> str:
         return " ".join("".join(self.said.get(ident, [])).split())
@@ -875,8 +877,13 @@ def _stage(key: str, at: object, outcome: str = "") -> dict[str, object]:
     return {"kind": "stage", "text": key, "time": at, "data": {"outcome": outcome} if outcome else {}}
 
 
+def _ended(outcome: str = "succeeded") -> dict[str, object]:
+    return {"kind": "end", "machine": None, "text": "", "data": {"outcome": outcome}}
+
+
 # Each row: a create's state and its events, each with its own time as the job writes it (a missing time left out of
-# its line, 10**400 an integer past a float's reach), and what its screen draws: each step's mark and datetime, whether
+# its line, 10**400 an integer past a float's reach), and what its screen draws: each step's mark, with a skip's words,
+# and datetime, whether
 # "Cancelled before it started" shows, and whether delta's Ready card shows.
 STEPS: Final = {
     "a stage that ended, half a second rounded up": (
@@ -897,9 +904,30 @@ STEPS: Final = {
     "one skipped, never started": (
         "succeeded",
         [_declared("template", "provision"), _stage("template", 9, "skipped"), _stage("provision", 10)],
-        [("skip", None), ("now", None)],
+        [("skip: skipped", None), ("now", None)],
         False,
         True,
+    ),
+    "a good end, its last two never begun": (
+        "succeeded",
+        [_declared("provision", "signin", "end"), _stage("provision", 10), _stage("provision", 20, "done"), _ended()],
+        [("done", "PT10S"), ("skip: not run", None), ("skip: not run", None)],
+        False,
+        True,
+    ),
+    "a good run whose end is past the events read, so its last may have run": (
+        "succeeded",
+        [_declared("provision", "signin"), _stage("provision", 10), _stage("provision", 20, "done")],
+        [("done", "PT10S"), ("todo", None)],
+        False,
+        True,
+    ),
+    "a failed end, its last never reached": (
+        "failed",
+        [_declared("provision", "signin"), _stage("provision", 20, "failed"), _ended("failed")],
+        [("bad", None), ("todo", None)],
+        False,
+        False,
     ),
     "a missing time": (
         "succeeded",
@@ -963,7 +991,8 @@ async def test_a_step_s_time_is_its_events_and_a_run_cancelled_unstarted_says_so
             written = [json.dumps({key: value for key, value in line.items() if value is not ...}) for line in lines]
             (screens.folder / job / jobs.EVENTS).write_text("".join(f"{line}\n" for line in written))
             shown = _screen((await screens.get(f"/runs/{job}")).text)
-            assert [(mark, datetime) for mark, datetime, _ in shown.steps] == drawn, row
+            marked = [(f"{mark}: {note}" if note else mark, datetime) for mark, datetime, _, note in shown.steps]
+            assert marked == drawn, row
             assert ("hidden" not in shown.ids["unstarted"]) is unstarted, row
             assert [(machine, not hidden) for machine, hidden, _ in shown.ready] == [("delta", ready)], row
         assert shown.ready[0][2] == "/vm/pve/delta" and "aw code delta --host pve" in shown.copies

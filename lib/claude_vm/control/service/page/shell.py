@@ -62,9 +62,9 @@ VIEWS: Final = {made.value: made for made in (View(one, other) for one in COMMAN
 @dataclass(frozen=True)
 class Shell:
     """The shell of one screen: its nav item, the session's device, the view, the path the view's forms go back to,
-    the session's minutes left and whether the footer warns (None, False: not known), the jobs running (0: unread),
-    the fleet's hosts where two or more, the one ?host= names ("": every host), and the Inbox's count where read,
-    whether capped, and the seconds between the page's reads of it (0: unread, and never read again)."""
+    the session's minutes left and whether the footer warns (None, False: not known), the jobs running that a device
+    asked for (None: may not be read), the fleet's hosts where two or more, the one ?host= names ("": every host), and
+    the Inbox's count where read, whether capped, and the seconds between the page's reads (0: unread, never again)."""
 
     active: Nav
     device: str
@@ -73,7 +73,7 @@ class Shell:
     back: str
     left: int | None
     warn: bool
-    running: int
+    running: int | None
     hosts: tuple[str, ...] = ()
     scope: str = ""
     inbox: int = 0
@@ -147,14 +147,15 @@ async def read(served: api.Api, caller: api.Caller, method: str) -> Mapping[str,
     return await served.dispatch(api.Request(method, {}), caller)
 
 
-async def counted(served: api.Api, caller: api.Caller | None, method: str, member: str) -> int:
-    """How many entries member of method's answer lists, read as read does and only where caller is admitted to
-    method; 0 where it is not, or the answer is an error or lists none."""
-    if caller is None or method not in caller.methods:
-        return 0
+async def counted(served: api.Api, caller: api.Caller | None, method: str) -> int | None:
+    """How many jobs method's answer lists that a device asked for, a person's or an agent's, as shell.js counts them,
+    asked only where caller may ask it now; None where it may not, 0 where the answer is an error or lists none."""
+    if caller is None or not may(caller, method):
+        return None
     answer = (await read(served, caller, method)).get("result")
-    listed = answer.get(member) if isinstance(answer, Mapping) else None
-    return len(listed) if isinstance(listed, list) else 0
+    listed = answer.get("jobs") if isinstance(answer, Mapping) else None
+    found = listed if isinstance(listed, list) else []
+    return sum(isinstance(one, Mapping) and bool(one.get("device")) for one in found)
 
 
 async def tallied(served: api.Api, caller: api.Caller | None, method: str) -> tuple[int, bool]:

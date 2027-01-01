@@ -338,7 +338,8 @@ class _Shelled(HTMLParser):
             self.poll = given.get("data-poll")
         if tag == "meta" and given.get("name") == "theme-color":
             self.colours.append((given.get("content"), given.get("media")))
-        self.counting = "badge" in classes and "hidden" not in given
+        if "badge" in classes:
+            self.counting = "hidden" not in given
         if "left" in classes:
             self.warned.append("warn" in classes)
         if tag == "input" and given.get("name") == "back":
@@ -483,10 +484,10 @@ async def test_a_view_posted_is_kept_by_its_cookie_alone_and_goes_back_to_a_page
 async def test_the_badges_count_the_open_jobs_and_what_waits_and_a_review_owed_reads_none_and_writes_no_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """job.list read as the caller where it may: its count on Runs; inbox.read's counts.total but its setup tasks on
-    Inbox, the number the poll's own read of /call/inbox.read gives, polled at the page's interval; while a rebuild's
-    review is owed, which both are outside, no read, no badge, no poll and no audit row; and with a key holder that
-    does not answer, the page drawn past the shell's wait with the Inbox's badge hidden, its poll kept (§16.11)."""
+    """job.list read as the caller where it may: its count on Runs, the same while the schedule's own jobs run;
+    inbox.read's counts.total but its setup tasks on Inbox, the number the poll's own read gives, polled at the page's
+    interval; a rebuild's review owed, which both are outside: no read, badge, poll or audit row; a key holder that does
+    not answer: the page drawn past the shell's wait with the Inbox's badge hidden, its poll kept (§16.11)."""
     async with _world(tmp_path, monkeypatch) as world:
         states = f"({', '.join('?' * len(jobs.OPEN))})"
         query = f"SELECT count(*) FROM jobs WHERE state IN {states}"
@@ -495,6 +496,13 @@ async def test_the_badges_count_the_open_jobs_and_what_waits_and_a_review_owed_r
         polled = await world.client.post("/call/inbox.read", content=b"{}", headers=world.headers(**calling))
         counts = polled.json()["result"]["counts"]
         waits = counts["total"] - counts["setup"]
+        await world.store.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                " VALUES (?, ?, 'running', ?1, '{}', 0)",
+                [(f"{at:016x}", kind) for at, kind in enumerate((names.READ_STATUS, names.RENEW_GITHUB))],
+            )
+        )
         shown = await world.get("/control")
         before = await world.audited()
         await world.store.write(
@@ -514,7 +522,7 @@ async def test_the_badges_count_the_open_jobs_and_what_waits_and_a_review_owed_r
     assert (shown.context["shell"].running, shown.context["shell"].inbox) == (running, waits)
     assert _shelled(shown.body).badges == [str(waits), str(running)] * 2
     assert _shelled(shown.body).poll == str(world.page.poll)
-    assert (reviewing.context["shell"].running, reviewing.context["shell"].inbox) == (0, 0)
+    assert (reviewing.context["shell"].running, reviewing.context["shell"].inbox) == (None, 0)
     assert (_shelled(reviewing.body).badges, _shelled(reviewing.body).poll) == ([], None)
     assert after == before
 

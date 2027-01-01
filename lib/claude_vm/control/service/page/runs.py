@@ -136,7 +136,10 @@ KINDS: Final = {
 TEXT_MOST: Final = 400
 DECLARED: Final = "run.declared"
 STAGE: Final = "stage"
+END: Final = "end"
 ENDED: Final = frozenset({"done", "bad", "skip"})
+UNRUN: Final = "not run"
+SKIPPED: Final = "skipped"
 # test: tests/unit/test_control_runs.py::test_a_step_s_time_is_its_events_and_a_run_cancelled_unstarted_says_so
 LONGEST: Final = 10**9
 
@@ -229,7 +232,8 @@ def counted(count: int) -> str:
 class Run:
     """A run as listed or drawn: its ID, whether it has a screen, its kind's words and the machines it names, its
     command, the device that asked, when it began, its state, its state's words and pill, whether it may still be
-    cancelled, and a verb's host and machines as logs says them (none for another kind)."""
+    cancelled, a verb's host and machines as logs says them (none for another kind), and the seconds since it began
+    (None: not said), which runs.js counts on from."""
 
     id: str
     linked: bool
@@ -243,18 +247,20 @@ class Run:
     open: bool
     host: str = ""
     machines: tuple[str, ...] = ()
+    age: int | None = None
 
 
 @dataclass(frozen=True)
 class Step:
     """A stage of a run as its steps draw it: its key and label, as run.declared lists it; its mark, todo, now, done,
-    bad or skip, as its stage events say; and the whole seconds it took, None while it runs or where a time is not
-    a finite number, so that no wrong time is drawn."""
+    bad or skip, as its stage events say; the whole seconds it took, None while it runs or where a time is not a
+    finite number, so that no wrong time is drawn; and a skip's words, SKIPPED or UNRUN, "" for another mark."""
 
     key: str
     label: str
     mark: str
     seconds: int | None
+    note: str = ""
 
     @property
     def lasted(self) -> str:
@@ -283,6 +289,7 @@ class Ready:
 class _Staged:
     label: str
     mark: str = "todo"
+    note: str = ""
     started: bool = False
     start: float | None = None
     end: float | None = None
@@ -548,6 +555,7 @@ def _run(one: Mapping[str, object], now: float) -> Run:
     verb = kind in VERBS
     listed = named if verb and isinstance(named, list) else []
     machines = tuple(name for name in listed if isinstance(name, str) and patterns.full("vm_name", name))
+    began = isinstance(started, (int, float)) and told.number(started)
     title = KINDS.get(kind, kind)
     return Run(
         id=ident,
@@ -555,13 +563,14 @@ def _run(one: Mapping[str, object], now: float) -> Run:
         title=f"{title} {', '.join(machines)}" if machines else title,
         command=one_line(one.get("command"), TEXT_MOST) if verb else "",
         device=one_line(one.get("device"), 64),
-        ago=told.ago(now - started) if isinstance(started, (int, float)) and told.number(started) else "",
+        ago=told.ago(now - started) if began else "",
         state=state,
         words=words,
         pill=pill,
         open=state in OPEN_STATES,
         host=host if verb and isinstance(host, str) and patterns.full("current_host", host) else "",
         machines=machines,
+        age=max(0, int(now - started)) if began else None,
     )
 
 
@@ -598,10 +607,10 @@ def _at(value: object) -> float | None:
 
 
 def steps(events: Sequence[object]) -> tuple[Step, ...] | None:
-    """The stages the last run.declared of events lists, each marked by the stage events after it as runs.js marks
-    them, with its seconds: its outcome's time less the time of its first event with no outcome, rounded half up, both
-    finite and in order, at most LONGEST; None where no event declares the run. runs.js draws its stream by the same
-    rule."""
+    """The stages the last run.declared of events lists, each marked by the stage events after it, one never begun
+    UNRUN once the run's end says it succeeded, with its seconds: its outcome's time less the time of its first event
+    with no outcome, rounded half up, both finite and in order, at most LONGEST; None where no event declares the run.
+    runs.js draws its stream by the same rule."""
     stages: dict[str, _Staged] | None = None
     for each in events:
         event = each if isinstance(each, Mapping) else {}
@@ -616,6 +625,11 @@ def steps(events: Sequence[object]) -> tuple[Step, ...] | None:
                     label = stage.get("label")
                     stages[key] = _Staged(one_line(label if isinstance(label, str) else key, TEXT_MOST))
             continue
+        if event.get("kind") == END and not event.get("machine") and data.get("outcome") == jobs.SUCCEEDED:
+            for staged in (stages or {}).values():
+                if staged.mark == "todo":
+                    staged.mark, staged.note = "skip", UNRUN
+            continue
         text = event.get("text")
         staged = None if event.get("kind") != STAGE or stages is None or not isinstance(text, str) else stages.get(text)
         if staged is None:
@@ -623,15 +637,16 @@ def steps(events: Sequence[object]) -> tuple[Step, ...] | None:
         said = data.get("outcome")
         outcome = said if isinstance(said, str) else ""
         if not outcome:
-            staged.mark = "now"
+            staged.mark, staged.note = "now", ""
             if not staged.started:
                 staged.started, staged.start = True, _at(event.get("time"))
         else:
-            staged.mark = "bad" if outcome == "failed" else "skip" if outcome == "skipped" else "done"
+            staged.mark = "bad" if outcome == "failed" else "skip" if outcome == SKIPPED else "done"
+            staged.note = SKIPPED if outcome == SKIPPED else ""
             staged.end = _at(event.get("time"))
     if stages is None:
         return None
-    return tuple(Step(key, staged.label, staged.mark, _seconds(staged)) for key, staged in stages.items())
+    return tuple(Step(key, one.label, one.mark, _seconds(one), one.note) for key, one in stages.items())
 
 
 def _seconds(staged: _Staged) -> int | None:
@@ -899,7 +914,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         events = [each.get("event") for each in paged if isinstance(each, Mapping)] if isinstance(paged, list) else []
         run = _run({**one, "kind": one.get("kind", ""), "command": ""}, clock())
         title = _title(events) or run.title or "Run"
-        run = Run(job, True, title, "", "", run.ago, state, run.words, run.pill, run.open)
+        run = dataclasses.replace(run, id=job, linked=True, title=title, command="", device="", host="", machines=())
         drawn = steps(events)
         said = {
             "title": run.title,

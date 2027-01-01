@@ -98,10 +98,12 @@ OVERLAP = """() => {
   const [title, sub] = [document.querySelector("#title"), document.querySelector("#started")];
   return title.getBoundingClientRect().bottom > sub.getBoundingClientRect().top + 0.5;
 }"""
-# A run's steps as drawn: each one's mark, and its time's datetime and words where it has one.
+# A run's steps as drawn: each one's mark, its time's datetime and words where it has one, and a skip's words.
 STEPS = """() => [...document.querySelectorAll("#steps > li")].map((step) => {
   const time = step.querySelector("time");
-  return [step.className, time ? time.getAttribute("datetime") : null, time ? time.textContent : null];
+  const note = step.querySelector("small");
+  const words = [time ? time.textContent : null, note ? note.textContent : null];
+  return [step.className, time ? time.getAttribute("datetime") : null, ...words];
 })"""
 WATCHED = """
 window.__aw_violations = [];
@@ -934,7 +936,8 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     page.route(f"{ORIGIN}/static/runs.js", lambda route: route.abort())
     page.goto(f"{ORIGIN}/runs/{READY_JOB}")
     drawn = page.evaluate(STEPS)
-    assert drawn == [["done", "PT39S", "39 s"], ["done", "PT104S", "1 min 44 s"], ["skip", None, None]], drawn
+    timed = [["done", "PT39S", "39 s", None], ["done", "PT104S", "1 min 44 s", None]]
+    assert drawn == [*timed, ["skip", None, None, "skipped"], ["skip", None, None, "not run"]], drawn
     expect(page.locator("[data-ready=beta]")).to_be_visible()
     boxes = [one.bounding_box() or {} for one in page.locator("#steps > li").all()]
     assert boxes[1].get("y", 0) < boxes[2].get("y", 0), boxes
@@ -985,8 +988,8 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     watched.context.close()
 
 
-# The good run's steps all drawn by the script: its last stage skipped.
-SKIPPED = "() => document.querySelectorAll('#steps > li').length === 3 && document.querySelector('#steps > li.skip')"
+# The good run's steps all drawn by the script: its third skipped, its last never begun, which its end settles.
+SKIPPED = "() => document.querySelectorAll('#steps > li.skip').length === 2"
 
 
 def _unstepped(route: Route) -> None:
@@ -1022,7 +1025,7 @@ def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stal
     """The plan's 17.4 as X18 found it on the iPhone: a page frozen while its stream stays open but says nothing more
     and events go on reopens from its own cursor by the stale rule alone, its clock run past 35 s (no error to reopen
     it); a page loaded afresh while behind draws from the start; neither loses or doubles an event; the end closes
-    it."""
+    it, the jobs running are counted again with no reload, and the age of its start goes on."""
     _declared(page_served, RUN_JOB)
     watched = _context(chromium, page_served, WIDTHS[0])
     page = watched.context.new_page()
@@ -1054,9 +1057,15 @@ def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stal
     skipped = page.locator("#steps > li.skip")
     expect(skipped).to_have_count(1)
     assert skipped.evaluate("(step) => { step.scrollIntoView(); return step.getBoundingClientRect().top >= 0; }")
+    running = page.locator('nav[aria-label="Tabs"] [data-running] [data-n]').first
+    before = int(running.text_content() or "0")
+    minutes = (int(page.locator("#started").get_attribute("data-age") or "0") + 120) // 60
     page_served.write("UPDATE jobs SET state = 'succeeded', ended_at = 1 WHERE id = ?", RUN_JOB)
     page_served.said(RUN_JOB, {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}})
     page.locator("#cancel").wait_for(state="hidden")
+    expect(running).to_have_text(str(before - 1))
+    page.clock.run_for(120_000)
+    expect(page.locator("#started")).to_have_text(re.compile(rf"^Started ({minutes}|{minutes + 1}) m ago$"))
     assert _logged(page) == [f"line {at}" for at in range(1, 16)] and watched.broken(page) == []
     watched.context.close()
 
@@ -1130,8 +1139,9 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
     page_served: Served, chromium: Browser
 ) -> None:
     """S6: a shown page asks inbox.read each poll, its clock run the page's interval, and a sign-in that came to
-    wait raises the badge with no reload; a read refused leaves the badge as it was; one capped says "N+" and one past
-    99 "99+", the setup tasks never counted; hidden, nothing is asked, and shown again it is asked at once."""
+    wait raises the badge with no reload, as a job a device asked for raises Runs' count and the schedule's own do
+    not; a read refused leaves the badge as it was; one capped says "N+" and one past 99 "99+", the setup tasks never
+    counted; hidden, nothing is asked, and shown again it is asked at once."""
     poll = int(page_served.parts.page.poll * 1000)
     watched = _context(chromium, page_served, DESKTOP)
     page = watched.context.new_page()
@@ -1141,6 +1151,8 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
     page.goto(f"{ORIGIN}/runs")
     badge = page.locator('nav[aria-label="Main"] [data-inbox]')
     before = int(badge.text_content() or "0")
+    running = page.locator('nav[aria-label="Main"] [data-running] [data-n]').first
+    open_before = int(running.text_content() or "0")
     held = json.dumps({"id": "6c" * 16, "machine": "beta", "state": "waiting"})
     page_served.write(
         "INSERT INTO signins (id, machine, identity, state, job, held, said, created_at, expires_at)"
@@ -1152,10 +1164,20 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
         int(time.time()),
         int(time.time()) + 3600,
     )
+    # A renewal and an export the schedule started, and a status read phone1 asked for.
+    begun = (("5c" * 8, names.RENEW_GITHUB, None), ("5d" * 8, names.EXPORT_BACKUP, None))
+    begun += (("6c" * 8, names.READ_STATUS, 1),)
+    for job, kind, device in begun:
+        page_served.write(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
+            " VALUES (?1, ?, 'running', ?1, '{}', 0, ?)",
+            *(job, kind, device),
+        )
     try:
         with page.expect_response(f"{ORIGIN}/call/inbox.read"):
             page.clock.run_for(poll)
         expect(badge).to_have_text(str(before + 1))
+        expect(running).to_have_text(str(open_before + 1))
         refused = {"code": -32001, "message": "Not admitted.", "data": {"code": "devices.review"}}
         answers = [
             {"error": refused},
@@ -1183,6 +1205,7 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
             page.evaluate(SHOWN, "visible")
     finally:
         page_served.write("DELETE FROM signins WHERE id = ?", "6c" * 16)
+        page_served.write("DELETE FROM jobs WHERE id IN (?, ?, ?)", *(job for job, _, _ in begun))
     assert watched.broken(page) == []
     watched.context.close()
 

@@ -2,7 +2,7 @@
 <div class="run" id="run" data-job="{{ run.id }}" data-state="{{ run.state }}" data-cancel="{{ methods.cancel }}" data-start="{{ methods.start }}" data-complete="{{ methods.complete }}">
 <header class="runhead">
   <div class="ph">{% if pane %}<h2 id="title">{{ run.title }}</h2>{% else %}<h1 id="title">{{ run.title }}</h1>{% endif %}<span class="pill {{ run.pill }}" id="pill">{{ run.words }}</span><button class="btn" type="button" id="cancel"{% if not run.open %} hidden{% endif %}>Cancel run</button></div>
-  <p class="sub muted small" id="started"{% if not run.ago %} hidden{% endif %}>{% if run.ago %}Started {{ run.ago }}{% endif %}</p>
+  <p class="sub muted small" id="started"{% if run.age is not none %} data-age="{{ run.age }}"{% endif %}{% if not run.ago %} hidden{% endif %}>{% if run.ago %}Started {{ run.ago }}{% endif %}</p>
 </header>
 <div class="runcols">
   <div class="runmain">
@@ -19,7 +19,7 @@
     <section class="card runsteps">
       <h2>Steps</h2>
       <ol class="steps" id="steps">
-        {%- for step in steps %}<li class="{{ step.mark }}"><span>{{ step.label }}</span>{% if step.seconds is not none %}<time datetime="{{ step.lasted }}">{{ step.took }}</time>{% endif %}</li>{% endfor -%}
+        {%- for step in steps %}<li class="{{ step.mark }}"><span>{{ step.label }}</span>{% if step.note %}<small>{{ step.note }}</small>{% endif %}{% if step.seconds is not none %}<time datetime="{{ step.lasted }}">{{ step.took }}</time>{% endif %}</li>{% endfor -%}
       </ol>
       <p class="small muted" id="unstarted"{% if not unstarted %} hidden{% endif %}>Cancelled before it started.</p>
       <p class="small muted" id="now" hidden></p>

@@ -187,7 +187,7 @@ async def shelled(
     here = request.url.path + (f"?{query}" if query else "") if back is None else back
     here = shell.back(here, functools.partial(routed, request))
     minutes, warn = shell.left(None if caller is None else caller.expires_at, page.clock())
-    running = await shell.counted(page.api, caller, controls.RUNNING, "jobs")
+    running = await shell.counted(page.api, caller, controls.RUNNING)
     polled = caller is not None and shell.may(caller, INBOX)
     waits, capped = (tally or await _tallied(page, caller)) if polled else (0, False)
     device = request.scope["state"][guard.DEVICE]
