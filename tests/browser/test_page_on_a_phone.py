@@ -19,7 +19,7 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -98,10 +98,12 @@ OVERLAP = """() => {
   const [title, sub] = [document.querySelector("#title"), document.querySelector("#started")];
   return title.getBoundingClientRect().bottom > sub.getBoundingClientRect().top + 0.5;
 }"""
-# A run's steps as drawn: each one's mark, and its time's datetime and words where it has one.
+# A run's steps as drawn: each one's mark, its time's datetime and words where it has one, and a skip's words.
 STEPS = """() => [...document.querySelectorAll("#steps > li")].map((step) => {
   const time = step.querySelector("time");
-  return [step.className, time ? time.getAttribute("datetime") : null, time ? time.textContent : null];
+  const note = step.querySelector("small");
+  const words = [time ? time.textContent : null, note ? note.textContent : null];
+  return [step.className, time ? time.getAttribute("datetime") : null, ...words];
 })"""
 WATCHED = """
 window.__aw_violations = [];
@@ -934,7 +936,8 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     page.route(f"{ORIGIN}/static/runs.js", lambda route: route.abort())
     page.goto(f"{ORIGIN}/runs/{READY_JOB}")
     drawn = page.evaluate(STEPS)
-    assert drawn == [["done", "PT39S", "39 s"], ["done", "PT104S", "1 min 44 s"], ["skip", None, None]], drawn
+    timed = [["done", "PT39S", "39 s", None], ["done", "PT104S", "1 min 44 s", None]]
+    assert drawn == [*timed, ["skip", None, None, "skipped"], ["skip", None, None, "not run"]], drawn
     expect(page.locator("[data-ready=beta]")).to_be_visible()
     boxes = [one.bounding_box() or {} for one in page.locator("#steps > li").all()]
     assert boxes[1].get("y", 0) < boxes[2].get("y", 0), boxes
@@ -969,7 +972,7 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     page.goto(f"{ORIGIN}/runs")
     page.locator(f'a[data-job="{WAIT_JOB}"]').click()
     pane = page.locator("#pane")
-    expect(pane.locator("#title")).to_have_text("Create app")
+    expect(pane.locator("#title")).to_have_text("Create or configure app")
     expect(pane.get_by_role("link", name="Open claude.ai sign-in")).to_be_visible()
     assert page.url == f"{ORIGIN}/runs" and _held(page_served, WAIT_JOB)
     page.locator(f'a[data-job="{READY_JOB}"]').click()
@@ -985,8 +988,8 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     watched.context.close()
 
 
-# The good run's steps all drawn by the script: its last stage skipped.
-SKIPPED = "() => document.querySelectorAll('#steps > li').length === 3 && document.querySelector('#steps > li.skip')"
+# The good run's steps all drawn by the script: its third skipped, its last never begun, which its end settles.
+SKIPPED = "() => document.querySelectorAll('#steps > li.skip').length === 2"
 
 
 def _unstepped(route: Route) -> None:
@@ -1022,7 +1025,7 @@ def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stal
     """The plan's 17.4 as X18 found it on the iPhone: a page frozen while its stream stays open but says nothing more
     and events go on reopens from its own cursor by the stale rule alone, its clock run past 35 s (no error to reopen
     it); a page loaded afresh while behind draws from the start; neither loses or doubles an event; the end closes
-    it."""
+    it, the jobs running are counted again with no reload, and the age of its start goes on."""
     _declared(page_served, RUN_JOB)
     watched = _context(chromium, page_served, WIDTHS[0])
     page = watched.context.new_page()
@@ -1054,9 +1057,15 @@ def test_a_run_s_stream_stalled_while_asleep_reopens_from_its_cursor_by_the_stal
     skipped = page.locator("#steps > li.skip")
     expect(skipped).to_have_count(1)
     assert skipped.evaluate("(step) => { step.scrollIntoView(); return step.getBoundingClientRect().top >= 0; }")
+    running = page.locator('nav[aria-label="Tabs"] [data-running] [data-n]').first
+    before = int(running.text_content() or "0")
+    minutes = (int(page.locator("#started").get_attribute("data-age") or "0") + 120) // 60
     page_served.write("UPDATE jobs SET state = 'succeeded', ended_at = 1 WHERE id = ?", RUN_JOB)
     page_served.said(RUN_JOB, {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}})
     page.locator("#cancel").wait_for(state="hidden")
+    expect(running).to_have_text(str(before - 1))
+    page.clock.run_for(120_000)
+    expect(page.locator("#started")).to_have_text(re.compile(rf"^Started ({minutes}|{minutes + 1}) m ago$"))
     assert _logged(page) == [f"line {at}" for at in range(1, 16)] and watched.broken(page) == []
     watched.context.close()
 
@@ -1088,6 +1097,87 @@ SHOWN = """(state) => {
   Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));
 }"""
+
+
+READING = "5e6f708192a3b4c5"
+
+
+@pytest.fixture
+def scheduled(page_served: Served) -> Iterator[None]:
+    """The schedule's row of the status read, as Refresh makes it due, and no read of it left behind."""
+    page_served.write("INSERT INTO schedules (name, operation, arguments) VALUES (?1, ?1, '{}')", names.READ_STATUS)
+    yield
+    page_served.write("DELETE FROM schedules")
+    page_served.write("DELETE FROM jobs WHERE id = ?", READING)
+
+
+def _until(page: Page, seconds: int, held: Callable[[], bool]) -> None:
+    """The page's clock run seconds at a time until held, the service answering between."""
+    for _ in range(200):
+        if held():
+            return
+        page.clock.run_for(seconds * 1000)
+        page.wait_for_timeout(20)
+    raise AssertionError("not held by the page's clock")
+
+
+def test_the_fleet_s_refresh_waits_for_its_read_follows_it_past_a_silent_and_a_cut_stream_and_draws_what_it_read(
+    page_served: Served, chromium: Browser, scheduled: None
+) -> None:
+    """Live check's F7: Refresh asked while the read is only due goes on asking until the read runs, with no second
+    press, said in the header and over no button; the read counts as running. A stream that says nothing, as a phone
+    that changed network holds it, and one cut before the read's end draw nothing again: what runs is followed anew.
+    Its end draws the fleet, its ages the new read's."""
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    streams: list[str] = []
+    page.on("request", lambda request: streams.append(request.url) if f"/{READING}/events" in request.url else None)
+    page.clock.install()
+    page.goto(f"{ORIGIN}/")
+    ages, running = page.locator("section.group .age"), page.locator('nav[aria-label="Main"] [data-n]').first
+    expect(ages.first).to_have_text(re.compile(r"[2-9] m ago"))
+    before = int(running.text_content() or "0")
+    page.evaluate("document.body.dataset.before = 'the press'")
+    undrawn = page.locator("body[data-before]")
+    page.get_by_role("button", name="Refresh").first.click()
+    said = page.locator("header.ph [role=status]")
+    expect(said).to_have_text("The read is asked for: waiting for it to start.")
+    for _ in range(2):  # the second ask, past which a press was once given up on, and the third
+        with page.expect_response("**/call/status.refresh"):
+            page.clock.run_for(2_000)
+    expect(said).to_have_text("The read is asked for: waiting for it to start.")
+    page_served.reading(READING)
+    _until(page, 2, lambda: len(streams) == 1)
+    expect(said).to_have_text("Reading every host: this page is drawn again when the read ends.")
+    expect(running).to_have_text(str(before + 1))
+    expect(page.locator("#toast")).to_be_empty()
+    page_served.hush()
+    _until(page, 2, lambda: len(streams) == 2)
+    page_served.cut(False)
+    _until(page, 2, lambda: len(streams) == 3)
+    expect(undrawn).to_have_count(1)
+    page_served.reading(READING, ended=True)
+    expect(undrawn).to_have_count(0)
+    expect(ages).to_have_text([re.compile("just now")] * ages.count())
+    assert _cut(watched, page) == []
+    watched.context.close()
+
+
+def test_a_refresh_whose_read_s_streams_are_all_refused_ends_saying_the_read_still_runs(
+    page_served: Served, chromium: Browser, scheduled: None
+) -> None:
+    page_served.reading(READING)
+    watched = _context(chromium, page_served, DESKTOP)
+    page = watched.context.new_page()
+    page.clock.install()
+    page.route("**/events?*", lambda route: route.fulfill(status=429))
+    page.goto(f"{ORIGIN}/")
+    button, said = page.get_by_role("button", name="Refresh").first, page.locator("header.ph [role=status]")
+    button.click()
+    expect(button).to_be_disabled()
+    _until(page, 2, button.is_enabled)
+    expect(said).to_have_text("The read is still running: Runs shows it.")
+    watched.context.close()
 
 
 def _held(page_served: Served, job: str) -> bool:
@@ -1130,17 +1220,25 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
     page_served: Served, chromium: Browser
 ) -> None:
     """S6: a shown page asks inbox.read each poll, its clock run the page's interval, and a sign-in that came to
-    wait raises the badge with no reload; a read refused leaves the badge as it was; one capped says "N+" and one past
-    99 "99+", the setup tasks never counted; hidden, nothing is asked, and shown again it is asked at once."""
+    wait raises the badge with no reload, as a job a device asked for raises Runs' count and the schedule's own do
+    not; a read refused leaves the badge as it was; one capped says "N+" and one past 99 "99+", the setup tasks never
+    counted; the fleet's heading and the Inbox's own line say the same number each time; hidden, nothing is asked, and
+    shown again it is asked at once."""
     poll = int(page_served.parts.page.poll * 1000)
     watched = _context(chromium, page_served, DESKTOP)
     page = watched.context.new_page()
     asked: list[str] = []
     page.on("request", lambda request: asked.append(request.url) if request.url.endswith("/inbox.read") else None)
     page.clock.install()
-    page.goto(f"{ORIGIN}/runs")
-    badge = page.locator('nav[aria-label="Main"] [data-inbox]')
+    page.goto(f"{ORIGIN}/")
+    badge, heading = page.locator('nav[aria-label="Main"] [data-inbox]'), page.locator("#needs h2")
     before = int(badge.text_content() or "0")
+    expect(heading).to_have_text(f"{before} {'thing needs' if before == 1 else 'things need'} you")
+    inbox = watched.context.new_page()
+    inbox.clock.install()
+    inbox.goto(f"{ORIGIN}/inbox")
+    running = page.locator('nav[aria-label="Main"] [data-running] [data-n]').first
+    open_before = int(running.text_content() or "0")
     held = json.dumps({"id": "6c" * 16, "machine": "beta", "state": "waiting"})
     page_served.write(
         "INSERT INTO signins (id, machine, identity, state, job, held, said, created_at, expires_at)"
@@ -1152,10 +1250,25 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
         int(time.time()),
         int(time.time()) + 3600,
     )
+    # A renewal and an export the schedule started, and a status read phone1 asked for.
+    begun = (("5c" * 8, names.RENEW_GITHUB, None), ("5d" * 8, names.EXPORT_BACKUP, None))
+    begun += (("6c" * 8, names.READ_STATUS, 1),)
+    for job, kind, device in begun:
+        page_served.write(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
+            " VALUES (?1, ?, 'running', ?1, '{}', 0, ?)",
+            *(job, kind, device),
+        )
     try:
         with page.expect_response(f"{ORIGIN}/call/inbox.read"):
             page.clock.run_for(poll)
         expect(badge).to_have_text(str(before + 1))
+        expect(heading).to_have_text(f"{before + 1} things need you")
+        with inbox.expect_response(f"{ORIGIN}/call/inbox.read"):
+            inbox.clock.run_for(poll)
+        expect(inbox.locator("header.ph + p")).to_contain_text(f"{before + 1} things need you")
+        inbox.close()
+        expect(running).to_have_text(str(open_before + 1))
         refused = {"code": -32001, "message": "Not admitted.", "data": {"code": "devices.review"}}
         answers = [
             {"error": refused},
@@ -1170,10 +1283,11 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
             page.clock.run_for(poll)
         page.evaluate(FRAME)
         expect(badge).to_have_text(str(before + 1))
-        for said in ("50+", "99+"):
+        for said, count in (("50+", "50+"), ("99+", "1200")):
             with page.expect_response(f"{ORIGIN}/call/inbox.read"):
                 page.clock.run_for(poll)
             expect(badge).to_have_text(said)
+            expect(heading).to_have_text(f"{count} things need you")
         page.unroute(f"{ORIGIN}/call/inbox.read")
         page.evaluate(SHOWN, "hidden")
         hidden = len(asked)
@@ -1183,6 +1297,7 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
             page.evaluate(SHOWN, "visible")
     finally:
         page_served.write("DELETE FROM signins WHERE id = ?", "6c" * 16)
+        page_served.write("DELETE FROM jobs WHERE id IN (?, ?, ?)", *(job for job, _, _ in begun))
     assert watched.broken(page) == []
     watched.context.close()
 

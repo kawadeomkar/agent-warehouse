@@ -3078,7 +3078,8 @@ read (`Approvals.waiting`), empty for a device that is no unrevoked computer rat
 sign-in attempt that waits for a code by the service's clock, newest first, as its machine, its job's `job_id` and its
 expiry alone, never its page, full page, port or claude's words, which `signin.read` gives (its full page and port to
 its own computer alone, `jobs.OWN_ONLY`), and never one still starting or completing; `todo`, the attention list's
-problems and to-dos no one dismissed, each in its line's fields, held to their limits already; `setup`, the name and
+lines that need a person (`inbox.needs`: the problems, the to-dos, and what was not read where the line carries the
+command that mends it) and no one dismissed, each in its line's fields, held to their limits already; `setup`, the name and
 status of each setup task not started or with a problem; `counts`, each section's length and their total, where
 `counts.approvals` stops at `approvals.LISTED_MOST` (50) as the list does, so that more may wait; and `capped`, true
 when it stopped there, which the page draws as "50+". It is the page's alone, never in a review's set
@@ -3482,10 +3483,12 @@ Every page module draws through one helper, `app.render`. A screen's template ex
 it a `Shell` (`page/shell.py`: the nav item the screen is under and the session's device, as the guard found it; the
 view, set on the root as `data-theme` and on the body as `data-cmd`, which shows each `.ifcmd` line with no script; the
 session's time left by the page's clock, which the footer says, marked a warning under 15 minutes; and the count of
-jobs open, `job.list` read as the caller only where it may read it, and, while a rebuild's review is owed, not read at
-all, so that no refusal is written, as `/control` reads; the sidebar says it as "N running" in the accent, its dot
-pulsing only where motion is not reduced, and the rail and the tabs as a bare count; and the count of what waits for
-a person, `inbox.read`'s `counts.total` but its setup tasks (the approvals, sign-ins waiting and lines to do; the
+jobs open that a device asked for, a person's or an agent's (`device` of `job.list`), so that what the schedule starts
+by itself, a status read, a renewal or an export, moves no count, `job.list` read as the caller only where it may read it, and, while a rebuild's review is
+owed, not read at all, so that no refusal is written, as `/control` reads; the sidebar says it as "N running" in the
+accent, its dot pulsing only where motion is not reduced, and the rail and the tabs as a bare count, hidden at 0, and
+`shell.js` counts again with each of its reads of the Inbox's count (below) and as a run the page follows ends; and the
+count of what waits for a person, `inbox.read`'s `counts.total` but its setup tasks (the approvals, sign-ins waiting and lines to do; the
 setup tasks left are listed on `/inbox` but never counted, as they leave only once done), "N+" where `capped`, "99+"
 past 99, read as the caller under the same rule, waited on at most `Page.tally_wait` (0.5 s) so that a key holder slow
 to answer the attention list's and setup's asks holds no page (past it the badge is drawn hidden and the poll fills it
@@ -3615,9 +3618,12 @@ maker of such a path, which holds both to their patterns and makes each one segm
 (`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
 
 The fleet (card S1) is a heading with the count of machines and hosts and the newest read's age, Refresh where
-`status.refresh` is admitted, and New VM; what needs you, the machines' warnings and then their steps with a command,
-three at most (the first alone on a phone), each with its button or Copy; then a table per host, cards below 768 px
-from the same markup: each VM's state, its time up, CPU and memory as meters and its disk's size, each said as at the
+`status.refresh` is admitted, and New VM; what needs you, under the Inbox's own count (`shell.needing`, of the read the
+badge draws, and with each of `shell.js`'s reads of it; hidden at 0) with a link to the Inbox, which lists all of it:
+of the machines' lines the ones the Inbox counts (`inbox.needs`, undismissed), what is wrong with each and then its
+steps, three at most (the first alone on a phone), each with its button or Copy. A machine's "unread" line that carries
+no command is counted nowhere, since it asks no step of a person: it stands over its host's table; then a table per host, cards below
+768 px from the same markup: each VM's state, its time up, CPU and memory as meters and its disk's size, each said as at the
 read (`cpu`, `mem`, `uptime` and `maxdisk` of the document, never drawn as current, and none for a VM that does not
 run), its sign-ins as a dot and the vendor's word, its suggested step and its menu; and a line per host of its room,
 `capacity.rooms` as `/hosts` reads it. A VM's menu, a popover anchored to its button by CSS alone from 768 px where the
@@ -3638,8 +3644,11 @@ words. GitHub's and Tailscale's lines never carry `--host`, which the controller
 hosts hold a VM's name its menu leaves both out and keeps Claude's. Only the items the session is offered are drawn,
 and every line names its host where the fleet has two hosts or more, read or not. `POST /refresh`,
 with no field, asks `status.refresh` and answers 303 to the read's run, or to the fleet; with `shell.js` Refresh asks
-it by `/call`, follows the read's events to their end and draws the fleet again, asks once more where the answer is
-`due`, and draws at once where it is `recent`. `?host=` holds the fleet to one of its hosts, and says so where no read
+it by `/call`, asks again every 2 s while the answer is `due` (two minutes at most, and not while the page is hidden),
+follows the read's events to their end and draws the fleet again, and draws at once where the answer is `recent`. A
+stream cut before the read's end, or silent for 35 s (`stream.js`, the one rule of a silent stream, a run's screen's
+too), is no end: what runs is asked again. What it waits for is said in the page's header, over no button, and Runs'
+count holds the read followed, though the schedule starts it. `?host=` holds the fleet to one of its hosts, and says so where no read
 of that host has landed yet; any other value shows them all (`tests/unit/test_control_screens.py`, `tests/unit/test_control_shell.py`).
 
 A VM's page (card S2), `/vm/<host>/<name>`, is the same read of `status` drawn whole for one machine: a crumb to the
@@ -3828,8 +3837,9 @@ A new VM and the runs, `/new`, `/runs` and `/runs/<id>`, are `page/runs.py` over
 adds no method of its own. The form is written by hand and held before the fact by the `deploy` operation itself, asked
 with `validate_only` as each field changes: a value off its pattern is said under its field in the pattern's own words,
 a host the fleet has not under the host, a lock another job holds above the form, and Create waits while any is said;
-the command the form makes is shown as the printer writes it, with Copy. New VM (card S3) takes its name as `aw deploy`
-takes its words (`habits.names`, imported where it is asked): `a_b` is made `a-b`, and said so, and a word that comes
+the command the form makes is shown as the printer writes it, with Copy, its `--host` left out where the fleet has one
+host, as in its menus' lines. New VM (card S3) takes its name as `aw deploy` takes its words (`habits.names`, imported
+where it is asked): `a_b` is made `a-b`, and said so, and a word that comes
 to two names is refused under Name ("one VM at a time"), the deploy never asked for half of it, as is a stage of deploy
 (`habits.STAGES`), which `aw deploy` at no terminal refuses (`habits.stage`): neither draws a line. The name is said
 free on the chosen host, or there by that host's newest read (folded by `patterns.named_vm`), which Create configures
@@ -3894,10 +3904,14 @@ from the newest `LISTED_MOST` the controller lists, so they widen nothing `logs`
 `runs_path(show, host)`. At 1024 px and wider, with the script, a row chosen opens its run beside the list, one at a
 time: the run's screen drawn from a template by the same script, the stream and timers of the one before closed, the
 row marked `aria-current`; narrower or with no script each row is a link. A run's screen is one job the caller may
-follow, titled by `logs` of that job, its link a whole `run_path(id)`, a maker of a path beside `machine_path` and
-`delete_path`, which holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
+follow, under the title of its row: its kind in plain words and the machines it names, which `titles.py` alone makes,
+for the attention list's line of a job that failed and the controller's page as well (the title `run.declared` gives is
+the terminal's). Its link is a whole `run_path(id)`, a maker of a path beside `machine_path` and `delete_path`, which
+holds the ID to a job's pattern. The script draws the run from its stream through `textContent`
 alone: the steps `run.declared` lists, each marked as its `stage` events say, the line now running and the last lines of
-its output. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
+its output. A step the run skipped says so; one it never began is said not run once the run's own `end` event says it
+succeeded (a deploy at a controller runs no sign-in), and stays as it was at any other end. How long ago the run started
+goes on from the age the server drew. It counts the named heartbeat (`hb`, every 15 s) and opens the stream again from its own cursor after 35 s
 without an event or a beat, as the page comes back to the front (`visibilitychange`, `pageshow`) and after an error, so
 a phone that slept takes up where it left, none lost or doubled. Cancel is drawn only while the job is admitted or
 running. The server draws the steps first, from the events `logs` of the job answers, by the rule the script redraws

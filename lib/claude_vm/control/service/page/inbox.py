@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
 PATH: Final = "/inbox"
 UNASKED: Final = "The controller did not answer what waits for you: {said}"
-LEVELS: Final = ("problem", "todo")
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 
@@ -92,18 +91,8 @@ class Inbox:
 
     @property
     def needs(self) -> str:
-        """How many things need the person, the approvals, the sign-ins and the lines, with + where the approvals
-        stopped at the list's most."""
-        count = len(self.approvals) + len(self.waiting) + len(self.todo)
-        return f"{count}+" if self.capped else str(count)
-
-    @property
-    def sub(self) -> str:
-        """The line under the heading: how many things need the person, then how many setup tasks are left."""
-        count = len(self.approvals) + len(self.waiting) + len(self.todo)
-        said = [f"{self.needs} {'thing needs' if count == 1 and not self.capped else 'things need'} you"]
-        left = len(self.setup)
-        return " · ".join([*said, *([f"{left} setup {'task' if left == 1 else 'tasks'} left"] if left else [])])
+        """How many things need the person, in words, as the line under the heading begins; shell.js counts it again."""
+        return shell.needing(len(self.approvals) + len(self.waiting) + len(self.todo), self.capped)
 
 
 def minutes(expires_at: object, now: float) -> int | None:
@@ -165,7 +154,7 @@ def _todo(line: Mapping[str, object], hosts: Sequence[str], offered: frozenset[s
     where one is known (no road is given for a line of no host, so a name two hosts hold never gets GitHub's or
     Tailscale's sign-in, whose lines name no host), else Copy where held() keeps it."""
     level, text = line.get("level"), line.get("text")
-    if level not in LEVELS or not isinstance(text, str):
+    if not inbox.needs(line) or not isinstance(text, str):
         return None
     said = screens._told(str(level), text, line.get("command"))
     name, host = screens._text(line.get("vm")), _host(said.command, hosts)

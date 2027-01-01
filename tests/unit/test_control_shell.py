@@ -314,8 +314,8 @@ async def test_every_screen_is_drawn_in_the_shell_under_its_own_item_and_a_bare_
 
 class _Shelled(HTMLParser):
     """What of the view and the session a page marks: the root's theme, the body's commands and poll, the theme colours
-    with their media, each badge shown's count, whether each time left is marked a warning, and where its view's forms
-    go back."""
+    with their media, each badge shown's count, whether each time left is marked a warning, where its view's forms go
+    back, and its main region's words."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -327,6 +327,8 @@ class _Shelled(HTMLParser):
         self.counting = False
         self.back: str | None = None
         self.poll: str | None = None
+        self.main: list[str] = []
+        self.within = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         given = dict(attrs)
@@ -338,7 +340,10 @@ class _Shelled(HTMLParser):
             self.poll = given.get("data-poll")
         if tag == "meta" and given.get("name") == "theme-color":
             self.colours.append((given.get("content"), given.get("media")))
-        self.counting = "badge" in classes and "hidden" not in given
+        if tag == "main":
+            self.within = True
+        if "badge" in classes:
+            self.counting = "hidden" not in given
         if "left" in classes:
             self.warned.append("warn" in classes)
         if tag == "input" and given.get("name") == "back":
@@ -348,6 +353,12 @@ class _Shelled(HTMLParser):
         if self.counting:
             self.badges.append(data.strip())
             self.counting = False
+        if self.within:
+            self.main += data.split()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "main":
+            self.within = False
 
 
 def _shelled(body: str) -> _Shelled:
@@ -483,10 +494,11 @@ async def test_a_view_posted_is_kept_by_its_cookie_alone_and_goes_back_to_a_page
 async def test_the_badges_count_the_open_jobs_and_what_waits_and_a_review_owed_reads_none_and_writes_no_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """job.list read as the caller where it may: its count on Runs; inbox.read's counts.total but its setup tasks on
-    Inbox, the number the poll's own read of /call/inbox.read gives, polled at the page's interval; while a rebuild's
-    review is owed, which both are outside, no read, no badge, no poll and no audit row; and with a key holder that
-    does not answer, the page drawn past the shell's wait with the Inbox's badge hidden, its poll kept (§16.11)."""
+    """job.list read as the caller where it may: its count on Runs, the same while the schedule's own jobs run;
+    inbox.read's counts.total but its setup tasks on Inbox, over the fleet and in the Inbox's own line, the number the
+    poll's own read gives, polled at the page's interval; a rebuild's review owed, which both are outside: no read,
+    badge, poll or audit row; a key holder that does not answer: the page drawn past the shell's wait with the Inbox's
+    badge hidden, its poll kept (§16.11)."""
     async with _world(tmp_path, monkeypatch) as world:
         states = f"({', '.join('?' * len(jobs.OPEN))})"
         query = f"SELECT count(*) FROM jobs WHERE state IN {states}"
@@ -495,7 +507,15 @@ async def test_the_badges_count_the_open_jobs_and_what_waits_and_a_review_owed_r
         polled = await world.client.post("/call/inbox.read", content=b"{}", headers=world.headers(**calling))
         counts = polled.json()["result"]["counts"]
         waits = counts["total"] - counts["setup"]
+        await world.store.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                " VALUES (?, ?, 'running', ?1, '{}', 0)",
+                [(f"{at:016x}", kind) for at, kind in enumerate((names.READ_STATUS, names.RENEW_GITHUB))],
+            )
+        )
         shown = await world.get("/control")
+        counting = [" ".join(_shelled((await world.get(path)).body).main) for path in ("/", "/inbox")]
         before = await world.audited()
         await world.store.write(
             lambda connection: connection.execute(
@@ -512,9 +532,10 @@ async def test_the_badges_count_the_open_jobs_and_what_waits_and_a_review_owed_r
     assert (_shelled(stalled.body).badges, _shelled(stalled.body).poll) == ([str(running)] * 2, str(world.page.poll))
     assert shown is not None and reviewing is not None and running > 0 and waits > 0 and counts["setup"] > 0
     assert (shown.context["shell"].running, shown.context["shell"].inbox) == (running, waits)
+    assert all(shell.needing(waits, False) in words for words in counting), (waits, counting)
     assert _shelled(shown.body).badges == [str(waits), str(running)] * 2
     assert _shelled(shown.body).poll == str(world.page.poll)
-    assert (reviewing.context["shell"].running, reviewing.context["shell"].inbox) == (0, 0)
+    assert (reviewing.context["shell"].running, reviewing.context["shell"].inbox) == (None, 0)
     assert (_shelled(reviewing.body).badges, _shelled(reviewing.body).poll) == ([], None)
     assert after == before
 

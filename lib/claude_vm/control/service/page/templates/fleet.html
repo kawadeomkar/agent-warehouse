@@ -4,7 +4,7 @@
 {% block main %}
 {% set count = fleet.machines %}{% set hosts = fleet.groups|length %}
 <header class="ph fleet-head">
-  <div class="grow"><h1>Fleet</h1><p class="small muted">{{ count }} {{ "machine" if count == 1 else "machines" }} on {{ hosts }} {{ "host" if hosts == 1 else "hosts" }}{% if fleet.newest %} · {{ fleet.newest.words }}{% endif %}</p></div>
+  <div class="grow"><h1>Fleet</h1><p class="small muted">{{ count }} {{ "machine" if count == 1 else "machines" }} on {{ hosts }} {{ "host" if hosts == 1 else "hosts" }}{% if fleet.newest %} · {{ fleet.newest.words }}{% endif %}</p>{% if refresh %}<p class="small" data-reading role="status"></p>{% endif %}</div>
   {% if refresh %}<form class="refresh" method="post" action="/refresh"><button class="btn" type="submit">Refresh</button></form>{% endif %}
   <a class="btn primary" href="/new">New VM</a>
 </header>
@@ -28,10 +28,10 @@
 </div>
 {% endif %}{% endfor %}
 {% set needs = fleet.needs %}
-{% if needs %}
-<div class="card needs" id="needs">
-  <h2>{{ needs|length }} {{ "thing needs" if needs|length == 1 else "things need" }} you</h2>
-  <ul class="need-list">
+{% if needs or shell.poll %}
+<div class="card needs" id="needs"{% if not (needs or shell.needs) %} hidden{% endif %}>
+  <div class="row"><h2 class="grow"{% if shell.poll %} data-needs{% endif %}>{{ shell.needs or "What needs you" }}</h2>{% if shell.poll %}<a href="/inbox">See all in the Inbox</a>{% endif %}</div>
+  {% if needs %}<ul class="need-list">
   {%- for n in needs[:3] %}
     <li class="need">
       <p class="need-said">{% if n.linked %}<a href="{{ machine_path(n.host, n.name) }}">{{ n.name }}</a>{% else %}<b>{{ n.name }}</b>{% endif %} on {{ n.host }}: {{ n.said.text }}</p>
@@ -39,7 +39,7 @@
       {% if n.said.shown %}<div class="cline ifcmd"><code>{{ n.said.shown }}</code></div>{% endif %}
     </li>
   {%- endfor %}
-  </ul>
+  </ul>{% endif %}
 </div>
 {% endif %}
 {% for group in fleet.groups %}{% set outer = loop %}
@@ -49,6 +49,9 @@
   {% for line in group.lines %}
   <p class="{% if line.level == 'todo' %}note{% else %}warnline{% endif %}">{{ line.text }}</p>{% if line.shown %}<div class="cline"><code>{{ line.shown }}</code>{% if line.command %}<button class="copy" type="button" data-copy="{{ line.command }}">Copy</button>{% endif %}</div>{% endif %}
   {% endfor %}
+  {% for m in group.machines %}{% for line in m.warnings if line.level == "unread" and not line.shown %}
+  <p class="warnline">{{ m.name }}: {{ line.text }}</p>
+  {% endfor %}{% endfor %}
   {% if group.machines %}
   <table class="table fleet{% if locked %} faded{% endif %}" role="table" aria-label="Machines on {{ group.host }}">
     <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">VM</th><th role="columnheader" scope="col" class="wide">Up</th><th role="columnheader" scope="col">CPU</th><th role="columnheader" scope="col">Memory</th><th role="columnheader" scope="col" class="wide">Disk</th><th role="columnheader" scope="col">Sign-ins</th><th role="columnheader" scope="col"><span class="vh">Next step</span></th><th role="columnheader" scope="col"><span class="vh">Actions</span></th></tr></thead>

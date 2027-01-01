@@ -538,7 +538,8 @@ details.edit[open] > summary { background: var(--chip); }
 .why { display: none; }
 .aline { font: var(--fs-meta)/1.4 var(--mono); color: var(--ink3); overflow-wrap: anywhere; }
 .marks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.marks .prov { min-height: 28px; }
+/* A chip wraps between its words, never within one: the cell's own anywhere let the column be narrower than a word. */
+.marks .prov { min-height: 28px; overflow-wrap: break-word; }
 .fig meter { min-width: 4em; }
 .more-btn {
   display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap);
@@ -610,6 +611,9 @@ details.edit[open] > summary { background: var(--chip); }
 }
 @media (min-width: 768px) and (max-width: 1023.98px) {
   .fleet th.wide, .fleet td.wide { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .table.fleet th, .table.fleet td, .table.fleet td:not([data-label]) { padding-inline: var(--s2); }
 }
 @media (min-width: 1024px) {
   .why { display: block; max-width: 18em; }
@@ -749,7 +753,9 @@ dialog.deleting form#asked { display: flex; flex-direction: column; gap: var(--s
 .ready { background: var(--ok-bg); border-color: var(--ok-bg); }
 .ready h2 { color: var(--ok); }
 .ready > .btn { align-self: flex-start; }
-.steps time { margin-left: auto; color: var(--ink3); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.steps time, .steps small { margin-left: auto; color: var(--ink3); font-size: var(--fs-meta); white-space: nowrap; }
+.steps time { font-variant-numeric: tabular-nums; }
+.steps small + time { margin-left: 0; }
 .signbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .runchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
 .runchips .chip { flex: none; }

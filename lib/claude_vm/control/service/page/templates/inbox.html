@@ -2,7 +2,7 @@
 {% from "macros.html" import road %}
 {% block main %}
 <header class="ph"><h1>Inbox</h1></header>
-<p class="sub muted small">{{ inbox.sub }}</p>
+<p class="sub muted small"><span data-needs>{{ inbox.needs }}</span>{% set left = inbox.setup|length %}{% if left %} · {{ left }} setup {{ "task" if left == 1 else "tasks" }} left{% endif %}</p>
 {% if inbox.said %}<p class="warnline bad" role="alert">{{ inbox.said }}</p>{% endif %}
 {% if inbox.approvals %}
 <section class="card inbox" id="approvals" aria-labelledby="approvals-head">

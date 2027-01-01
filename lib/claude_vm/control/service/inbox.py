@@ -1,8 +1,8 @@
 """inbox.read, the page's one read of what waits for a person (card B3): the approvals approval.list gives the caller,
-the sign-ins that wait for a code, the attention list's problems and to-dos no one dismissed, the setup tasks left, and
-the count of each, the approvals' stopping at approvals.LISTED_MOST as the list does (capped). It takes no argument,
-writes nothing, audits nothing, and carries no sign-in's page, full page, port or code and no value of a secret
-(docs/architecture/engine/11-control.md §16.11)."""
+the sign-ins that wait for a code, the attention list's lines that need a person (needs) and no one dismissed, the setup
+tasks left, and the count of each, the approvals' stopping at approvals.LISTED_MOST as the list does (capped). It takes
+no argument, writes nothing, audits nothing, and carries no sign-in's page, full page, port or code and no value of a
+secret (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -29,6 +29,12 @@ Items = Callable[[], Awaitable[Sequence["Item"]]]
 Tasks = Callable[[str | None], Awaitable[Mapping[str, object]]]
 
 
+def needs(line: Mapping[str, object]) -> bool:
+    """Whether a line of the attention list needs a person: a problem, a to-do, or what was not read where the line
+    carries the command that mends it. One with no command is for the next read to clear: no step of a person's."""
+    return line.get("level") in NEEDS or (line.get("level") == "unread" and bool(line.get("command")))
+
+
 def operation(listed: Approvals, waiting: Signins, items: Items, tasks: Tasks) -> api.Operation:
     """READ over listed, approval.list's read for a device (approvals.Approvals.waiting), none where it is no
     person's computer; waiting, the sign-ins that wait (signins.Signins.waiting); items, the attention list
@@ -49,7 +55,7 @@ async def _read(
     todo = [
         {field: item.line.get(field) for field in attention.FIELDS}
         for item in await items()
-        if item.dismissed_at is None and item.line.get("level") in NEEDS
+        if item.dismissed_at is None and needs(item.line)
     ]
     kept = (await tasks(caller.device)).get("tasks")
     left = [

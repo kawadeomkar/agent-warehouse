@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 from claude_vm.control import names
 from claude_vm.control.client import status as told
 from claude_vm.control.job.status_read import DEADLINE_MOST, JOB_ID, PERIOD, REFRESH, SHOWN
-from claude_vm.control.service import api, approvals, attention, schedule, setup
+from claude_vm.control.service import api, approvals, attention, inbox, schedule, setup
 from claude_vm.control.service.page import shell
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
@@ -84,6 +84,7 @@ FIRST_WORDS: Final = "Sign in to GitHub at a terminal"
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 Posted = Callable[["Request", str], "int | None"]
+Counted = frozenset[tuple[str, str]]
 Read = tuple["Fleet", Mapping[str, object], frozenset[str], tuple[str, ...], api.Caller]
 
 
@@ -144,8 +145,8 @@ class Road:
 @dataclass(frozen=True)
 class Said:
     """A line said: its level, its text, the command that does it as said (shown), that command where held keeps it,
-    else "" (command, the one given Copy); kind is the attention list's where it is that list's; and a machine's line's
-    road, where its command has one the caller may ask."""
+    else "" (command, the one given Copy); kind is the attention list's where it is that list's; a machine's line's
+    road, where its command has one the caller may ask; and whether the Inbox counts it (counted)."""
 
     level: str
     text: str
@@ -153,6 +154,7 @@ class Said:
     kind: str = ""
     shown: str = ""
     road: Road | None = None
+    counted: bool = False
 
 
 @dataclass(frozen=True)
@@ -264,10 +266,10 @@ class Fleet:
 
     @property
     def needs(self) -> tuple[Need, ...]:
-        """What the fleet's machines need: their warnings first, then their steps with a command to give."""
-        found = [(m, said) for g in self.groups for m in g.machines for said in m.warnings]
-        found += [(m, said) for g in self.groups for m in g.machines for said in m.steps if said.command]
-        return tuple(Need(m.host, m.name, m.linked, said) for m, said in found)
+        """What the fleet's machines need, of what the Inbox counts alone: their problems first, then their steps."""
+        machines = [m for group in self.groups for m in group.machines]
+        found = [(m, said) for m in machines for said in m.warnings] + [(m, said) for m in machines for said in m.steps]
+        return tuple(Need(m.host, m.name, m.linked, said) for m, said in found if said.counted)
 
     @property
     def newest(self) -> Age | None:
@@ -452,10 +454,12 @@ def _text(value: object, most: int = FIELD_MOST) -> str:
     return one_line(value, most) if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
 
 
-def _said(one: object) -> tuple[str, Said] | None:
+def _said(host: str, one: object, counted: Counted) -> tuple[str, Said] | None:
     if not isinstance(one, Mapping) or one.get("level") not in LEVELS or not isinstance(one.get("text"), str):
         return None
-    return _text(one.get("vm")), _told(str(one["level"]), one["text"], one.get("command"))
+    listed = attention.documented({host: {"attention": [dict(one)]}})
+    said = _told(str(one["level"]), one["text"], one.get("command"))
+    return _text(one.get("vm")), replace(said, counted=any((item.kind, item.machine) in counted for item in listed))
 
 
 def _line(verb: str, value: str, host: str = "") -> str:
@@ -624,6 +628,7 @@ def _group(
     started: float | None = None,
     offered: frozenset[str] = frozenset(),
     twins: frozenset[str] = frozenset(),
+    counted: Counted = frozenset(),
 ) -> Group:
     report = entry.get("report")
     report = report if isinstance(report, Mapping) else {}
@@ -631,10 +636,12 @@ def _group(
     unread = tried or (isinstance(proxmox, Mapping) and bool(proxmox.get("unread")))
     age = _age(entry.get("read_at"), now, entry.get("read_job"), unread, started)
     listed = report.get("attention")
-    items = [found for one in (listed if isinstance(listed, list) else []) if (found := _said(one)) is not None]
+    said = (_said(host, one, counted) for one in (listed if isinstance(listed, list) else []))
+    items = [found for found in said if found is not None]
     if newest and age.job != newest:
         age = replace(age, missed=MISSED.format(newest=newest, host=_text(host), job=age.job or "unnamed"))
-        items += [found for item in kept if (found := _said(item.line)) is not None and found not in items]
+        missed = [_said(host, item.line, counted) for item in kept]
+        items += [found for found in missed if found is not None and found not in items]
     vms = report.get("vms")
     machines = tuple(
         _machine(host, vm, items, now, age, several, offered, twins)
@@ -700,6 +707,7 @@ def fleet(
         and not (item.kind.startswith(f"{attention.JOBS}.") and item.machine == job)
     ]
     documented = [item for item in shown if item.kind.startswith(DOCUMENTED)]
+    counted = frozenset((item.kind, item.machine) for item in documented if inbox.needs(item.line))
     several = several or len(hosts) > 1
     twins = _twins(hosts)
     groups = [
@@ -713,6 +721,7 @@ def fleet(
             started=started,
             offered=offered,
             twins=twins,
+            counted=counted,
         )
         for host in sorted(hosts)
     ]

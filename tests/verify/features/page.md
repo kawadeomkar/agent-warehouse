@@ -7,7 +7,8 @@ sidebar from 1024 px). Every journey below drives a control the page draws: none
 
 ## Sub-features
 
-- The fleet's view, `/` (screen S1): the heading Fleet, Refresh and the link New VM, what needs you, each host's
+- The fleet's view, `/` (screen S1): the heading Fleet, Refresh (pressed once, it waits for its read, saying so
+  under the heading, follows it and draws what it found) and the link New VM, what needs you by the Inbox's own number with a link to it, each host's
   machines (a table on a desktop, cards on a phone), a link per VM and its menu (⋯); Runs, Controller and All
   operations are the shell's; at a phone's width (390) and a desktop's (1280), inside the shell (the tabs and More on
   a phone, the sidebar on a desktop).
@@ -26,6 +27,8 @@ sidebar from 1024 px). Every journey below drives a control the page draws: none
 - A sign-in waiting, on its run's screen (screen S4): the seeded create of app waiting for its code shows its card,
   with the link "Open claude.ai sign-in" in a new tab and the field "Code"; and in the Inbox (B3, screen S6), `/inbox`'s
   section "Waiting for you" lists it as "app waits for its Claude sign-in", its link Open going to the sign-in's run.
+- A run that ended, under the title its row has in `/runs`, its kind in plain words and its machines; a step it never
+  began says "not run".
 - A new VM's repositories (screen S3, B7): `/new` lists the fleet's repositories from the fresh list `github.repos`
   answers (the browser job's, made four minutes before), each a checkbox in the Repositories group, ticked at first as
   the default a deploy with no `--repos` clones (every one, as the browser job keeps no `github_projects`), says when
@@ -57,7 +60,11 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
 1. `fleet-390`, `fleet-1280`: phone1's session, `/`. Checks: 200, heading Fleet, a link named alpha, a link New VM,
    nothing broken (no console error, no policy violation). Heading Fleet and link New VM are each looked for once
    inside the page's main region: the shell's navigation links Fleet and New VM too (the tabs below 768 px, the rail
-   from 768, the sidebar from 1024).
+   from 768, the sidebar from 1024). Every control and each sign-in's chip is whole (`shape.js`), and the link "See all
+   in the Inbox" goes to an Inbox whose line starts with the number `#needs` says. Then `refreshed-1280`: the status
+   read's schedule row written, button Refresh pressed once, the read run (`refreshing-1280`: the header says so, over no button) and ended
+   by `served.reading`, and each
+   host's age says "Read just now".
 2. `sign-in-link`, `sign-in-saved`, `sign-in-again`: phone2's link opened, the code checked against the computer's, the
    address stripped of the link's secret (`/enrol`), button "Same code: create a passkey", text "Passkey saved", the
    cookie's flags, one resident passkey for the control VM's name, one row in the store's `passkeys`; then cookies
@@ -72,12 +79,13 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
    as is the dialog's "Refuse this request", since a name matches by substring), the dialog's button visible, then
    clicked; the card's `data-state` is `refused`, the count of `jobs` unchanged, nothing broken; the approval's page
    loaded again answers 404 and says "No approval waits under that ID".
-5. `new-vm`, `signins-run`, `inbox` (the entry `redesign`). `signins-run` at 390: `/runs/<WAIT_JOB>`, the browser job's
+5. `new-vm`, `signins-run`, `runs`, `run-ended`, `inbox` (the entry `redesign`). `signins-run` at 390: `/runs/<WAIT_JOB>`, the browser job's
    create of app whose sign-in waits; `#signin` visible, holding textbox "Code" and link "Open claude.ai sign-in" with
    target `_blank` and rel `noopener noreferrer`. `new-vm` at 390: `/new`, Change opens the sheet; the group
    "Repositories" holds one checkbox per name of the browser job's list (`served.REPOSITORIES`, in its order, each
    ticked, waited for up to 5 s), says "Listed N min ago", and unticking my-app makes the next `/new/check` line hold
-   `--repos` with the other four. `inbox` at 390 (the check `signins-waiting`): `/inbox` answers 200, its region
+   `--repos` with the other four. `runs` at 390: no title is a kind's raw name. `run-ended` at 390:
+   `/runs/<READY_JOB>`'s heading is its row's title, and one step says "not run". `inbox` at 390 (the check `signins-waiting`): `/inbox` answers 200, its region
    "Waiting for you" holds the list item "app waits for its Claude sign-in", whose link Open goes to
    `/runs/<WAIT_START>`, the seeded start whose attempt waits (`inbox.read`'s `job_id`), and nothing broke.
 6. `setup`, `setup-not-now`, `setup-phone2` (the entry `redesign`): phone1 answers "Not now" in `details#notifications`

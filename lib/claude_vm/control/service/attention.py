@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from claude_vm.control import names, restore
 from claude_vm.control.job import backup, images
 from claude_vm.control.names import Role
-from claude_vm.control.service import approvals, jobs, schedule
+from claude_vm.control.service import approvals, jobs, schedule, titles
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
 from claude_vm.text import one_line
@@ -222,11 +222,10 @@ def stored(
     limited: bool = False,
     released: tuple[str, str | None, str | None, bool] | None = None,
 ) -> list[Item]:
-    """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended failed
-    or lost, with the command that shows its log, each passkey of copied (audit subject, device) not revoked whose
-    counter did not rise, the store's size in bytes from half an export's bound (MOST_STORE), the review an import owes
-    (card L24b), a release (device, holder, re-key's computer, whether that is revoked) by its state (card L25c); a
-    seal unread said as the key holder's start limit where limited."""
+    """The items the store and the seal say: the controller sealed, or its seal unread (None; the key holder's start
+    limit where limited), each job of ended (ID, title, state) failed or lost, with its log's command, each passkey of
+    copied (audit subject, device) standing whose counter did not rise, the store's size from half an export's bound,
+    the review an import owes, and a release (device, holder, re-key's computer, whether that is revoked)."""
     from claude_vm.fleet import export
 
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
@@ -239,8 +238,8 @@ def stored(
         items.append(Item(LARGE, CONTROLLER, line("problem", said)))
     unread = (LIMITED, LIMITED_SAID) if limited else (UNREAD, UNREAD_SAID)
     items += [Item(unread[0], CONTROLLER, line("problem", unread[1]))] if sealed is None else []
-    for job, kind, state in ended:
-        said = f"job {job}, {kind}, ended {state}"
+    for job, title, state in ended:
+        said = f"{state.capitalize()}: {title}"
         items.append(Item(f"{JOBS}.{state}", job, line("problem", said, _logs(job))))
     for passkey, device in copied:
         said = COPIED_SAID.format(passkey=passkey.removeprefix(approvals.PASSKEY)[:16], device=device)
@@ -414,7 +413,12 @@ def _known(
 ]:
     rows = schedule.named(connection)
     every = connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall()
-    ended = failures([job for job in every if job[1] != names.BUILD_IMAGES or _rowed(job[4], rows)])
+    failed = failures([job for job in every if job[1] != names.BUILD_IMAGES or _rowed(job[4], rows)])
+    given = "SELECT arguments FROM jobs WHERE id = ?"
+    ended = [
+        (job, titles.stored(kind, str(connection.execute(given, (job,)).fetchone()[0])), state)
+        for job, kind, state in failed
+    ]
     copied = connection.execute(_COPIED, (approvals.PASSKEY, approvals.COUNTER)).fetchall()
     marks = connection.execute("SELECT kind, machine, dismissed_at FROM attention_marks").fetchall()
     ended_as = (schedule.SUCCEEDED, "failed")

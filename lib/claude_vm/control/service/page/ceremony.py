@@ -33,6 +33,7 @@ FILES: Final = {
     "shell.js": "text/javascript; charset=utf-8",
     "palette.js": "text/javascript; charset=utf-8",
     "runs.js": "text/javascript; charset=utf-8",
+    "stream.js": "text/javascript; charset=utf-8",
     "dialog.js": "text/javascript; charset=utf-8",
     "push.js": "text/javascript; charset=utf-8",
     "sw.js": "text/javascript; charset=utf-8",

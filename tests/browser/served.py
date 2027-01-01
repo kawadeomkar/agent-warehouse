@@ -138,6 +138,20 @@ class Served:
             for at, event in enumerate(events, seq + 1):
                 appended.write(json.dumps({"seq": at, "time": int(time.time()), **event}) + "\n")
 
+    def reading(self, job: str, ended: bool = False) -> None:
+        """The schedule's read of every host, running as job, or ended now with what each host answered."""
+        now = int(time.time())
+        if not ended:
+            given = json.dumps(status_read.arguments(dict.fromkeys(("nuc", "pve"), {})))
+            self.write(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                " VALUES (?, ?, 'running', ?, ?, ?)",
+                *(job, names.READ_STATUS, job, given, now),
+            )
+            return
+        _documents(self.folder, job, now)
+        self.write("UPDATE jobs SET state = 'succeeded', ended_at = ? WHERE id = ?", now, job)
+
     def cut(self, down: bool) -> None:
         """Every tunnel the proxy holds ended, and the proxy leading nowhere while down, as a phone off its tailnet."""
         self.loop.call_soon_threadsafe(self.tunnels.cut, down)
@@ -357,14 +371,15 @@ def _stage(key: str, at: float, outcome: str = "", **more: object) -> dict[str, 
 
 
 def _runs(folder: Path) -> None:
-    """The three runs' events and the list's, each its time its own: half seconds and a skipped stage among the good
-    run's, so the script's rule and the server's are seen to agree on what rounds and what draws no time."""
+    """The three runs' events and the list's, each its time its own: half seconds, a skipped stage and one never
+    begun among the good run's, so the script's rule and the server's are seen to agree on what rounds and what draws
+    no time."""
     began = time.time() - 600
     ended = {"kind": "end", "machine": None, "text": "", "data": {"outcome": "succeeded"}}
     failed = {**ended, "text": "configure failed on web", "data": {"outcome": "failed"}}
     said = {
         READY_JOB: [
-            {**_stages("Create beta", "provision", "configure", "ssh-config"), "time": began},
+            {**_stages("Create beta", "provision", "configure", "ssh-config", "signin"), "time": began},
             _stage("provision", began + 0.25),
             _stage("provision", began + 38.75, "done"),
             _stage("configure", began + 40),
@@ -427,16 +442,20 @@ def _room(now: int) -> dict[str, object]:
     }
 
 
-def _documents(folder: Path) -> None:
+def _documents(folder: Path, job: str, at: int) -> None:
     fleet = _fleet()
     for host, read in fleet["hosts"].items():
-        report = {**read["report"], "now": int(time.time()) - 120}
+        report = {**read["report"], "now": at}
         # Each VM made 12 days before now, as a VM's page's About says it.
         report["vms"] = [{**vm, "created": int(time.time()) - 12 * 86400} for vm in report["vms"]]
         if host == "pve":
             report["attention"] = [*report["attention"], _item("todo", "alpha", MARKUP)]
             report |= _room(int(time.time()))
-        _document(folder, READ_JOB, host, report)
+        else:
+            # web answers Proxmox and not SSH: no sign-in of its is read, the longest words a chip says.
+            report["vms"] = [{**vm, "ssh": {"unreachable": "timed out"}} for vm in report["vms"]]
+            report["attention"] = [*report["attention"], _item("unread", "web", "not read over SSH: timed out")]
+        _document(folder, job, host, report)
 
 
 @contextlib.contextmanager
@@ -498,7 +517,7 @@ def served() -> Iterator[Served]:
         jobs.mkdir()
         async with await store.Store.open(folder / "store.sqlite") as opened:
             await opened.write(_put)
-            _documents(jobs)
+            _documents(jobs, READ_JOB, int(time.time()) - 120)
             _runs(jobs)
             trail = await audit.Trail.open(opened, str(folder / "journal"))
             key = ec.generate_private_key(ec.SECP256R1())
