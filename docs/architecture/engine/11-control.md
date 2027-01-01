@@ -2551,7 +2551,8 @@ runs succeed once the token is kept and fail only where the login does, gh's ref
 F10: one VM the controller could not reach failed a run every five minutes, each a failure in Runs and Fleet's item,
 the token kept). The record is unchanged, so each run offers that VM the token again, said as its failed delivery, and
 the VM's to-do is status's: its not read item where the status read cannot reach it either, else status's GitHub line,
-not signed in, a to-do whose step is `aw login <name> --only github`, once gh there holds no token GitHub takes, which
+that GitHub refused the token gh holds there, a to-do whose step is `aw login <name> --only github`, once gh there
+holds no token GitHub takes, which
 a refresh brings at once; a renewal that succeeds makes the status read due (`REREAD_SUCCEEDED`). The
 reach keeps one hop agent per host for the
 job (`reach.hop_file`), so machines on two hosts in one renewal each sign through their own host's; an agent that did

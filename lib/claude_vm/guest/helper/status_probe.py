@@ -50,6 +50,8 @@ INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
 # §7.7
 EDITOR = {"argv0_contains": "", "argv0_name_prefix": "", "argv1": "", "argv_has": ()}
+# test: tests/unit/test_status_vms.py::test_the_probe_names_the_state_folder_only_to_give_gh_none
+STATE_VARIABLE = "XDG_STATE_HOME"
 NPM_PACKAGE = "/node_modules/@anthropic-ai/claude-code/"
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 # §7.7
@@ -372,8 +374,9 @@ def claude(asked: dict[str, Any], home: str) -> dict[str, Any]:
 
 
 def github(asked: dict[str, Any], home: str, env: dict[str, str] | None) -> dict[str, Any]:
-    """gh's login, as gh says it: never its token, only the kind of token it holds and whether the role's marker holds
-    its digest."""
+    """gh's login, as gh says it: never its token, only the kind of token a login GitHub took holds, and whether the
+    role's marker holds the digest of the token of any login gh holds, whatever its check said. The token is read with
+    no state folder gh can make, without which gh never refreshes an expiring login, so nothing is rewritten."""
     if not shutil.which("gh", path=(env or os.environ).get("PATH")):
         return {"found": False}
     status = run(["gh", "auth", "status", "--hostname", "github.com", "--json", "hosts"], env=env)
@@ -385,13 +388,15 @@ def github(asked: dict[str, Any], home: str, env: dict[str, str] | None) -> dict
     active = next(
         (one for one in hosts.get("github.com", []) if isinstance(one, dict) and one.get("active")), dict[str, Any]()
     )
-    if active.get("state") == "success":
-        said = run(["gh", "auth", "token", "--hostname", "github.com"], env=env)
+    if active.get("state"):
+        unwritten = {**(env or os.environ), STATE_VARIABLE: os.devnull}
+        said = run(["gh", "auth", "token", "--hostname", "github.com"], env=unwritten)
         token = said["stdout"].strip() if said["rc"] == 0 else ""
         digest = _file(os.path.join(home, asked["marker"]))
-        found["kind"] = (
-            "pat" if token.startswith(("ghp_", "github_pat_")) else "oauth" if token.startswith("gho_") else "other"
-        )
+        if active["state"] == "success":
+            found["kind"] = (
+                "pat" if token.startswith(("ghp_", "github_pat_")) else "oauth" if token.startswith("gho_") else "other"
+            )
         found["marked"] = bool(token and digest and hashlib.sha256(token.encode()).hexdigest() == digest)
     return found
 

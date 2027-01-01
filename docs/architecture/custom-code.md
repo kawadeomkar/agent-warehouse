@@ -627,7 +627,7 @@ it fits, a short one, a narrow one, a resize each way, Ctrl-C, a dumb terminal a
 `tests/unit/test_status_vms.py` (the probe on fixture trees and held to its reads), `tests/unit/test_aw_status_read.py`
 (aw status's reads inside stand-in machines, which they change nothing on, and the host key's options and refusals),
 `tests/unit/test_aw_status_roles.py` (what it says held, state by state, to `tests/unit/status_roles.json`, the 2.x
-roles' answers frozen at their last commit, no role run since K28), and
+roles' answers frozen at their last commit, no role run since K28, but a login gh holds whose check failed), and
 `tests/unit/test_status_work.py` (the checkouts' `work` over real throwaway repositories, which it leaves as they
 were).
 

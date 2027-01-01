@@ -59,6 +59,12 @@ GIVE_THE_VARIABLE = {
         " environment: tests/unit/test_aw_mcp_server.py::"
         "test_the_server_gives_the_variables_to_a_run_alone_and_opens_no_file",
     ),
+    "lib/claude_vm/guest/helper/status_probe.py": (
+        ('STATE_VARIABLE = "XDG_STATE_HOME"',),
+        "the probe gives gh no state folder it can make, so that a status read never refreshes or deletes a login, and"
+        " names the constant only as a key of that one child's environment:"
+        " tests/unit/test_status_vms.py::test_the_probe_names_the_state_folder_only_to_give_gh_none",
+    ),
 }
 FOLDERS = re.compile(
     r"XDG_CONFIG_HOME|XDG_STATE_HOME|AGENT_WAREHOUSE_HOME"
@@ -1310,7 +1316,7 @@ def _folder_problems(rel: str, text: str) -> list[str]:
         defined = GIVE_THE_VARIABLE[rel][0]
         rest = "\n".join(line for line in text.splitlines() if line not in defined)
     if rel.startswith(GUEST):
-        rest = ON_A_MACHINE_NAMED.sub(lambda found: "" if _reserved(found["name"]) else found[0], text)
+        rest = ON_A_MACHINE_NAMED.sub(lambda found: "" if _reserved(found["name"]) else found[0], rest)
         problems += [f"line {line}: ON_A_MACHINE not before one reserved name" for line in _on_a_machine_misused(text)]
     elif re.search(r"\bON_A_MACHINE\b", text):
         problems.append("ON_A_MACHINE outside guest/")

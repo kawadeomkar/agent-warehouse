@@ -53,7 +53,9 @@ STATES = {
     "gh-device": {"gh": {"fake-token": "gho_" + "4" * 36, "fake-login": "octocat"}},
     "gh-env": {"gh": {"fake-token": TOKEN, "fake-source": "GH_TOKEN"}},
     "gh-unchecked": {"gh": {"fake-token": TOKEN, "fake-unchecked": ""}},
-    "gh-refused": {"gh": {"fake-token": TOKEN, "fake-refused": ""}},
+    "gh-timeout": {"gh": {"fake-token": TOKEN, "fake-timeout": ""}},
+    # The product's login, as the controller's renewal leaves one: the roles said it alike with no marker.
+    "gh-refused": {"gh": {"fake-token": TOKEN, "fake-refused": ""}, "gh_marker": True},
     "gh-too-old": {"gh": {"fake-old": ""}},
 }
 # What the 2.x roles' own tasks said of each state.
@@ -61,6 +63,11 @@ ROLES_SAID = Path(__file__).resolve().parent / "status_roles.json"
 # The VMs of the states: clones of the fake's template from here on, past E4's fleet.
 FIRST_VMID = 9100
 KEYED = "ts-signed-out-keyed"
+# Live check F15: a login gh holds whose check failed is never "not signed in", as the roles said, but as layer 2 says
+# it: each such state's keys aw says otherwise, held apart below.
+PAST_THE_ROLES = {"gh-refused": {"github.line", "github.refused"}, "gh-unchecked": {"github.line"}}
+# gh's third state of a login it holds, its check out of time, which the roles' stand-in never gave: held below alone.
+UNREAD_BY_THE_ROLES = {"gh-timeout"}
 
 
 @pytest.fixture
@@ -156,15 +163,17 @@ def test_aw_status_says_of_each_state_what_the_roles_say_and_the_key_only_where_
         json.dumps({vm["name"]: vm["ssh"] for vm in [*report["vms"], *keyed["vms"]]}).replace(program, "aw ")
     )
     roles = json.loads(ROLES_SAID.read_text())
-    assert sorted(engine) == sorted(cases)
+    assert sorted(engine) == sorted(cases) and set(cases) - set(roles) == UNREAD_BY_THE_ROLES
     differ = {
         name: {
             f"{part}.{key}": (engine[name][part].get(key), roles[name][role].get(key))
             for part, role in (("tailscale", "role_tailscale"), ("github", "role_github"))
             for key in sorted(set(engine[name][part]) | set(roles[name][role]))
             if not _same(engine[name][part].get(key), roles[name][role].get(key))
+            and f"{part}.{key}" not in PAST_THE_ROLES.get(name, ())
         }
         for name in cases
+        if name not in UNREAD_BY_THE_ROLES
     }
     said = [
         f"{name} {key}: aw {pair[0]!r}, the roles {pair[1]!r}"
@@ -172,6 +181,25 @@ def test_aw_status_says_of_each_state_what_the_roles_say_and_the_key_only_where_
         for key, pair in parts.items()
     ]
     assert said == [], "\n".join(said)
+
+    # GitHub refused the token: said so, with the line that signs gh in again; not checked: no sign-in advised. Each
+    # line is judged as it is said, its program's path in it: a cut at LINE_LIMIT may fall in that path, or after it.
+    line = {vm["name"]: vm["ssh"]["github"]["line"] for vm in report["vms"]}
+    refused, holds = engine["gh-refused"]["github"], "gh holds a login to GitHub as molecule"
+    why = "by this product's token, whose token GitHub refused (HTTP 401: Bad credentials (https://api.github.com/))."
+    whole = f"{holds} {why} Sign gh in again with {program}login gh-refused --only github"
+    assert why in line["gh-refused"] and _same(line["gh-refused"], whole), line["gh-refused"]
+    assert refused.get("refused") is True and refused["left"] is True, refused
+    for name, met in (
+        ("gh-unchecked", "dial tcp: lookup api.github.com: no such host"),
+        ("gh-timeout", "context deadline exceeded"),
+    ):
+        unchecked = engine[name]["github"]
+        assert line[name] == (
+            f'{holds}, which it could not check with GitHub (Get "https://api.github.com/": {met}): the check failed,'
+            " not the login, so it needs no new sign-in."
+        )
+        assert unchecked["unchecked"] is True and unchecked["left"] is False, unchecked
 
     # Under auto, signed out and never joined: the web login alone with no key filed, the key with one (card G42).
     bare, signed_out_keyed = engine["ts-signed-out"]["tailscale"], engine[KEYED]["tailscale"]

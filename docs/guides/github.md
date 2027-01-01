@@ -124,7 +124,12 @@ it made with the vault's token - a digest of the token, in `~/.config/agent-ware
 only that one when you take `github_token` out of the vault; a login you made yourself is never replaced by the
 vault's token nor removed, a token of your own pasted into `gh` included. `gh auth status --json`, which the run
 reads, needs gh 2.81 or newer: GitHub's apt repository, which `dev_tools` installs from, provides it, and an older
-gh is a named failure rather than a VM reported as signed out on every run. `github_auth: false` leaves `gh` and
+gh is a named failure rather than a VM reported as signed out on every run. A login whose token GitHub refuses - the
+token revoked, or the controller's GitHub login it was given gone - is never reported as signed out either:
+`aw status` says GitHub refused the token gh holds there, whose login it is, and the line that gives gh a new one
+(`aw login alpha --only github`, or wherever a token is the method, the configure line, a `github_token` first
+where none is filed); a login gh could not check with GitHub, out of reach from the VM, is said as not checked, with no sign-in advised,
+since the login is not at fault. `github_auth: false` leaves `gh` and
 `~/.gitconfig` alone: a token then only lists. A private repository is cloned over HTTPS only where git can ask gh
 for it - gh signed in and made git's credential helper, by the run or by you (`gh auth setup-git`) - and is
 otherwise skipped and named rather than failed; over SSH your key clones it either way.
