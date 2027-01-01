@@ -525,7 +525,7 @@ def test_gh_s_line_names_the_token_as_aw_s_vault_keeps_it(made) -> None:
 def test_gh_s_login_as_a_github_app_s_bot_is_said_as_the_app_s_with_no_scope_lacking(made) -> None:
     """gh records an installation token's login as the App's bot, and no scopes key (experiment X78): aw status says
     the App's hourly token, with nothing left to do; past its hour, GitHub refusing it, the mint is next, as layer 2
-    says it, never the device flow; a person's own refused login is not the App's."""
+    says it, never the device flow; a person's own refused login is not the App's, its login line next."""
     block = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]
     bot = {"state": "success", "active": True, "host": "github.com", "login": "agent-warehouse-fake[bot]"}
     stdout = json.dumps({"hosts": {"github.com": [{**bot, "tokenSource": "hosts.yml", "gitProtocol": "https"}]}})
@@ -539,7 +539,21 @@ def test_gh_s_login_as_a_github_app_s_bot_is_said_as_the_app_s_with_no_scope_lac
         said = found.github_found({"found": True, "status": {"rc": 0, "stdout": stdout}, "kind": "oauth"}, block, "a")
         line = str(said["line"])
         assert said["left"] is True and (line == github_app_refused(login, refused["error"])) is app, said
-        assert ("device flow" in line) is not app and ("credentials.mint" in line) is app, said
+        assert ("--only github" in line) is not app and ("credentials.mint" in line) is app, said
+    # Under github_auth_method token aw login starts no device flow: the step is configure's, a token first to file.
+    where, given = paths.home(REPO), status_inputs.Opts(set=("github_auth_method=token",))
+    held = {**bot, **refused, "login": "molecule", "tokenSource": "hosts.yml", "gitProtocol": "https"}
+    part = {"found": True, "status": {"rc": 0, "stdout": json.dumps({"hosts": {"github.com": [held]}})}, "kind": ""}
+    for filed, step in ((False, "so set github_token, then run aw deploy a "), (True, "over it: aw deploy a ")):
+        if filed:
+            sealed.put(where, _key(where), "github_token", Secret("ghp_" + "5" * 36))
+        token = status_inputs.load(where, None, given, environ=os.environ)["vm"]["github"]
+        line = str(found.github_found(part, token, "a")["line"]).replace(status_inputs.PLACEHOLDER, "a")
+        assert step in line and "aw login" not in line, line
+    # A marked login under auto, the token filed: which token it holds status can't know, and configure mends either.
+    auto = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]
+    line = str(found.github_found({**part, "marked": True}, auto, "a")["line"])
+    assert "configuration signs gh in with it" in line and "set a token" not in line and "aw login" not in line, line
 
 
 def test_under_the_github_app_s_opt_in_status_says_the_mint_and_with_no_controller_that_it_waits(made) -> None:

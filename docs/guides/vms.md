@@ -193,8 +193,8 @@ in as each value is read; piped, only the finished report appears.
   which paste as the one command; `--json` gives each whole.
 - **ACCESS** - each VM's LAN address, whether it has its SSH alias, and its tailnet name and address, then the
   `aw code` line, named for the editor you set (`editor`).
-- **SIGN-INS** - Claude Code's version and whether it is signed in, Remote Control, gh's GitHub account,
-  and Tailscale.
+- **SIGN-INS** - Claude Code's version and whether it is signed in, Remote Control, gh's GitHub account (or that
+  GitHub refused its token, or that gh could not check it), and Tailscale.
 - **SYSTEM** - the OS, the kernel running and a newer one waiting for a reboot, the load, and the
   upgrades waiting, security ones counted.
 - **WORK** - in the projects directory (`vm_projects_dir`, else `~/projects`), how many checkouts and

@@ -97,8 +97,6 @@ def github_login_report(facts: Facts) -> dict[str, object]:
         )
     elif facts["auth_method"] == "token":
         line = f"{out} github_auth_method is token, so set {token}, then run {facts['configure_command']}"
-    elif facts.get("app") and facts.get("refused"):
-        line = own_refused(facts["account"] or "?", facts["configure_command"])
     elif facts.get("app"):
         line = f"{out} {GITHUB_APP_MINTS}"
     elif not facts["login_command"]:
@@ -142,12 +140,52 @@ def github_app_on(value: object, controller: str | None) -> bool:
     return value is True and controller is not None and controller != NO_CONTROLLER
 
 
-def own_refused(account: str, configure_command: str) -> str:
-    """The line of a login gh holds, not the GitHub App's, whose token GitHub refused, under the GitHub App's opt-in:
-    left as it is, no mint over it, and the token's way on, which needs no device flow (OWN_LEFT). A command that ends
-    the line has no full stop after it."""
-    said = f"gh holds a login to GitHub as {account}, not the GitHub App's, whose token GitHub refused."
-    return f"{said} {OWN_LEFT.format(configure=configure_command)}"
+def github_refused(facts: Facts) -> dict[str, object]:
+    """A login gh holds whose token GitHub refused (REFUSED), but the GitHub App's under its opt-in
+    (github_app_refused), as {"line", "left"}: whose it is, gh's words, and the step that gives gh a token GitHub
+    takes, never "not signed in"; layer 2's sign-in and aw status say it alike (live check F15). token_held: the login
+    is known to be github_token's, which status, reading no token, never knows. Wherever a token is the method, the step
+    is configure's: aw login starts no device flow there. A command that ends the line has no full stop."""
+    whose = "this product's token" if facts["is_ours"] else "a login of your own"
+    said = (
+        f"gh holds a login to GitHub as {facts['account'] or '?'} by {whose}, whose token GitHub refused"
+        f" ({facts['error'] or 'no answer'})."
+    )
+    configure = facts["configure_command"]
+    if not facts["auth"]:
+        return {"line": f"{said} This project leaves gh alone there (github_auth: false).", "left": False}
+    if facts["token_held"]:
+        said += f" It is github_token: set a token GitHub takes, then run {configure}"
+    elif facts.get("app") and facts["is_ours"]:
+        said += (
+            " Under the GitHub App opt-in the controller's mint signs gh in over it with the App's token: a mint now"
+            f" ({MINT})"
+        )
+    elif facts.get("app"):
+        said += f" {OWN_LEFT.format(configure=configure)}"
+    elif facts["is_ours"] and facts["token_wanted"] and facts["token_set"]:
+        said += f" github_token is set, so configuration signs gh in with it, or says what stops it: {configure}"
+    elif facts["auth_method"] == "token" and facts["token_set"]:
+        said += f" github_auth_method is token, so configuration signs gh in with github_token over it: {configure}"
+    elif facts["auth_method"] == "token":
+        said += f" github_auth_method is token, so set github_token, then run {configure}"
+    elif facts["token_wanted"]:
+        said += f" github_token only lists beside it: set github_auth_method: token and run {configure}"
+    elif facts["login_command"]:
+        said += f" Sign gh in again with {facts['login_command']}"
+    else:
+        said += f" {_capital(str(facts['unhosted']))}."
+    return {"line": said, "left": True}
+
+
+def github_unchecked(account: str, error: str) -> str:
+    """aw status's line of a login gh holds whose check met no refusal of GitHub's (REFUSED): GitHub out of reach, the
+    check out of time (gh's state timeout), or an answer that refuses nothing, error in gh's words. No sign-in mends
+    that, so none is advised (live check F15)."""
+    return (
+        f"gh holds a login to GitHub as {account or '?'}, which it could not check with GitHub"
+        f" ({error or 'no answer'}): the check failed, not the login, so it needs no new sign-in."
+    )
 
 
 def checkouts_unnamed(configure_command: str) -> str:

@@ -2,26 +2,30 @@
 docs/architecture/lifecycle.md §4.6): the runs of the status engine 2.x's tests made, rebuilt on aw.
 
 Three stand-in machines (tests/unit/aw_machine.py) are the fleet's running VMs, each in one of test_status_vms.py's
-CASES: signed in to everything, just made, and with what is down; a fourth's key filed here is another's, and it is said
-unread for that. One aw status reads inside each with status's own probe and changes nothing there, the stand-ins' own
-logs holding nothing but reads; each VM's ssh is given status's host key options first, then the person's
-vm_ssh_options, fleet-wide or the machine's own, and the key the settings name; every request to the API is a GET; and
-the report says of each what is to do, in aw's words, a name given that matches no VM unread and the editor set by its
-key and its name. A Proxmox that does not answer is one unread line whose way on names the host's own file, and a log
-that cannot be written is said and the run goes on. Every run here has an ssh stand-in first on PATH, and keeps nothing
-outside the test's own directory.
+CASES: signed in to everything, just made, and with what is down; a fourth's key filed here is another's, and it is
+said unread for that; a fifth's gh holds an expiring login GitHub refuses. One aw status reads inside each with
+status's own probe and changes nothing there, the stand-ins' own logs holding nothing but reads; each VM's ssh is given
+status's host key options first, then the person's vm_ssh_options, fleet-wide or the machine's own, and the key the
+settings name; every request to the API is a GET; and the report says of each what is to do, in aw's words, a name
+given that matches no VM unread and the editor set by its key and its name. A Proxmox that does not answer is one
+unread line whose way on names the host's own file, and a log that cannot be written is said and the run goes on. Every
+run here has an ssh stand-in first on PATH, and keeps nothing outside the test's own directory.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 from aw_machine import Machine, filed, machine, planted, ssh_stand_in
 from fleet_fixture import HOST, Template, recorded, with_port
-from harness import REPO, _pve, _pve_requests, _pve_vm
+from harness import FAKES, REPO, _pve, _pve_requests, _pve_vm
 from pki import proxmox_pki
 from test_aw_status_inputs import _put
 from test_aw_status_pool import _aw, _made, _report
@@ -36,6 +40,9 @@ from claude_vm.tui import status as T
 STATES = {"alpha": (9010, "ready"), "beta": (9011, "fresh"), "gamma": (9012, "down")}
 # A fourth, cloned for the run, whose key filed here is another machine's: its host key has changed.
 CHANGED = (9013, "delta")
+# A fifth, whose gh holds an expiring login past its eight hours, which gh refreshes as it reads its token.
+EXPIRED = (9014, "epsilon")
+FLOW = ("auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key")
 # The stand-ins' own logs and state, which they keep themselves: never a file the read wrote.
 OWN = {".tailscale-fake", "calls.log", "systemctl.log"}
 
@@ -78,8 +85,28 @@ def _machines(made, home, tmp_path) -> dict[str, Machine]:
     planted(made.base, vmid, made_here[name])
     with known.open("a") as file:
         file.write(f"{made_here[name].identity} {made_here['alpha'].key}\n")
-    recorded(made.base, (*(vmid for vmid, _ in STATES.values()), vmid))
+    _pve_vm(made.base, EXPIRED[0], EXPIRED[1], running=True, agent_polls=0)
+    made_here[EXPIRED[1]] = _expired(tmp_path)
+    planted(made.base, EXPIRED[0], made_here[EXPIRED[1]])
+    filed(made_here[EXPIRED[1]], known)
+    recorded(made.base, (*(vmid for vmid, _ in STATES.values()), vmid, EXPIRED[0]))
     return made_here
+
+
+def _expired(tmp_path: Path) -> Machine:
+    """EXPIRED's machine: signed in by the stand-in gh's own expiring device flow, GitHub's clock then nine hours on."""
+    github = tmp_path / "github"
+    github.mkdir()
+    case = {**CASES["ready"], "gh": {"fake-github": str(github), "fake-approve-after": "0"}}
+    one = machine(tmp_path / "machines", EXPIRED[1], **case)
+    gh = one.home / ".config" / "gh"
+    environ = {**os.environ, "HOME": str(one.home), "FAKE_GH_PYTHON": sys.executable}
+    flow = ["/bin/sh", str(FAKES / "fake_gh.sh"), *FLOW, "--expiring"]
+    subprocess.run(flow, env=environ, capture_output=True, check=True, timeout=30)
+    [token] = re.findall(r" access_token: (\S+)", (gh / "hosts.yml").read_text())
+    (gh / "fake-token").write_text(f"{token}\n")
+    (github / "now").write_text(str(time.time() + 9 * 3600))
+    return one
 
 
 def _files(root: Path) -> dict[str, object]:
@@ -110,14 +137,17 @@ def test_status_reads_inside_every_vm_changes_nothing_there_and_says_what_is_to_
     _put(where, "vm_ssh_options", {"ConnectionAttempts": "2"}, "beta")
     _put(where, "claude_ssh_identity_file", str(key))
     before = {name: _files(one.directory / "home") for name, one in machines.items()}
+    # What made a machine's login asked of gh, before status.
+    asked = {EXPIRED[1]: (machines[EXPIRED[1]].home / ".config" / "gh" / "calls.log").read_text().splitlines()}
     sent_before = len(_pve_requests(tmp_path / "fake"))
     first = ssh_stand_in(tmp_path / "ssh", list(machines.values()))
     sets = ("vpn=tailscale", "editor=zed", "github_username=octocat")
-    words = ("alpha", "beta", "gamma", "delta", "gama", "--json", *(word for each in sets for word in ("--set", each)))
+    names = ("alpha", "beta", "gamma", "delta", "epsilon", "gama")
+    words = (*names, "--json", *(word for each in sets for word in ("--set", each)))
     ran = _aw(made, home, tmp_path, *words, first=first)
     report = _report(ran)
     assert ran.returncode == report["exit"] == 2, ran.stderr[-2000:]
-    assert [vm["name"] for vm in report["vms"]] == ["alpha", "beta", "delta", "gamma"]
+    assert [vm["name"] for vm in report["vms"]] == ["alpha", "beta", "delta", "epsilon", "gamma"]
 
     # Read only: GETs to the API, and on each machine nothing written and nothing asked of its programs but reads.
     sent = _pve_requests(tmp_path / "fake")[sent_before:]
@@ -127,7 +157,7 @@ def test_status_reads_inside_every_vm_changes_nothing_there_and_says_what_is_to_
         if name == CHANGED[1]:
             continue
         home_of = one.directory / "home"
-        gh = (home_of / ".config" / "gh" / "calls.log").read_text().splitlines()
+        gh = (home_of / ".config" / "gh" / "calls.log").read_text().splitlines()[len(asked.get(name, ())) :]
         assert set(gh) <= {"auth status --hostname github.com --json hosts", "auth token --hostname github.com"}, gh
         tailscale = (home_of / ".tailscale-fake" / "calls.log").read_text().splitlines()
         assert set(tailscale) <= {"status --json", "debug prefs"}, tailscale
@@ -145,6 +175,12 @@ def test_status_reads_inside_every_vm_changes_nothing_there_and_says_what_is_to_
             assert options[:2] == ["StrictHostKeyChecking=yes", "UpdateHostKeys=no"], argv
             assert ("ConnectionAttempts=2" if name == "beta" else "ServerAliveInterval=7") in options[2:], argv
             assert str(key) in argv, argv
+
+    # An expiring login GitHub refuses is said, its token read, and above all not refreshed: its hosts.yml is as it was.
+    dead = next(vm for vm in report["vms"] if vm["name"] == EXPIRED[1])["ssh"]["github"]
+    assert dead.get("refused") is True and dead["left"] is True, dead
+    gh = (machines[EXPIRED[1]].home / ".config" / "gh" / "calls.log").read_text().splitlines()
+    assert gh[-1] == "auth token --hostname github.com", gh
 
     # Signed in to everything: nothing to do, every key 1.x promised, and no token or login said anywhere.
     ready = next(vm for vm in report["vms"] if vm["name"] == "alpha")["ssh"]

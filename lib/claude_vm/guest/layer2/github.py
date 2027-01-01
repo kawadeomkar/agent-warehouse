@@ -76,10 +76,10 @@ from claude_vm.ssh import runner
 from claude_vm.status.lines import (
     APP_ACCOUNT,
     MINT,
-    OWN_LEFT,
     REFUSED,
     github_app_refused,
     github_login_report,
+    github_refused,
     github_too_old_said,
 )
 
@@ -497,26 +497,23 @@ def _unchecked(found: Found, want: Wanted) -> tuple[str, str]:
             f" ({error}), so this run leaves it as it is."
         )
         return said, ""
-    said = f"{name}: gh holds a login to GitHub as {_account(found)} by {whose}, whose token GitHub refused ({error})."
-    if not want.auth:
-        return said + " This project leaves gh alone there (github_auth: false).", ""
-    if want.token_wanted and want.token is not None and found.stored == want.digest:
-        said += f" It is github_token: set a token GitHub takes, then run {want.configure_command}"
-    elif want.app and found.ours:
-        said += (
-            " Under the GitHub App opt-in the controller's mint signs gh in over it with the App's token: a mint now"
-            f" ({MINT})"
-        )
-    elif want.app:
-        said += f" {OWN_LEFT.format(configure=want.configure_command)}"
-    elif want.token_wanted and want.method != "token":
-        said += (
-            f" This run leaves it: sign gh in again with {want.login_command}, or set github_auth_method: token and"
-            f" run {want.configure_command}"
-        )
-    else:
-        said += f" Sign gh in again with {want.login_command}"
-    return said, said
+    made = github_refused(
+        {
+            "account": _account(found),
+            "is_ours": found.ours,
+            "error": error,
+            "auth": want.auth,
+            "token_held": want.token_wanted and want.token is not None and found.stored == want.digest,
+            "app": want.app,
+            "token_wanted": want.token_wanted,
+            "token_set": want.token is not None,
+            "auth_method": want.method,
+            "configure_command": want.configure_command,
+            "login_command": want.login_command,
+        }
+    )
+    said = f"{name}: {made['line']}"
+    return said, said if made["left"] else ""
 
 
 def _kind(found: Found) -> str:

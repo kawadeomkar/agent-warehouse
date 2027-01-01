@@ -22,7 +22,8 @@
 # fake-unchecked the login's check never reached GitHub, and with fake-refused
 # GitHub refused its token: both state "error", the first with Go's transport
 # error and the second with GitHub's "HTTP 401", as gh 2.103.0 reports them
-# offline and for a revoked token. A GitHub App installation's token (ghs_)
+# offline and for a revoked token; with fake-timeout the check ran out of time,
+# gh's third state "timeout", with Go's words for a deadline passed. A GitHub App installation's token (ghs_)
 # is recorded as the App's bot, agent-warehouse-fake[bot], with no scopes key,
 # as gh 2.81.0 and 2.107.0 record one (experiment X78). Every call is appended
 # to calls.log there. A hosts.yml there that names no github.com holds no
@@ -259,13 +260,19 @@ case "$*" in
     if [ -n "$github" ] && [ -s "$token_file" ] && ! fake_github live "$(head -n 1 "$token_file")"; then
       refused=1
     fi
-    if [ -s "$token_file" ] && { [ -e "$state/fake-unchecked" ] || [ -n "$refused" ]; }; then
+    failed=
+    [ ! -e "$state/fake-unchecked" ] && [ ! -e "$state/fake-timeout" ] || failed=1
+    if [ -s "$token_file" ] && { [ -n "$failed" ] || [ -n "$refused" ]; }; then
+      checked=error
       if [ -e "$state/fake-unchecked" ]; then
         error='Get \"https://api.github.com/\": dial tcp: lookup api.github.com: no such host'
+      elif [ -e "$state/fake-timeout" ]; then
+        checked=timeout
+        error='Get \"https://api.github.com/\": context deadline exceeded'
       else
         error='HTTP 401: Bad credentials (https://api.github.com/)'
       fi
-      printf '{"hosts":{"github.com":[{"state":"error","error":"%s","active":true,"host":"github.com",' "$error"
+      printf '{"hosts":{"github.com":[{"state":"%s","error":"%s","active":true,"host":"github.com",' "$checked" "$error"
       printf '"login":"%s","tokenSource":"%s/hosts.yml","gitProtocol":"https"}]}}\n' "$login" "$state"
     elif [ -s "$token_file" ]; then
       source=$(cat "$state/fake-source" 2>/dev/null || echo "$state/hosts.yml")

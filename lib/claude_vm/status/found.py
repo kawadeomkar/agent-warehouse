@@ -21,7 +21,15 @@ from ..guest.keys import file_word
 from ..proxmox import tailnet_ipv4
 from ..text import one_line, plain_text
 from . import model
-from .lines import APP_ACCOUNT, REFUSED, github_app_refused, github_login_report, tailscale_report
+from .lines import (
+    APP_ACCOUNT,
+    REFUSED,
+    github_app_refused,
+    github_login_report,
+    github_refused,
+    github_unchecked,
+    tailscale_report,
+)
 
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 PATH_KEYS = ("LoadState", "ActiveState", "SubState")
@@ -105,11 +113,12 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
     stdout = str(status.get("stdout") or "")
     hosts = _parsed(stdout).get("hosts", {}) if rc == 0 and stdout.strip().startswith("{") else {}
     accounts = _map(hosts).get("github.com") or []
-    account = next((one for one in accounts if isinstance(one, dict) and one.get("active")), {})
-    state = account.get("state", "")
+    account = next((one for one in accounts if isinstance(one, dict) and one.get("active")), dict[str, object]())
+    state = str(account.get("state") or "")
     signed_in = state == "success"
     error = str(account.get("error") or "")
-    unchecked = state == "error" and REFUSED.match(error) is None
+    refused = state == "error" and REFUSED.match(error) is not None
+    unchecked = state not in ("", "success") and not refused
     if not signed_in:
         kind = "none"
     elif re.match(r".*_TOKEN\Z", str(account.get("tokenSource") or "")):
@@ -118,38 +127,59 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
         kind = "app"
     else:
         kind = part.get("kind") if part.get("kind") in ("pat", "oauth") else "other"
-    is_ours = signed_in and bool(part.get("marked"))
-    report = github_login_report(
-        {
-            "gh_found": found,
-            "status_rc": rc,
-            "status_said": plain_text(status.get("stderr") or "").strip(),
-            "signed_in": signed_in,
-            "login_done": False,
-            "account": account.get("login") or "",
-            "kind": kind,
-            "is_ours": is_ours,
-            "lacks_workflow": bool(settings["workflow_asked"])
-            and kind == "oauth"
-            and "workflow" not in str(account.get("scopes") or ""),
-            "user": settings["user"],
-            "host": host,
-            "via": settings.get("via", ""),
-            "alias": settings.get("alias", ""),
-            "auth": settings["auth"],
-            "auth_method": settings["auth_method"],
-            "token_name": settings.get("token_name", ""),
-            "token_wanted": settings["token_wanted"],
-            "token_set": settings["token_set"],
-            "role_follows": False,
-            "configure_command": settings["configure_command"],
-            "login_command": settings["login_command"],
-            **({"unhosted": settings["unhosted"]} if settings.get("unhosted") else {}),
-            "app": settings.get("app") is True,
-            "app_waits": settings.get("app_waits") is True,
-            "refused": state == "error" and not unchecked,
-        }
-    )
+    ours = bool(part.get("marked"))
+    is_ours = signed_in and ours
+    report: dict[str, object]
+    if unchecked:
+        report = {"line": github_unchecked(str(account.get("login") or ""), plain_text(error).strip()), "left": False}
+    elif refused:
+        report = github_refused(
+            {
+                "account": str(account.get("login") or ""),
+                "is_ours": ours,
+                "error": plain_text(error).strip(),
+                "auth": settings["auth"],
+                "token_held": False,
+                "app": settings.get("app") is True,
+                "token_wanted": settings["token_wanted"],
+                "token_set": settings["token_set"],
+                "auth_method": settings["auth_method"],
+                "configure_command": settings["configure_command"],
+                "login_command": settings["login_command"],
+                "unhosted": settings.get("unhosted", ""),
+            }
+        )
+    else:
+        report = github_login_report(
+            {
+                "gh_found": found,
+                "status_rc": rc,
+                "status_said": plain_text(status.get("stderr") or "").strip(),
+                "signed_in": signed_in,
+                "login_done": False,
+                "account": account.get("login") or "",
+                "kind": kind,
+                "is_ours": is_ours,
+                "lacks_workflow": bool(settings["workflow_asked"])
+                and kind == "oauth"
+                and "workflow" not in str(account.get("scopes") or ""),
+                "user": settings["user"],
+                "host": host,
+                "via": settings.get("via", ""),
+                "alias": settings.get("alias", ""),
+                "auth": settings["auth"],
+                "auth_method": settings["auth_method"],
+                "token_name": settings.get("token_name", ""),
+                "token_wanted": settings["token_wanted"],
+                "token_set": settings["token_set"],
+                "role_follows": False,
+                "configure_command": settings["configure_command"],
+                "login_command": settings["login_command"],
+                **({"unhosted": settings["unhosted"]} if settings.get("unhosted") else {}),
+                "app": settings.get("app") is True,
+                "app_waits": settings.get("app_waits") is True,
+            }
+        )
     return {
         "installed": found,
         "readable": found and rc == 0,
@@ -159,6 +189,7 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
         "account": str(account.get("login") or "") if signed_in else "",
         "kind": kind,
         "managed": settings["auth"],
+        **({"refused": True} if refused else {}),
         **_app_refused(found, rc, state, error, account, settings, report, unchecked),
         **({"unnamed": str(settings["unnamed"])} if settings.get("unnamed") else {}),
     }
@@ -175,11 +206,13 @@ def _app_refused(
     unchecked: bool,
 ) -> dict[str, object]:
     """The line and whether it is left: a login gh holds as a GitHub App's bot whose token GitHub refused is said as
-    the App's, past its hour, with the mint its next step, as layer 2 says it; any other, the report's."""
+    the App's, past its hour, with the mint its next step, as layer 2 says it; any other, the report's: one refused
+    said with the step that gives gh a token GitHub takes, one unchecked with none (lines.py's github_refused and
+    github_unchecked, live check F15)."""
     login = str(account.get("login") or "")
     if found and rc == 0 and state == "error" and not unchecked and settings["auth"] and APP_ACCOUNT.fullmatch(login):
         return {"line": github_app_refused(login, plain_text(error).strip()), "left": True}
-    return {"line": report["line"], "left": report["left"] and not unchecked}
+    return {"line": report["line"], "left": report["left"]}
 
 
 def _set_flags(prefs: model.Part, settings: model.Part) -> list[str]:

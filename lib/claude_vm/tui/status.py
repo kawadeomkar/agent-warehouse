@@ -384,6 +384,8 @@ def _github_cell(github: Part):
         return "? gh too old to say", "y"
     if github.get("unchecked"):
         return "? not checked", "r"
+    if github.get("refused"):
+        return "○ token refused", "y"
     if github.get("signed_in"):
         return f"● {github.get('account') or 'signed in'}", "g"
     if not github.get("managed"):

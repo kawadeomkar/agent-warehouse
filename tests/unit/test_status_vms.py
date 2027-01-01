@@ -220,6 +220,23 @@ def test_every_program_the_probe_runs_is_in_its_fixed_list_of_reads() -> None:
     assert '"-s"' in source and "Debug::NoLocking=1" in source
 
 
+def test_the_probe_names_the_state_folder_only_to_give_gh_none() -> None:
+    # What tests/unit/test_aw_fleet_paths.py's exception for the probe rests on: past its definition the constant is
+    # named once, a key of the environment gh's token read alone is given, with no folder as its value.
+    source = PROBE.read_text()
+    named = [node for node in ast.walk(ast.parse(source)) if getattr(node, "id", "") == "STATE_VARIABLE"]
+    assert len(named) == 2 and source.count(M.STATE_VARIABLE) == 1
+    (given,) = [
+        node.value
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "unwritten"
+    ]
+    assert ast.unparse(given) == "{**(env or os.environ), STATE_VARIABLE: os.devnull}"
+    (taker,) = [call for call in _calls(source, "run") if "unwritten" in ast.unparse(call)]
+    assert ast.literal_eval(taker.args[0]) == ["gh", "auth", "token", "--hostname", "github.com"]
+    assert source.count("unwritten") == 2
+
+
 def test_npm_s_claude_code_is_read_by_its_files_where_the_probe_is_asked_for_it(tmp_path, monkeypatch) -> None:
     # aw status alone asks for it; today's reads the native launcher, whatever the method.
     monkeypatch.setattr(M, "_unit", lambda name: {})

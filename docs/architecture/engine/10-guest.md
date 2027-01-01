@@ -248,7 +248,9 @@ command (`run_as_root`) meets sudo's own refusal as its own exit status. `lib/cl
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
 definition, which `tests/unit/test_aw_status_roles.py` holds to `tests/unit/status_roles.json`, the 2.x roles' answers
-on the same states, frozen at their last commit (no role runs since K28); GitHub's refusal is `HTTP 401` alone for
+on the same states, frozen at their last commit (no role runs since K28), but for a login gh holds whose check
+failed, which the roles said as signed out and status says as layer 2 does (live check F15); GitHub's refusal is
+`HTTP 401` alone for
 layer 2, the sign-in and `aw status` alike, one `REFUSED` in `lib/claude_vm/status/lines.py`; `settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
 (Tailscale's), and where sudo refuses, as the machine's user once more, within what is left of `limits.seconds`, root's
 part said not read, as `aw status` does; every other read is the user's, with no `sudo` at all. found.py is
@@ -1290,8 +1292,16 @@ github.com. `decide(found, wanted)` is auth.yml's decisions in one function, by 
 prefix: the token signs gh in where gh is signed out, signed in by the product, or the method is token, and a login
 made by hand stays, the token only listing there; with the method taking no token, only the marked login is signed out,
 by account, and the marker goes once gh holds no login; a login whose check failed is a login all the same, decided
-by its digest and said as unchecked or refused, never "not signed in"; the marker is written wherever the login is the token's; gh is
-made git's helper where git has no entry of gh's. The acts are fixed commands of the runner: `gh auth login
+by its digest and said as unchecked or refused, never "not signed in", by `aw status` too: one GitHub refused
+in `status/lines.py`'s `github_refused`, whose it is by the marker and the step that gives gh a token GitHub takes
+(`aw login <name> --only github` as each place prints it, a computer's with `--host` where it has several, a
+controller's with none, and configure's line wherever a token is the method), one unchecked (an `error` of another
+kind, or `timeout`) by `github_unchecked`, which advises no sign-in; the status probe reads
+whether the marker holds the digest of any login gh holds, checked or not, never which token that is, so a marked
+login's step where `github_token` is filed is configure's line; its `gh auth token` runs with `XDG_STATE_HOME` at
+`/dev/null`, where gh can make no `refresh.lock`, so that reading never refreshes an expiring login, which would
+rewrite `hosts.yml` or, its refresh token spent, delete the login; the marker is written wherever the login is the
+token's; gh is made git's helper where git has no entry of gh's. The acts are fixed commands of the runner: `gh auth login
 --with-token --insecure-storage` with the token on its standard input alone (a refusal fails quoting gh, but one for a
 missing scope under auto, which keeps listing and leaves gh signed out, the scopes named), the logout (`LOGOUT`,
 never revoking), the marker written on its command's standard input or removed, `gh auth setup-git`; the state is read again after a sign-in or a
