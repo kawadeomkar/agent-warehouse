@@ -38,10 +38,14 @@ from claude_vm.text import one_line
 
 
 def _unread() -> dict[str, Any]:
-    """_found's fleet with a VM Proxmox did not answer for too, whose item is of level unread, which the inbox leaves
-    out."""
+    """_found's fleet with two VMs more whose items are of level unread: one Proxmox did not answer for, which the inbox
+    leaves out, and one whose read key pins another release's probe, whose item carries the command that mends it."""
     found: dict[str, Any] = _found()
     found["localhost"]["fleet"]["vms"].append({"name": "gamma", "vmid": 103, "read": True, "config": {}})
+    found["localhost"]["fleet"]["vms"].append(
+        {"name": "delta", "vmid": 104, "read": True, "status": "running", "address": "192.0.2.14", "config": {}}
+    )
+    found["delta"] = {"api": {"state": "running"}, "ssh": {"refusal": "unpinned", "unreachable": "refused"}}
     return found
 
 
@@ -143,9 +147,10 @@ async def test_the_inbox_holds_each_thing_that_waits_once_leaves_the_dismissed_o
     tmp_path: Path, short: Path
 ) -> None:
     """A computer's page reads the approval that waits as approval.list gives it, the waiting sign-in by its machine,
-    job and expiry alone from its start's end to its expiry, the problems and to-dos but the one dismissed (no unread
-    line), and the setup tasks not started or with a problem, writing nothing; a device that is no computer reads the
-    same but no approval. Past approvals.LISTED_MOST waiting, the approvals' count stops there, said capped."""
+    job and expiry alone from its start's end to its expiry, the problems and to-dos but the one dismissed, the unread
+    line that carries a command and not the one that carries none, and the setup tasks not started or with a problem,
+    writing nothing; a device that is no computer reads the same but no approval. Past approvals.LISTED_MOST waiting,
+    the approvals' count stops there, said capped."""
     async with _seeded(tmp_path, short) as seeded:
         service, waits, start, shown = seeded.service, seeded.waits, seeded.start, seeded.shown
         starting, listed, problems = seeded.starting, seeded.listed, seeded.problems
@@ -185,10 +190,10 @@ async def test_the_inbox_holds_each_thing_that_waits_once_leaves_the_dismissed_o
     dismissed = dict(problems[0].line)
     assert dismissed in REPORT["attention"]
     todo = [attention.line("problem", attention.SEALED_SAID)]
-    todo += [line for line in REPORT["attention"] if line != dismissed and line["level"] in {"problem", "todo"}]
+    unread = [line for line in REPORT["attention"] if line["level"] == "unread"]
+    assert [(line["vm"], bool(line["command"])) for line in unread] == [("gamma", False), ("delta", True)], unread
+    todo += [line for line in REPORT["attention"] if line not in (dismissed, unread[0])]
     assert sorted(laptop["todo"], key=repr) == sorted(todo, key=repr)
-    assert {line["level"] for line in laptop["todo"]} == {"problem", "todo"}
-    assert "unread" in {line["level"] for line in REPORT["attention"]}
     left = {setup.Status.NOT_STARTED, setup.Status.PROBLEM}
     assert {task["status"] for task in setup_listed} - left, setup_listed
     assert laptop["setup"] == [

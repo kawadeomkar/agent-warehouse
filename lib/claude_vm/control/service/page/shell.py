@@ -87,6 +87,11 @@ class Shell:
             return f"{BADGE_MOST}+"
         return f"{self.inbox}+" if self.inbox and self.capped else str(self.inbox or "")
 
+    @property
+    def needs(self) -> str:
+        """The fleet's heading over what needs the person: the Inbox's count in words; "" where none is read."""
+        return needing(self.inbox, self.capped) if self.inbox else ""
+
 
 def view(value: str | None) -> View:
     """The view a cookie's value names, where it is one of VIEWS' whole; the default view for any other value."""
@@ -179,6 +184,14 @@ def totalled(answer: Mapping[str, object]) -> tuple[int, bool]:
 
 def _whole(value: object) -> TypeIs[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def needing(count: int, capped: bool) -> str:
+    """How many things need the person, in words, as the fleet's heading and the Inbox's line say it: the number the
+    badge draws, with + where capped; shell.js says the heading's by the same rule."""
+    if capped:
+        return f"{count}+ things need you"
+    return f"{count} {'thing needs' if count == 1 else 'things need'} you"
 
 
 def icon_href(name: object) -> str:

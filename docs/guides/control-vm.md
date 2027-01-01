@@ -411,29 +411,30 @@ follows the system's; the sign-in, unlock, enrol and approval pages follow it to
 year; it says how long this sign-in has left (twelve hours from it, in amber under the last 15 minutes), and holds Sign
 out.
 
-The screens, in the navigation's order. The fleet puts what needs you first, three things at most (one on a phone), then
-a table of each host's VMs (a card each on a phone) with their state and their CPU and memory as the last status read
-found them, and each host's room; Refresh asks for a read now and draws the fleet again when it ends. A VM's ⋯ menu
-signs it in to Claude, GitHub or Tailscale, configures it again, restarts Remote Control, dry-runs its deploy, starts it
-where it is stopped (after your passkey's approval), copies its `aw code` line, or deletes it. A VM's page, opened from
-its name, lists its next steps each with its button (or Copy where the page cannot run it), its sign-ins with a button
-each, how to open it (in the Claude app while Remote Control runs, else why not, and its `aw code` line), its CPU,
-memory and disk as the last read found them, its five newest runs, and About: its host, VM ID, when it was made, its
-size and its repositories. On a phone, Overview, Runs and About jump to each part, and a bar at the foot holds the first
-step's button and the ⋯ menu. Its Delete asks you to type the VM's name in a dialog (a whole-screen sheet on a phone)
-and then goes to your passkey's approval; without the page's script it opens the delete screen, which asks the same. The
-Inbox (`/inbox`) holds what waits for you: Approvals, each with Review, which opens its page, and Refuse; Waiting for
-you, the Claude sign-ins waiting for their code, each with Open to the sign-in's run; To do, the problems and to-dos of
-the last status read, each with the button that fixes it or its line to copy; and Setup, the setup tasks left; then this
-device's notifications switch. Its badge leaves the setup tasks out, and is checked again every 30 seconds while the
-page is shown. New VM is the form above, which shows the `aw deploy` line it asks for. Runs shows All, Running, Failed
-or Mine (those this device started), out of the newest 200 runs, each row with its machines, host, device and age; on a
-computer a run you choose opens beside the list. A run that made a VM ends with its Ready card: the `aw code` line to
-copy and a link to the VM's page. Under Manage, Settings finds a setting by name or shows those changed and edits one at
-a time, Hosts shows each host's room, storage and template, Credentials is said under
-[Approvals](#approvals-at-a-control-vm), and the Controller and Setup screens are said above. All operations
-(`/operations`) lists each operation you may run from the page, with its form (a configure is `deploy` there,
-`/operations/deploy`), and each one the page leaves to a computer as the line to run there.
+The screens, in the navigation's order. The fleet puts what needs you first, by the number the Inbox has, three things
+at most (one on a phone) and a link to the Inbox for all of them, then a table of each host's VMs (a card each on a
+phone) with their state and their CPU and memory as the last status read found them, and each host's room; Refresh asks
+for a read now and draws the fleet again when it ends. A VM's ⋯ menu signs it in to Claude, GitHub or Tailscale,
+configures it again, restarts Remote Control, dry-runs its deploy, starts it where it is stopped (after your passkey's
+approval), copies its `aw code` line, or deletes it. A VM's page, opened from its name, lists its next steps each with
+its button (or Copy where the page cannot run it), its sign-ins with a button each, how to open it (in the Claude app
+while Remote Control runs, else why not, and its `aw code` line), its CPU, memory and disk as the last read found them,
+its five newest runs, and About: its host, VM ID, when it was made, its size and its repositories. On a phone, Overview,
+Runs and About jump to each part, and a bar at the foot holds the first step's button and the ⋯ menu. Its Delete asks
+you to type the VM's name in a dialog (a whole-screen sheet on a phone) and then goes to your passkey's approval;
+without the page's script it opens the delete screen, which asks the same. The Inbox (`/inbox`) holds what waits for
+you: Approvals, each with Review, which opens its page, and Refuse; Waiting for you, the Claude sign-ins waiting for
+their code, each with Open to the sign-in's run; To do, the problems and to-dos of the last status read and what it could
+not read where a command mends that, each with the button that fixes it or its line to copy; and Setup, the setup tasks left; then this device's notifications switch. Its
+badge leaves the setup tasks out, and is checked again every 30 seconds while the page is shown. New VM is the form
+above, which shows the `aw deploy` line it asks for. Runs shows All, Running, Failed or Mine (those this device
+started), out of the newest 200 runs, each row with its machines, host, device and age; on a computer a run you choose
+opens beside the list. A run that made a VM ends with its Ready card: the `aw code` line to copy and a link to the VM's
+page. Under Manage, Settings finds a setting by name or shows those changed and edits one at a time, Hosts shows each
+host's room, storage and template, Credentials is said under [Approvals](#approvals-at-a-control-vm), and the Controller
+and Setup screens are said above. All operations (`/operations`) lists each operation you may run from the page, with
+its form (a configure is `deploy` there, `/operations/deploy`), and each one the page leaves to a computer as the line
+to run there.
 
 A revoke closes the device's connections to the control VM and ends its page sessions at once, and refuses every
 request it left waiting for an approval, and every approval its passkey gave that has not run yet: none of them runs.

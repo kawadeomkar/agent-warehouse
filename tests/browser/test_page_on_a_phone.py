@@ -1222,16 +1222,21 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
     """S6: a shown page asks inbox.read each poll, its clock run the page's interval, and a sign-in that came to
     wait raises the badge with no reload, as a job a device asked for raises Runs' count and the schedule's own do
     not; a read refused leaves the badge as it was; one capped says "N+" and one past 99 "99+", the setup tasks never
-    counted; hidden, nothing is asked, and shown again it is asked at once."""
+    counted; the fleet's heading and the Inbox's own line say the same number each time; hidden, nothing is asked, and
+    shown again it is asked at once."""
     poll = int(page_served.parts.page.poll * 1000)
     watched = _context(chromium, page_served, DESKTOP)
     page = watched.context.new_page()
     asked: list[str] = []
     page.on("request", lambda request: asked.append(request.url) if request.url.endswith("/inbox.read") else None)
     page.clock.install()
-    page.goto(f"{ORIGIN}/runs")
-    badge = page.locator('nav[aria-label="Main"] [data-inbox]')
+    page.goto(f"{ORIGIN}/")
+    badge, heading = page.locator('nav[aria-label="Main"] [data-inbox]'), page.locator("#needs h2")
     before = int(badge.text_content() or "0")
+    expect(heading).to_have_text(f"{before} {'thing needs' if before == 1 else 'things need'} you")
+    inbox = watched.context.new_page()
+    inbox.clock.install()
+    inbox.goto(f"{ORIGIN}/inbox")
     running = page.locator('nav[aria-label="Main"] [data-running] [data-n]').first
     open_before = int(running.text_content() or "0")
     held = json.dumps({"id": "6c" * 16, "machine": "beta", "state": "waiting"})
@@ -1258,6 +1263,11 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
         with page.expect_response(f"{ORIGIN}/call/inbox.read"):
             page.clock.run_for(poll)
         expect(badge).to_have_text(str(before + 1))
+        expect(heading).to_have_text(f"{before + 1} things need you")
+        with inbox.expect_response(f"{ORIGIN}/call/inbox.read"):
+            inbox.clock.run_for(poll)
+        expect(inbox.locator("header.ph + p")).to_contain_text(f"{before + 1} things need you")
+        inbox.close()
         expect(running).to_have_text(str(open_before + 1))
         refused = {"code": -32001, "message": "Not admitted.", "data": {"code": "devices.review"}}
         answers = [
@@ -1273,10 +1283,11 @@ def test_the_inbox_s_badge_is_read_again_while_shown_never_zeroed_by_a_refusal_a
             page.clock.run_for(poll)
         page.evaluate(FRAME)
         expect(badge).to_have_text(str(before + 1))
-        for said in ("50+", "99+"):
+        for said, count in (("50+", "50+"), ("99+", "1200")):
             with page.expect_response(f"{ORIGIN}/call/inbox.read"):
                 page.clock.run_for(poll)
             expect(badge).to_have_text(said)
+            expect(heading).to_have_text(f"{count} things need you")
         page.unroute(f"{ORIGIN}/call/inbox.read")
         page.evaluate(SHOWN, "hidden")
         hidden = len(asked)

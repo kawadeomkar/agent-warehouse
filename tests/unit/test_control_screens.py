@@ -70,6 +70,8 @@ STOPPED_RC = {"installed": True, "login_stored": True, "remote_control_wanted": 
 LOGIN = status_inputs._commands("beta", "pve")["claude_login"]
 START = printer.line("deploy", {"names": ["app"]}, refused=False, host_flag="pve")
 UNREAD = "not read: it took longer than 120 s"
+UNPINNED = "not read: the read job's key on alpha pins another release's probe"
+MEND = printer.line("deploy", {"names": ["alpha"], "only": "configure"}, refused=False, host_flag="pve")
 REPAIR = status_inputs.lines("")["repair"].replace(str(printer.PLACEHOLDER), "alpha")
 EVIL = "https://evil.example/claim"
 WARM = re.compile(r"\b(current|currently|live|up to date|up-to-date)\b", re.IGNORECASE)
@@ -641,15 +643,37 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
 
         fleet = _fleet()
         del fleet["hosts"]["nuc"]
+        fleet["hosts"]["pve"]["report"]["attention"] += [
+            _item("unread", "alpha", UNREAD),
+            _item("unread", "alpha", UNPINNED, MEND),
+        ]
         shown.answers.append(fleet)
+        listed = attention.documented({"pve": fleet["hosts"]["pve"]["report"]})
+        # app's step a person dismissed: the Inbox counts it no more.
+        shown.listed.said = [
+            dataclasses.replace(one, dismissed_at=NOW) if one.machine == "app" else one for one in listed
+        ]
         whole = (await shown.page("/")).text
         said = _read(whole)
         # The fleet's second host, not read here, still has every line name its host.
         assert not _strays(whole, shown.routes) and "aw code alpha --host pve" in said.copies
         assert START in [road.line for road in _roads(whole).roads]
         assert "storage1 is 91% full" in _words(whole) and "did not read" not in _words(whole)
-        need = (screens.path("pve", "beta"), "Claude is not signed in, so Remote Control is off")
-        assert any(href == need[0] and need[1] in words for href, words in _marked(whole).needs), _marked(whole).needs
+        # What the Inbox counts alone, what is wrong before the steps: alpha's line that carries no command is said over
+        # its host's table instead, and the one that carries one is not.
+        need = [
+            (screens.path("pve", name), f"{name} on pve: {said}")
+            for name, said in (
+                ("alpha", UNPINNED),
+                ("beta", "Claude is not signed in, so Remote Control is off"),
+                ("beta", f"open {EVIL} to finish"),
+            )
+        ]
+        drawn = _marked(whole).needs
+        assert [href for href, _ in drawn] == [href for href, _ in need], drawn
+        assert all(said in words for (_, said), (_, words) in zip(need, drawn, strict=True)), drawn
+        assert f"alpha: {UNREAD}" in _words(whole) and f"alpha: {UNPINNED}" not in _words(whole)
+        assert MEND in [road.line for road in _roads(whole).roads]
 
 
 # A machine's runs as logs answers them, newest first: one past the five drawn, one with no screen (an ID of no job's
@@ -699,6 +723,7 @@ async def test_every_value_a_machine_supplied_reaches_the_page_as_one_escaped_li
         shown.answers.append(
             {"now": NOW, "hosts": {"pve": {"read_at": NOW, "report": _report([_vm("alpha", 1), odd], items)}}}
         )
+        shown.listed.said = attention.documented({"pve": _report([], items)})
         whole = (await shown.page("/")).text
         assert "<script>alert" not in whole and "&lt;script&gt;alert(1)&lt;/script&gt; second line red" in whole
         assert "<img src=x" not in whole and "&lt;img src=x onerror=&#34;go()&#34;&gt;" in whole

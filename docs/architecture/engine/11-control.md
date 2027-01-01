@@ -3078,7 +3078,8 @@ read (`Approvals.waiting`), empty for a device that is no unrevoked computer rat
 sign-in attempt that waits for a code by the service's clock, newest first, as its machine, its job's `job_id` and its
 expiry alone, never its page, full page, port or claude's words, which `signin.read` gives (its full page and port to
 its own computer alone, `jobs.OWN_ONLY`), and never one still starting or completing; `todo`, the attention list's
-problems and to-dos no one dismissed, each in its line's fields, held to their limits already; `setup`, the name and
+lines that need a person (`inbox.needs`: the problems, the to-dos, and what was not read where the line carries the
+command that mends it) and no one dismissed, each in its line's fields, held to their limits already; `setup`, the name and
 status of each setup task not started or with a problem; `counts`, each section's length and their total, where
 `counts.approvals` stops at `approvals.LISTED_MOST` (50) as the list does, so that more may wait; and `capped`, true
 when it stopped there, which the page draws as "50+". It is the page's alone, never in a review's set
@@ -3617,9 +3618,12 @@ maker of such a path, which holds both to their patterns and makes each one segm
 (`tests/unit/test_control_screens.py`, `tests/unit/test_control_page.py`).
 
 The fleet (card S1) is a heading with the count of machines and hosts and the newest read's age, Refresh where
-`status.refresh` is admitted, and New VM; what needs you, the machines' warnings and then their steps with a command,
-three at most (the first alone on a phone), each with its button or Copy; then a table per host, cards below 768 px
-from the same markup: each VM's state, its time up, CPU and memory as meters and its disk's size, each said as at the
+`status.refresh` is admitted, and New VM; what needs you, under the Inbox's own count (`shell.needing`, of the read the
+badge draws, and with each of `shell.js`'s reads of it; hidden at 0) with a link to the Inbox, which lists all of it:
+of the machines' lines the ones the Inbox counts (`inbox.needs`, undismissed), what is wrong with each and then its
+steps, three at most (the first alone on a phone), each with its button or Copy. A machine's "unread" line that carries
+no command is counted nowhere, since it asks no step of a person: it stands over its host's table; then a table per host, cards below
+768 px from the same markup: each VM's state, its time up, CPU and memory as meters and its disk's size, each said as at the
 read (`cpu`, `mem`, `uptime` and `maxdisk` of the document, never drawn as current, and none for a VM that does not
 run), its sign-ins as a dot and the vendor's word, its suggested step and its menu; and a line per host of its room,
 `capacity.rooms` as `/hosts` reads it. A VM's menu, a popover anchored to its button by CSS alone from 768 px where the
