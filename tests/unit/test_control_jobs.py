@@ -29,12 +29,13 @@ from pathlib import Path
 from types import FrameType
 
 import pytest
+from test_aw_report import JOINED, MASKED
 from test_control_approvals import BY_COMPUTER
 
 import claude_vm
 from claude_vm.control import names
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, jobs, store
+from claude_vm.control.service import api, jobs, listing, store
 from claude_vm.runs import job as runs
 
 SET_ID = stat.S_ISUID | stat.S_ISGID
@@ -551,6 +552,43 @@ async def test_a_follower_through_the_socket_is_answered_then_sent_each_event_on
     assert events == [{"id": job, "seq": seq, "event": {"kind": "step", "text": f"step {seq}"}} for seq in (1, 2, 3)]
     assert second[-1] == {"jsonrpc": "2.0", "method": jobs.END, "params": {"id": job, "state": "succeeded"}}
     assert refused == [jobs.UNKNOWN, "job.follow.id:value"]
+
+
+@pytest.mark.anyio
+async def test_an_agent_s_device_is_sent_and_answered_no_account_and_a_person_s_computer_the_line_as_it_is(
+    tmp_path: Path,
+) -> None:
+    """Card L11: a joined VM's line relayed by job.follow through the socket and answered by logs, its name and address
+    in both, and the job's events file as the job wrote it."""
+    asker = [AGENT]
+    line = json.dumps({"seq": 1, "kind": "report", "text": JOINED, "data": {"lines": [JOINED]}}).encode() + b"\n"
+
+    async def admit(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> api.Caller:
+        return replace(asker[0], agent=asker[0] is AGENT, methods=METHODS | {listing.LOGS})
+
+    async with _service(tmp_path) as service:
+        job = await service.started(caller=AGENT, request_id="r1", names=["alpha"])
+        service.unit.append(job, line)
+        served = api.Api("3.1.0", (service.jobs.follower(), listing.operation(service.store, service.folder)))
+        heard = []
+        with tempfile.TemporaryDirectory(prefix="jobs-", dir="/tmp") as where:
+            path = Path(where) / "s"
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.bind(str(path))
+                sock.listen()
+                async with await api.serve(sock, served, admit):
+                    for asker[0] in (AGENT, LAPTOP):
+                        async with _connected(path) as (reader, writer):
+                            writer.write(_follow(1, job))
+                            await _line(reader)
+                            sent = (await _line(reader))["params"]["event"]
+                            asked = {"jsonrpc": "2.0", "id": 2, "method": listing.LOGS, "params": {"job": job}}
+                            writer.write(json.dumps(asked).encode() + b"\n")
+                            answered = (await _line(reader))["result"]["events"][0]["event"]
+                            heard.append([(said["text"], said["data"]["lines"]) for said in (sent, answered)])
+        kept = (service.folder / job / jobs.EVENTS).read_bytes()
+    assert heard == [[(MASKED, [MASKED])] * 2, [(JOINED, [JOINED])] * 2]
+    assert kept == line
 
 
 @pytest.mark.anyio

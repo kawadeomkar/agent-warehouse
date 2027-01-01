@@ -817,7 +817,9 @@ server keeps for that job (`Program.handed`): the one way a GitHub device flow's
 16.4's `providers`, 16.8's `handed`) but, under `login_desktop`, the clipboard, never its record, its `waiting`, its
 text log, an event or a command line. The
 starter says the job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s
-`jobs/`: each line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait
+`jobs/`: each line its text log adds, from a byte offset, sent as progress without the tailnet's account
+(`text.without_account`, as every result and error of the server's is, in the one place a tool's call passes,
+`Served.call_tool`), until the record's `waiting` names a wait
 for the person that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or
 `wait_seconds`. A wait returns the job's ID and the offset to go on from, `job(id, since)`, past the wait's own line,
 which the text log holds before the record names the wait (16.8's events), and, where the wait says `handed` (GitHub's

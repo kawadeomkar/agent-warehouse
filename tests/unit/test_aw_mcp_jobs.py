@@ -51,6 +51,7 @@ import harness
 import pytest
 from aw_kit import environment
 from harness import GIT_ENV, REPO
+from test_aw_report import ACCOUNT, JOINED, MASKED
 
 from claude_vm.cli import mcp_runs, mcp_serve
 from claude_vm.fleet import paths
@@ -161,6 +162,8 @@ def handler(verb):
             if wait.exists():
                 ctx.job.emit("waiting", IDENTITY, "")
             ctx.job.emit("report", IDENTITY, "after the wait")
+            if (CONTROL / "joined").exists():
+                ctx.job.emit("report", IDENTITY, (CONTROL / "joined").read_text())
             if (CONTROL / "loud").exists():
                 print("\n".join("a line the run said, " * 3 for _ in range(2000)), flush=True)
             ctx.job.emit("next", IDENTITY, @NEXT@, matter="code")
@@ -173,6 +176,8 @@ def handler(verb):
             (CONTROL / "go").touch()
         if (CONTROL / "say-at-start").exists():
             print("standin: said at its start\x1b[31m", file=sys.stderr, flush=True)
+        if (CONTROL / "joined").exists():
+            print((CONTROL / "joined").read_text(), file=sys.stderr, flush=True)
         held(CONTROL / "slow-start")
         draft = runs.Draft(
             paths.jobs_dir(home), verb, f"standin {verb} {name}", on, [IDENTITY], {"kind": "terminal"}, True,
@@ -556,13 +561,18 @@ class Ctx:
 
 def test_a_deploy_returns_at_the_record_s_wait_and_job_reads_on_to_the_end(world) -> None:
     (world.control / "wait").write_text(PAGE + "\n")
+    (world.control / "joined").write_text(JOINED)
     world.told("say-at-start")
+    progress: list[str] = []
+
+    async def heard(_done: float, _of: float | None, message: str | None) -> None:
+        progress.append(message or "")
 
     async def script(client):
         waited = await _call(client, "deploy", {"names": ["alpha"]})
         world.told("go")
         job_id, since = _next(waited)
-        return waited, await _call(client, "job", {"id": job_id, "since": since})
+        return waited, await client.call_tool("job", {"id": job_id, "since": since}, progress_callback=heard)
 
     waited, ended = _serve(world, script)
     text = _text(waited)
@@ -580,6 +590,9 @@ def test_a_deploy_returns_at_the_record_s_wait_and_job_reads_on_to_the_end(world
     assert not ended.is_error, said
     assert "standin deploy alpha: succeeded" in said and f"job {job_id}" in said, said
     assert "alpha: succeeded" in said and "after the wait" in said and f"NEXT STEPS\n  {NEXT}" in said, said
+    # Card L11: the tailnet's account is in the run's log, and in nothing the agent is handed.
+    assert MASKED in text and MASKED in said and any(MASKED in line for line in progress), (text, said, progress)
+    assert ACCOUNT in Path(record["log"]).read_text() and ACCOUNT not in f"{text}{said}{progress}"
     # The wait and what came before it were the first call's, and are not said again.
     assert PAGE not in said and "hello" not in said, said
     (started,) = [each for each in world.notes("program") if "--detach" in each["argv"]]
@@ -784,10 +797,11 @@ def test_a_run_asked_of_a_controller_answers_what_its_client_said_of_its_job_the
     """Card L30a: at a controller's client a run's aw says its job on the controller and ends, and no folder here holds
     that job: the tool answers what it said, never "no run" (test_control_agents_server.py holds the sentence)."""
     said = "Job 0123456789abcdef runs on the controller c0. Follow it: aw logs 0123456789abcdef --follow\n"
-    (world.control / "controlled").write_text(said)
+    (world.control / "controlled").write_text(f"{said}{JOINED}\n")
     (result,) = _calls(world, ("code", {"name": "alpha"}))
     text = _text(result)
     assert not result.is_error and "Job 0123456789abcdef runs on the controller c0." in text, text
+    assert MASKED in text, text
     assert world.notes("run") == [] and jobs.find(world.jobs_dir, "0123456789abcdef") is None
 
 

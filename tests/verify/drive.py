@@ -356,6 +356,33 @@ class World:
         self.evidence.check(self.feature, entry, "no refused tool, opener or clipboard reached", not reached, reached)
         return Ran(tuple(words), code, stdout, stderr, folder)
 
+    def agent(self, entry: str, tool: str, first_on_path: Iterable[Path] = ()) -> str:
+        """What an agent is handed by tool: tools/mcp over stdio, called as Claude Code calls it, its program, fleet and
+        environment the kit's (aw_kit.agents_server); the result's text, kept in a folder of the evidence. A stand-in
+        reached is a check that fails."""
+        import asyncio
+
+        import aw_kit
+        from mcp import Client, StdioServerParameters
+        from mcp_types import Implementation
+
+        words, env = aw_kit.agents_server(self.home, first_on_path)
+        before = self.reached()
+
+        async def called() -> str:
+            params = StdioServerParameters(command=words[0], args=words[1:], env=env)
+            async with Client(params, client_info=Implementation(name="claude-code", version="2.1.319")) as client:
+                result = await client.call_tool(tool, {})
+            return "".join(part.text for part in result.content if getattr(part, "text", None))
+
+        folder = self.evidence.folder(self.feature, entry)
+        (folder / "command.txt").write_text(f"the agents' server's {tool} tool\n")
+        said = asyncio.run(asyncio.wait_for(called(), 300))
+        (folder / "result.txt").write_text(redacted(said))
+        reached = "".join(now[len(was) :] for now, was in zip(self.reached(), before, strict=True))
+        self.evidence.check(self.feature, entry, "no refused tool, opener or clipboard reached", not reached, reached)
+        return said
+
     def recorder(self, entry: str) -> Callable[..., subprocess.CompletedProcess[str]]:
         """fleet_fixture.run_aw's stand-in, so that the init whole_fleet runs is recorded as any other step."""
 
@@ -605,6 +632,19 @@ def journey_status(world: World) -> None:
         unread.returncode == STATUS_EXITS["unread"],
         unread.returncode,
     )
+    account, name = "owner@example.com", "delta.tail1234.ts.net"
+    node = machine.home / ".tailscale-fake"
+    (node / "joined").touch()
+    (node / "tailnet").write_text(account)
+    (node / "prefs-hostname").write_text("delta")
+    world.aw("world-vpn", "settings", "vpn", "--value", "tailscale")
+    person = world.aw("joined", "status", "--json", first_on_path=guests)
+    ev.check(f, "joined", "a person reads the tailnet's account", account in person.stdout, "")
+    ev.check(f, "joined", "the VM's tailnet name is said", name in person.stdout, "")
+    handed = world.agent("agent-joined", "status", guests)
+    ev.check(f, "agent-joined", "an agent is handed the VM's tailnet name", name in handed, handed[:300])
+    ev.check(f, "agent-joined", "and <account> in the account's place", "in the tailnet <account> as" in handed, "")
+    ev.check(f, "agent-joined", "and the account nowhere", account not in handed, "")
 
 
 def journey_destroy(world: World) -> None:

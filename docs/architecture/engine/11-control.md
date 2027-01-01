@@ -210,8 +210,10 @@ and every other of `words.py`'s refusals, `api.refused_to_agents`), whatever the
 writes it for a method there is none of (under `method`, never the name the agent sent, so an agent's asks are never
 rows of the page's own operations), an argument refused at the decode and a handler's refusal, but not for one its
 handler wrote in the refusing transaction (`api.Audited`), so none is written twice; and once a minute for a device and
-method, at most 1024 kept, so its asks cannot fill the trail. The cap on the VMs agents make, `agents_vm_cap` (0 for
-none), is held at admission,
+method, at most 1024 kept, so its asks cannot fill the trail. What such a device is answered leaves out the tailnet's
+account: the same dispatch, and the notices of a job it follows, pass it through `text.without_account`, while the page,
+a person's computer and the job's own files have the text as the job wrote it (`tests/unit/test_control_jobs.py`).
+The cap on the VMs agents make, `agents_vm_cap` (0 for none), is held at admission,
 in the transaction that writes the job, from the job rows, which record the device that asked: a `deploy` a device of
 kind `agent` asks that names a VM the fleet does not hold records those names on its row (`creates`), and is refused
 `agents.cap`, audited and with nothing started, where they and the names agents' rows record that the fleet still

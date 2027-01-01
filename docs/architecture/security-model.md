@@ -515,6 +515,16 @@ the same locks and opens the vault as a terminal's run does
 - **No secret passes through the model.** No tool takes or returns one: there is no tool for the vault, `settings`
   says a secret set or not set, and a GitHub device flow's code reaches the agent through a pipe the server holds,
   never the job's record.
+- **The tailnet's account is left out of what an agent is handed.** A joined VM's line names its tailnet, which on a
+  personal tailnet is the owner's e-mail address. `text.without_account` says `<account>` for the name in that sentence,
+  and for the same name wherever else it stands whole in the same answer; a name that is a plain word, as a VM's may
+  be, goes from the sentence alone. Nothing else is hidden: an answer without the sentence is handed over as it is,
+  whatever address is in it. It runs where an agent's answer is made, never on a log
+  or a record: on every result and error of the server (`cli/mcp_serve.py`'s `Served.call_tool`) and each line it sends
+  as progress, and on each answer and notification of the controller's to an agent's device (`control/service/api.py`'s
+  `dispatch` and `Notices`). It is a courtesy to the owner, not a boundary: an agent with a login on a VM can ask
+  Tailscale there, and one with a shell here can read the log (`tests/unit/test_aw_report.py`,
+  `test_aw_mcp_server.py`, `test_aw_mcp_jobs.py`, `test_control_jobs.py`).
 - **Stdio only.** One server per session, which Claude Code starts and stops; no socket another process or a web page
   could reach.
 - **The checkout's branch.** A checkout's settings and code are what other sessions switch. Every changing call is

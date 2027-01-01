@@ -935,6 +935,28 @@ def nested_aw(*words: str, home: Path, layer1: Layer1 | None = None) -> list[str
     return _vault_s_own(words, _argv(words, AW, home), (), home, None, {})
 
 
+def agents_server(home: Path, first_on_path: Iterable[str | Path] = ()) -> tuple[list[str], dict[str, str]]:
+    """The agents' server's argv, as aw mcp registers it, and its environment, for a client of its own: its program
+    tools/aw and its fleet home's. The PATH, folders and BROWSER it hands a run are environment's, as run_aw's are."""
+    env = environment(home, first_on_path=first_on_path)
+    fleet = paths.home(harness.REPO, env)
+    given = {
+        "checkout": harness.REPO,
+        "python": sys.executable,
+        "path": env["PATH"],
+        "home": env["HOME"],
+        "data-home": env["XDG_DATA_HOME"],
+        "browser": env["BROWSER"],
+        "program": AW,
+        "fleet-home": fleet.root,
+        "state": fleet.state,
+        "config-home": env["XDG_CONFIG_HOME"],
+        "state-home": env["XDG_STATE_HOME"],
+    }
+    server = str(harness.REPO / "tools" / "mcp")
+    return [sys.executable, "-I", server, *(f"--{name}={value}" for name, value in given.items())], env
+
+
 @dataclasses.dataclass(frozen=True)
 class Layer1:
     """Layer 1 as a run of aw_at_a_terminal takes it: play, a play of the test's own in its own folder, in the system
