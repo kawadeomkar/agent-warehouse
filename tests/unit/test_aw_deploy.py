@@ -126,7 +126,7 @@ class Run:
 
 
 def _host(host_flag: str = "", controller: str | None = None, **settings: object) -> SimpleNamespace:
-    values = {name: SimpleNamespace(value=value) for name, value in {**SETTINGS, **settings}.items()}
+    values = {name: SimpleNamespace(value=value, layer="") for name, value in {**SETTINGS, **settings}.items()}
     home = SimpleNamespace(handed=None if controller is None else SimpleNamespace(controller=controller))
     return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={}, keys=(), home=home)
 

@@ -11,6 +11,7 @@ import os
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Final
 
 from claude_vm.cli import status_inputs
@@ -219,14 +220,21 @@ def digests(client: Any, pool: Mapping[str, Any], own: Iterable[str], given: Han
     values = given.values
     if values is None or (desired.asks(values) and given.keyed is None):
         return {}
+    return worked({*own, *_members(client, str(pool["pool"]))}, values, given.keyed)
+
+
+def worked(names: Collection[str], values: Mapping[str, overrides.Value], keyed: str | None) -> dict[str, str]:
+    """digests' of names, from values and keyed, the password's digest."""
+    from claude_vm.guest import desired
+
     try:
         version = desired.version()
     except OSError:
         return {}
     found: dict[str, str] = {}
-    for name in sorted({*own, *_members(client, str(pool["pool"]))}):
+    for name in sorted(names):
         try:
-            chosen = desired.Choices(name, (given.keyed or "") if desired.asks(values) else "")
+            chosen = desired.Choices(name, (keyed or "") if desired.asks(values) else "")
             found[name] = desired.digest(values, chosen, version)
         except (ValueError, OSError):
             continue
@@ -326,20 +334,25 @@ def _pool(given: dict[str, Any], secret: Secret | None, handed: Handed | None = 
     pool["fleet"] = None if pool["fleet"] is None else record.handed(pool["fleet"])
     pool["vault_keys"] = frozenset(pool["vault_keys"])
     pool["own"] = True
+    unjoined: dict[str, str] = {}
     if pool["desired"] is None:
-        pool["desired"] = digests(pool["client"], pool, given.get("per_vm", {}), handed or Handed())
-    pool["desired"] = known({str(name): str(digest) for name, digest in dict(pool["desired"]).items()})
+        told = handed or Handed()
+        pool["desired"] = digests(pool["client"], pool, given.get("per_vm", {}), told)
+        if pool["desired"] and told.values is not None:
+            unjoined = worked(pool["desired"], status_inputs.unjoined(told.values), told.keyed)
+    pool["desired"] = known({str(name): str(digest) for name, digest in dict(pool["desired"]).items()}, unjoined)
     return status_pool.Pool(pool, listed)
 
 
-def known(digests: Mapping[str, str]) -> Callable[[str], str]:
-    """The digest each VM digests names converges to now; ValueError for any other, whose change status says is not
-    known."""
+def known(digests: Mapping[str, str], unjoined: Mapping[str, str] = MappingProxyType({})) -> Callable[..., str]:
+    """The digest each VM digests names converges to now, unjoined's for one whose record keeps vpn=none (joins false);
+    ValueError for any other, whose change status says is not known."""
 
-    def desired(name: str) -> str:
-        if name not in digests:
+    def desired(name: str, joins: bool = True) -> str:
+        held = digests if joins else unjoined
+        if name not in held:
             raise ValueError(f"no digest was worked out for {name}")
-        return digests[name]
+        return held[name]
 
     return desired
 

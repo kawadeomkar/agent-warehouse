@@ -45,7 +45,7 @@ from claude_vm.guest.layer2 import remote_control
 from claude_vm.hosts import model
 from claude_vm.pve import template
 from claude_vm.pve.client import Proxmox
-from claude_vm.schema import printer
+from claude_vm.schema import printer, switches
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
@@ -58,6 +58,7 @@ from claude_vm.status.lines import checkouts_unnamed, github_app_on
 # status/inputs.py's PLACEHOLDER.
 PLACEHOLDER: Final = "status_placeholder.vm"
 UNFILLED: Final = "unfilled"
+VPN: Final = "vpn"
 
 # The editors, by their key, as status lists them (claude_editors): each one's name, for the line
 # under ACCESS, and the window its server shows on a VM (editors/registry.py's editor_servers).
@@ -976,18 +977,22 @@ def load(
     }
 
 
-def _desired(
-    values: Mapping[str, overrides.Value], key: Secret | None, password: Secret | None
-) -> Callable[[str], str]:
-    """The digest a VM of the host, by its name, converges to now (guest/desired.py's, as configure makes it)."""
+def _desired(values: Mapping[str, overrides.Value], key: Secret | None, password: Secret | None) -> Callable[..., str]:
+    """The digest a VM of the host, by its name, converges to now (guest/desired.py's, as configure makes it), joins
+    false for one whose record keeps vpn=none (unjoined)."""
 
-    def wanted(machine: str) -> str:
+    def wanted(machine: str, joins: bool = True) -> str:
         from claude_vm.guest import desired
 
         chosen = desired.choices(machine, values, password=password, key=key)
-        return desired.digest(values, chosen, desired.version())
+        return desired.digest(values if joins else unjoined(values), chosen, desired.version())
 
     return wanted
+
+
+def unjoined(values: Mapping[str, overrides.Value]) -> dict[str, overrides.Value]:
+    """values as a VM whose record keeps vpn=none is configured by (engine/configure.py's vm_settings)."""
+    return {**values, VPN: dataclasses.replace(values[VPN], value=switches.OFF[VPN])}
 
 
 def _pool(

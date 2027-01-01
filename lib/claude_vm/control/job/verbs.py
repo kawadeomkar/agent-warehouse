@@ -953,10 +953,13 @@ def _error(error: Exception) -> str:
 def _unset(words: Sequence[str], agent: bool, verb: str) -> str | None:
     """The sentence that refuses a --set word of a setting the verb's allow-list (SETTABLE) does not hold, with why
     (REFUSED), or, for an agent's job, one that is not a setting of the switch-off list at the value that switches it
-    off (schema/switches.py's, which the agents' server holds a call to); else None."""
+    off (schema/switches.py's, which the agents' server holds a call to); else None. An agent's deploy alone may give
+    one only a VM it creates takes (switches.CREATES), which the engine holds to such a VM (engine/deploy.py)."""
     settable, refused = SETTABLE.get(verb, frozenset()), REFUSED.get(verb, {})
     for word in words:
         name = word.partition("=")[0].strip()
+        if agent and verb == names.DEPLOY and name in switches.CREATES and switches.off(word):
+            continue
         if name not in settable:
             return printer.said(UNSET, {"name": name, "why": refused.get(name, UNKNOWN_SET)})
         if agent and not switches.off(word):

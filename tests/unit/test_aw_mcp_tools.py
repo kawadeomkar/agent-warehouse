@@ -349,10 +349,11 @@ def test_each_schema_is_valid_of_exact_types_and_its_patterns_the_table_s_anchor
     # The agent's pattern takes each of schema/switches.py's list as false, and no other setting of the registry.
     names = {row.name for row in registry.ROWS}
     taken = {name for name in names if re.fullmatch(PATTERNS["switch_off"].text, f"{name}=false")}
-    assert taken == set(switches.OFF) and set(switches.OFF) <= names
+    assert taken == set(switches.NAMES) and set(switches.OFF) <= names
+    assert all(re.fullmatch(PATTERNS["switch_off"].text, f"{name}={value}") for name, value in switches.OFF.items())
     for bad in ({"cores": 8}, {"check": "true"}, {"names": "alpha"}, {"cores": "08"}, {"repos": "a b"}, {"set": "a=b"}):
         assert not deploy.is_valid(bad), bad
-    for entry in ("vm_cores=8", "deploy_code=true", "deploy_code=false2", "xdeploy_code=false"):
+    for entry in ("vm_cores=8", "deploy_code=true", "deploy_code=false2", "xdeploy_code=false", "vpn=tailscale"):
         assert not deploy.is_valid({"set": [entry]}), entry
     code = Draft202012Validator(schema("code"))
     assert code.is_valid({"name": "alpha"}) and not code.is_valid({}) and not code.is_valid({"name": ["alpha"]})

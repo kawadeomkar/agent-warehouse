@@ -636,6 +636,40 @@ def test_a_vm_an_agent_made_is_said_not_given_the_owner_s_github_login_with_no_t
         assert read("no", True, answered, marked)[1], login
 
 
+def test_a_vm_is_read_by_what_its_record_keeps_off_its_tailscale_and_its_remote_control(made, tmp_path) -> None:
+    """Card L13: on a fleet whose VMs join Tailscale, a VM whose record keeps vpn=none is read as off it, with no to-do,
+    and as having no change to apply once it converged without it; another VM signed out keeps its to-do, and its
+    change. One that keeps Remote Control off has no to-do to set it up, as another with none set up has."""
+    joining, without = (
+        status_inputs.load(paths.home(REPO), None, opts, environ=os.environ, key=_key(paths.home(REPO)))
+        for opts in (status_inputs.Opts(set=("vpn=tailscale",)), status_inputs.Opts(set=("vpn=none",)))
+    )
+    entry, converged = {"vmid": 9010, "name": "alpha"}, without["pool"]["desired"]("alpha")
+    out = json.dumps({"BackendState": "NeedsLogin"})
+    part = {"package": "installed", "marker": "pending", "status": {"rc": 0, "stdout": out}}
+    read = {}
+    for off in (("vpn",), ()):
+        pool = status_pool.Pool({**_pool(tmp_path), "desired": joining["pool"]["desired"]})
+        fields = {"stage": "finished", "converged": converged, "switched_off": off}
+        pool.read[9010] = status_pool._Read(entry, fields)
+        settings = pool.settled(None, joining["vm"], entry)
+        ssh = {"tailscale": found.tailscale_found(part if not off else {}, settings["tailscale"], "alpha", False)}
+        vm = {"name": "alpha", "state": "running", "needs_ssh": True, "ssh": ssh}
+        todo = [item["level"] for item in model._ssh_items(vm, {}, True, 0.0)]
+        [row] = pool.fleet(None, {"vms": [entry]}, [])["vms"]
+        asked = (settings["vpn"], settings["asked"]["tailscale"]["wanted"])
+        read[off] = (asked, tui_status.signins(vm, 0.0)["tailscale"][0], todo, row["unapplied"])
+    assert read[("vpn",)] == (("none", False), "○ off", [], "no")
+    assert read[()] == (("tailscale", True), "○ needs a login", ["todo"], "yes")
+    todos = {}
+    for kept in ((), ("claude_code_remote_control",)):
+        pool.read[9010] = status_pool._Read(entry, {"stage": "finished", "switched_off": kept})
+        settings = pool.settled(None, joining["vm"], entry)
+        claude = found.claude_found({"installed": True, "login": True}, settings["claude"])
+        todos[kept] = [item["text"] for item in model._ssh_items({**vm, "ssh": {"claude": claude}}, {}, True, 0.0)]
+    assert todos[()] and "Remote Control" in todos[()][0] and todos[("claude_code_remote_control",)] == []
+
+
 def test_with_no_github_user_status_says_the_run_s_line_of_the_checkouts_and_with_one_none(made) -> None:
     read = {"found": True, "status": {"rc": 0, "stdout": "{}"}}
     unset = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]

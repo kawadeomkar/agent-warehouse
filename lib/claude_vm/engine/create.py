@@ -847,7 +847,7 @@ class Making:
             automation=self._automation(),
             repositories=self.plan.repos or None,
             made_by_agent=agents,
-            switched_off=() if self.plan.made_by_agent and not agents else switched_off(self.host.values),
+            switched_off=() if self.plan.made_by_agent and not agents else switched_off(self.host.values, creates=True),
             job=mine.line(),
         )
         await self.call(record.write, self.host.client, owned, lambda _: made)

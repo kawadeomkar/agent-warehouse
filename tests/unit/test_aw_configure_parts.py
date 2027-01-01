@@ -321,7 +321,8 @@ def test_a_deploy_keeps_what_it_switched_off_and_takes_it_back_and_an_agent_s_of
     told = [text for text in _reports(heard) if "has no effect" in text]
     assert len(told) == 1 and told[0].startswith(f"delta: {REMOTE}=false has no effect on it"), _reports(heard)
     assert probe.remote == [True]
-    off = {"deploy_sign_in": False, "deploy_code": False, REMOTE: False}
+    # test: card L13, vpn=none is kept by the create alone, so given on a VM that exists it is this run's
+    off = {"deploy_sign_in": False, "deploy_code": False, REMOTE: False, "vpn": "none"}
     done, _ = _configured(job, machine, plan, given=off)
     assert (done.outcome, made.record(vmid).switched_off) == ("succeeded", ("deploy_code", "deploy_sign_in", REMOTE))
     assert probe.remote[-1] is False and [text for text in _reports(heard) if "has no effect" in text] == told

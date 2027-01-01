@@ -542,13 +542,17 @@ def _switched(name: str) -> object:
     return overrides.typed(registry.row(name), switches.OFF[name])
 
 
-def switched_off(values: Mapping[str, overrides.Value], held: Sequence[str] = ()) -> tuple[str, ...]:
+def switched_off(
+    values: Mapping[str, overrides.Value], held: Sequence[str] = (), creates: bool = False
+) -> tuple[str, ...]:
     """What a VM's record keeps switched off once a run of values, the host's settings with its --set, writes it: held,
     the record's, less each setting the run gave (--set) another value, with each it gave the list's value, in the
-    list's order. A person's --set name=true turns one back on, and the record keeps the newest."""
+    list's order; one only a VM the run creates takes (switches.CREATES) is added at its create alone (creates). A
+    person's --set name=true turns one back on, and the record keeps the newest."""
     given = {name: values[name].value == _switched(name) for name in switches.OFF if name in values}
     given = {name: off for name, off in given.items() if values[name].layer == overrides.RUN}
-    return tuple(name for name in switches.OFF if given.get(name, name in held))
+    may = {*switches.OFF} if creates else {*switches.NAMES, *held}
+    return tuple(name for name in switches.OFF if name in may and given.get(name, name in held))
 
 
 def kept_off(held: record.Record | None) -> tuple[str, ...]:

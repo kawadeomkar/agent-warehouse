@@ -78,7 +78,7 @@ from claude_vm.pve import client as pve
 from claude_vm.pve import record as block
 from claude_vm.runs import computer
 from claude_vm.runs import job as jobs
-from claude_vm.schema import printer
+from claude_vm.schema import printer, switches
 from claude_vm.schema.words import Line
 from claude_vm.ssh import hostkeys
 from claude_vm.text import one_line, plural
@@ -116,6 +116,8 @@ CHANGED_SINCE: Final = (
 # What a storage's figure counts, where it counts less than every VM's.
 FLOOR: Final = "a floor: the VMs outside the pool are counted by their configurations, so a disk none names is not"
 POOL_ALONE: Final = "its disks' figure counts the pool's guests alone (proxmox_audit_scope: pool)"
+VPN: Final = "vpn"
+REMOTE_CONTROL: Final = "claude_code_remote_control"
 NOTHING: Final[dict[str, object]] = {"count": 0, "vcpus": 0, "mem": 0, "running": 0, "nodes": []}
 # §16.3
 KINDS: Final = ("vm", "machine")
@@ -374,7 +376,7 @@ class Pool:
         self.host_flag = str(given["host_flag"])
         self.own = given.get("own") is True
         self.controller = str(given.get("controller") or "")
-        self.desired: Callable[[str], str] | None = given.get("desired")
+        self.desired: Callable[..., str] | None = given.get("desired")
         self.read: dict[int, _Read] = {}
         self.configs: dict[int, dict[str, Any]] = {}
         self.listing: list[dict[str, Any]] = []
@@ -596,10 +598,20 @@ class Pool:
         return "tailscale" in tuple(self._fields(entry).get("joined") or ())
 
     def settled(self, run: Any, given: Mapping[str, Any], entry: Mapping[str, Any]) -> Mapping[str, Any]:
-        """given, the VM's settings, as its record changes them: one an agent made is given the controller's GitHub
-        login, its App's, or the vault's github_token only by a person (not_given, found.py's github_found)."""
+        """given, the VM's settings, as its record changes them: one that keeps vpn=none wants no Tailscale, and one
+        that keeps Remote Control off none of it; one an agent made is given the controller's GitHub login, its App's,
+        or the vault's github_token only by a person (not_given, found.py's github_found)."""
+        fields = self._fields(entry)
+        off = fields.get("switched_off") or ()
+        if VPN in off:
+            tailscale = {**given["tailscale"], "wanted": False}
+            asked = {**given["asked"]}
+            asked["tailscale"] = {**asked["tailscale"], "wanted": False}
+            given = {**given, VPN: switches.OFF[VPN], "tailscale": tailscale, "asked": asked}
+        if REMOTE_CONTROL in off:
+            given = {**given, "claude": {**given["claude"], "remote_control_wanted": False}}
         gives = self.own or given["github"]["token_set"]
-        if not gives or self._fields(entry).get("made_by_agent") != block.YES:
+        if not gives or fields.get("made_by_agent") != block.YES:
             return given
         return {**given, "github": {**given["github"], "not_given": True}}
 
@@ -666,7 +678,8 @@ class Pool:
                 row["automation"] = str(fields.get("automation") or "")
                 row["push"] = fields.get("push") == block.YES
             row["switched_off"] = list(fields.get("switched_off") or ())
-            row["unapplied"] = self._unapplied(str(row.get("name") or ""), str(fields.get("converged") or ""))
+            joins = VPN not in row["switched_off"]
+            row["unapplied"] = self._unapplied(str(row.get("name") or ""), str(fields.get("converged") or ""), joins)
             rows.append(row)
         fleet["vms"] = rows
         fleet["pool_outside"], fleet["pool_read"] = list[dict[str, object]](), True
@@ -679,13 +692,14 @@ class Pool:
             fleet["template"] = self._template(run, dict(fleet.get("template") or {}), results)
         return fleet
 
-    def _unapplied(self, name: str, converged: str) -> str:
+    def _unapplied(self, name: str, converged: str, joins: bool = True) -> str:
         """Whether the VM named name has a change to apply: its record's digest against the settings' and code's now
-        (guest/desired.py's), said with the line that applies it; not known where either is not known."""
+        (guest/desired.py's), under vpn=none where its record keeps it off (joins false), said with the line that
+        applies it; not known where either is not known."""
         if not name or not converged or self.desired is None:
             return NOT_KNOWN
         try:
-            wanted = self.desired(name)
+            wanted = self.desired(name) if joins else self.desired(name, False)
         except (ValueError, OSError):
             return NOT_KNOWN
         if wanted == converged:

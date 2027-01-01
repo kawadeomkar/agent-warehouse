@@ -219,10 +219,11 @@ PATTERNS: dict[str, Pattern] = {
         ("vm_cores=8",),
     ),
     "switch_off": Pattern(
-        "(claude_(sessions|memory|history|instructions|settings|plugins|extensions)_sync|repo_sync|repo_sync_ignored"
-        "|deploy_code|deploy_sign_in|claude_code_remote_control)=false",
+        "((claude_(sessions|memory|history|instructions|settings|plugins|extensions)_sync|repo_sync|repo_sync_ignored"
+        "|deploy_code|deploy_sign_in|claude_code_remote_control)=false|vpn=none)",
         "one of the switch-off list, each only as false: the seven settings that start claude_ and end _sync,"
-        " repo_sync, repo_sync_ignored, deploy_code, deploy_sign_in and claude_code_remote_control",
+        " repo_sync, repo_sync_ignored, deploy_code, deploy_sign_in and claude_code_remote_control; or vpn=none, for a"
+        " VM a deploy creates",
         ("deploy_code=false",),
         shown=False,
     ),

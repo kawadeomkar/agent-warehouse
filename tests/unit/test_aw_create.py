@@ -702,13 +702,14 @@ def _ok(ran: subprocess.CompletedProcess[str], status: int = 0) -> None:
     assert ran.returncode == status, f"exit {ran.returncode}\n--- stdout\n{ran.stdout}\n--- stderr\n{ran.stderr}"
 
 
-def _by_an_agent(made: Made) -> None:
-    """aw deploy delta --only provision --set deploy_sign_in=false as the agents' server starts it, run to its end."""
+def _an_agent_s(made: Made, name: str, *words: str) -> tuple[dict, str]:
+    """aw deploy <name> --only provision, a --set for each of words, as the agents' server starts it, run to its end:
+    its job's record and its log."""
     folder = made.root / SSH_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     server = "0123456789abcdef"
-    words = ("deploy", "delta", "--only", "provision", "--detach", "--set", "deploy_sign_in=false")
-    ran = run_aw(*words, home=made.home, env={detached.SERVER: server}, first_on_path=(folder,), timeout=180)
+    line = ("deploy", name, "--only", "provision", "--detach", *(part for word in words for part in ("--set", word)))
+    ran = run_aw(*line, home=made.home, env={detached.SERVER: server}, first_on_path=(folder,), timeout=180)
     _ok(ran)
     job = jobs.find(paths.jobs_dir(paths.home(REPO)), ran.stdout.splitlines()[0])
     assert job is not None, ran.stdout
@@ -717,16 +718,30 @@ def _by_an_agent(made: Made) -> None:
         time.sleep(0.2)
     record = job.read()
     assert record["starter"] == {"kind": "mcp", "server": server}, record
-    assert record["inputs"] == {"names": ["delta"]}, record
-    assert record.get("outcome") == "succeeded", (record, Path(record["log"]).read_text()[-3000:])
+    assert record["inputs"] == {"names": [name]}, record
+    return record, Path(record["log"]).read_text()
+
+
+def _by_an_agent(made: Made, *words: str) -> None:
+    record, log = _an_agent_s(made, "delta", "deploy_sign_in=false", *words)
+    assert record.get("outcome") == "succeeded", (record, log[-3000:])
 
 
 def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(made) -> None:
     # Card I3: the mark is the job's starter's, mcp only where the agents' server named itself to the detached run.
     # Review L6-1's H2: a VM an agent's run makes keeps what that run switched off.
+    # Card L13: vpn=none among them, for the VM it makes alone: on one that is there, whoever made it, the run is
+    # refused before anything changes, but where the VM keeps it already, as a deploy run again finds its own.
     made.stand_in("one", FIRST)
-    _by_an_agent(made)
-    assert (made.record(FIRST).made_by_agent, made.record(FIRST).switched_off) == (True, ("deploy_sign_in",))
+    _by_an_agent(made, "vpn=none")
+    assert (made.record(FIRST).made_by_agent, made.record(FIRST).switched_off) == (True, ("deploy_sign_in", "vpn"))
+    _by_an_agent(made, "vpn=none")
+    made.stand_in("two", SECOND)
+    _ok(made.deploy("echo"))
+    sent = len(made.writes())
+    record, log = _an_agent_s(made, "echo", "vpn=none")
+    assert record.get("outcome") != "succeeded" and len(made.writes()) == sent, record
+    assert "echo: already there, and set vpn=none is for a VM the run creates alone" in " ".join(log.split()), log
 
 
 def test_a_detached_run_whose_key_file_others_can_read_is_refused_by_its_starter_and_makes_no_job(made) -> None:
@@ -2049,11 +2064,11 @@ NAMED = ("--set", "github_username=octocat")
 
 def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_repair(made) -> None:
     made.stand_in("one", FIRST)
-    made_with = ("--repos", "one,two", "--push", "on", *NAMED, "--set", "deploy_code=false")
+    made_with = ("--repos", "one,two", "--push", "on", *NAMED, "--set", "deploy_code=false", "--set", "vpn=none")
     _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", *made_with))
     found, config = made.record(FIRST), made.config(FIRST)
     # What the run switched off, which the VM's later runs keep (test_aw_configure_parts.py), in its first record.
-    assert found.switched_off == ("deploy_code",)
+    assert found.switched_off == ("deploy_code", "vpn")
     # Recorded in capital form, whatever was typed; --push on kept in its record (L29d).
     assert (found.cores, found.memory, found.disk, found.repositories) == (4, "8G", "64G", ("one", "two"))
     assert found.push is True

@@ -1161,6 +1161,7 @@ under `controller/agents/` by hand, a copy of the computer's own among them, is 
 can write the account's files is the computer already, and through a shell at the computer an agent is the computer, the
 approvals' list and the job's `--set` check holding it there (`tests/unit/test_control_agents_server.py`): an agent's
 job gives only the switch-off list, each setting only as the value that does less (`schema/switches.py`, `_unset`;
+`vpn=none` among them for an agent's deploy alone, since `vpn` is refused in any other run's `--set` here;
 `tests/unit/test_control_verbs.py`).
 
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,

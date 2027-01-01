@@ -168,6 +168,12 @@ none: choosing a VPN never removes one. On each VM this project installed Tailsc
 this project's keeping its settings - and `aw status` shows it unmanaged. `vpn: tailscale` manages it again. A
 Tailscale you installed yourself is left alone, as ever.
 
+One VM stays off the tailnet where the deploy that creates it has `--set vpn=none`, which its record keeps: an agent may
+ask it for a VM it makes, and for no other
+([A VM with nothing of yours on it](agents.md#a-vm-with-nothing-of-yours-on-it)). You may too with no control VM, whose
+deploys take no `vpn` from you, and there `--set vpn=tailscale` joins such a VM later; on a VM that exists, `--set
+vpn=none` is for that run alone.
+
 To take it off a VM, by hand, on the VM:
 
 ```

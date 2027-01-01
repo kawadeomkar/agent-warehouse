@@ -18,6 +18,7 @@ from ..fleet import hosts, overrides, paths, sealed
 from ..guest import keys, marker
 from ..hosts import model
 from ..runs.stages import DEPLOY, Declared
+from ..schema import switches
 from ..schema.printer import line, said
 from ..schema.words import EXITS, PLACEHOLDER, Line
 from ..ssh import hostkeys, runner
@@ -130,6 +131,10 @@ OUTSIDE = (
     " agent-warehouse leaves as they are"
 )
 KEYS_OUTSIDE = "{name}: the automation account aw-auto is opened by the keys vm_ssh_public_keys lists{outside}."
+NOT_CREATED = (
+    "{names}: already there, and set {words} is for a VM the run creates alone: on any other it would leave its"
+    " Tailscale unmanaged from then on, so that is the user's to change. Nothing was changed"
+)
 NOT_WRITTEN = (
     "{name}: its marker could not be written, so it was not taken into this fleet and nothing was changed on it: {why}"
 )
@@ -1384,10 +1389,36 @@ async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     return EXITS["failed"] if any(each.lost for each in held) else status
 
 
+def _joining(host: fleet.Host, asked: Asked) -> None:
+    """fleet.Refused where an agent's run gives a setting only a VM the run creates takes (switches.CREATES) and would
+    act on a machine that exists, whoever made it, but one whose record keeps it already, as its own run cut short left
+    it, or one still in its first form, which the run goes on creating."""
+    given = [name for name in switches.CREATES if name in host.values and host.values[name].layer == overrides.RUN]
+    if not given:
+        return
+    chosen, listed = {name.lower() for name in asked.chosen}, {name.lower() for name in asked.machines}
+    there = () if chosen and chosen <= listed else fleet.members(host)
+    stays = [each.name for each in there if not chosen or each.name.lower() in chosen]
+    records = {each.name: each.record for each in there}
+    cut = [
+        name
+        for name in (*asked.machines, *stays)
+        if (kept := records.get(name)) is None
+        or (kept.stage != "cloning" and not set(given) <= set(configure.kept_off(kept)))
+    ]
+    if cut:
+        words = ", ".join(f"{name}={switches.CREATES[name]}" for name in given)
+        raise fleet.Refused(NOT_CREATED.format(names=", ".join(cut), words=words))
+
+
 async def _walked(ctx: Context, host: fleet.Host, asked: Asked, held: list[runlocks.Held]) -> int:
     """walk's links, the run locks adopting took put in held."""
+    import asyncio
+
     started: Adopting | None = None
     try:
+        if asked.agent and asked.stage != ALIASES:
+            await asyncio.to_thread(_joining, host, asked)
         if asked.check:
             listed = {name.lower() for name in asked.machines}
             vms = tuple(name for name in asked.chosen if name.lower() not in listed)
