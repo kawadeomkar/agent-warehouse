@@ -522,8 +522,9 @@ async def test_a_machine_the_reach_refuses_fails_alone_after_gh_ran_and_the_othe
     tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
 ) -> None:
     """Review 632's M2: a running machine the reach refuses, or reaches as another, is that machine's failed delivery
-    with its next step and its why, said after gh has run and the machines it reaches have taken the token, the run
-    failing at its end naming it; it stays out of the record, so the next run offers it the token again."""
+    with its next step and its why, said after gh has run and the machines it reaches have taken the token; it stays
+    out of the record, so the next run offers it the token again. The scheduler's run asks no delivery and ends
+    succeeded, its token kept (live check F10); a delivery asked that names the machine fails at its end naming it."""
     keys = Keys()
     await _signed_in(tmp_path, hub, keys, [])
     calls = len(hub.calls())
@@ -542,10 +543,9 @@ async def test_a_machine_the_reach_refuses_fails_alone_after_gh_ran_and_the_othe
         )
         return [beta, *await machines(ctx), gamma]
 
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=listed)
     async with _context(tmp_path, keys) as ctx:
-        with pytest.raises(github.Failed) as failed:
-            await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=listed)(ctx)
-    assert str(failed.value) == "the token was not delivered to agent-warehouse-beta, agent-warehouse-gamma"
+        assert await work(ctx) == "succeeded"
     assert len(hub.calls()) > calls and _held(alpha) == keys.kept[store.GITHUB_ACCESS]
     said = _events(tmp_path)
     assert _delivered(said)[-3:] == [
@@ -560,6 +560,10 @@ async def test_a_machine_the_reach_refuses_fails_alone_after_gh_ran_and_the_othe
     }
     record = github.given(keys.kept[store.GITHUB_DELIVERED], Secret(keys.kept[store.GITHUB_ACCESS]))
     assert record == frozenset({alpha.identity})
+    async with _context(tmp_path, keys, deliver=True, names="beta") as ctx:
+        with pytest.raises(github.Failed, match="agent-warehouse-beta"):
+            await work(ctx)
+    assert _delivered(_events(tmp_path)[len(said) :]) == [("agent-warehouse-beta", "failed")]
 
 
 @pytest.mark.anyio
@@ -678,10 +682,11 @@ async def test_an_opt_in_the_renewal_cannot_read_ends_it_before_gh_runs(tmp_path
 async def test_each_machine_is_offered_the_token_by_its_own_choice_and_one_missed_takes_it_at_the_next_run(
     tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first sign-in offers the token under the method auto whatever a machine's own: alpha, set to web, takes it;
-    delta keeps a login of its own; gamma, whose github_auth is off, is given nothing; beta, not reached, fails the job
-    by name with its next step, and each event says which. Each machine's base run is registered before its step. The
-    next renewal, with nothing to refresh, delivers to beta alone."""
+    """The first sign-in, as login --only github asks it with the VMs named, offers the token under the method auto
+    whatever a machine's own: alpha, set to web, takes it; delta keeps a login of its own; gamma, whose github_auth is
+    off, is given nothing; beta, not reached, fails the job by name with its next step, its delivery asked (live check
+    F10), the token kept. Each machine's base run is registered first, each event says which. The next renewal, with
+    nothing to refresh, delivers to beta alone."""
     root = tmp_path / "machines"
     beta = machine(root, "beta", gh={"fake-github": str(hub.folder)})
     gamma = machine(root, "gamma", gh={"fake-github": str(hub.folder)})
@@ -707,8 +712,9 @@ async def test_each_machine_is_offered_the_token_by_its_own_choice_and_one_misse
     monkeypatch.setattr(step, "run_steps", checked)
     keys = Keys()
     work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached), scopes=_scopes(()))
-    async with _context(tmp_path, keys, ran, signin=True) as ctx:
-        with pytest.raises(github.Failed, match=f"the token was not delivered to {beta.identity}$"):
+    named = ",".join(made.name for made in (alpha, beta, gamma, delta))
+    async with _context(tmp_path, keys, ran, signin=True, deliver=True, names=named) as ctx:
+        with pytest.raises(github.Failed, match=f"{beta.identity}$"):
             await work(ctx)
     token, said = keys.kept[store.GITHUB_ACCESS], _events(tmp_path)
     assert _delivered(said) == [

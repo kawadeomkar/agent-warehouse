@@ -2544,7 +2544,16 @@ fleet's layer's, beside them in the same inputs, as every job's settings are (L4
 for; review 632's M1) and reached by the job's `Reach.machine` at that place, by its identity and name, only once
 gh has run and only where it is due a delivery (`github.Running`, `github.reached`); one the reach refuses, one with no
 place among them, or one reached that is another, is that machine's failed delivery, said with its next step, the
-others delivered to and the run failed at its end (review 632's M2). The reach keeps one hop agent per host for the
+others delivered to (review 632's M2). A failed delivery, the reach's or the step's on the machine, fails the run at
+its end only where a person asked for the delivery: `deliver` or `names`, as `aw login <names> --only github` and a
+VM's Sign in to GitHub on the page ask. The scheduler's row and Credentials' Test of the login ask neither, so their
+runs succeed once the token is kept and fail only where the login does, gh's refresh or GitHub's refusal (live check
+F10: one VM the controller could not reach failed a run every five minutes, each a failure in Runs and Fleet's item,
+the token kept). The record is unchanged, so each run offers that VM the token again, said as its failed delivery, and
+the VM's to-do is status's: its not read item where the status read cannot reach it either, else status's GitHub line,
+not signed in, a to-do whose step is `aw login <name> --only github`, once gh there holds no token GitHub takes, which
+a refresh brings at once; a renewal that succeeds makes the status read due (`REREAD_SUCCEEDED`). The
+reach keeps one hop agent per host for the
 job (`reach.hop_file`), so machines on two hosts in one renewal each sign through their own host's; an agent that did
 not take the hop's key is ended and its socket removed, never reused, so the next machine on that host is refused alike.
 The renewal's grant gets the hop's key, and `host.key` for exactly the machines of the facts handed at its start, by
