@@ -621,7 +621,8 @@ that computer since its start, with the `logs` line to run there. Its record giv
 its own repositories, whether it joined the tailnet, whether it was made with a size of its own, and whether an agent's
 run made it, each JSON row's `made_by_agent`, the automation account it was made with, `automation` ("" for
 none), which a controller's reach logs in as (16.11), and whether its GitHub App token may push, `push`, which with its
-own repositories (`own_repos`) a controller's mint narrows its token by (16.11); an unapplied change (`unapplied`) is
+own repositories (`own_repos`) a controller's mint narrows its token by (16.11); what a run switched off for it,
+which its later runs keep (`switched_off`, a list of the switch-off list's names, said under its row in VMS); an unapplied change (`unapplied`) is
 "yes" where the record's `converged` is not the digest the host's settings and the code make now
 (`guest/desired.py`'s, given as `desired`), said with the `deploy --only configure` line that applies it, "no" where it is, and "not known" while the record keeps
 no digest to compare or the code is not read; a new token of the host's makes it "yes", until its next configure,
@@ -733,7 +734,9 @@ runs `host`), and the server's own reads of the state folder's jobs, `log`, `job
 tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
 for each option and the verb's words whose fate for that tool is `property`, with exact JSON types (a string, a
 boolean, a list of strings for several words), the table's pattern as `^(?:<text>)$`, since a JSON Schema pattern is not
-anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s,
+anchored, or its `agent_pattern` in its place where the table narrows an agent's value (`deploy`'s and `code`'s `set`,
+`switch_off`: one of `schema/switches.py`'s list as `false`, which a client refuses before the call), and the table's
+help said through `said` with that pattern's form as the description; a word the verb needs (`code`'s,
 `release`'s) or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
 given, so that no default is implied through an agent, and a tool whose verb's run is a job has the server's own `wait_seconds` beside them. The
 module holds no fate, reason or tool's name of its own: a fate the table does not write for a tool raises `Unfated`,

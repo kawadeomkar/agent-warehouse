@@ -63,9 +63,15 @@ DESCRIBED = {
     "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
     f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. With project, "
     "a deploy or code also carries the repository of this session's own folder to the VM's checkout of it - its "
-    f"branches, changes not committed and ignored working files - never over work made on the VM. {BUSY}",
+    "branches and changes not committed, never its ignored files - never over work made on the VM. set switches "
+    f"settings off for this run with no dialog, each only name=false of: {switches.LISTED.replace('=false', '')}; "
+    "a VM a run of yours made keeps them for its later runs, and any other VM, the user's, holds them for this run "
+    "alone, its Remote Control left as it is whatever set says. For a VM with none of the user's Claude state, no "
+    "sign-in and no editor, deploy with set=['deploy_sign_in=false', 'deploy_code=false', "
+    f"'claude_sessions_sync=false', ...] rather than code. {BUSY}",
     "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
-    "code": "With project or session it carries this session's repository there first (deploy says how). To move "
+    "code": "With project or session it carries this session's repository there first (deploy says how); set "
+    "switches deploy's list off for this run alone, with no dialog: only deploy makes a VM keep them. To move "
     "this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working here, "
     f"where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
     "install": BUSY,

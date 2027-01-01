@@ -86,7 +86,8 @@ class Option:
     words and an example of one, the option's own in place of its pattern's, which help and a refusal say after its help
     (patterns.py's form), where the pattern is shared with values of another kind (init --bridge's vmbr1, not a
     storage's name): None for the pattern's. Its pattern holds the example, which is said only where the pattern shows
-    one, and the words are never wider than the pattern's text."""
+    one, and the words are never wider than the pattern's text. agent_pattern names the pattern an agent's tool holds
+    the value to in its place, a narrower one, None for the same (cli/mcp_backend.py's schema)."""
 
     long: str | None
     short: str | None
@@ -99,6 +100,7 @@ class Option:
     until: str | None = None
     value_words: str | None = None
     example: str | None = None
+    agent_pattern: str | None = None
 
 
 @dataclass(frozen=True)
@@ -332,7 +334,32 @@ SET_HELP = (
     "--set <name>=<value>, once for each"
 )
 SET = Option("set", None, "repeatable", "assignment", "set", SET_HELP, refused(SET_REFUSED), "name=value")
-SET_OFF = Option("set", None, "repeatable", "assignment", "set", SET_HELP, PROPERTY, "name=value")
+SET_KEPT = Option(
+    "set",
+    None,
+    "repeatable",
+    "assignment",
+    "set",
+    "One setting's value for this run, never a secret, held to its type as settings --value holds it. A"
+    " person's run keeps one of the switch-off list given false on the VM for its later runs, and given true turns it"
+    " back on; an agent's gives only false, kept only on a VM an agent made (the agents' guide): --set <name>=<value>,"
+    " once for each",
+    PROPERTY,
+    "name=value",
+    agent_pattern="switch_off",
+)
+SET_RUN = Option(
+    "set",
+    None,
+    "repeatable",
+    "assignment",
+    "set",
+    "One setting's value for this run alone, never a secret, held to its type as settings --value holds it, which the"
+    " VM never keeps: --set <name>=<value>, once for each",
+    PROPERTY,
+    "name=value",
+    agent_pattern="switch_off",
+)
 # The system layer's verbosity, on the same verbs but status, which runs no system layer.
 VERBOSITY_MOST = 5
 VERBOSE = Option(
@@ -712,7 +739,7 @@ _VERBS: tuple[Verb, ...] = (
                 "its record",
                 refused(TAKE_OVER_REFUSED),
             ),
-            SET_OFF,
+            SET_KEPT,
             VERBOSE,
         ),
         rules=(
@@ -767,7 +794,7 @@ _VERBS: tuple[Verb, ...] = (
                 "project brought to the session's pushed commit, ready for claude --resume",
             ),
             TAKE_OVER_PAST,
-            SET_OFF,
+            SET_RUN,
             VERBOSE,
         ),
         rules=("code.1", "code.2", "check.project.2"),

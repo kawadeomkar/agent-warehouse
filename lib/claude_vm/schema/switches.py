@@ -1,7 +1,7 @@
 """The switch-off list (`OFF`): each setting an agent gives for one run with no dialog, with the one value, spelled as
-`--set` spells it, that does less (docs/architecture/security-model.md#agents-through-mcp). `off` says whether one
-`--set` word is on it, and `refusal` why a run's words are not all on it, naming the list and never a value. Standard
-library only.
+`--set` spells it, that does less (docs/architecture/security-model.md#agents-through-mcp). `REMOVES` are those that
+take something off a machine past the run. `off` says whether one `--set` word is on the list, and `refusal` why a
+run's words are not all on it, naming the list and never a value. Standard library only.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ OFF: Final[Mapping[str, str]] = MappingProxyType(
         "false",
     )
 )
+REMOVES: Final = frozenset({"claude_code_remote_control"})
 _NAMEABLE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 LISTED: Final = ", ".join(f"{name}={value}" for name, value in OFF.items())
 REFUSED: Final = (

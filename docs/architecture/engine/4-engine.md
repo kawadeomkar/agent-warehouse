@@ -1209,7 +1209,10 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   no finite time, or later than `SKEW` past now, is of no clone's form and passed over. A member of a name asked for,
   at its first form, whose VMID and node are a lost job's clone of that name, is owned by that job and the clone's
   `Task` as its record keeps them (`owned(target, job=, clone=)`, the one rule of 16.5): the run adopts it, its record
-  written at stage `unfinished` with its SMBIOS UUID, then its label, and the create goes on from the settings call. A
+  written at stage `unfinished` with its SMBIOS UUID, then its label, and the create goes on from the settings call. Its
+  agent's mark, and an agent's switches, are written only where the lost job's own starter was `mcp` too
+  (`Making._an_agent_s`): a person's clone an agent's run takes up, or one whose starter cannot be read, stays the
+  person's, and an agent's taken up by a person's run is the person's. A
   job that ended `failed` or `cancelled` adopts nothing: its first form is refused by that rule, with the way out, as
   ever. A member is one only once its clone's lock is gone (experiment 6: the lock leaves, then the pool takes it).
   For a name no member carries, any such job's clone of that name recorded within the clone's deadline
@@ -1240,8 +1243,8 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
 - **Its record and its label.** The new member is owned by the run's job and its own clone's task (`fleet.owned`), its
   SMBIOS UUID read (a VM with none fails, saying what to set), its record written - stage `unfinished`, its own list of
   repositories where `--repos` gives one, the agent's mark where the job's starter
-  is an agent's, the automation account where `vm_automation_user` names one (16.10) - and then, in a call
-  of its own, `vm_label`. Its events, named by a stand-in key until then, are joined to its identity.
+  is an agent's, the automation account where `vm_automation_user` names one (16.10), and what the run switched off
+  (`switched_off`, below) - and then, in a call of its own, `vm_label`. Its events, named by a stand-in key until then, are joined to its identity.
 - **Needs configuration.** `need_configuration(record, config, force)` decides alone whether the settings call, the
   start and the record write after it are made: a VM with no cloud-init user, a record still the first form or not
   `provisioned`, or a repair (`proxmox_vm_force_update`). It reads no ownership. A provisioned VM is otherwise left as
@@ -1612,7 +1615,21 @@ that write too, after such a configure whose Tailscale did not fail, the two dig
 out by (below): `converged`, what the VM should be (`guest/desired.py`'s `digest`), and `present`, what the helper's
 `present` read of it after its last layer-1 child, Tailscale's package where the VPN is Tailscale, before its join (""
 where it was not read); a run that left layer 1 out keeps the record's two, `present` cleared where the VM reads
-otherwise at the run's end, so that the next configure runs the child. Before anything reaches a VM the run reads the
+otherwise at the run's end, so that the next configure runs the child. That write keeps too what the run switched off
+(`switched_off`, the switch-off list's names, `lib/claude_vm/schema/switches.py`): a setting of the list the run's
+`--set` gave `false` added, one it gave `true` taken away, the rest kept, so the record keeps the newest
+(`configure.switched_off`), written when only that changed too. An agent's run (`Plan.agent`) writes it only on a VM
+an agent made (`made_by_agent`; `Configuring._keeping`), its `set` on any other holding for that run alone; and a
+switch that takes something off the machine (`switches.REMOVES`, Remote Control's) has no effect on a machine no agent
+made: the run takes the setting as it is without its `--set` (`in_vain`, `beneath`), in its configure, which says so
+(`IN_VAIN`), and in the chain's sign-ins (`login.targets`). Every
+later run of the VM reads it back: configure, a layer-2 step and `login` (`settings_of`, `own_settings`), `code`
+(`Opening._kept`, when it finds the VM) and the deploy chain (a VM's sign-in and window) take each at the list's value
+(`configure.vm_settings`), unless the run gives that setting itself with `--set`, which outranks it; a VM that keeps
+`deploy_sign_in` off is told no sign-in follows, and one that keeps `deploy_code` off, deployed alone with `--project`,
+is said with the `code --project` line that opens it (`KEPT_NO_WINDOW`), a controller's job too, after the line that
+starts it where the run left it stopped (`STOPPED_NO_WINDOW`); a record with
+none switches nothing off (`test_aw_configure_parts.py`, `test_aw_code.py`). Before anything reaches a VM the run reads the
 fleet by a changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out
 and said where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side,
 each VM the body of a run over several machines (`fleet_run.each`, at most `run_forks` at once, one layer-1 child a VM),

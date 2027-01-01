@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import json
 import os
 import shlex
@@ -51,9 +52,10 @@ from claude_vm import refs
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
 from claude_vm.engine import aliases, carry, code, fleet, routes, signin_github
-from claude_vm.fleet import paths
+from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import bundle
 from claude_vm.guest.signin import github as signin_device
+from claude_vm.hosts.model import Request
 from claude_vm.pve.answers import ProxmoxError
 from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
@@ -785,6 +787,37 @@ def _config(made: Made) -> str:
 
 def _said(ran) -> str:
     return " ".join((ran.stdout + ran.stderr).split())
+
+
+def test_code_finds_what_a_deploy_switched_off_for_its_vm_and_applies_it_but_what_its_own_set_gives(made) -> None:
+    """What a deploy's --set switched off the VM's record keeps (configure.vm_settings): code's find reads it with the
+    VM, so the session copy, the carry and the sync do no more than that deploy asked; the run's own --set outranks
+    it, and a VM that keeps nothing off is opened with the settings as they are."""
+    made.stand_in("m0", FIRST)
+    kept = ("--set", "claude_sessions_sync=false", "--set", "repo_sync=false", "--set", "repo_sync_ignored=false")
+    _ok(made.deploy("delta", *kept))
+    assert made.record(FIRST).switched_off == ("claude_sessions_sync", "repo_sync", "repo_sync_ignored")
+    where = paths.home(REPO)
+
+    ctx = _Ctx()
+    made_job = jobs.create(paths.jobs_dir(where), "code", "code delta", "pve", [], {"kind": "terminal"}, True)
+    ctx.job = made_job  # type: ignore[assignment]
+
+    async def found(given: dict[str, object]) -> code.Opening:
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            run = {name: overrides.Value(name, value, overrides.RUN) for name, value in given.items()}
+            host = dataclasses.replace(opened, values={**opened.values, **run})
+            opening = code.Opening(ctx, host, code.Asked("delta", "demo"), "zed")  # type: ignore[arg-type]
+            assert opening.handoff.sync is True and opening.settings["repo_sync_ignored"] is True
+            await opening.find()
+            return opening
+
+    try:
+        opening = asyncio.run(found({"repo_sync": True}))
+    finally:
+        jobs.drop(made_job)
+    assert opening.handoff.sync is False and opening.settings["claude_sessions_sync"] is False
+    assert opening.settings["repo_sync"] is True and opening.settings["repo_sync_ignored"] is False
 
 
 def test_zed_s_window_opens_with_the_alias_and_the_folder_and_writes_only_in_code_s_directory(made, tmp_path) -> None:

@@ -17,6 +17,7 @@ other none), and install's refusal of a virtualenv on the recorded PATH the serv
 from __future__ import annotations
 
 import ast
+import dataclasses
 import os
 import re
 import subprocess
@@ -30,7 +31,8 @@ from jsonschema import Draft202012Validator
 
 from claude_vm.cli import mcp_backend, mcp_runs
 from claude_vm.cli.mcp_backend import Refused, Unfated, command, schema, tools
-from claude_vm.schema import check, printer, words
+from claude_vm.fleet import registry
+from claude_vm.schema import check, printer, switches, words
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import BEFORE, FATES, VERBS, Fate, Option, Words, fate
 
@@ -336,13 +338,22 @@ def test_each_schema_is_valid_of_exact_types_and_its_patterns_the_table_s_anchor
             where = prop["items"] if prop["type"] == "array" else prop
             assert prop["type"] in ("string", "boolean", "array", "integer"), (tool, field)
             if item is not None and item.pattern:
-                assert where["pattern"] == f"^(?:{PATTERNS[item.pattern].text})$", (tool, field)
+                # test: review L6-1's L2, set's items the switch-off list's (agent_pattern), all an agent's run takes
+                text = PATTERNS[getattr(item, "agent_pattern", None) or item.pattern].text
+                assert where["pattern"] == f"^(?:{text})$", (tool, field)
             if "pattern" in where:
                 re.compile(where["pattern"])
     deploy = Draft202012Validator(schema("deploy"))
     assert deploy.is_valid({"names": ["alpha"], "cores": "8", "check": True, "repos": "one,two"})
+    assert deploy.is_valid({"set": ["deploy_code=false", "repo_sync_ignored=false"]})
+    # The agent's pattern takes each of schema/switches.py's list as false, and no other setting of the registry.
+    names = {row.name for row in registry.ROWS}
+    taken = {name for name in names if re.fullmatch(PATTERNS["switch_off"].text, f"{name}=false")}
+    assert taken == set(switches.OFF) and set(switches.OFF) <= names
     for bad in ({"cores": 8}, {"check": "true"}, {"names": "alpha"}, {"cores": "08"}, {"repos": "a b"}, {"set": "a=b"}):
         assert not deploy.is_valid(bad), bad
+    for entry in ("vm_cores=8", "deploy_code=true", "deploy_code=false2", "xdeploy_code=false"):
+        assert not deploy.is_valid({"set": [entry]}), entry
     code = Draft202012Validator(schema("code"))
     assert code.is_valid({"name": "alpha"}) and not code.is_valid({}) and not code.is_valid({"name": ["alpha"]})
     assert not code.is_valid({"name": "alpha beta"})
@@ -358,6 +369,8 @@ def test_each_description_is_the_table_s_sentence_said(tool: str) -> None:
             continue
         item = _items(tool)[field]
         said = printer.said(item.help)
+        if isinstance(item, Option) and item.agent_pattern:
+            item = dataclasses.replace(item, pattern=item.agent_pattern, value_words=None, example=None)
         assert prop["description"] == (f"{said} {check.form_of(item)}" if item.pattern else said), (tool, field)
         assert "{" not in prop["description"] and "just " not in prop["description"], (tool, field)
 

@@ -63,7 +63,8 @@ from claude_vm.engine import (
     routes,
     template,
 )
-from claude_vm.fleet import hosts, paths
+from claude_vm.engine.record import Record
+from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.pve.client import DigestMismatch, ProxmoxError
@@ -136,12 +137,14 @@ def _ended(name: str, outcome: str = "succeeded", late: str = "") -> configure.C
 
 class Links:
     """Each link a stand-in that records its name: provision ending as provisions says, configure as configures says,
-    the queue's work after a sign-in failing as raised says."""
+    the queue's work after a sign-in failing as raised says, each VM read with the record records gives it (none)."""
 
-    def __init__(self, monkeypatch, provisions=None, configures=None, raised=None) -> None:
+    def __init__(self, monkeypatch, provisions=None, configures=None, raised=None, records=None) -> None:
         self.ran: list[str] = []
         self.windows: list[str] = []
         self.follows: list[bool] = []
+        self.agents: list[bool] = []
+        self.signing: list[bool] = []
         provisions, configures, raised = provisions or {}, configures or {}, raised or {}
 
         async def ensure(ctx, host, settings, *, terminal):
@@ -158,6 +161,7 @@ class Links:
         async def configured(ctx, host, names, plan, *, route=None):
             self.ran.append(configure.STAGE)
             self.follows.append(plan.follows)
+            self.agents.append(plan.agent)
             return tuple(configures.get(name, _ended(name)) for name in names)
 
         async def refresh(ctx, host, names):
@@ -168,11 +172,15 @@ class Links:
             return SimpleNamespace(through=False, stopped="", shares=lambda account: True)
 
         def requested(host, names, **reading):
-            targets = [SimpleNamespace(name=name, identity=f"id-{name}", kind="vm") for name in names]
+            targets = [
+                SimpleNamespace(name=name, identity=f"id-{name}", kind="vm", record=(records or {}).get(name))
+                for name in names
+            ]
             return SimpleNamespace(targets=targets)
 
-        async def queue(run, host, route, found, only, *, answers, attended, in_deploy):
+        async def queue(run, host, route, found, only, *, answers, attended, in_deploy, agent):
             assert in_deploy and answers and only is None
+            self.signing.append(agent)
             self.ran.append(login.STAGE)
             return SimpleNamespace(raised=lambda: raised)
 
@@ -289,6 +297,67 @@ def test_a_sign_in_is_asked_only_where_deploy_sign_in_is_on_and_a_person_can_ans
     status, _ = _walk(None, ("delta",), terminal=terminal, attended=attended, host=_host(deploy_sign_in=deploy_sign_in))
     assert status == EXITS["done"] and (login.STAGE in links.ran) is signs_in, links.ran
     assert links.windows == ["delta"] and links.follows == [signs_in]
+
+
+def test_a_vm_s_record_keeps_its_sign_in_and_window_switched_off_unless_the_run_gives_them_itself(monkeypatch) -> None:
+    # What an agent's run switched off stays off for the VM's later deploys (engine/configure.py's vm_settings):
+    # delta's record keeps deploy_sign_in and deploy_code off, so no sign-in and no window for it, echo's none; a run's
+    # own --set outranks the record.
+    uuid = "0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b"
+    kept = Record(kind="vm", uuid=uuid, stage="finished", switched_off=("deploy_sign_in", "deploy_code"))
+    for given, signs_in, windows in (("fleet", False, []), (overrides.RUN, True, ["delta"])):
+        links = Links(monkeypatch, records={"delta": kept})
+        host = _host()
+        host.values = {name: overrides.Value(name, one.value, "fleet") for name, one in host.values.items()}
+        host.values |= {name: overrides.Value(name, True, given) for name in ("deploy_sign_in", "deploy_code")}
+        status, _ = _walk(None, ("delta",), host=host)
+        assert status == EXITS["done"] and (login.STAGE in links.ran) is signs_in and links.windows == windows
+    Links(monkeypatch, records={"delta": kept})
+    signed: list[list[str]] = []
+
+    async def signed_in(ctx, host, route, ready, asked) -> dict:
+        signed.append([each.name for each in ready])
+        return {}
+
+    monkeypatch.setattr(deploy, "_signed_in", signed_in)
+    host = _host()
+    host.values = {name: overrides.Value(name, one.value, "fleet") for name, one in host.values.items()}
+    _walk(None, ("delta", "echo"), host=host)
+    assert signed == [["echo"]], signed
+
+
+@pytest.mark.parametrize("controller", [None, "c1"])
+@pytest.mark.parametrize(
+    ("provisions", "step"),
+    [({}, "aw code delta --project demo"), ({"delta": "left stopped"}, "aw deploy delta --start")],
+)
+def test_a_project_for_a_vm_that_keeps_its_window_off_is_said_with_the_line_that_opens_it(
+    monkeypatch, provisions, step, controller
+) -> None:
+    # Review L6-1's M1: --project on a VM whose record keeps deploy_code off opened no window and carried nothing, and
+    # the run said nothing of it; now the report says why, and its next step is code's line with the project. Review
+    # L6-2's L1: at a controller too, and a VM left stopped, which code refuses, is given the line that starts it.
+    uuid = "0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b"
+    kept = Record(kind="vm", uuid=uuid, stage="finished", switched_off=("deploy_code",))
+    links = Links(monkeypatch, provisions=provisions, records={"delta": kept})
+    host = _host(controller=controller)
+    host.values = {name: overrides.Value(name, one.value, "fleet") for name, one in host.values.items()}
+    run = Run()
+    asked = deploy.Asked(None, ("delta",), create.Plan(), configure.Plan(), terminal=True, project="demo")
+    status = asyncio.run(deploy.walk(run, host, asked))
+    assert status == EXITS["done"] and links.windows == [], links.ran
+    assert run.next_steps() == [step], run.next_steps()
+    said = " ".join(text for kind, _, text, _ in run.events if kind == "report")
+    assert "keeps deploy_code switched off" in said and "carried nothing for the project" in said, said
+    assert "aw code delta --project demo opens it there" in said and ("delta is stopped" in said) == bool(provisions)
+
+
+@pytest.mark.parametrize("agent", [False, True])
+def test_a_deploy_s_sign_ins_are_told_whether_an_agent_s_run_asked_them(monkeypatch, agent) -> None:
+    # Review L6-2's M1: the Claude sign-in runs Remote Control's step again, so it holds to an agent's rule too.
+    links = Links(monkeypatch)
+    asked = deploy.Asked(None, ("delta",), create.Plan(), configure.Plan(), terminal=False, attended=True, agent=agent)
+    assert asyncio.run(deploy.walk(Run(), _host(), asked)) == EXITS["done"] and links.signing == [agent], links.ran
 
 
 def test_a_vm_whose_provision_or_configure_failed_goes_no_further_and_the_run_exits_2(monkeypatch) -> None:
@@ -419,7 +488,7 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     asked = {"names": ["delta"], "only": "configure", "remove_key": FINGERPRINT, "set": ["vm_cores=4"]}
     host = _host()
     host.environ, host.tokens, host.password = {}, {}, None
-    record = SimpleNamespace(provisioned=True, stage="finished")
+    record = SimpleNamespace(provisioned=True, stage="finished", switched_off=())
     target = SimpleNamespace(
         name="delta", identity="id-delta", record=record, runs_unread="", running=False, vmid=9001, kind="vm"
     )
@@ -479,7 +548,7 @@ def test_a_configure_beside_another_computer_s_line_writes_its_own_once_that_one
     monkeypatch.setattr(configure.layer1, "key_filed", lambda *_, **__: None)
     host = _host(machine_claims=claims.INFORM)
     host.environ, host.tokens, host.password, host.client = {}, {}, None, None
-    record = SimpleNamespace(provisioned=True, stage="finished", keyed=True)
+    record = SimpleNamespace(provisioned=True, stage="finished", keyed=True, switched_off=())
     target = SimpleNamespace(
         name="delta", identity="id-delta", record=record, runs_unread="", running=True, owned=1, kind="vm"
     )
@@ -739,6 +808,7 @@ def test_a_stopped_vm_is_said_stopped_before_any_line_on_it_is_stood_back_from(m
     asked, host = code.Asked(name="delta"), _host()
     opening = SimpleNamespace(asked=asked, host=host, settings={}, ctx=Run(), _stand_back=stood_back)
     opening.step = lambda *_: None
+    opening._kept = lambda target: None
     opening.start = lambda: code.Opening.start(opening)  # type: ignore[arg-type]
     opening.again = lambda: code.Opening.again(opening)  # type: ignore[arg-type]
     with pytest.raises(code.Failed) as failed:

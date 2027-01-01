@@ -53,8 +53,8 @@ def test_a_host_s_machines_are_its_landed_report_s_each_by_the_engine_s_identity
     """Each VM the report lists with a name, a VMID and an SMBIOS UUID is a machine of its host, its identity the
     engine's (fleet.Target.identity, agent-warehouse-<UUID>, the name its host key is filed under), never a bare UUID;
     a nameless VM, one with no UUID or a VMID that is no number, and a listed machine are none; a report whose Proxmox
-    was unread lists none at all. Each carries its record's own repositories (own_repos) and push as its row says them,
-    none and no push where it says neither."""
+    was unread lists none at all. Each carries its record's own repositories (own_repos), push and what it keeps
+    switched off, the switch-off list's names alone, as its row says them, none where it says none."""
     alpha = _vm("alpha", ALPHA, 101, "10.0.0.5")
     report = _report(
         alpha,
@@ -62,14 +62,31 @@ def test_a_host_s_machines_are_its_landed_report_s_each_by_the_engine_s_identity
         {**_vm("beta", BETA, 103), "config": {}},
         _vm("gamma", GAMMA, True),
         {**_vm("delta", GAMMA, 104), "kind": "machine"},
-        {**_vm("epsilon", GAMMA, 105), "state": "stopped", "own_repos": ["alpha", "Zeta"], "push": True},
+        {
+            **_vm("epsilon", GAMMA, 105),
+            "state": "stopped",
+            "own_repos": ["alpha", "Zeta"],
+            "push": True,
+            "switched_off": ["deploy_code", "vm_cores", ["repo_sync"], "repo_sync"],
+        },
     )
     made = opened.found("lab", report)
     unread = opened.found("lab", status_read.unread("not read: it hung"))
     config = alpha["config"]
     assert made == (
         opened.Found("lab", "alpha", f"agent-warehouse-{ALPHA}", 101, "running", "10.0.0.5"),
-        opened.Found("lab", "epsilon", f"agent-warehouse-{GAMMA}", 105, "stopped", "", "", ("alpha", "Zeta"), True),
+        opened.Found(
+            "lab",
+            "epsilon",
+            f"agent-warehouse-{GAMMA}",
+            105,
+            "stopped",
+            "",
+            "",
+            ("alpha", "Zeta"),
+            True,
+            ("deploy_code", "repo_sync"),
+        ),
     )
     assert (made[0].repositories, made[0].push) == (None, False)
     assert made[0].identity == f"{fleet.IDENTITY}{proxmox.smbios_uuid(config)}" == proxmox.ssh_host_key_alias(config)
@@ -181,7 +198,7 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     environment too (H2, P2), and its record's own repositories and push, which its GitHub App token is minted by."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)
-    recorded = {"automation": "aw-auto", "own_repos": ["alpha", "Zeta"], "push": True}
+    recorded = {"automation": "aw-auto", "own_repos": ["alpha", "Zeta"], "push": True, "switched_off": ["deploy_code"]}
     lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5", **recorded), _vm("delta", DELTA, 104))
     far = _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
     hopkeys.keep(where, "lab", [hostkeys.parse(HOP_KEY)])
@@ -233,7 +250,8 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     ]
     assert nameless == () and addresses == ["10.0.0.5", "10.0.1.5", None]
     alpha = {"name": "alpha", "identity": f"agent-warehouse-{ALPHA}", "address": "10.0.0.5", "state": "running"}
-    assert roads[0] == {**alpha, "user": "dev"} and roads[2] is None
+    # test: review L6-1's H3, the road says what the machine keeps switched off, which code at a client applies
+    assert roads[0] == {**alpha, "user": "dev", "switched_off": ["deploy_code"]} and roads[2] is None
     # test: review 650's L3, a machine read with no address is answered with its state, for the road's own refusal
     assert roads[1] is not None and not roads[1]["address"] and roads[1]["state"] == "running"
     assert places == [

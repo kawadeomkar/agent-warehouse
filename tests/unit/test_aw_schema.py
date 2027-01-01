@@ -150,6 +150,7 @@ TAKEN: dict[str, list[str]] = {
         "vm_default_name=",
         "tailscale_hostname=$(x) `y`",
     ],
+    "switch_off": ["deploy_code=false", "claude_plugins_sync=false", "repo_sync_ignored=false"],
     "secret_name": ["token", "vm_password", "anthropic_api_key", "tailscale_oauth_client_secret"],
     "ssh_fingerprint": [SSH_FINGERPRINT, ""],
     "release": ["3.0.0", "v3.0.0", "v3.0.0-rc.1", "2.7.0", "v10.20.30", ""],
@@ -294,6 +295,7 @@ REFUSED: dict[str, list[str]] = {
         ":".join(["AG"] * 32),
     ],
     "assignment": ["", "=4", "vm_cores", "Vm_cores=4", "vm-cores=4", "1x=4", "vm_cores=4\n5", "vm_cores=a\tb", "-e=1"],
+    "switch_off": ["", "deploy_code=true", "deploy_code=False", "vm_cores=false", "claude_sync=false", "deploy_code="],
     "secret_name": ["", "Token", "1x", "vault-token", "-x", "a b", "token.x"],
     "ssh_fingerprint": [
         SSH_FINGERPRINT[:-1],
@@ -429,6 +431,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "on_off": {"on": "yes"},
     "fingerprint": {EXAMPLE_FINGERPRINT: EXAMPLE_FINGERPRINT[:-3]},
     "assignment": {"vm_cores=8": "vm-cores=8"},
+    "switch_off": {"deploy_code=false": "deploy-code=false"},
     "secret_name": {"github_token": "github-token"},
     "ssh_fingerprint": {EXAMPLE_SSH_FINGERPRINT: EXAMPLE_SSH_FINGERPRINT[:-1]},
     "release": {"v3.0.0": "v3.0", "3.0.0-rc.1": "3.0.0-RC.1"},
@@ -485,6 +488,7 @@ LOWER_CASE = {
     "verb",
     "on_off",
     "assignment",
+    "switch_off",
     "secret_name",
     "release",
     "control_word",
@@ -581,6 +585,7 @@ SHOWS_NONE = {
     "control_word",
     "device_kind",
     "agent_approve",
+    "switch_off",
 }
 # The values a reviewer read the words as taking and the text refuses (review/code/H29.md 1, and its probe), with
 # others of the same kind, each by its pattern, and the clause of the words that says why it is refused: the words

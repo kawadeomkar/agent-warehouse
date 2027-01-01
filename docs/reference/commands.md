@@ -37,7 +37,10 @@ The words a verb takes, and how they are checked:
 
 - **`--set <name>=<value>`** gives one setting a value for this run alone, held to its type as `--value` holds it, and
   never a secret: `aw deploy alpha beta --set run_forks=1` reaches one VM at a time, where `run_forks`, 20 by default,
-  is how many one run reaches at once.
+  is how many one run reaches at once. A deploy is the exception for the
+  [switch-off list](../guides/agents.md#a-vm-with-nothing-of-yours-on-it): a person's deploy keeps one of it given `false`
+  on the VM for its later runs, and given `true` turns it back on; an agent's gives only `false`, kept only on a VM an
+  agent made.
 - **`-v`**, up to `-vvvvv`, shows what the system layer does on each VM in place of the run drawn live.
 - **`--detach`** starts the run in a session of its own, says its job's ID and ends, the run going on
   ([During a run](../guides/runs.md)).
@@ -115,7 +118,7 @@ launcher.
 | &emsp;`--project <project>` | Open one project folder of the one VM in the editor at the end, rather than the whole projects directory [a repository's name: letters, digits, dots, underscores and hyphens, at most 100 characters, e.g. my-app], held to `([A-Za-z0-9._-]{1,100})?` |
 | &emsp;`--remove-key <fingerprint>` | With --only configure: take the key of this SHA256 fingerprint, as ssh-keygen -l prints it, out of every file sshd reads for each machine's account [an SSH key's fingerprint, the second word ssh-keygen -l prints: SHA256: and 43 characters of base64], held to `(SHA256:[A-Za-z0-9+/]{43})?` |
 | &emsp;`--take-over` | Under machine_claims: refuse, go on where another computer's run is recorded on a machine, and clear its record |
-| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`--set <name>=<value>` | One setting's value for this run, never a secret, held to its type as settings --value holds it. A person's run keeps one of the switch-off list given false on the VM for its later runs, and given true turns it back on; an agent's gives only false, kept only on a VM an agent made (the agents' guide): --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
 | &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
 | &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
 | &emsp;`<name>` | The VMs; none means agent-warehouse-default, or every VM this project created for --only configure, --check and --only ssh-config [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
@@ -125,7 +128,7 @@ launcher.
 | &emsp;`--host <host>` | Run against this host, whichever is current (aw host lists them) [a host's name: lower-case letters, digits and hyphens, starting with a letter or a digit, at most 31 characters, e.g. lab2], held to `([a-z0-9][a-z0-9-]{0,30})?` |
 | &emsp;`--session <session>` | Continue one of this machine's Claude Code sessions there, by its ID as /resume lists it: its project brought to the session's pushed commit, ready for claude --resume [a Claude Code session's ID, as /resume lists it: lower-case hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens], held to `([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?` |
 | &emsp;`--take-over` | Under machine_claims: refuse, go on where another computer's run is recorded on a machine |
-| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
+| &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it, which the VM never keeps: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
 | &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
 | &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
 | &emsp;`<name>` | The one VM to open [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |

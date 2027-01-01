@@ -429,6 +429,9 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
         assert _editorless(unclocked(there)) == _editorless(unclocked(here), computer=True)
     assert here[0] == status and (here[1] if status != EXITS["refused"] else here[2]), here
     assert plans == ([how.get("agent", False)] * 2 if plans else [])
+    # test: review L6-1's H2, configure is told an agent's run, whose switches a VM a person made keeps not
+    assert links.agents == [how.get("agent", False)] * len(links.agents)
+    assert links.agents or status != 0
     assert (f" · {HOST}" in here[1]) == bool(how.get("many")), here[1]
 
 

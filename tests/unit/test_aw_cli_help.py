@@ -232,9 +232,15 @@ def test_set_s_row_names_the_placeholder_it_prints_and_never_name_equals_value()
     # has it, and so does the reference.
     having = [name for name, verb in VERBS.items() if any(option.long == SET.long for option in verb.options)]
     assert having
+    rows = {}
     for name in having:
         [row] = [row for row in _joined(helps.of(name)) if row.lstrip().startswith(f"{helps.shown(SET)} ")]
         assert f": {helps.shown(SET)}, once for each " in row and "name=value" not in row, row
+        rows[name] = " ".join(row.split())
+    # test: review L6-1's M2, deploy's says the VM keeps the switch-off list's, code's that it keeps none
+    assert "A person's run keeps one of the switch-off list given false on the VM" in rows["deploy"], rows["deploy"]
+    assert "an agent's gives only false, kept only on a VM an agent made" in rows["deploy"], rows["deploy"]
+    assert "which the VM never keeps" in rows["code"] and "for this run alone" in rows["login"], rows
     assert "name=value" not in reference.commands() and "name=value" not in helps.listing()
 
 

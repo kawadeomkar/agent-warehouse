@@ -91,6 +91,7 @@ def _vms_lines(model: Part) -> list[Line]:
             rest = f"{word:<10}{vm.get('vcpus') or '':>4} {'':4}  {'':12}  {mem:<18}  "
             rest += f"{'— / ' + fmt_gib(vm.get('maxdisk')):<9}  {vm.get('created_ago', '')}"
             lines.append(row + [seg(rest, "d")])
+            lines += _switched_lines(vm, 14 + nw)
             continue
         pending = vm.get("pending_api")
         cpu = vm.get("cpu")
@@ -110,9 +111,19 @@ def _vms_lines(model: Part) -> list[Line]:
         pressure = (vm.get("api") or {}).get("pressure_1h")
         if isinstance(pressure, (int, float)) and pressure > 0.10:
             lines.append([seg(f"{'':{14 + nw}}waited for the host's CPU {pressure:.0%} of the last hour", "d")])
+        lines += _switched_lines(vm, 14 + nw)
     if others.get("count"):
         lines.append([seg(f"       {_others(others, ', '.join(others.get('nodes') or []) or nodes)}", "d")])
     return lines
+
+
+def _switched_lines(vm: Part, indent: int) -> list[Line]:
+    """What a run switched off for the VM, which its later runs keep, where its record keeps any."""
+    names = vm.get("switched_off") or []
+    if not names:
+        return []
+    said = f"switched off for it: {', '.join(names)}"
+    return [[seg(" " * indent + line, "d")] for line in textwrap.wrap(said, WIDTH - indent - 1, break_on_hyphens=False)]
 
 
 def _storage_lines(model: Part) -> list[Line]:

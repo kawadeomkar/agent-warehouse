@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, cast, override
 from claude_vm.control.client import jump, state, transport
 from claude_vm.engine import aliases, code, fleet, report
 from claude_vm.proxmox import BLOCK_RE, ORIGIN_RE
-from claude_vm.schema import printer
+from claude_vm.schema import printer, switches
 from claude_vm.schema.words import EXITS, Line
 
 if TYPE_CHECKING:
@@ -65,10 +65,12 @@ class Through:
 
 @dataclasses.dataclass(frozen=True)
 class Road:
-    """What machine.road answered: the machine's road (jump.Machine) and every machine the editor device holds."""
+    """What machine.road answered: the machine's road (jump.Machine), every machine the editor device holds, and what
+    its record keeps switched off, each of the switch-off list (schema/switches.py)."""
 
     machine: jump.Machine
     held: tuple[str, ...]
+    switched_off: tuple[str, ...] = ()
 
 
 def public(controller: state.Controller) -> str:
@@ -85,10 +87,13 @@ def asked(session: transport.Session, name: str, key: str) -> Road:
     answer = session.call(ROAD, {"name": name, "key": key})
     said = answer if isinstance(answer, Mapping) else {}
     fields = [str(said.get(each) or "") for each in ("name", "address", "user", "identity", "host_key")]
-    held = said.get("held")
+    held, off = said.get("held"), said.get("switched_off")
     if fields[0] != name or not fields[3]:
         raise transport.Answered(UNKNOWN, "its answer named another machine, or none", {})
-    return Road(jump.Machine(*fields), tuple(str(each) for each in held) if isinstance(held, list) else ())
+    named = [each for each in off if isinstance(each, str)] if isinstance(off, list) else []
+    switched = tuple(each for each in named if each in switches.OFF)
+    holds = tuple(str(each) for each in held) if isinstance(held, list) else ()
+    return Road(jump.Machine(*fields), holds, switched)
 
 
 def written(text: str) -> list[tuple[str, str]]:
@@ -135,7 +140,8 @@ class Opening(code.Opening):
 
     @override
     async def find(self) -> fleet.Target:
-        """The machine as the controller gave it, the departed blocks taken out first."""
+        """The machine as the controller gave it, the departed blocks taken out first, and what its record keeps
+        switched off applied (Opening._kept)."""
         import asyncio
 
         machine = self.road.machine
@@ -151,6 +157,7 @@ class Opening(code.Opening):
             fleet.MACHINE, machine.name, machine.identity, "", "", code.PLAN_VMID, machine.user, machine.address
         )
         self.target, self.machine = target, target.identity
+        self._kept(self.road.switched_off)
         self.ctx.emit("stage", self.machine, code.STAGE, name=machine.name)
         self.step("find")
         self.step("find", "done")
@@ -325,7 +332,7 @@ def _run(
     from claude_vm.fleet import paths
     from claude_vm.runs import live, locks, textlog
 
-    detached = getattr(given, "detached_run", False) is True
+    asked_for, starter = code.started(asked_for, given)
     verbosity = getattr(given, "verbosity", 0)
     title = printer.line("code", values, refused=True, host_flag="")
 
@@ -341,7 +348,7 @@ def _run(
         return EXITS["done"]
 
     draft = runs.Draft(
-        paths.jobs_dir(where), "code", title, controller, [], {"kind": "detach" if detached else "terminal"}, True,
+        paths.jobs_dir(where), "code", title, controller, [], starter, True,
         values=values, lock_machines=[(controller, asked_for.name)],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)), logs=textlog.logs(where, given),
     )  # fmt: skip

@@ -286,7 +286,10 @@ alone.
   lines in place of the drawing (above).
 - **`--set <name>=<value>`** gives one setting a value for this run alone, held to its type as
   `aw settings <name> --value` holds it, once for each setting and never a secret; `aw status` takes it too. The run's
-  record keeps the value.
+  record keeps the value. A deploy is the exception for the
+  [switch-off list](agents.md#a-vm-with-nothing-of-yours-on-it): a person's deploy keeps one of it given `false` on the
+  VM for its later runs, and given `true` turns it back on; an agent's gives only `false`, kept only on a VM an agent
+  made.
 - **`run_forks`**, a setting kept for this computer, is how many VMs one run reaches at once - cloned, booted and
   configured side by side - 20 unless it says otherwise. The VMs begin in the order given, each as soon as another
   ends, and one VM's failure ends no other's: `aw deploy alpha beta gamma --set run_forks=1` takes them one at a time.

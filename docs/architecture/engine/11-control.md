@@ -653,13 +653,18 @@ and no other kind does), and the road answers an editor's key only to that compu
 `road.unknown` alike (`tests/unit/test_control_code.py`, `test_control_store.py`). A held machine with no address, or not running, is answered `road.stopped` with its state, which
 the client says as the base's `code` says a stopped VM, or one with no address (L3).
 For a held machine it answers the identity,
-the address, the account (`vm_user`) and state, the machines the device holds, and the host key, which the service
+the address, the account (`vm_user`) and state, what its record keeps switched off (`switched_off`, as status's row says
+it, each of the switch-off list's names), the machines the device holds, and the host key, which the service
 asks the key holder by `host.key` with no grant. It asks only on this road and only for the held machine's identity, a
 VM's alone; every grant keeps its own narrowing. The client runs the base's window (`engine/code.py`'s `window`, given
 the client's `Opening`). Its find takes the road, and its reach writes the alias by `jump.write`, says it as the base's
 alias step does (`aliases.said_written`: the connect line, and the Include line where `claude_ssh_config_include` is
 off, which the `ProxyJump` needs), and reaches the machine with `ProxyJump` to the jump and the editor key, checked
-under its identity. The session copy, the carry and the window go over that road. The session notes carry the
+under its identity. Its find applies what the road says the machine keeps switched off, as the base's find applies its
+record's (`Opening._kept`), so the session copy, the carry and the window do no more at a client than at a computer.
+Its job records the starter `code.run`'s does: `mcp` for one the agents' server started, which may then
+`cancel` it, `detach` for any other detached run, `terminal` for one at a terminal. The session copy, the carry and the
+window go over that road. The session notes carry the
 controller asked (`code_client`), so they say what a client has: the controller's VM, the alias `aw code` writes again,
 and the key the controller holds (M2). GitHub's device flow is held, with `aw login`'s line, since its count reads the
 fleet's hosts, and a gh too old is said as the base says it (L7). A tailnet name is not given yet, so every alias goes

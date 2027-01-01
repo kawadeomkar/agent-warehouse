@@ -49,8 +49,8 @@ from claude_vm.engine import code, fleet, handoff, repository
 from claude_vm.fleet import hosts, paths, registry
 from claude_vm.guest import bundle
 from claude_vm.hosts.model import Request
+from claude_vm.runs import detached, rundir
 from claude_vm.runs import job as jobs
-from claude_vm.runs import rundir
 from claude_vm.schema import printer
 from claude_vm.ssh import runner
 
@@ -411,6 +411,31 @@ def test_the_read_writes_nothing_at_either_end_and_says_nothing_where_it_carries
     assert opening.handoff.asked[1][1] == {"path": str(there), "manifest": manifest}
     assert opening.handoff.asked[2][1] == {"path": str(here), "select": True, "ignored": True, "exclude": [],
                                            "previous": []}  # fmt: skip
+
+
+def test_a_run_the_agents_server_started_carries_no_ignored_file_whatever_the_settings_say(
+    tmp_path, monkeypatch
+) -> None:
+    # An ignored file is where a person keeps what git must not see (.env, notes): an agent's run, which needs no
+    # dialog to switch anything off, is never the one to copy it to a VM, so the select read leaves them out. The mark
+    # is code's start's (code.started), by the detached run's starter, which its job records too (cancel's owner).
+    here, _ = _pair(tmp_path)
+    monkeypatch.setattr(detached, "_RUNNING", False)
+    monkeypatch.setattr(detached, "_SERVER", None)
+    monkeypatch.setattr(printer, "_program", printer.program())
+    server = "0123456789abcdef"
+    for given, starter, ignored in (
+        (None, {"kind": "detach"}, True),
+        (server, {"kind": "mcp", "server": server}, False),
+    ):
+        if given is not None:
+            monkeypatch.setenv(detached.SERVER, given)
+        detached.begin()
+        opening = _opening({"repo_sync_ignored": True}, here)
+        opening.asked, recorded = code.started(opening.asked, types.SimpleNamespace(detached_run=True))
+        _sync(opening, tmp_path, carry=False)
+        [select] = [asked for where, asked in opening.handoff.asked if where == "here" and asked.get("select")]
+        assert (recorded, select["ignored"]) == (starter, ignored), (given, select)
 
 
 def test_the_carry_says_what_the_apply_did_in_today_s_words(tmp_path) -> None:

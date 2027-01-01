@@ -702,13 +702,12 @@ def _ok(ran: subprocess.CompletedProcess[str], status: int = 0) -> None:
     assert ran.returncode == status, f"exit {ran.returncode}\n--- stdout\n{ran.stdout}\n--- stderr\n{ran.stderr}"
 
 
-def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(made) -> None:
-    # Card I3: the mark is the job's starter's, mcp only where the agents' server named itself to the detached run.
-    made.stand_in("one", FIRST)
+def _by_an_agent(made: Made) -> None:
+    """aw deploy delta --only provision --set deploy_sign_in=false as the agents' server starts it, run to its end."""
     folder = made.root / SSH_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     server = "0123456789abcdef"
-    words = ("deploy", "delta", "--only", "provision", "--detach")
+    words = ("deploy", "delta", "--only", "provision", "--detach", "--set", "deploy_sign_in=false")
     ran = run_aw(*words, home=made.home, env={detached.SERVER: server}, first_on_path=(folder,), timeout=180)
     _ok(ran)
     job = jobs.find(paths.jobs_dir(paths.home(REPO)), ran.stdout.splitlines()[0])
@@ -720,7 +719,14 @@ def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(ma
     assert record["starter"] == {"kind": "mcp", "server": server}, record
     assert record["inputs"] == {"names": ["delta"]}, record
     assert record.get("outcome") == "succeeded", (record, Path(record["log"]).read_text()[-3000:])
-    assert made.record(FIRST).made_by_agent is True
+
+
+def test_a_vm_the_agents_server_s_detached_run_makes_carries_the_agent_s_mark(made) -> None:
+    # Card I3: the mark is the job's starter's, mcp only where the agents' server named itself to the detached run.
+    # Review L6-1's H2: a VM an agent's run makes keeps what that run switched off.
+    made.stand_in("one", FIRST)
+    _by_an_agent(made)
+    assert (made.record(FIRST).made_by_agent, made.record(FIRST).switched_off) == (True, ("deploy_sign_in",))
 
 
 def test_a_detached_run_whose_key_file_others_can_read_is_refused_by_its_starter_and_makes_no_job(made) -> None:
@@ -759,6 +765,7 @@ def test_two_vms_are_made_in_one_run_and_a_second_run_sends_nothing_but_gets(mad
             False,
             False,
         )
+        assert found.switched_off == ()
         # The run's line on it, cleared at its end (card G22: tests/unit/test_aw_claims.py).
         assert found.job == ""
         # Its label, and today's settings: the cloud-init user, this computer's key, DHCP, the start at boot, the
@@ -1211,6 +1218,40 @@ def test_a_clone_a_lost_run_sent_is_adopted_by_the_next_deploy_and_never_sent_tw
     assert (found.uuid, found.stage, found.provisioned) == (stand_in.uuid, "unfinished", True)
     assert stand_in.line in fake.filed()
     assert [int(entry["params"]["newid"]) for entry in _clones(fake)] == [FIRST]
+
+
+def _started_by(job: jobs.Job, kind: str | None) -> None:
+    """job's record as a run of starter kind leaves it, None for one whose record names no starter."""
+    kept = json.loads(job.record.read_text())
+    kept["starter"] = {} if kind is None else {"kind": kind}
+    job.record.write_text(json.dumps(kept))
+
+
+@pytest.mark.parametrize(
+    ("lost", "agent", "then"),
+    [
+        ("terminal", True, (False, ())),
+        (None, True, (False, ())),
+        ("mcp", True, (True, ("deploy_sign_in",))),
+        ("mcp", False, (False, ())),
+    ],
+)
+def test_a_lost_run_s_clone_is_an_agent_s_vm_only_where_both_runs_were_an_agent_s(made, lost, agent, then) -> None:
+    # Review L6-2's L5: an agent's deploy that took up the clone a person's killed run left marked the VM made by an
+    # agent and kept the agent's switches on it.
+    made.stand_in("one", FIRST)
+    _pve(made.base, "PUT", "fake/task-polls", polls=10**6)
+    job, _ = _killed(made, lambda: bool(_clone_entry().get("upid")))
+    _started_by(job, lost)
+    _pve(made.base, "PUT", "fake/task-polls", polls=0)
+    _pve(made.base, "PUT", "fake/task-end")
+    if agent:
+        _by_an_agent(made)
+    else:
+        _ok(made.deploy("delta"))
+    found = made.record(FIRST)
+    assert (found.stage, found.provisioned) == ("unfinished", True)
+    assert (found.made_by_agent, found.switched_off) == then, found
 
 
 def test_a_lost_run_s_clone_that_ended_failed_lets_the_create_go_on_as_new(pooled) -> None:
@@ -2008,9 +2049,11 @@ NAMED = ("--set", "github_username=octocat")
 
 def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_repair(made) -> None:
     made.stand_in("one", FIRST)
-    made_with = ("--repos", "one,two", "--push", "on", *NAMED)
+    made_with = ("--repos", "one,two", "--push", "on", *NAMED, "--set", "deploy_code=false")
     _ok(made.deploy("delta", "--cores", "4", "--memory", "8g", "--disk", "64g", *made_with))
     found, config = made.record(FIRST), made.config(FIRST)
+    # What the run switched off, which the VM's later runs keep (test_aw_configure_parts.py), in its first record.
+    assert found.switched_off == ("deploy_code",)
     # Recorded in capital form, whatever was typed; --push on kept in its record (L29d).
     assert (found.cores, found.memory, found.disk, found.repositories) == (4, "8G", "64G", ("one", "two"))
     assert found.push is True

@@ -288,7 +288,10 @@ aw deploy beta --only configure     # in another, side by side
   so: the run then ends when you log out.
 - **`--set <name>=<value>`** gives one setting a value for this run alone, held to its type as
   `aw settings <name> --value` holds it, once for each setting and never a secret:
-  `aw deploy alpha --set run_forks=4`.
+  `aw deploy alpha --set run_forks=4`. A deploy is the exception for the
+  [switch-off list](agents.md#a-vm-with-nothing-of-yours-on-it): a person's deploy keeps one of it given `false` on the
+  VM for its later runs, and given `true` turns it back on; an agent's gives only `false`, kept only on a VM an agent
+  made.
 - **`-v`**, up to `-vvvvv`, says more of what the system layer does on each machine, its stream in place of the run
   drawn live.
 
