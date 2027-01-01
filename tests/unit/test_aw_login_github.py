@@ -492,8 +492,8 @@ def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the
     out, signed = stood("out"), stood("in", **{"fake-token": "gho_signedin0000000000\n"})
     provider = signin_github.GitHub()
 
-    def read(made: Machine) -> login.State:
-        settings = clone_settings("http://127.0.0.1:9", vm_name=made.name, host_flag="nuc", login_desktop=False)
+    def read(made: Machine, **over: object) -> login.State:
+        settings = clone_settings("http://127.0.0.1:9", vm_name=made.name, host_flag="nuc", login_desktop=False, **over)
         ctx = step.Context(job, target(made), made.identity, settings, dict(os.environ), threading.Event())
         one = login.Target(made.name, made.identity, ctx, _run(job), "nuc", SimpleNamespace(name=made.name, kind="vm"))
         return asyncio.run(provider.state(one))
@@ -502,6 +502,8 @@ def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the
     assert wanted.wanted and wanted.left == "aw login out --only github --host nuc", wanted
     assert wanted.said.startswith("out: not signed in to GitHub"), wanted
     assert not held.wanted and held.left == "" and held.said.startswith("in: already signed in to GitHub as molecule")
+    # test: card L13, a token withheld from an agent's run is the sign-in's way still, so no code is shown for it
+    assert not read(out, github_token_withheld=True).wanted
     assert _flows(out) == [] and _flows(signed) == []
 
 

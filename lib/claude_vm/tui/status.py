@@ -122,7 +122,10 @@ def _switched_lines(vm: Part, indent: int) -> list[Line]:
     names = vm.get("switched_off") or []
     if not names:
         return []
-    said = f"switched off for it: {', '.join(names)}"
+    return _dim_lines(f"switched off for it: {', '.join(names)}", indent)
+
+
+def _dim_lines(said: str, indent: int) -> list[Line]:
     return [[seg(" " * indent + line, "d")] for line in textwrap.wrap(said, WIDTH - indent - 1, break_on_hyphens=False)]
 
 
@@ -388,6 +391,12 @@ def _remote_control_cell(claude: Part, now: float) -> tuple[str, str]:
     return f"○ {said}", "d"
 
 
+def not_given(vm: Part) -> bool:
+    """Whether a VM's document says GitHub's login is not given to it, one an agent made, until a person signs it in
+    (status/found.py's github_found)."""
+    return ((vm.get("ssh") or {}).get("github") or {}).get("not_given") is True
+
+
 def _github_cell(github: Part):
     if not github.get("installed"):
         return "○ no gh", "d"
@@ -401,6 +410,8 @@ def _github_cell(github: Part):
         return f"● {github.get('account') or 'signed in'}", "g"
     if not github.get("managed"):
         return "○ left alone", "d"
+    if github.get("not_given"):
+        return "○ not given", "d"
     return "○ not signed in", "y"
 
 
@@ -456,6 +467,8 @@ def _signins_lines(model: Part) -> list[Line]:
             row += _cell(text, width, style)
         row.append(seg(*said[SIGNINS[-1]]))
         lines.append(row)
+        if not_given(vm):
+            lines += _dim_lines(f"GitHub: {vm['ssh']['github'].get('line')}", first)
     return lines
 
 

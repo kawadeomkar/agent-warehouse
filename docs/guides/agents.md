@@ -214,6 +214,12 @@ good, run a deploy of the VM with it set, such as `aw deploy scratch --set deplo
 and a deploy given `project` says so with the `aw code` line that opens it, after the line that starts the VM where it
 is stopped.
 
+A VM an agent made gets your GitHub login only from you: neither the control VM's login nor the vault's `github_token`
+goes there by itself, so its public repositories clone, its private ones don't, and `aw status` and the page say "not
+given (an agent's VM)" and ask nothing of you. You give it with `aw login scratch --only github`, the VM's Sign in to
+GitHub on the page, or, for `github_token`, a deploy of yours; a plain `aw login scratch` gives it too, and `--only
+claude` does not. A control VM's login is then renewed until the VM goes.
+
 ## The branch it runs
 
 In a checkout, the settings and the vault are the checkout's own, in its `.aw/` folder, and other sessions may switch

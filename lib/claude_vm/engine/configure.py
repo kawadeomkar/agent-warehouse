@@ -629,9 +629,17 @@ def flag_of(host: fleet.Host, target: fleet.Target) -> str:
     return "" if target.kind == fleet.MACHINE else host.host_flag
 
 
-def own_secrets(host: fleet.Host, target: fleet.Target) -> Mapping[str, Secret]:
+def withheld(host: fleet.Host, target: fleet.Target, agent: bool) -> bool:
+    """Whether a run, an agent's (agent), leaves the store's GitHub token from target, a VM an agent made: the owner's
+    GitHub access reaches one by a person's act alone."""
+    return agent and target.record is not None and target.record.made_by_agent and GITHUB_TOKEN in host.secrets
+
+
+def own_secrets(host: fleet.Host, target: fleet.Target, agent: bool = False) -> Mapping[str, Secret]:
     """The vault's secrets target is handed: the host's, less the store's Tailscale key for a listed machine, which no
-    road reads for one (§16.10)."""
+    road reads for one (§16.10), and less GitHub's token where an agent's run (agent) leaves it out (withheld)."""
+    if withheld(host, target, agent):
+        return {name: value for name, value in host.secrets.items() if name != GITHUB_TOKEN}
     if target.kind != fleet.MACHINE:
         return host.secrets
     return {name: value for name, value in host.secrets.items() if name != vpn_join.SECRET}
@@ -650,16 +658,20 @@ def tailscale_of(target: fleet.Target) -> dict[str, object]:
 
 
 GITHUB_APP = "github_app"
+GITHUB_TOKEN = "github_token"
 
 
 def settings_of(
-    host: fleet.Host, target: fleet.Target, values: Mapping[str, overrides.Value] | None = None
+    host: fleet.Host,
+    target: fleet.Target,
+    values: Mapping[str, overrides.Value] | None = None,
+    agent: bool = False,
 ) -> dict[str, object]:
     """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings (values, a listed
-    machine's own, where given), a row's default made for the machine, the vault's secrets, and the VM's own name, host
-    flag and record's fields (the module's step 6); the store's Tailscale key handed and allowed only to a VM, whose
-    record in Proxmox keeps whether it joined, an API key removed on a listed machine only where this product's marker
-    records it, and the GitHub App's opt-in on only where the fleet's record names a controller (§16.10)."""
+    machine's own, where given), a row's default made for the machine, the vault's secrets (own_secrets, agent an
+    agent's run), and the VM's name, host flag and record's fields (the module's step 6); the store's Tailscale key
+    only for a VM, whose record keeps whether it joined, an API key removed on a listed machine only where this
+    product's marker records it, and the GitHub App's opt-in only where the record names a controller (§16.10)."""
     import inspect
 
     values = vm_settings(host.values, kept_off(target.record)) if values is None else values
@@ -671,7 +683,7 @@ def settings_of(
             continue
         if value is not None and value.layer == overrides.DEFAULT and value.value is None:
             found[row.name] = default(machine=target.name)
-    found.update(own_secrets(host, target))
+    found.update(own_secrets(host, target, agent))
     if found.get(GITHUB_APP) is True:
         found[GITHUB_APP] = github_app_on(True, host.fleet.controller)
     held = target.record
@@ -679,6 +691,7 @@ def settings_of(
         tailscale_of(target),
         host_flag=flag_of(host, target),
         claude_code_key_marked=target.kind == fleet.MACHINE,
+        github_token_withheld=withheld(host, target, agent),
         vm_repos=None if held is None else held.repositories,
         vm_push=held is not None and held.push,
     )
@@ -762,7 +775,7 @@ class Configuring:
         own = self._settings()
         kept = own.get("deploy_sign_in")
         follows = self.plan.follows and (kept is None or kept.value is not False)
-        return {**settings_of(self.host, self.target, own), **dict.fromkeys(FOLLOWS, follows)}
+        return {**settings_of(self.host, self.target, own, self.plan.agent), **dict.fromkeys(FOLLOWS, follows)}
 
     def line(self) -> Line:
         """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known, and

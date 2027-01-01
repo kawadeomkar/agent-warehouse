@@ -128,6 +128,8 @@ def fleet(d: Driven) -> None:
         d.check(entry, "the heading Fleet", main.get_by_role("heading", name="Fleet").count() == 1)
         d.check(entry, "alpha is listed, a link to its page", page.get_by_role("link", name="alpha").count() >= 1)
         d.check(entry, "New VM is a link", main.get_by_role("link", name="New VM").count() == 1)
+        ungiven = main.get_by_text("not given (an agent's VM)")
+        d.check(entry, "beta's GitHub login said not given", ungiven.first.is_visible(), ungiven.count())
         needs = page.locator("#needs h2").inner_text()
         cut = page.evaluate(SHAPE)
         d.check(entry, "every control and each sign-in's chip is whole", cut == [], cut)
@@ -354,6 +356,13 @@ def github(d: Driven) -> None:
     d.served.forwarding.address = PHONE
     context = d.context(PHONE_PX)
     page = context.new_page()
+    d.served.write("INSERT INTO settings (name, value, changed_at) VALUES ('github_app', 'true', 0)")
+    page.goto(f"{ORIGIN}/vm/pve/beta")
+    given = page.locator(".signrow").get_by_role("button", name=re.compile(r"^Sign in to GitHub"))
+    d.check("github-agent", "under the App, an agent's VM has its own sign-in", given.count() == 1, given.count())
+    broken = d.keep("github-agent", page, PHONE_PX)
+    d.check("github-agent", "nothing broke", broken == [], broken)
+    d.served.write("DELETE FROM settings WHERE name = 'github_app'")
     page.goto(f"{ORIGIN}/credentials")
     row = page.locator("tr#github_login")
     pill = row.locator(".pill").first.text_content() if row.count() == 1 else "no row"

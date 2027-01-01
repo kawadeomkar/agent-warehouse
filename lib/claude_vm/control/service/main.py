@@ -613,7 +613,7 @@ def parts(
     kinds = (
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
-        _narrowing(made.operation(names.RENEW_GITHUB, None, renewal(read), renew), read),
+        _narrowing(made.operation(names.RENEW_GITHUB, None, renewal(read, opened), renew), read, opened, scheduler),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
         _taking(
             _placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place),
@@ -838,21 +838,27 @@ def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
     return dataclasses.replace(operation, handler=asked)
 
 
-def _narrowing(operation: api.Operation, read: Fleet) -> api.Operation:
+def _narrowing(operation: api.Operation, read: Fleet, store: Store, scheduler: Scheduler) -> api.Operation:
     """operation, the renewal (names.RENEW_GITHUB), narrowed by its names (card L21l) to one machine of each name or
     none: refused signin.no_machine, as _naming refuses, where the fleet holds several machines of a name it gives
-    (S1-1's P3), whose delivery would reach each."""
+    (S1-1's P3), whose delivery would reach each. Names are a person's sign-in of their machines, kept first
+    (credentials.sign), whatever their state and whatever becomes of this renewal, but a check's, which only looks."""
     import dataclasses
+    import functools
 
-    from claude_vm.control.service import signins
+    from claude_vm.control.job import github
+    from claude_vm.control.service import credentials, jobs, signins
 
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
         named = given.get("names")
         if isinstance(named, str):
             listed = list(dict.fromkeys(named.split(",")))
-            found = [one.name for one in await read.machines("login", {"names": listed})]
-            if any(found.count(name) > 1 for name in listed):
+            found = await read.machines("login", {"names": listed})
+            if any([one.name for one in found].count(name) > 1 for name in listed):
                 raise api.Refused(signins.NO_MACHINE)
+            if given.get(jobs.VALIDATE_ONLY) is not True and given.get(github.CHECK) is not True:
+                signed = functools.partial(credentials.sign, [one.identity for one in found], scheduler.clock())
+                await store.write(signed)
         return await operation.handler(given, caller)
 
     return dataclasses.replace(operation, handler=asked)
@@ -1209,15 +1215,26 @@ async def _unread(made: Jobs, job: str, kind: str) -> list[object]:
     return [notice async for notice in made.follow(job) if notice.event.get("kind") == kind]
 
 
-def renewal(fleet: Fleet) -> Plan:
-    """The renewal's plan (github.PLAN), what fleet reads for it (Fleet.renewing) in its inputs at its start, no
-    machine for a check, which reaches none."""
+async def _renewed_of(fleet: Fleet, store: Store) -> Facts:
+    """What fleet reads for a renewal (Fleet.renewing), with the machines a person signed in to GitHub, as store keeps
+    them: who is left out (Facts.left_out) of a renewal and of the App's mints alike."""
+    import dataclasses
+
+    from claude_vm.control.service import credentials
+
+    signed = await store.read(credentials.signed)
+    return dataclasses.replace(await fleet.renewing(), signed=tuple(sorted(signed)))
+
+
+def renewal(fleet: Fleet, store: Store) -> Plan:
+    """The renewal's plan (github.PLAN), its facts of the fleet (_renewed_of) in its inputs at its start, no machine
+    for a check, which reaches none."""
     import dataclasses
 
     from claude_vm.control.job import github
 
     async def facts(arguments: Mapping[str, object]) -> Mapping[str, object]:
-        read = github.UNREAD if arguments.get(github.CHECK) is True else await fleet.renewing()
+        read = github.UNREAD if arguments.get(github.CHECK) is True else await _renewed_of(fleet, store)
         return {github.FACTS: read.said()}
 
     return dataclasses.replace(github.PLAN, inputs=facts)
@@ -1252,8 +1269,8 @@ async def rows(made: Parts) -> list[str]:
     """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
     read, the renewal's where it can succeed (renews, else it is dropped), and the status read's and each host's
     images' where there is a host and its pool's mark names this controller, else the pool read's alone until it does
-    (_marked), none where there is no host; a mint's for each machine the App mints for, none for one gone; the
-    export's made due where the fleet's record is newer than it (_exported). The names put."""
+    (_marked), none where there is no host; a mint's for each machine the App mints for but one left out (_renewed_of),
+    a gone one's dropped with its sign-in (_unsigned); the export's due by a newer record (_exported). Names put."""
     from claude_vm.control.job import github, github_app, images, status_read
 
     scheduler, now = made.scheduler, made.scheduler.clock()
@@ -1277,13 +1294,29 @@ async def rows(made: Parts) -> list[str]:
         await scheduler.drop(IMAGES_ROWS, [])
     minted = await made.fleet.minted()
     if minted is not None:
+        left_out = (await _renewed_of(made.fleet, made.store)).left_out
+        minted = [identity for identity in minted if identity not in left_out]
         for identity in minted:
             given = {MACHINE: identity}
             if await scheduler.keep(mint_row(identity), names.MINT_GITHUB, given, due_at=now, period=github_app.PERIOD):
                 put.append(mint_row(identity))
         await scheduler.drop(MINT_ROW, [mint_row(identity) for identity in minted])
+    if hosts:
+        await _unsigned(made)
     await _exported(made)
     return put
+
+
+async def _unsigned(made: Parts) -> None:
+    """A person's sign-in of a machine to GitHub (credentials.sign) dropped once the fleet holds the machine no more
+    (Fleet.holds)."""
+    import functools
+
+    from claude_vm.control.service import credentials
+
+    gone = [one for one in sorted(await made.store.read(credentials.signed)) if made.fleet.holds(one) is False]
+    if gone:
+        await made.store.write(functools.partial(credentials.unsign, gone))
 
 
 async def started(made: Parts) -> None:

@@ -157,10 +157,16 @@ class Keys:
 
 @asynccontextmanager
 async def _context(
-    tmp_path: Path, keys: Keys, ran: list[main.Job] | None = None, **arguments: object
+    tmp_path: Path,
+    keys: Keys,
+    ran: list[main.Job] | None = None,
+    agents: Sequence[str] = (),
+    signed: Sequence[str] = (),
+    **arguments: object,
 ) -> AsyncIterator[main.Context]:
     """The context a renewal's work is handed in its unit: the job of JOB, its events in its folder, its runtime
-    directory, its home (private), and keys for its redeemed grant; the job added to ran where given."""
+    directory, its home (private), keys for its redeemed grant, and the fleet's facts the service hands it, agents the
+    machines an agent made and signed those a person signed in; the job added to ran where given."""
     state, runtime, home = tmp_path / "jobs", tmp_path / "run", tmp_path / "private"
     (state / JOB).mkdir(parents=True, exist_ok=True)
     runtime.mkdir(exist_ok=True)
@@ -172,6 +178,7 @@ async def _context(
             ran.append(job)
         folder = os.open(state / JOB, os.O_RDONLY | os.O_DIRECTORY)
         job.id, job.method, job.arguments, job.folder = JOB, names.RENEW_GITHUB, arguments, folder
+        job.inputs = {github.FACTS: github.Facts((), tuple(agents), tuple(signed)).said()}
         job.events = main.Events.opened(folder)
         job.keys = keys  # type: ignore[assignment]
         job.stopped = asyncio.get_running_loop().create_future()
@@ -612,6 +619,44 @@ async def test_a_renewal_narrowed_by_names_delivers_to_those_alone_each_said_by_
 
 
 @pytest.mark.anyio
+async def test_a_vm_an_agent_made_is_given_the_token_by_every_renewal_once_a_person_signed_it_in_and_by_none_before(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
+) -> None:
+    """Card L13: alpha, an agent's, is left out by the schedule's renewal, by one that delivers to the whole fleet, by
+    the controller's own sign-in, and by one that refreshes a token an older release gave it, whose record says it
+    took it. Once a person signed it in, though stopped then, the next renewal to find it running gives it the
+    current token, and so after one under the GitHub App's opt-in. Under the opt-in the person's renewal says the App
+    mints for it and ends well, with no login kept on the controller."""
+    keys, on = Keys(), _machine(run_job, alpha)
+    await _signed_in(tmp_path, hub, keys, [])
+    stored = alpha.home / ".config" / "gh" / "fake-token"
+    theirs: list[str] = []
+
+    async def renewed(running: list[step.Context], app: bool = False, **asked: object) -> list[tuple[object, object]]:
+        before = len(_events(tmp_path))
+        fleet = github.Renew(opted=_opted(app), auth=_opted(True), scopes=_scopes(()))
+        work = dataclasses.replace(fleet, gh=str(hub.gh), machines=_given(running))
+        async with _context(tmp_path, keys, agents=[alpha.identity], signed=theirs, **asked) as ctx:
+            assert await work(ctx) == "succeeded"
+        return _delivered(_events(tmp_path)[before:])
+
+    for asked in ({}, {"deliver": True}, {"signin": True}):
+        assert await renewed([on], **asked) == [] and not stored.exists(), asked
+    first = keys.kept[store.GITHUB_ACCESS]
+    _kept(keys, store.GITHUB_DELIVERED, f"{github.digest(first)}\n{alpha.identity}")
+    hub.at(START + LIFE - 60)
+    assert await renewed([on]) == [] and not stored.exists() and keys.kept[store.GITHUB_ACCESS] != first
+    theirs.append(alpha.identity)
+    took = [(alpha.identity, "took")]
+    assert await renewed([]) == [] and await renewed([on]) == took and await renewed([on]) == []
+    assert _held(alpha) == keys.kept[store.GITHUB_ACCESS]
+    assert await renewed([on], app=True) == [] and await renewed([on]) == took
+    keys = Keys()
+    assert await renewed([on], app=True, deliver=True, names=alpha.name) == [(None, "minted")]
+    assert "within 20 minutes" in str(_events(tmp_path)[-1]["text"])
+
+
+@pytest.mark.anyio
 async def test_a_delivery_to_a_machine_reached_as_a_controller_s_job_builds_its_settings_reaches_gh_s_sign_in(
     tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
 ) -> None:
@@ -668,11 +713,13 @@ GIVEN = github.GIVEN.format(minutes=5)
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("settings", "said"),
+    ("settings", "agents", "said"),
     [
-        ({}, GIVEN),
-        ({"github_app": True}, github.GIVEN_BY_APP),
-        ({"github_auth": False}, github.GIVEN_OFF),
+        ({}, (), GIVEN),
+        ({"github_app": True}, (), github.GIVEN_BY_APP),
+        ({"github_auth": False}, (), github.GIVEN_OFF),
+        ({}, ("agent-warehouse-a",), GIVEN + github.AGENTS_UNGIVEN),
+        ({"github_app": True}, ("agent-warehouse-a",), github.GIVEN_BY_APP + github.AGENTS_UNGIVEN),
     ],
 )
 async def test_a_sign_in_ends_once_its_login_is_kept_saying_when_a_vm_is_given_its_token(
@@ -680,16 +727,21 @@ async def test_a_sign_in_ends_once_its_login_is_kept_saying_when_a_vm_is_given_i
     hub: GitHub,
     monkeypatch: pytest.MonkeyPatch,
     settings: dict[str, object],
+    agents: tuple[str, ...],
     said: str,
 ) -> None:
     """Card L8: a sign-in with no VM named is signed in only once the key holder keeps its login, and says then whether
-    and when a VM is given its token; one the key holder does not keep never says it is signed in."""
+    and when a VM is given its token; one the key holder does not keep never says it is signed in. Card L13: so too on
+    a fleet of agents' VMs alone, each running, which it gives none and says so."""
     monkeypatch.setattr(main.Context, "settings", lambda self: settings)
     work = github.Renew(gh=str(hub.gh), machines=_given([]))
     keys, unkept = Keys(), Keys()
     unkept.allowed = service.GRANTS[names.LIST_GITHUB]
-    async with _context(tmp_path, keys, signin=True) as ctx:
+    running: list[step.Context] = [SimpleNamespace(machine=each) for each in agents]  # type: ignore[misc]
+    work = dataclasses.replace(work, machines=_given(running))
+    async with _context(tmp_path, keys, agents=agents, signin=True) as ctx:
         assert await work(ctx) == "succeeded"
+    assert _delivered(_events(tmp_path)) == []
     ends = [event for event in _events(tmp_path) if event["kind"] == "signin"]
     assert [event["data"]["state"] for event in ends] == ["waiting", "signed_in"]  # type: ignore[index]
     assert ends[-1]["text"] == github.SIGNED.format(next=said) and store.GITHUB_LOGIN in keys.kept
@@ -813,7 +865,11 @@ def test_a_check_is_handed_no_machine_of_the_fleet_s_so_its_grant_opens_no_host_
         async def renewing(self) -> github.Facts:
             return github.Facts((("alpha", alias, place),))
 
-    plan = service_main.renewal(cast("service_main.Fleet", Fleet()))
+    class Store:
+        async def read(self, _: object) -> frozenset[str]:
+            return frozenset()
+
+    plan = service_main.renewal(cast("service_main.Fleet", Fleet()), cast("service_store.Store", Store()))
     assert plan.inputs is not None and plan.reached is not None
     handed = [plan.reached(asyncio.run(plan.inputs(given))) for given in ({}, {"check": True})]  # type: ignore[arg-type]
     assert handed == [(alias,), ()]
@@ -963,7 +1019,8 @@ def test_a_renewal_reads_the_fleet_s_facts_the_service_handed_it_and_reaches_eac
     none, fail it; the job's table with no reach takes each machine's place from its facts, and lists none where none
     runs. Its scopes and opt-in are the fleet's layer's, as every job's settings are."""
     place = {"host": "lab", "name": "alpha", "address": "10.0.0.5", "vmid": 101}
-    facts = github.Facts((("alpha", "agent-warehouse-a", place), ("beta", "agent-warehouse-b", None)))
+    handed = (("alpha", "agent-warehouse-a", place), ("beta", "agent-warehouse-b", None))
+    facts = github.Facts(handed, ("agent-warehouse-b", "agent-warehouse-c"), ("agent-warehouse-c",))
     ctx, asked = _Inputs(json.loads(json.dumps(facts.said()))), list[tuple[str, str | None, object]]()
 
     async def reaching(
@@ -993,7 +1050,10 @@ def test_a_renewal_reads_the_fleet_s_facts_the_service_handed_it_and_reaches_eac
             github.facts(_Inputs(said))  # type: ignore[arg-type]
     for one in bad:
         with pytest.raises(github.Failed, match=github.UNFACTED):
-            github.facts(_Inputs({"running": [one]}))  # type: ignore[arg-type]
+            github.facts(_Inputs({"running": [one], "agents": [], "signed": []}))  # type: ignore[arg-type]
+    for more in ({}, {"agents": []}, {"agents": "a", "signed": []}, {"agents": [], "signed": [1]}):
+        with pytest.raises(github.Failed, match=github.UNFACTED):
+            github.facts(_Inputs({"running": [], **more}))  # type: ignore[arg-type]
     layered = SimpleNamespace(settings=lambda: {"github_login_scopes": ["repo"], "github_app": True})
     assert asyncio.run(github.fleet_scopes(layered)) == ["repo"]  # type: ignore[arg-type]
     off = SimpleNamespace(settings=lambda: {"github_login_scopes": "repo", "github_app": "yes"})

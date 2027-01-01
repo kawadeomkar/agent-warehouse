@@ -45,7 +45,8 @@ of two ways:
   token` the run fails instead); as a fine-grained one, Metadata (read), Contents and Pull requests (read and write)
   on all repositories - a token limited to selected repositories lists and clones only those. Add `workflow`
   (classic) or Workflows (fine-grained) only if the agent should change `.github/workflows/`, which is the road to a
-  repository's Actions secrets. The same token serves every VM.
+  repository's Actions secrets. The same token serves every VM, but one an agent made only once you deploy it or sign
+  it in yourself: an agent's run never puts the token there.
 - **Without one**, `aw deploy` signs the VM in itself, with no question first (`github_login_auto_start`;
   `aw login alpha --only github` does the same for a VM that exists). It runs GitHub's device flow for you, as far
   as GitHub allows: gh runs on the VM, held by the run, the page github.com/login/device opens in your browser, the
@@ -75,6 +76,12 @@ minutes, and says when your VMs get the token: a running one now or at the next 
 github` signs it in first too, where it holds no login, then gives the token to those VMs. **Test** on that row asks
 GitHub whether it still takes the login; it renews nothing and sends nothing to a VM. With no control VM,
 `aw login --only github` only reports how each VM is signed in, as `aw login` does.
+
+A VM an agent made is left out until you sign it in yourself, by `aw login <vm>` (`--only github` for this alone) or
+the VM's Sign in to GitHub, never by the controller's own sign-in: then the controller gives it the login, or the
+GitHub App's token, once it runs, and renews it as any other VM's. Until then `aw status` and the page say "not given
+(an agent's VM)", with no to-do, and only its public repositories clone. A login it was given before this rule came runs
+out the same way.
 
 ### Signing VMs in by the device flow
 

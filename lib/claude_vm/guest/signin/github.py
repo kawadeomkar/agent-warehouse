@@ -358,9 +358,9 @@ def _held(ctx: Context) -> tuple[str, bool]:
 
 def due(found: github.Found, want: github.Wanted) -> bool:
     """Whether the device flow is what signs gh in: the run manages gh, the method takes the web (web, or auto with no
-    token), the GitHub App's opt-in is off (its mint signs gh in), gh reports its state, and holds no login but one
+    token set), the GitHub App's opt-in is off (its mint signs gh in), gh reports its state, and holds no login but one
     GitHub refused. It leaves a login gh could not check with GitHub (§16.10)."""
-    web = want.method == "web" or (want.method == "auto" and want.token is None)
+    web = want.method == "web" or (want.method == "auto" and want.token is None and not want.withheld)
     return want.auth and not want.app and found.gh and found.status == 0 and web and (not found.held or found.refused)
 
 

@@ -238,10 +238,14 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         signing = await made.github_auth()
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\ngithub_auth: false\n")
         off, approving_off = await made.minted(), await made.approving()
+        # test: card L13, a setting that can't be read is no App switched off, whose mints and sign-ins would go
+        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: [\n")
+        unsaid = await made.minted()
+        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\ngithub_auth: false\n")
         # test: X5's item 8, no renewal of a GitHub login the fleet signs no VM in with
         assert signing and not await made.github_auth()
     assert hosts == ("bad", "far", "lab") and (cap, seconds) == (3, 120) and made.seeded("bad")
-    assert minted == [f"agent-warehouse-{each}" for each in (GAMMA, ALPHA, DELTA)] and off == ()
+    assert minted == [f"agent-warehouse-{each}" for each in (GAMMA, ALPHA, DELTA)] and off == () and unsaid is None
     states = {"alpha": "running", "delta": "running", "gamma": "running"}
     assert approving == approvals.Fleet(True, None, states) and approving_off == approvals.Fleet(False, None, states)
     assert named == [
@@ -388,24 +392,33 @@ async def test_a_destroy_s_names_its_host_lacks_are_placed_on_another_host_or_in
 async def test_a_renewal_reads_the_fleet_s_running_machines(tmp_path: Path) -> None:
     """What a renewal reads of the opened fleet beyond its layer: each machine the reads found running, by name and
     identity (a stopped one none), whatever the settings say, with its place, None for one with no address (review
-    632's M1); no machine running while no fleet is opened."""
+    632's M1), and each an agent made by its record, stopped or not (card L13); no machine while no fleet is opened."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", github_login_scopes="[workflow]")
-    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), {**_vm("eps", BETA, 102), "status": "stopped"})
+    eps = {**_vm("eps", BETA, 102, made_by_agent=True), "status": "stopped"}
+    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5", made_by_agent=False), eps)
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
         await _read(
             kept, folder, NEWEST, 1000, lab=_body("lab", lab), far=_body("far", _report(_vm("gamma", GAMMA, 201)))
         )
         fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
         given, placed = await fleet.renewing(), fleet.place(f"agent-warehouse-{ALPHA}")
+        # test: card L13, a VM is gone, its sign-in to GitHub with it, only by a read of every host that missed none
+        gone = [fleet.holds("agent-warehouse-gone")]
+        fleet.held["bad"] = ()
+        gone.append(fleet.holds("agent-warehouse-gone"))
+        fleet.missed["lab"] = True
+        gone.append(fleet.holds("agent-warehouse-gone"))
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: 3\ngithub_login_scopes: 3\n")
         unread = await fleet.renewing()
         record.path(where).unlink()
         unopened, stood_in = await fleet.renewing(), await main.Unopened().renewing()
     running = (("gamma", f"agent-warehouse-{GAMMA}", None), ("alpha", f"agent-warehouse-{ALPHA}", placed))
-    assert given == github.Facts(running) and isinstance(placed, dict) and placed[opened.ADDRESS] == "10.0.0.5"
+    assert given == github.Facts(running, (f"agent-warehouse-{BETA}",))
+    assert isinstance(placed, dict) and placed[opened.ADDRESS] == "10.0.0.5"
     assert [each[:2] for each in unread.running] == [each[:2] for each in running]
     assert unopened == stood_in == github.UNREAD == github.Facts(())
+    assert gone == [None, False, None]
 
 
 @pytest.mark.anyio

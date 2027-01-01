@@ -444,12 +444,12 @@ def targets(
     """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of: the
     host's for a VM, configure.listed_settings for a listed machine), no sign-in following, as its account, its sudo
     the machine's own, asking the run's password where it must; its acts as root as aw-auto where it opts in. An
-    agent's run (agent) leaves out what it gives in vain (configure.in_vain)."""
+    agent's run (agent) leaves out what it gives in vain (configure.in_vain), and GitHub's token where withheld."""
     made = []
     for target, runner_target, root in reached:
         under = beneath(host, in_vain(host, target, agent))
         own = listed_settings(under, target) if target.kind == fleet.MACHINE else None
-        settings = {**settings_of(under, target, own), "claude_code_sign_in_follows": False}
+        settings = {**settings_of(under, target, own, agent), "claude_code_sign_in_follows": False}
         password = remote.Password(lambda: host.password)
         ctx = step.Context(
             run.job, runner_target, target.identity, settings, dict(host.environ), run.cancelled, None, SUDO, password
@@ -691,7 +691,7 @@ async def _queued(
     import asyncio
 
     failed: dict[str, list[str]] = {}
-    signing = Queue(run, route, providers(asked.only, host=host, route=route), True, asked.answers)
+    signing = Queue(run, route, providers(asked.only, host=host, route=route), True, asked.answers, agent=asked.agent)
     try:
         if asked.names:
             refused = await _stood_back(run, host, asked, found)

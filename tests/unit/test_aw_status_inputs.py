@@ -20,16 +20,18 @@ import dataclasses
 import json
 import os
 import shlex
+from collections.abc import Mapping
 from types import SimpleNamespace
 
 import pytest
 from fleet_fixture import HOST, Template, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, fake_fleet
 from pki import proxmox_pki
+from test_aw_status_pool import _given as _pool
 from test_aw_transport import _Tunnel
 
 from claude_vm import route
-from claude_vm.cli import status_inputs
+from claude_vm.cli import status_inputs, status_pool
 from claude_vm.fleet import hosts, overrides, paths, registry, sealed, vaultkey
 from claude_vm.fleet import record as fleet_record
 from claude_vm.secret import Secret
@@ -37,6 +39,8 @@ from claude_vm.status import engine, found, lines, model
 from claude_vm.status import held as status_held
 from claude_vm.status import inputs as engine_inputs
 from claude_vm.status.lines import checkouts_unnamed, github_app_refused
+from claude_vm.tui import screen
+from claude_vm.tui import status as tui_status
 
 # The secrets the "set" fleet's vault holds, each by its row, with the name 2.x's inventory gave it.
 SECRETS = {
@@ -584,6 +588,52 @@ def test_under_the_github_app_s_opt_in_status_says_the_mint_and_with_no_controll
         assert ("left as it is" in line) is left and ("github_auth_method: token, then run" in line) is left, said
         off = str(found.github_found({**read, "kind": kind}, {**under, "app": False}, "alpha")["line"])
         assert "device flow" in off or "gh auth refresh" in off or "aw login" in off, off
+
+
+def test_a_vm_an_agent_made_is_said_not_given_the_owner_s_github_login_with_no_to_do(tmp_path, made) -> None:
+    """Card L13: a VM an agent made has the controller's GitHub login, or the vault's github_token, only by a person's
+    act, so status there says it is not given, with the line that gives it, and lists no to-do for it, of its checkouts
+    either; so too once the login it had of the product's or of the GitHub App's ran out. A person's VM, and an agent's
+    where neither is kept, have their to-do; one signed in, or by a login of its own GitHub refused, is as any other."""
+    block = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]
+    line = "aw login delta --only github"
+    configure = "aw deploy delta --tags github_projects"
+    block = {**block, "github": {**block["github"], "login_command": line, "configure_command": configure}}
+    out, entry = {"rc": 0, "stdout": "{}"}, {"vmid": 9010, "name": "delta"}
+
+    def read(
+        agent: str, own: bool, status: Mapping[str, object], marked: bool = False, token: bool = False
+    ) -> tuple[Mapping[str, object], list[str], str]:
+        pool = status_pool.Pool({**_pool(tmp_path), "own": own})
+        pool.read[9010] = status_pool._Read(entry, {"stage": "finished", "made_by_agent": agent})
+        vaulted = {**block, "github": {**block["github"], "token_wanted": token, "token_set": token}}
+        settings = pool.settled(None, vaulted, entry)["github"]
+        said = found.github_found({"found": True, "status": status, "marked": marked}, settings, "delta")
+        vm = {"name": "delta", "state": "running", "needs_ssh": True, "ssh": {"github": said}}
+        todo = [item["text"] for item in model._ssh_items(vm, {}, True, 0.0)]
+        drawn = [screen.plain(each).strip() for each in tui_status._signins_lines({"vms": [vm], "now": 0.0})[2:]]
+        return said, todo, " ".join(drawn)
+
+    said, todo, under = read("yes", True, out)
+    assert said["not_given"] is True and todo == [] and str(said["line"]).endswith(f"gives it with: {line}")
+    assert under.startswith("GitHub: not given (an agent's VM)") and under.endswith(line), under
+    for agent, own in (("no", True), ("yes", False)):
+        said, todo, under = read(agent, own, out)
+        assert "not_given" not in said and str(said["line"]) in todo and not under, (agent, own, todo)
+    for own in (True, False):
+        said, todo, under = read("yes", own, out, token=True)
+        assert said["not_given"] is True and todo == [] and under.endswith(f"gives it with: {configure}"), under
+        assert "not_given" not in read("no", own, out, token=True)[0]
+    account = {"active": True, "host": "github.com", "login": "octo", "tokenSource": "hosts.yml"}
+    for state in ({"state": "success", "scopes": "repo, workflow"}, {"state": "error", "error": "HTTP 401: Bad"}):
+        answered = {"rc": 0, "stdout": json.dumps({"hosts": {"github.com": [{**account, **state}]}})}
+        assert read("yes", True, answered) == read("no", True, answered), state
+    for login, marked in (("octo", True), ("agent-warehouse-fake[bot]", False)):
+        lapsed = {**account, "login": login, "state": "error", "error": "HTTP 401: Bad"}
+        answered = {"rc": 0, "stdout": json.dumps({"hosts": {"github.com": [lapsed]}})}
+        said, todo, under = read("yes", True, answered, marked)
+        assert said["not_given"] is True and todo == [] and under.startswith("GitHub: not given"), (login, todo, under)
+        assert read("no", True, answered, marked)[1], login
 
 
 def test_with_no_github_user_status_says_the_run_s_line_of_the_checkouts_and_with_one_none(made) -> None:

@@ -485,7 +485,14 @@ the same locks and opens the vault as a terminal's run does
 - **What an agent can have cloned.** `deploy`'s `repos` puts names on a VM's own list with no dialog, as its size
   does. A name is only compared with what GitHub lists for `github_username`, so an agent can bring no other owner's
   repository onto a VM, while changing the fleet's list is a `settings_set`, which asks twice. The list narrows what is
-  cloned, not what the VM can reach: `gh` there holds the same login as on any other VM.
+  cloned, not what the VM can reach: `gh` there, once signed in, holds the same login as on any other VM.
+- **The owner's GitHub access reaches a VM an agent made only by a person's act.** With a control VM, the scheduled
+  renewal and the GitHub App's mints leave out a VM whose record says `made_by_agent`, until a person's `aw login <vm>`
+  (`--only github` or not), or the page's Sign in to GitHub, names it. The controller's store keeps that the person did, until the
+  VM goes, and the VM is renewed as any other's; an agent's device cannot ask that renewal. An agent's own run never hands
+  such a VM the vault's `github_token` either, at a computer or a controller (`configure.withheld`): a person's deploy or
+  sign-in of it does. A login already there is left as it is, until it runs out
+  ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)).
 - **What an agent may switch off for one run.** `deploy`'s and `code`'s `set` take only the switch-off list,
   `lib/claude_vm/schema/switches.py`: every `claude_*_sync`, `repo_sync`, `repo_sync_ignored`, `deploy_code`,
   `deploy_sign_in` and `claude_code_remote_control`, each only as `false`, the value that does less - no other name, and

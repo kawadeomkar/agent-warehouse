@@ -123,6 +123,8 @@ class Fleet:
         self.untaken: list[str] = []
         self.signing = True
         self.record: int | None = None
+        self.agents: tuple[str, ...] = ()
+        self.gone: set[str] = set()
 
     async def hosts(self) -> Sequence[str] | None:
         return self.hosted
@@ -153,7 +155,7 @@ class Fleet:
     async def renewing(self) -> github.Facts:
         # test: one VM read twice (review 642's L2), its identity handed once
         twice = (("beta", ALIAS, None), ("gamma", ALIAS, None))
-        return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)), *twice))
+        return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)), *twice), self.agents)
 
     async def github_auth(self) -> bool:
         return self.signing
@@ -195,7 +197,7 @@ class Fleet:
         return ""
 
     def holds(self, identity: str) -> bool | None:
-        return None
+        return False if identity in self.gone else None
 
     def took(self, identity: str) -> None:
         return None
@@ -1169,6 +1171,57 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
     assert repairs == [("lab", "aw x")]
     assert isinstance(sweep_said, dict) and sweep_said["folded"] == 0 and healthy["swept"] == sweep_said
+
+
+@pytest.mark.anyio
+async def test_a_person_s_sign_in_of_a_vm_an_agent_made_is_kept_until_the_vm_goes_for_the_app_and_each_renewal(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L13: no mint is scheduled for a VM an agent made, whoever else's are, until a renewal a person asked names
+    it, whatever becomes of that renewal: one that names nobody, the controller's own sign-in among them, or another
+    VM, or only looks or validates, signs none in. The
+    sign-in is then in each renewal's facts, and lasts through the App off and on again and a setting that cannot be
+    read; a VM gone takes it with it, so one of its identity come back is given nothing."""
+    fleet = Fleet()
+    # test: no renewal's row, whose own run, due as a sign-in ends, would hold the lock from the next one asked
+    fleet.minting, fleet.agents, fleet.signing = [IDENTITY, OTHER], (IDENTITY,), False
+    held, handed = Keyholder(), list[tuple[str, ...]]()
+
+    async def stood(ctx: job.Context) -> str:
+        handed.append(github.facts(ctx).signed)
+        raise job.Refused("the stand-in renews nothing")
+
+    units = Units(short, held, {**job.WORK, names.RENEW_GITHUB: stood})
+    minted = []
+    async with (
+        _serving(short / "keys.sock", held.connected),
+        _service(tmp_path, short, units, fleet, monkeypatch) as made,
+    ):
+
+        async def rows() -> set[str]:
+            await _changed(fleet)
+            return {row for row, kind, *_ in await _schedules(made) if kind == names.MINT_GITHUB}
+
+        await main.started(made)
+        named = {"names": "alpha"}
+        looks = {**named, github.CHECK: True}, {**named, jobs.VALIDATE_ONLY: True}
+        for at, asked in enumerate(({"deliver": True}, {"signin": True}, {"names": "ghost"}, *looks, named)):
+            sent = {**asked, jobs.REQUEST_ID: f"r-{at}"}
+            reply = await made.api.dispatch(api.Request(names.RENEW_GITHUB, sent), _caller(made))
+            if jobs.VALIDATE_ONLY not in asked:
+                await _ended(made, str(reply["result"]["id"]))
+            minted.append(await rows())
+        for minting in ([], None, [IDENTITY, OTHER]):
+            fleet.minting = minting
+            minted.append(await rows())
+        fleet.gone, fleet.minting = {IDENTITY}, [OTHER]
+        await rows()
+        fleet.gone, fleet.minting = set(), [IDENTITY, OTHER]
+        minted.append(await rows())
+    await units.aclose()
+    others, both = {main.mint_row(OTHER)}, {main.mint_row(OTHER), main.mint_row(IDENTITY)}
+    assert minted == [*[others] * 5, both, set(), set(), both, others]
+    assert handed == [(), (), (), (), (IDENTITY,)]
 
 
 LOGIN = holder.Names(frozenset({"github_login"}))

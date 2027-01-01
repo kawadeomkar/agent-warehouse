@@ -448,16 +448,15 @@ def _reaching(monkeypatch, provider) -> None:
 
     monkeypatch.setattr(login, "reach", reach)
     monkeypatch.setattr(login, "providers", lambda only, host, route: (provider,))
-    monkeypatch.setattr(
-        login,
-        "targets",
-        lambda run, host, reached, attended, agent: [
-            login.Target(each.name, each.identity, SimpleNamespace(), run, "", each) for each, _ in reached
-        ],
-    )
+
+    def targets(run, host, reached, attended, agent):
+        run.agent = agent
+        return [login.Target(each.name, each.identity, SimpleNamespace(), run, "", each) for each, _ in reached]
+
+    monkeypatch.setattr(login, "targets", targets)
 
 
-def _signing_in(monkeypatch, job, provider, names, *, refused=()):
+def _signing_in(monkeypatch, job, provider, names, *, refused=(), agent=False):
     """login.signed_in's run of names with provider (_reaching), each of refused stood back from: the run and the
     coroutine; claims.this's thread kept in the run's this."""
     run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit, this=[])
@@ -477,7 +476,7 @@ def _signing_in(monkeypatch, job, provider, names, *, refused=()):
     monkeypatch.setattr(claims, "this", lambda job: run.this.append(threading.get_ident()))
     monkeypatch.setattr(claims, "stand_back", stand_back)
     _reaching(monkeypatch, provider)
-    asked = login.Asked(tuple(names), None, False, (), True, False)
+    asked = login.Asked(tuple(names), None, False, (), True, False, agent=agent)
     return run, login.signed_in(run, host, asked)
 
 
@@ -495,8 +494,10 @@ def test_a_machine_whose_turn_ended_before_a_stop_ends_as_it_did_whether_the_bod
         "id-d": ("cancelled", login.NOT_BEGUN),
     }
     returns = Stood("claude", [], ends={"b": login.FAILED}, stop="c")
-    _, returning = _signing_in(monkeypatch, job, returns, "abcd")
+    run, returning = _signing_in(monkeypatch, job, returns, "abcd", agent=True)
     assert asyncio.run(returning) == 130
+    # test: card L13, a login an agent asked reads each machine's settings as its run's (configure.withheld)
+    assert run.agent is True
     assert _ends_heard(heard) == ended
     heard.clear()
     cancelled = Stood("claude", [], ends={"b": login.FAILED}, stop="c", cancels=True)

@@ -318,6 +318,9 @@ class Hostless:
     def joined(self, run: Any, entry: Mapping[str, Any]) -> bool:
         return False
 
+    def settled(self, run: Any, given: Mapping[str, Any], entry: Mapping[str, Any]) -> Mapping[str, Any]:
+        return given
+
     def unkeyed(self, run: Any, name: str, how: Mapping[str, Any], key_alias: str) -> tuple[str, str]:
         return "", ""
 
@@ -591,6 +594,14 @@ class Pool:
     def joined(self, run: Any, entry: Mapping[str, Any]) -> bool:
         """Whether the VM joined the tailnet before: its record's joined names tailscale."""
         return "tailscale" in tuple(self._fields(entry).get("joined") or ())
+
+    def settled(self, run: Any, given: Mapping[str, Any], entry: Mapping[str, Any]) -> Mapping[str, Any]:
+        """given, the VM's settings, as its record changes them: one an agent made is given the controller's GitHub
+        login, its App's, or the vault's github_token only by a person (not_given, found.py's github_found)."""
+        gives = self.own or given["github"]["token_set"]
+        if not gives or self._fields(entry).get("made_by_agent") != block.YES:
+            return given
+        return {**given, "github": {**given["github"], "not_given": True}}
 
     def _keyed(self, name: str) -> bool:
         """Whether the record of the VM called name says its host key was filed, on any computer."""

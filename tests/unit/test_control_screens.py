@@ -40,7 +40,7 @@ from claude_vm.cli import parse, status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import status_read
 from claude_vm.control.keys.store import GITHUB_LOGIN
-from claude_vm.control.service import admission, api, approvals, attention, holder, listing, main, store
+from claude_vm.control.service import admission, api, approvals, attention, holder, listing, main, settings, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import ceremony, fleetwide, operations, screens, session
 from claude_vm.control.service.page import runs as page_runs
@@ -65,6 +65,8 @@ SIGNED_OUT = {
     "path_unit": {"ActiveState": "active"},
 }
 GITHUB = {"installed": True, "readable": True, "signed_in": True, "account": "octo"}
+NO_SETTINGS: Mapping[str, object] = {}
+UNGIVEN = {"installed": True, "readable": True, "signed_in": False, "managed": True, "not_given": True}
 TAILNET = {"enabled": True, "case": "Running"}
 STOPPED_RC = {"installed": True, "login_stored": True, "remote_control_wanted": True, "service": WAITS}
 LOGIN = status_inputs._commands("beta", "pve")["claude_login"]
@@ -117,6 +119,7 @@ def _fleet() -> dict[str, Any]:
     beta = _vm("beta", 102, SIGNED_OUT)
     beta["ssh"]["claude"]["url"] = EVIL
     beta["own_repos"] = ["api", "shared-lib"]
+    beta["ssh"]["github"] = UNGIVEN
     pve = _report(
         [_vm("alpha", 101), beta, _vm("app", 103, state="stopped")],
         [
@@ -198,10 +201,12 @@ class Screens:
 
 
 @contextlib.asynccontextmanager
-async def _screens(tmp_path: Path, documents: Path | None = None, acting: bool = False) -> AsyncIterator[Screens]:
+async def _screens(
+    tmp_path: Path, documents: Path | None = None, acting: bool = False, layer: Mapping[str, object] = NO_SETTINGS
+) -> AsyncIterator[Screens]:
     """The screens over the status stand-in (documents' read where given); where acting, the deploy, sign-in,
     read-now and runs' list operations as stand-ins in their shapes, each call kept with its caller's device and each
-    answered from replies by its method (the runs' list none at first)."""
+    answered from replies by its method (the runs' list none at first), and the fleet's settings as layer has them."""
     answers: list[object] = [_fleet()]
     asked: list[api.Caller] = []
     called: list[tuple[str, dict[str, object]]] = []
@@ -229,6 +234,9 @@ async def _screens(tmp_path: Path, documents: Path | None = None, acting: bool =
         if isinstance(answer, Exception):
             raise answer
         return answer
+
+    async def shown(given: Mapping[str, object], caller: api.Caller) -> object:
+        return {"settings": layer}
 
     async def whois(address: str) -> str | None:
         return {PHONE: "nPHONE1", STRANGER: "nSTRANGER"}.get(address)
@@ -275,7 +283,8 @@ async def _screens(tmp_path: Path, documents: Path | None = None, acting: bool =
                 own={listing.MACHINE: api.Own("value"), listing.HOST: api.Own("value")},
             ),
         )
-        served = api.Api("3.1.0", (made, *(acts if acting else ())))
+        fleet_s = api.Operation(settings.SHOWN, "settings", shown)
+        served = api.Api("3.1.0", (made, *((*acts, fleet_s) if acting else ())))
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         listed = Listed()
         none = cast(Any, None)
@@ -582,7 +591,7 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
     tmp_path: Path,
 ) -> None:
     async with _screens(tmp_path, acting=True) as shown:
-        alpha = (await shown.page("/vm/pve/alpha")).text
+        alpha, whole = (await shown.page("/vm/pve/alpha")).text, (await shown.page("/")).text
         said, words = _read(alpha), _words(alpha)
         assert not _strays(alpha, shown.routes) and screens.REMOTE_CONTROL in said.hrefs
         assert "Claude signed in" in words and "GitHub octo" in words and "Tailscale running" in words
@@ -609,6 +618,9 @@ async def test_a_machine_s_page_holds_its_sign_ins_next_steps_code_line_and_a_co
         assert "Remote Control: waits for the login" in words and "Claude not signed in" in words
         assert LOGIN.endswith("--host pve") and EVIL in words and f"open {EVIL} to finish" in words
         assert EVIL not in said.hrefs and "aw code beta --host pve" in said.copies
+        # test: card L13, GitHub's login not given to an agent's VM: said so, its sign-in beside it
+        assert "GitHub not given (an agent's VM)" in words and "GitHub : not given (an agent's VM)" in _words(whole)
+        assert "github" in [road.fields["signin"] for road in _roads(beta).roads if road.where == "signrow"]
 
         web = (await shown.page("/vm/nuc/web")).text
         assert screens.REMOTE_CONTROL not in _read(web).hrefs and "Remote Control: stopped" in _words(web)
@@ -918,28 +930,31 @@ def _one_read() -> dict[str, Any]:
 # A VM whose name holds to no pattern, its step a deploy of another name's: drawn with Copy alone, never a form.
 UNLINKED = "gamma <b>"
 CONFIGURE = printer.line("deploy", {"names": ["gamma"], "only": "configure"}, refused=False, host_flag="pve")
-# The fleet's documents, each VM's host and name, and whether two hosts hold the name.
+# The fleet's documents, each VM's host and name, and whether two hosts hold the name; what the key holder keeps.
 MENUS = [
-    (_fleet, [("pve", "alpha", False), ("pve", "app", False)], None),
+    (_fleet, [("pve", "alpha", False), ("pve", "beta", False), ("pve", "app", False)], None),
     # The fleet's second host not yet read: every line names its host all the same.
     (_one_read, [("pve", "alpha", False), ("pve", "app", False)], None),
     # A name two hosts hold: GitHub's and Tailscale's lines could name neither VM.
     (_twinned, [("pve", "alpha", True), ("nuc", "alpha", True)], None),
     # The key holder keeps no GitHub login, which a VM's menu does not make: GitHub's item leads to Credentials.
-    (_fleet, [("pve", "alpha", False)], holder.Names(frozenset({"claude_token"}))),
+    (_fleet, [("pve", "alpha", False), ("pve", "beta", False)], holder.Names(frozenset({"claude_token"}))),
     # Live check F1: the login kept is one GitHub refused, which a delivery cannot hand on: it leads there alike.
     (_fleet, [("pve", "alpha", False)], holder.Names(frozenset({GITHUB_LOGIN}), frozenset({GITHUB_LOGIN}))),
 ]
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("app", [False, True], ids=["the login's", "the App's"])
 async def test_each_menu_item_posts_the_fields_its_line_reads_back_to_and_a_start_waits_for_its_approval(
-    tmp_path: Path,
+    tmp_path: Path, app: bool
 ) -> None:
-    async with _screens(tmp_path, acting=True) as shown:
+    """Each item, and under the GitHub App's opt-in, which hands the controller's login to no machine, GitHub's sign-in
+    on a VM an agent made alone, whatever login is kept: a person's sign-in of it starts its mints (card L13)."""
+    async with _screens(tmp_path, acting=True, layer={"github_app": app}) as shown:
         for documents, machines, kept in MENUS:
             shown.kept.append(kept)
-            first = kept is not None and (GITHUB_LOGIN not in kept.kept or GITHUB_LOGIN in kept.refused)
+            first = not app and kept is not None and (GITHUB_LOGIN not in kept.kept or GITHUB_LOGIN in kept.refused)
             answer = documents()
             report = answer["hosts"]["pve"]["report"]
             report["vms"] = [*report["vms"], _vm(UNLINKED, 109)]
@@ -960,7 +975,8 @@ async def test_each_menu_item_posts_the_fields_its_line_reads_back_to_and_a_star
                     if road.menu
                     and (path == road.action or (road.fields.get("names") == name and road.fields.get("host") == host))
                 ]
-                items = [item for item in _items(name, host, twin) if not (first and item[1] == names.RENEW_GITHUB)]
+                unhanded = first or (app and name != "beta")
+                items = [item for item in _items(name, host, twin) if not (unhanded and item[1] == names.RENEW_GITHUB)]
                 assert [road.words for road in mine] == [words for words, _, _ in items], (documents, host, name)
                 led = 'href="/credentials#github_login">Sign in to GitHub at Credentials</a>'
                 assert (led in page) is first and f"aw login {name} --only github" not in _read(page).copies
