@@ -910,11 +910,11 @@ def test_a_taken_vm_s_configure_at_a_controller_reaches_it_once_as_the_account_a
     stood = ("_holding", "_left", "_remove_key", "_system", "_layer_2", "_tailscale", "_home", "_vm_reader", "_alias")
     for name in (*stood, "_still", "_record"):
         monkeypatch.setattr(configure.Configuring, name, at(name))
-    found = SimpleNamespace(automation="aw-auto", keyed=True, joined=())
-    plan = SimpleNamespace(parts=configure.LAYER_2[:-1], system_parts=(), remove_key="")
+    found = SimpleNamespace(automation="aw-auto", keyed=True, joined=(), switched_off=())
+    plan = SimpleNamespace(parts=configure.LAYER_2[:-1], system_parts=(), remove_key="", agent=False)
     for handed, wanted in ((SimpleNamespace(controller="c"), ["aw-auto"]), (None, ["aw-auto", ""])):
         made = object.__new__(configure.Configuring)
-        host = SimpleNamespace(home=SimpleNamespace(handed=handed), environ={})
+        host = SimpleNamespace(home=SimpleNamespace(handed=handed), environ={}, values={})
         given = {"target": dataclasses.replace(vm, running=True), "plan": plan, "rules": None, "host": host}
         for key, value in {**given, "late": "", "as_root": None, "person": ""}.items():
             object.__setattr__(made, key, value)

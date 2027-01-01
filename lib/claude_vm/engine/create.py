@@ -99,6 +99,7 @@ from ..ssh import hostkeys, runner
 from ..text import one_line
 from ..vendors.transport import TransportError, Unknown
 from . import adoption, claims, fleet, fleet_keys, golden, record, report, routes, template
+from .configure import switched_off
 
 if TYPE_CHECKING:
     import asyncio
@@ -779,7 +780,7 @@ class Making:
         if not target.identity:
             raise Failed(self.again(NO_UUID, {"vm": target.said, "line": self.line()}))
         owned = fleet.owned(target, job=self.ctx.job.id, clone=task)
-        await self._recorded(owned)
+        await self._recorded(owned, self.plan.made_by_agent)
         self.ctx.emit("join", owned.identity, self.key)
         self.key, self.owned, self.created = owned.identity, owned, True
         self.target = await self._read()
@@ -797,17 +798,30 @@ class Making:
 
     async def _adopt(self) -> None:
         """A clone a lost run of this computer's left in its first form, owned by that run's job and its clone as its
-        job record keeps them (fleet.requested): step 4's record and label written on it, its SMBIOS UUID read, and
-        the create goes on from step 5 (§16.4)."""
+        job record keeps them (fleet.requested): step 4's record and label written on it, an agent's only where both
+        runs were (_an_agent_s), its SMBIOS UUID read, and the create goes on from step 5 (§16.4)."""
         target = self.target
         owned = target.owned if target is not None else None
         assert target is not None and owned is not None
         if not target.identity:
             raise Failed(self.again(NO_UUID, {"vm": target.said, "line": self.line()}))
         report.say(self.ctx, self.key, "vm", f"{target.said} was left in its first form by a run that was lost", "")
-        await self._recorded(owned)
+        await self._recorded(owned, self.plan.made_by_agent and await self.call(self._an_agent_s, target))
         self.owned, self.created = owned, True
         self.target = await self._read()
+
+    def _an_agent_s(self, target: fleet.Target) -> bool:
+        """Whether the lost run that sent target's clone was an agent's, by its own job's starter; not where that job
+        cannot be read, so a clone of no known starter is the person's."""
+        from ..runs import job as jobs
+
+        lost = block.job_of(target.record.job) if target.record is not None else ""
+        try:
+            job = jobs.find(paths.jobs_dir(self.host.home), lost)
+        except OSError:
+            return False
+        starter = job.read().get("starter") if job is not None else None
+        return isinstance(starter, Mapping) and starter.get("kind") == "mcp"
 
     def _kept_stopped(self) -> bool:
         return self.plan.kept_stopped and not self.created
@@ -820,8 +834,9 @@ class Making:
         """The automation account the VM is made with, as vm_automation_user names it: "" for none."""
         return str(self.values.get("vm_automation_user") or "")
 
-    async def _recorded(self, owned: fleet.Owned) -> None:
-        """Step 4's writes on owned: its record at the stage unfinished, then its label."""
+    async def _recorded(self, owned: fleet.Owned, agents: bool) -> None:
+        """Step 4's writes on owned: its record at the stage unfinished, an agent's VM or not (agents), with what the
+        run switched off but an agent's run's on a VM no agent made, then its label."""
         mine = self.mine
         assert mine is not None
         made = record.Record(
@@ -831,7 +846,8 @@ class Making:
             stage="unfinished",
             automation=self._automation(),
             repositories=self.plan.repos or None,
-            made_by_agent=self.plan.made_by_agent,
+            made_by_agent=agents,
+            switched_off=() if self.plan.made_by_agent and not agents else switched_off(self.host.values),
             job=mine.line(),
         )
         await self.call(record.write, self.host.client, owned, lambda _: made)

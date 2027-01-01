@@ -86,7 +86,8 @@ class Option:
     words and an example of one, the option's own in place of its pattern's, which help and a refusal say after its help
     (patterns.py's form), where the pattern is shared with values of another kind (init --bridge's vmbr1, not a
     storage's name): None for the pattern's. Its pattern holds the example, which is said only where the pattern shows
-    one, and the words are never wider than the pattern's text."""
+    one, and the words are never wider than the pattern's text. agent_pattern names the pattern an agent's tool holds
+    the value to in its place, a narrower one, None for the same (cli/mcp_backend.py's schema)."""
 
     long: str | None
     short: str | None
@@ -99,6 +100,7 @@ class Option:
     until: str | None = None
     value_words: str | None = None
     example: str | None = None
+    agent_pattern: str | None = None
 
 
 @dataclass(frozen=True)
@@ -275,7 +277,7 @@ HOST_ASKED = (
 # Why a tool does not take a word new to the table.
 SET_REFUSED = (
     "a value for one run would reach past settings_set's list and its value rules with no dialog: an agent changes a "
-    "setting through settings_set alone"
+    "setting through settings_set alone, and switches one off for one run through deploy's or code's set"
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
 REMOVE_KEY_REFUSED = "it takes a key off each machine's account: the person's, at a terminal"
@@ -327,16 +329,36 @@ TAKE_OVER_PAST = _flag(
     refused(TAKE_OVER_PAST_REFUSED),
 )
 # A setting's value for one run, on every verb that reads the fleet's settings to do its work.
-SET = Option(
+SET_HELP = (
+    "One setting's value for this run alone, never a secret, held to its type as settings --value holds it: "
+    "--set <name>=<value>, once for each"
+)
+SET = Option("set", None, "repeatable", "assignment", "set", SET_HELP, refused(SET_REFUSED), "name=value")
+SET_KEPT = Option(
     "set",
     None,
     "repeatable",
     "assignment",
     "set",
-    "One setting's value for this run alone, never a secret, held to its type as settings --value holds it: "
-    "--set <name>=<value>, once for each",
-    refused(SET_REFUSED),
+    "One setting's value for this run, never a secret, held to its type as settings --value holds it. A"
+    " person's run keeps one of the switch-off list given false on the VM for its later runs, and given true turns it"
+    " back on; an agent's gives only false, kept only on a VM an agent made (the agents' guide): --set <name>=<value>,"
+    " once for each",
+    PROPERTY,
     "name=value",
+    agent_pattern="switch_off",
+)
+SET_RUN = Option(
+    "set",
+    None,
+    "repeatable",
+    "assignment",
+    "set",
+    "One setting's value for this run alone, never a secret, held to its type as settings --value holds it, which the"
+    " VM never keeps: --set <name>=<value>, once for each",
+    PROPERTY,
+    "name=value",
+    agent_pattern="switch_off",
 )
 # The system layer's verbosity, on the same verbs but status, which runs no system layer.
 VERBOSITY_MOST = 5
@@ -717,7 +739,7 @@ _VERBS: tuple[Verb, ...] = (
                 "its record",
                 refused(TAKE_OVER_REFUSED),
             ),
-            SET,
+            SET_KEPT,
             VERBOSE,
         ),
         rules=(
@@ -772,7 +794,7 @@ _VERBS: tuple[Verb, ...] = (
                 "project brought to the session's pushed commit, ready for claude --resume",
             ),
             TAKE_OVER_PAST,
-            SET,
+            SET_RUN,
             VERBOSE,
         ),
         rules=("code.1", "code.2", "check.project.2"),

@@ -22,7 +22,7 @@ from typing import IO, TYPE_CHECKING, Any, Final, override
 from claude_vm.control import names
 from claude_vm.control.job import drawn, images
 from claude_vm.control.service import api, jobs
-from claude_vm.schema import patterns, printer
+from claude_vm.schema import patterns, printer, switches
 from claude_vm.schema.words import EXITS
 from claude_vm.text import one_line
 
@@ -252,8 +252,8 @@ ALIASES: Final = (
     " your editor device holds."
 )
 UNALLOWED: Final = (
-    "error: --set {name} is not an agent's to give: an agent changes only the settings the agents' server lets it,"
-    " once a person confirms: nothing was run."
+    "error: --set {name} is not an agent's to give as given: an agent's job gives only a setting of the switch-off"
+    " list, at the one value that switches it off ({listed}); any other value is a person's: nothing was run."
 )
 UNNAMED: Final = "error: a destroy at a controller names the VMs it deletes: nothing was deleted."
 UNAPPROVED: Final = (
@@ -952,16 +952,15 @@ def _error(error: Exception) -> str:
 
 def _unset(words: Sequence[str], agent: bool, verb: str) -> str | None:
     """The sentence that refuses a --set word of a setting the verb's allow-list (SETTABLE) does not hold, with why
-    (REFUSED), or, for an agent's job, one the agents' settings (mcp/confirm.py's ALLOWED) do not hold; else None."""
-    from claude_vm.mcp.confirm import ALLOWED
-
+    (REFUSED), or, for an agent's job, one that is not a setting of the switch-off list at the value that switches it
+    off (schema/switches.py's, which the agents' server holds a call to); else None."""
     settable, refused = SETTABLE.get(verb, frozenset()), REFUSED.get(verb, {})
     for word in words:
         name = word.partition("=")[0].strip()
         if name not in settable:
             return printer.said(UNSET, {"name": name, "why": refused.get(name, UNKNOWN_SET)})
-        if agent and name not in ALLOWED:
-            return printer.said(UNALLOWED, {"name": name})
+        if agent and not switches.off(word):
+            return printer.said(UNALLOWED, {"name": name, "listed": switches.LISTED})
     return None
 
 

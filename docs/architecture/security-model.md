@@ -486,11 +486,32 @@ the same locks and opens the vault as a terminal's run does
   does. A name is only compared with what GitHub lists for `github_username`, so an agent can bring no other owner's
   repository onto a VM, while changing the fleet's list is a `settings_set`, which asks twice. The list narrows what is
   cloned, not what the VM can reach: `gh` there holds the same login as on any other VM.
+- **What an agent may switch off for one run.** `deploy`'s and `code`'s `set` take only the switch-off list,
+  `lib/claude_vm/schema/switches.py`: every `claude_*_sync`, `repo_sync`, `repo_sync_ignored`, `deploy_code`,
+  `deploy_sign_in` and `claude_code_remote_control`, each only as `false`, the value that does less - no other name, and
+  no other value, not even a setting's own default given explicitly. Doing less needs no dialog: it copies, opens or
+  starts less than the fleet's settings would, and never changes where a credential goes, what runs as root or who
+  reaches a VM. Every other tool refuses `set`, and any other value is `settings_set`'s, with its dialog. The server
+  holds each entry to the list before anything runs, each reaching `aw` as one argument, and a call with anything else
+  is refused naming the list. With a control VM the job holds an agent device's `--set` to the same list
+  (`control/job/verbs.py`'s `_unset`), whatever reached the controller; a person's `--set` is unchanged. A deploy's
+  record keeps what it switched off (`switched_off`), and the VM's later runs keep it off, so a later `deploy`, `code` or
+  `login` does no more than was asked, unless that run gives the setting itself; `status` says it under the VM. An
+  agent's deploy (`configure.Plan.agent`, its starter `mcp`) writes it only on a VM an agent made, whose record says
+  `made_by_agent`; on any other its `set` holds for that run alone, so no call changes what a person's VMs do on their
+  later runs without their dialog. One switch of the list takes something off a machine, past the run that gives it:
+  `claude_code_remote_control`, whose `false` stops Remote Control and removes its units (`switches.REMOVES`). So on a
+  machine no agent made, a listed one among them, an agent's run leaves Remote Control as it is and says so
+  (`configure.in_vain`), in its configure and in the deploy's sign-ins alike. A clone a killed run left is an agent's VM
+  only where that run was an agent's too, by its job's starter (`create.Making._an_agent_s`): one a person's run left,
+  or whose starter cannot be read, is left unmarked with no switch kept. A person's deploy records it on any VM, and `code` never does.
 - **What an agent can have carried.** A `deploy` or `code` call carries the repository the session works in to the
   VM's checkout of it, as `aw code` started there would: the server tells the run the folder from
   `CLAUDE_PROJECT_DIR`, which Claude Code sets to the folder the session runs in and a project's settings `env` cannot
   change, and the repository sync's origin match holds the carry to that repository. Every other tool's run, and a
-  call from a session whose folder is gone, has none.
+  call from a session whose folder is gone, has none. A run the agents' server started carries no ignored file, a
+  person's `.env` or notes, whatever `repo_sync_ignored` says (`code.Asked.agent`, from the job's starter;
+  `tests/unit/test_aw_repo_sync.py`).
 - **No secret passes through the model.** No tool takes or returns one: there is no tool for the vault, `settings`
   says a secret set or not set, and a GitHub device flow's code reaches the agent through a pipe the server holds,
   never the job's record.

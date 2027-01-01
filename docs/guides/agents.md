@@ -46,8 +46,9 @@ STEPS; a run that did not succeed is the call's error.
   you its `aw login <vm> --only claude` line.
 - **Stopping.** Esc on a running call, or `x` in `/tasks` on a backgrounded one, stops the run as Ctrl-C would;
   `cancel` does the same. Anything else - Claude Code's own time limit, the session closing, the server restarting -
-  leaves it running for `job` to follow. `cancel` stops only a run this server started; another's, a terminal's or
-  another session's, is refused with the `aw cancel` line that stops it at a terminal.
+  leaves it running for `job` to follow. `cancel` stops only a run this server started, a `code` run as much as a
+  `deploy`; another's, a terminal's or another session's, is refused with the `aw cancel` line that stops it at a
+  terminal.
 - **Side by side.** A run holds a lock on each VM it changes, at a terminal or through the server, so an agent's
   deploy of one VM goes on beside yours of another. A run on a VM another run is changing is refused at once, naming
   the job that holds it ([The locks](runs.md#the-locks)); wait for it.
@@ -174,9 +175,10 @@ another owner's, such as an organisation's, the VM comes up with nothing cloned 
 
 With `project`, `deploy` and `code` also carry this project's repository to the VM's checkout of it, as
 `aw code <vm> --project <repo>` started in its folder would ([This machine's repository on the VM](vscode.md#this-machines-repository-on-the-vm)):
-its branches, its changes not committed and its ignored working files, never over work made on the VM, and nothing at
-all where the VM's checkout is of another repository. The folder is the session's own, which Claude Code gives the
-server; `repo_sync: false` turns it off for every run.
+its branches and its changes not committed, never over work made on the VM, and nothing at all where the VM's checkout
+is of another repository. An agent's run never carries your ignored files (a `.env`, your notes), whatever
+`repo_sync_ignored` says: only `aw code` at your terminal does. The folder is the session's own, which Claude Code gives
+the server; `repo_sync: false` turns it off for every run.
 
 It may size the new VM - `deploy`'s `cores`, `memory` (MiB, or `16G`) and `disk` (`64G`), as
 `aw deploy alpha --cores 8 --memory 16G --disk 64G` takes them - after reading `status(only="capacity")`: each node's
@@ -184,6 +186,33 @@ CPU threads and memory, how much is in use and free, and what its VMs and contai
 ([Size](vms.md#size)). Whether the node has room beside them is the agent's to weigh from that read; a size larger
 than the node itself is refused before anything is created, and a VM that exists is not resized. To carry the conversation over, it passes its own session's ID to `code` - the ID of a conversation of that
 folder, written in the last minute - and stops working where it was.
+
+## A VM with nothing of yours on it
+
+An agent that wants a VM with nothing of this computer's on it - no Claude state copied, no sign-in page, no editor -
+switches those off for its own run with `deploy`'s `set`, a list of `name=false`, and leaves your settings as they are:
+
+```
+deploy(names=["scratch"], set=["deploy_sign_in=false", "deploy_code=false", "claude_sessions_sync=false"])
+```
+
+`deploy` and `code` take only the switch-off list, each only as `false`: `claude_sessions_sync`, `claude_memory_sync`,
+`claude_history_sync`, `claude_instructions_sync`, `claude_settings_sync`, `claude_plugins_sync`,
+`claude_extensions_sync`, `repo_sync`, `repo_sync_ignored`, `deploy_code`, `deploy_sign_in` and
+`claude_code_remote_control`. Switching something off for one run needs no dialog, since it does less than your
+settings would. Any other setting, or any other value, is refused before anything runs, naming the list; changing a
+setting for every run stays `settings_set`'s, which you confirm. With a control VM the controller holds an agent's
+job to the same list.
+
+A VM an agent made keeps what its deploy switched off: later runs of it - a `deploy`, `code` or `login`, the agent's or
+yours - leave those off too, unless that run sets the setting itself, and `aw status` says them under the VM ("switched
+off for it"). On any other VM, yours, an agent's `set` holds for that run alone and the VM keeps nothing, so one call
+never changes what your own VMs do from then on. `claude_code_remote_control=false`, which would take Remote Control
+off the VM past that run, has no effect there, and the run says so; nor does it on a machine you adopted. A deploy of
+yours with `--set` keeps them the same way. `code`'s `set` is for its run alone on every VM. To turn one back on for
+good, run a deploy of the VM with it set, such as `aw deploy scratch --set deploy_sign_in=true`. A VM that keeps `deploy_code` off opens no window at the deploy's end,
+and a deploy given `project` says so with the `aw code` line that opens it, after the line that starts the VM where it
+is stopped.
 
 ## The branch it runs
 
@@ -207,7 +236,8 @@ With a control VM, the controller holds what an agent may do, by who asks: an ag
   name, and `deploy` and `destroy` take the host as the agent gives it, or the fleet's one host: the controller says
   which a run reaches when it is asked. A run the controller started answers with its job's ID, which `logs` and `log`
   read; `release` is yours, at a terminal. Through a shell on your computer, though, an agent is your computer: what
-  holds it there is the list below and a job's own check of `--set`.
+  holds it there is the list below and a job's own check of `--set`, which takes from an agent's device only the
+  switch-off list ([A VM with nothing of yours on it](#a-vm-with-nothing-of-yours-on-it)).
 - **A listed request waits for you.** A destroy, a change to the whole fleet with no names (`deploy` with
   `only="configure"` or `tags`, and no names), and the start of a stopped VM (`deploy` with `start`) are refused
   `approval.required`, with the approval's ID, the link to the page it is approved on, the operation and its digest, and

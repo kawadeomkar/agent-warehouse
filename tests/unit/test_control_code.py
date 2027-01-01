@@ -22,7 +22,7 @@ from claude_vm.control.client import code as client_code
 from claude_vm.control.client import jump, remote, state, transport
 from claude_vm.control.service import api, keyfiles, road, store
 from claude_vm.engine import aliases, code
-from claude_vm.fleet import paths
+from claude_vm.fleet import overrides, paths
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 from claude_vm.schema.words import EXITS
@@ -149,18 +149,20 @@ class _Ctx:
         self.events.append((kind, machine, text, data))
 
 
-def _opening(job, home: Path, tmp_path: Path, controller: state.Controller, held=("alpha",)) -> client_code.Opening:
+def _opening(
+    job, home: Path, tmp_path: Path, controller: state.Controller, held=("alpha",), road=None, **more: object
+) -> client_code.Opening:
     ssh = str(ssh_stand_in(tmp_path, []) / "ssh")
     control = tmp_path / "masters"
     control.mkdir(mode=0o700)
     environ = {"HOME": str(home), "XDG_RUNTIME_DIR": str(control)}
     values = {
         "editor": "zed", "vm_projects_dir": "/home/dev/projects", "claude_ssh_config": True, "ssh_executable": ssh,
-        "claude_ssh_config_include": False, "machine_claims": "warn", "github_auth": False,
+        "claude_ssh_config_include": False, "machine_claims": "warn", "github_auth": False, **more,
     }  # fmt: skip
     host = SimpleNamespace(
         name="adopted", host_flag="", environ=environ, home=paths.home(REPO), hosts_named=(), reached_by=("localhost",),
-        values={name: SimpleNamespace(value=value) for name, value in values.items()},
+        values={name: overrides.Value(name, value, overrides.LAYERS[1]) for name, value in values.items()},
         fleet=SimpleNamespace(controller=CONTROLLER, fleet="f" * 32),
     )  # fmt: skip
     machine = jump.Machine("alpha", "192.0.2.51", "dev", IDENTITY, _key(7))
@@ -168,7 +170,7 @@ def _opening(job, home: Path, tmp_path: Path, controller: state.Controller, held
     files.config.parent.mkdir(parents=True, exist_ok=True)
     made = client_code.Opening(
         _Ctx(job), host, code.Asked("alpha"), "zed", None,  # type: ignore[arg-type]
-        road=client_code.Road(machine, tuple(held)), controller=controller, files=files,
+        road=road or client_code.Road(machine, tuple(held)), controller=controller, files=files,
     )  # fmt: skip
     return made
 
@@ -193,6 +195,23 @@ def test_a_client_takes_out_the_blocks_its_writer_made_for_a_departed_machine_an
     plan = proxmox.ssh_config_prune(blocks, [], aliases.OWNED_PATTERN, ["localhost"], "pve", [])
     assert plan["prune"] == [] and plan["refused"] == []
     assert {each["name"] for each in plan["elsewhere"]} == {JUMP, "alpha", "beta", f"aw-jump-{OLD}", "gamma", "epsilon"}
+
+
+def test_code_at_a_client_applies_what_the_road_says_the_machine_keeps_switched_off(
+    job, home, tmp_path, controller
+) -> None:
+    """Review L6-1's H3: the road answers what the machine's record keeps switched off, as status's row says it
+    (opened.Fleet.road), and the client's find applies it as the base's find does, so the session copy and the carry do
+    no more at a client than at a computer; a name off the switch-off list is never taken."""
+    kept = ["claude_sessions_sync", ["repo_sync"], "repo_sync", "vm_cores"]
+    session = _Session({**FOUND, "host_key": _key(7), "held": ["alpha"], "switched_off": kept})
+    given = client_code.asked(session, "alpha", "ssh-ed25519 AAA")  # type: ignore[arg-type]
+    assert given.switched_off == ("claude_sessions_sync", "repo_sync")
+    opening = _opening(job, home, tmp_path, controller, road=given, claude_sessions_sync=True, repo_sync=True)
+    assert opening.handoff.sync is True and opening.settings["repo_sync"] is True
+    asyncio.run(opening.find())
+    assert opening.handoff.sync is False and opening.settings["repo_sync"] is False
+    assert opening.settings["claude_sessions_sync"] is False and opening.settings["editor"] == "zed"
 
 
 def test_code_at_a_client_writes_the_jump_s_alias_and_opens_a_stand_in_editor_through_it(

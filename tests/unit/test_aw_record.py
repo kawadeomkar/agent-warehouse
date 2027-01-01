@@ -21,8 +21,8 @@ it; a VM's first form, which names no UUID, is no copy by this (review 19, G1.md
 
 The rules with a test of their own: no module of the new engine but engine/record.py names a VM's description to send
 it, the client, its table and its reader of answers aside; importing claude_vm.pve.record loads nothing but the
-standard library, claude_vm.text and the command line's patterns; and its plain parse takes a line exactly where the
-typed record takes its value (card G28), its copy of the VPN's mark held to vpn/model.py's.
+standard library, claude_vm.text, the command line's patterns and the switch-off list; and its plain parse takes a line
+exactly where the typed record takes its value (card G28), its copy of the VPN's mark held to vpn/model.py's.
 """
 
 from __future__ import annotations
@@ -48,6 +48,7 @@ from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
 from claude_vm.pve.client import EDITS, DigestMismatch, Proxmox, Token
 from claude_vm.pve.ownership import Owned
+from claude_vm.schema import switches
 from claude_vm.schema.patterns import AUTOMATION, PATTERNS
 from claude_vm.secret import Secret
 from claude_vm.vpn.model import MARK as VPN_MARK
@@ -57,7 +58,7 @@ from claude_vm.vpn.model import MARK as VPN_MARK
 EACH_WORKER = {"pki"}
 UUID = "5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 DIGEST = "3f9a0c1e7b2d4a58" * 4
-# Every field of format 1 set.
+# Every field set, format 2's too.
 WHOLE = Record(
     kind="vm",
     uuid=UUID,
@@ -81,6 +82,7 @@ WHOLE = Record(
     converged="0" * 64,
     present="f" * 64,
     made_by_agent=True,
+    switched_off=("claude_memory_sync", "deploy_sign_in"),
     job="3f9a0c1e7b2d4a58 from laptop (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-23T10:00:00Z",
 )
 # Today's record line, as the fake's template carries it and every clone of it inherits: a person's text here.
@@ -151,6 +153,7 @@ VALUES: dict[str, st.SearchStrategy] = {
     "packages": st.lists(st.from_regex(block.PACKAGE, fullmatch=True), unique=True, max_size=3).map(tuple),
     "built": st.from_regex(block.STAMP, fullmatch=True),
     "joined": st.sampled_from([(), ("tailscale",)]),
+    "switched_off": st.lists(st.sampled_from(list(switches.OFF)), unique=True, max_size=3).map(tuple),
     "job": st.from_regex(block.JOB, fullmatch=True),
 }
 # The fields of a block: its kind, and any of the others.
@@ -222,7 +225,8 @@ def test_every_field_round_trips_and_a_person_s_text_beside_the_block_is_kept_by
     given = {field: value for field, value in fields.items() if value is not None}
     alone = block.render("", fields)
     lines = alone.split("\n")
-    assert (lines[0], lines[-1]) == ("agent-warehouse record (format 1)", block.END)
+    number = max([1, *(block.SINCE.get(field, 1) for field in given)])
+    assert (lines[0], lines[-1]) == (f"agent-warehouse record (format {number})", block.END)
     assert [line.partition(":")[0] for line in lines[1:-1]] == [field for field in block.FIELDS if field in given]
     assert block.parse(alone) == given and block.parse(_spaced(alone, pads)) == given
     before = before + ending if before else ""
@@ -245,7 +249,7 @@ def test_notes_with_no_block_of_this_engine_s_hold_no_record(notes: str | None) 
 # A line that is no field of format 1, and a format number this program does not read.
 NO_FIELDS = st.sampled_from(["colour: blue", "a line of mine", "Kind: vm", "UUID: x", "kind", ": vm"])
 NUMBERS = st.text(st.characters(exclude_categories=("Cc", "Zl", "Zp"), exclude_characters="()"), max_size=4).filter(
-    lambda number: number not in ("1",)
+    lambda number: number not in ("1", "2")
 )
 
 
@@ -278,6 +282,9 @@ CANNOT_READ = [
     (_block("kind: vm", "colour: blue"), "line 3 of the notes is no field of format 1"),
     (_block("kind: vm", "a line of mine"), "line 3 of the notes is no field of format 1"),
     (_block("kind: vm", "Kind: vm"), "line 3 of the notes is no field of format 1"),
+    (_block("kind: vm", "switched_off: deploy_code"), "line 3 of the notes is no field of format 1"),
+    (_block("kind: vm", "switched_off: vm_cores", number="2"), "names each setting of the switch-off list once"),
+    (_block("kind: vm", "switched_off: repo_sync,repo_sync", number="2"), "each setting of the switch-off list once"),
     (_block("kind: vm", "kind: template"), "it names kind twice"),
     (_block(f"uuid: {UUID}"), "it does not say what it is a record of"),
     (_block("kind: machine"), "kind is one of vm, build, golden, template"),
@@ -291,7 +298,7 @@ CANNOT_READ = [
     (block.END + "\n" + _block("kind: vm"), "does not end"),
 ] + [
     ("mine\n" + _block("kind: vm", f"uuid: {UUID}", "stage: finished", "colour: blue", number=n), f"format {n},")
-    for n in ["2", "0", "01", "x", "", "1.0"]
+    for n in ["3", "0", "01", "x", "", "1.0", "02"]
 ]
 
 
@@ -611,8 +618,9 @@ def _parse(line: str) -> bool:
     """Whether a block of a VM's record, finished, with line in it is read."""
     fields = {"kind": "kind: vm", "uuid": f"uuid: {UUID}", "stage": "stage: finished"}
     fields[line.partition(":")[0]] = line
+    number = str(block.SINCE.get(line.partition(":")[0], 1))
     try:
-        block.parse(_block(*fields.values()))
+        block.parse(_block(*fields.values(), number=number))
     except Unreadable:
         return False
     return True
@@ -652,7 +660,8 @@ def test_the_plain_parse_takes_a_line_exactly_where_the_typed_record_takes_its_v
 def test_a_record_s_flags_lists_and_numbers_are_of_their_own_types(field: str, data: st.DataObject) -> None:
     # A flag is True or False, a list a tuple of what it may hold, cores and build an int in range: never a bool, a
     # list, or the text of one.
-    item = {"repositories": "a", "packages": "vim", "joined": "tailscale"}.get(field, "yes")
+    items = {"repositories": "a", "packages": "vim", "joined": "tailscale", "switched_off": "repo_sync"}
+    item = items.get(field, "yes")
     value = data.draw(
         st.one_of(st.booleans(), st.integers(-2, 1_000_000_000), st.sampled_from(["yes", "1", "", (item,), [item]]))
     )

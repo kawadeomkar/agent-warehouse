@@ -317,12 +317,12 @@ def test_deploy_signs_in_the_adopted_machines_that_configured_after_the_vms_coun
 
     def requested(host, names, **reading):
         kinds = {name: fleet.MACHINE if name in machines else "vm" for name in names}
-        made = [SimpleNamespace(name=name, identity=f"id-{name}", kind=kinds[name]) for name in names]
+        made = [SimpleNamespace(name=name, identity=f"id-{name}", kind=kinds[name], record=None) for name in names]
         return SimpleNamespace(targets=made)
 
     queued: list[str] = []
 
-    async def queue(run, host, route, found, only, *, answers, attended, in_deploy):
+    async def queue(run, host, route, found, only, *, answers, attended, in_deploy, agent):
         queued.extend(target.name for target in found)
         return SimpleNamespace(raised=lambda: {})
 

@@ -409,7 +409,7 @@ class Sync:
         asked = {
             "path": match["source"],
             "select": True,
-            "ignored": values.get("repo_sync_ignored") is not False,
+            "ignored": values.get("repo_sync_ignored") is not False and not opening.asked.agent,
             "exclude": [str(each) for each in values.get("repo_sync_exclude") or ()],
             "previous": list(there.get("carried") or []),
         }

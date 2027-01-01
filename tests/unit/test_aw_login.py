@@ -451,7 +451,7 @@ def _reaching(monkeypatch, provider) -> None:
     monkeypatch.setattr(
         login,
         "targets",
-        lambda run, host, reached, attended: [
+        lambda run, host, reached, attended, agent: [
             login.Target(each.name, each.identity, SimpleNamespace(), run, "", each) for each, _ in reached
         ],
     )

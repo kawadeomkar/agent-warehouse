@@ -17,6 +17,7 @@ other none), and install's refusal of a virtualenv on the recorded PATH the serv
 from __future__ import annotations
 
 import ast
+import dataclasses
 import os
 import re
 import subprocess
@@ -30,7 +31,8 @@ from jsonschema import Draft202012Validator
 
 from claude_vm.cli import mcp_backend, mcp_runs
 from claude_vm.cli.mcp_backend import Refused, Unfated, command, schema, tools
-from claude_vm.schema import check, printer, words
+from claude_vm.fleet import registry
+from claude_vm.schema import check, printer, switches, words
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import BEFORE, FATES, VERBS, Fate, Option, Words, fate
 
@@ -114,11 +116,13 @@ def _refusal(tool: str, arguments: dict) -> str:
 
 
 def _taken(item: Option | Words) -> object:
-    """A value of item that its pattern takes: its own example, or its pattern's first; true for a flag."""
+    """A value of item that its pattern takes: its own example, or its pattern's first, in a list for words or an
+    option given more than once; true for a flag."""
     if isinstance(item, Option) and item.kind == "flag":
         return True
     example = item.example or PATTERNS[item.pattern].examples[0]
-    return [example] if isinstance(item, Words) and item.plural else example
+    listed = item.plural if isinstance(item, Words) else item.kind == "repeatable"
+    return [example] if listed else example
 
 
 def _said_in(argv: list[str], item: Option | Words, value: object) -> bool:
@@ -129,7 +133,8 @@ def _said_in(argv: list[str], item: Option | Words, value: object) -> bool:
     if item.kind == "flag":
         return spelled in argv
     pairs = list(zip(argv, argv[1:], strict=False))
-    return (spelled, value) in pairs or f"{spelled}={value}" in argv
+    values = value if isinstance(value, list) else [value]
+    return all((spelled, each) in pairs or f"{spelled}={each}" in argv for each in values)
 
 
 def _sample(item: Option | Words) -> object:
@@ -264,7 +269,7 @@ def test_each_word_a_tool_does_not_take_is_refused_before_any_child_starts(monke
             tried += 1
     # --set and -v on each verb that takes them, the four of hosts, init's and install's, --take-over and the rest.
     assert tried >= 40, tried
-    assert _refusal("deploy", {"set": ["vm_cores=4"]}).endswith(printer.said(words.SET_REFUSED))
+    assert _refusal("login", {"set": ["deploy_sign_in=false"]}).endswith(printer.said(words.SET_REFUSED))
     assert _refusal("logs", {"job": "1", "follow": True}).endswith(printer.said(words.FOLLOW_REFUSED))
     assert _refusal("deploy", {"bogus": 1}) == "error: the deploy tool has no argument bogus"
     assert _refusal("deploy", {"Bad Name!": 1}) == "error: the deploy tool has no argument of that name"
@@ -333,13 +338,22 @@ def test_each_schema_is_valid_of_exact_types_and_its_patterns_the_table_s_anchor
             where = prop["items"] if prop["type"] == "array" else prop
             assert prop["type"] in ("string", "boolean", "array", "integer"), (tool, field)
             if item is not None and item.pattern:
-                assert where["pattern"] == f"^(?:{PATTERNS[item.pattern].text})$", (tool, field)
+                # test: review L6-1's L2, set's items the switch-off list's (agent_pattern), all an agent's run takes
+                text = PATTERNS[getattr(item, "agent_pattern", None) or item.pattern].text
+                assert where["pattern"] == f"^(?:{text})$", (tool, field)
             if "pattern" in where:
                 re.compile(where["pattern"])
     deploy = Draft202012Validator(schema("deploy"))
     assert deploy.is_valid({"names": ["alpha"], "cores": "8", "check": True, "repos": "one,two"})
-    for bad in ({"cores": 8}, {"check": "true"}, {"names": "alpha"}, {"cores": "08"}, {"repos": "a b"}, {"set": []}):
+    assert deploy.is_valid({"set": ["deploy_code=false", "repo_sync_ignored=false"]})
+    # The agent's pattern takes each of schema/switches.py's list as false, and no other setting of the registry.
+    names = {row.name for row in registry.ROWS}
+    taken = {name for name in names if re.fullmatch(PATTERNS["switch_off"].text, f"{name}=false")}
+    assert taken == set(switches.OFF) and set(switches.OFF) <= names
+    for bad in ({"cores": 8}, {"check": "true"}, {"names": "alpha"}, {"cores": "08"}, {"repos": "a b"}, {"set": "a=b"}):
         assert not deploy.is_valid(bad), bad
+    for entry in ("vm_cores=8", "deploy_code=true", "deploy_code=false2", "xdeploy_code=false"):
+        assert not deploy.is_valid({"set": [entry]}), entry
     code = Draft202012Validator(schema("code"))
     assert code.is_valid({"name": "alpha"}) and not code.is_valid({}) and not code.is_valid({"name": ["alpha"]})
     assert not code.is_valid({"name": "alpha beta"})
@@ -355,6 +369,8 @@ def test_each_description_is_the_table_s_sentence_said(tool: str) -> None:
             continue
         item = _items(tool)[field]
         said = printer.said(item.help)
+        if isinstance(item, Option) and item.agent_pattern:
+            item = dataclasses.replace(item, pattern=item.agent_pattern, value_words=None, example=None)
         assert prop["description"] == (f"{said} {check.form_of(item)}" if item.pattern else said), (tool, field)
         assert "{" not in prop["description"] and "just " not in prop["description"], (tool, field)
 

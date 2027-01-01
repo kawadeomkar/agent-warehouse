@@ -20,7 +20,7 @@ from claude_vm.cli.started import held as folder_held
 from claude_vm.mcp import cancels
 from claude_vm.mcp.results import ERROR_ROOM, LIMIT, WARNINGS, capped, error_result, text_result
 from claude_vm.runs import job as jobs
-from claude_vm.schema import printer
+from claude_vm.schema import printer, switches
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
 from claude_vm.text import visible_text
@@ -63,9 +63,15 @@ DESCRIBED = {
     "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
     f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. With project, "
     "a deploy or code also carries the repository of this session's own folder to the VM's checkout of it - its "
-    f"branches, changes not committed and ignored working files - never over work made on the VM. {BUSY}",
+    "branches and changes not committed, never its ignored files - never over work made on the VM. set switches "
+    f"settings off for this run with no dialog, each only name=false of: {switches.LISTED.replace('=false', '')}; "
+    "a VM a run of yours made keeps them for its later runs, and any other VM, the user's, holds them for this run "
+    "alone, its Remote Control left as it is whatever set says. For a VM with none of the user's Claude state, no "
+    "sign-in and no editor, deploy with set=['deploy_sign_in=false', 'deploy_code=false', "
+    f"'claude_sessions_sync=false', ...] rather than code. {BUSY}",
     "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
-    "code": "With project or session it carries this session's repository there first (deploy says how). To move "
+    "code": "With project or session it carries this session's repository there first (deploy says how); set "
+    "switches deploy's list off for this run alone, with no dialog: only deploy makes a VM keep them. To move "
     "this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working here, "
     f"where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
     "install": BUSY,
@@ -697,6 +703,13 @@ def tools(server: Any) -> "list[Tool]":
         except ValueError as error:
             raise ToolError(str(error)) from error
 
+    def switched(words: list[str] | None) -> None:
+        """A call's set held to the switch-off list (schema/switches.py) before anything runs: refused, naming the
+        list, where an entry is not a setting of it at the value that switches it off."""
+        refusal = switches.refusal(words or [])
+        if refusal:
+            raise ToolError(f"error: {refusal}: nothing was started")
+
     def gated(tool: str, ctx: Context, terminal: Line | None = None) -> Any:
         config = server.check(vault=False)
         if tool in GATED_TOOLS:
@@ -785,11 +798,14 @@ def tools(server: Any) -> "list[Tool]":
         repos: str = "",
         project: str = "",
         host: str = "",
+        set: list[str] | None = None,
         wait_seconds: int | None = None,
     ) -> str:
         ready("deploy", ctx)
+        switched(set)
         arguments = {"names": names or [], "only": only, "check": check, "tags": tags, "start": start}
         arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "project": project, "host": host}
+        arguments["set"] = set or []
         argv = command("deploy", arguments)
         unplaced, listed = False, None
         if names and not host and not check and only in ("", "provision") and not device(server):
@@ -826,13 +842,16 @@ def tools(server: Any) -> "list[Tool]":
         editor: str = "",
         host: str = "",
         session: str = "",
+        set: list[str] | None = None,
         wait_seconds: int | None = None,
     ) -> str:
         config = ready("code", ctx)
+        switched(set)
         refusal = shared.session_refusal(config, server.environ, session)
         if refusal:
             raise ToolError(refusal)
-        arguments = {"name": name, "project": project, "editor": editor, "host": host, "session": session}
+        arguments: dict[str, Any] = {"name": name, "project": project, "editor": editor, "host": host}
+        arguments |= {"session": session, "set": set or []}
         return await run("code", command("code", arguments), wait_seconds, ctx)
 
     async def install(ctx: Context, wait_seconds: int | None = None) -> str:

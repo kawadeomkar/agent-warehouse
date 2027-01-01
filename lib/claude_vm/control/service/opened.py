@@ -49,6 +49,7 @@ AUTOMATION: Final = "automation"
 REPOSITORIES: Final = "repositories"
 PUSH: Final = "push"
 OWN_REPOS: Final = "own_repos"
+SWITCHED_OFF: Final = "switched_off"
 # §16.11
 OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_file")
 
@@ -58,7 +59,8 @@ class Found:
     """A machine as the newest read that landed its host found it: its host, name, identity (agent-warehouse-<its
     SMBIOS UUID>, the engine's fleet.Target.identity), VMID, state, address, and its record's automation account, each
     "" where it gave none; its record's own repositories (None for none) and push, which its GitHub App token is minted
-    by as configure.settings_of's vm_repos and vm_push."""
+    by as configure.settings_of's vm_repos and vm_push; and what its record keeps switched off, which code at a client
+    applies (switched_off)."""
 
     host: str
     name: str
@@ -69,15 +71,17 @@ class Found:
     automation: str = ""
     repositories: tuple[str, ...] | None = None
     push: bool = False
+    switched_off: tuple[str, ...] = ()
 
 
 def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
     """The VMs host's report lists, each with a name, an SMBIOS UUID and a VMID, its automation account where its row
-    names one of an account's form, its own repositories where its row lists names (own_repos) and push where its row
-    says true; None where it lists none it read (its Proxmox unread, or no list)."""
+    names one of an account's form, its own repositories where its row lists names (own_repos), push where its row
+    says true, and each of the switch-off list its row says switched off; None where it lists none it read (its
+    Proxmox unread, or no list)."""
     from claude_vm import proxmox
     from claude_vm.pve import ownership
-    from claude_vm.schema import patterns
+    from claude_vm.schema import patterns, switches
 
     said, vms = report.get("proxmox"), report.get("vms")
     if not isinstance(vms, list) or (isinstance(said, Mapping) and said.get("unread")):
@@ -96,7 +100,10 @@ def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
         identity, at = f"{ownership.IDENTITY}{uuid}", address if isinstance(address, str) else ""
         own = vm.get(OWN_REPOS)
         listed = tuple(own) if isinstance(own, list) and all(isinstance(each, str) for each in own) else None
-        made.append(Found(host, name, identity, vmid, state, at, account, listed, vm.get(PUSH) is True))
+        off = vm.get(SWITCHED_OFF)
+        named = [each for each in off if isinstance(each, str)] if isinstance(off, list) else []
+        switched = tuple(each for each in named if each in switches.OFF)
+        made.append(Found(host, name, identity, vmid, state, at, account, listed, vm.get(PUSH) is True, switched))
     return tuple(made)
 
 
@@ -609,8 +616,8 @@ class Opened:
 
     def road(self, machine: str) -> dict[str, object] | None:
         """machine, by its name, where the newest read found it once: its name, identity, address ("" where it had
-        none), state, and the account it is reached as (vm_user for its host and it); None where not, or where that
-        account cannot be read."""
+        none), state, the account it is reached as (vm_user for its host and it), and what its record keeps switched
+        off; None where not, or where that account cannot be read."""
         from claude_vm.fleet import overrides
 
         found = [one for host in sorted(self.held) for one in self.held[host] if one.name == machine]
@@ -621,7 +628,8 @@ class Opened:
             user = overrides.resolve(self.home, one.host, machine=one.name, environ=self.environ)["vm_user"].value
         except ValueError:
             return None
-        return {NAME: one.name, "identity": one.identity, ADDRESS: one.address, "state": one.state, "user": str(user)}
+        road = {NAME: one.name, "identity": one.identity, ADDRESS: one.address, "state": one.state, "user": str(user)}
+        return {**road, SWITCHED_OFF: list(one.switched_off)}
 
     async def changed(self) -> None:
         import asyncio

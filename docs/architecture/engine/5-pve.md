@@ -370,9 +370,13 @@ address, type and prefix where each is a plain value, and nothing the VM nests d
 **A VM's record as text: `record.py`.** The record is one block of a VM's notes, `key: value` lines between a line that
 names their format, `agent-warehouse record (format 1)`, and `end of agent-warehouse record`. Only a block under that
 first line, with a format number this program reads, is a record; anything else in the notes is a person's text, kept
-byte for byte and never parsed: a person's own lines, and the lines other tools write.
+byte for byte and never parsed: a person's own lines, and the lines other tools write. Format 2 adds one field,
+`switched_off`: the settings a deploy switched off for the VM (its `set`), each of
+`lib/claude_vm/schema/switches.py`'s list by name, which its later runs keep (16.4). `render` writes the lowest format
+that holds the fields it is given (`SINCE`), so a record that names none of format 2's stays format 1 and a 3.2 program
+still reads it; a block of format 1 that names `switched_off` is `Unreadable`.
 
-- `parse(notes)` gives the block's fields, each value a string and the three lists a tuple each, or none where the
+- `parse(notes)` gives the block's fields, each value a string and the four lists a tuple each, or none where the
   notes hold no block. `copied(fields, identity)` says whether they name a UUID that is not the VM's own: a copy, which
   `engine/record.py`'s `read` refuses and `status` reads by the same function; a VM's first form alone names none
   (`first_form`), and any other record that names none is refused with `NO_UUID`'s sentence. A block of a format this
@@ -391,13 +395,13 @@ byte for byte and never parsed: a person's own lines, and the lines other tools 
   there: Proxmox VE 9.2's bound on a configuration write's description (experiment 6), which a clone's does not have.
   `render` refuses notes past it (`TooLong`), so nothing is sent that Proxmox would refuse.
 
-It imports the standard library, `text.py` and the command line's patterns (`schema/patterns.py`, the standard
-library's alone) and nothing else, so that `status` reads a record with no other part of the engine loaded, which
+It imports the standard library, `text.py`, the command line's patterns (`schema/patterns.py`) and the switch-off list
+(`schema/switches.py`), each the standard library's alone, and nothing else, so that `status` reads a record with no other part of the engine loaded, which
 `tests/unit/test_aw_record.py` reads from a fresh interpreter. Every field's value is held to its form here, by `parse`
 and `render` both, the one definition `engine/record.py`'s `Record` holds its values to (16.4): the UUID to the form
 Proxmox gives a VM's, the name, the size and the job to the command line's patterns, a build to a whole number from 1,
-the digests to SHA-256's hex, an image's URL to an http or https URL, its packages to Debian's names, and the VPNs to
-the mark of one (`VPN`, a copy of `vpn/model.py`'s, which a test holds equal). So `parse` refuses every value
+the digests to SHA-256's hex, an image's URL to an http or https URL, its packages to Debian's names, the settings a
+run switched off to the switch-off list's names, and the VPNs to the mark of one (`VPN`, a copy of `vpn/model.py`'s, which a test holds equal). So `parse` refuses every value
 `Record` refuses, and `status` judges what the engine judges. The rules across fields - a VM's record names its stage,
 and every record but a VM's first form names its UUID - are each plain reader's judge's: `ownership.py` and
 `template.py` below hold them.

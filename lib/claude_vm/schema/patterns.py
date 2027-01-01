@@ -218,6 +218,14 @@ PATTERNS: dict[str, Pattern] = {
         "a setting's name, then = and its value for this run, with no control character",
         ("vm_cores=8",),
     ),
+    "switch_off": Pattern(
+        "(claude_(sessions|memory|history|instructions|settings|plugins|extensions)_sync|repo_sync|repo_sync_ignored"
+        "|deploy_code|deploy_sign_in|claude_code_remote_control)=false",
+        "one of the switch-off list, each only as false: the seven settings that start claude_ and end _sync,"
+        " repo_sync, repo_sync_ignored, deploy_code, deploy_sign_in and claude_code_remote_control",
+        ("deploy_code=false",),
+        shown=False,
+    ),
     # vault's word: one of the vault's named secrets.
     "secret_name": Pattern("[a-z][a-z0-9_]*", f"a secret's name in the vault: {_LOWER_NAME}", ("github_token",)),
     # deploy's --remove-key: one SSH key's SHA256 fingerprint, as ssh-keygen -l prints it between the key's size and its

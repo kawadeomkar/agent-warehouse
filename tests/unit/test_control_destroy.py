@@ -59,6 +59,7 @@ from claude_vm.hosts.model import Request
 from claude_vm.pve.ownership import IDENTITY
 from claude_vm.runs import job as runs
 from claude_vm.runs import live, rundir
+from claude_vm.schema import switches
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -500,10 +501,12 @@ def test_a_destroy_s_set_takes_its_own_rows_a_person_s_and_refuses_each_other_wi
 
     for word in ("destroy_release=false", "destroy_save_sessions=false", "destroy_allow_unrecorded=true"):
         assert unset(word, False) is None, word
-    assert unset("destroy_release=false", True) is None and unset("destroy_save_sessions=false", True) is None
+    # An agent's job gives only the switch-off list, which holds no destroy's setting.
+    for word in ("destroy_release=false", "destroy_save_sessions=false"):
+        assert unset(word, True) == verbs.UNALLOWED.format(name=word.partition("=")[0], listed=switches.LISTED)
     agent = Ctx({**ASKED, "set": ["destroy_allow_unrecorded=true"]}, (ALPHA_OK,), agent=True)
     asyncio.run(verbs.Destroy(opening)(agent))  # type: ignore[arg-type]
-    assert _sentences(agent) == [verbs.UNALLOWED.format(name="destroy_allow_unrecorded")]
+    assert _sentences(agent) == [verbs.UNALLOWED.format(name="destroy_allow_unrecorded", listed=switches.LISTED)]
     for name, why in [("vm_cores", verbs.MADE), ("vm_default_name", verbs.NAMED), ("destroy_confirm", verbs.GUARD)]:
         ctx = Ctx({**ASKED, "set": [f"{name}=x"]}, (ALPHA_OK,))
         asyncio.run(verbs.Destroy(opening)(ctx))  # type: ignore[arg-type]

@@ -88,7 +88,7 @@ from ..guest import keylines, keys, layer1, marker, reader, remote, system, wiri
 from ..guest.layer2 import tailscale as vpn_join
 from ..pve.client import DigestMismatch, ProxmoxError
 from ..runs.stages import Declared, Stage, Step
-from ..schema import printer
+from ..schema import printer, switches
 from ..schema.printer import said
 from ..schema.rules import CONFIGURE_ROLES
 from ..schema.words import Line
@@ -221,6 +221,7 @@ UNREAD = (
 )
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
 UNREAD_LINE = "{name}: the controller's read job's line was not put on {person}, so its status is not read: {why}"
+IN_VAIN = "{name}: {words} has no effect on it, since no agent made it: this run leaves its Remote Control as it is."
 READ_UNTAKEN = "{name}: the controller's status does not read {person}, so no read job's line is put on: {why}."
 READ_NARROWED = (
     "{name}: {count} other line(s) of the controller's read job's key in {file} of {person}, not as it writes them (an"
@@ -308,10 +309,10 @@ def _keys_file(word: str, account: str, many: bool) -> str:
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What a configure asks: its parts, in CONFIGURE_ROLES' order (every one where --tags named none), whether a
-    stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the fingerprint of
-    the key --remove-key takes off each machine's account, "" for none, --take-over (claims.take), and the run's options
-    as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next; named, --tags
-    named the parts, which runs layer 1 whatever its digest (§16.4)."""
+    stopped VM is started first (the chain's --start), the fingerprint --remove-key takes off, "" for none, --take-over
+    (claims.take), the run's options as asked (claims.again); follows, the chain's sign-ins come next; named, --tags
+    named the parts, which runs layer 1 whatever its digest (§16.4); agent, the agents' server started the run, whose
+    switches only a VM an agent made keeps (Configuring._keeping)."""
 
     parts: tuple[str, ...] = CONFIGURE_ROLES
     start: bool = False
@@ -321,6 +322,7 @@ class Plan:
     asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
     named: bool = False
     decided: adoption.Decided | None = dataclasses.field(default=None, compare=False)
+    agent: bool = False
 
     @classmethod
     def read(
@@ -411,10 +413,12 @@ def record_joined(
     stage: str | None = None,
     keyed: bool = False,
     converged: tuple[str, str] | None = None,
+    values: Mapping[str, overrides.Value] | None = None,
 ) -> None:
     """owned's record with vpns, joined's, added to its join field (kept_joined), and stage, keyed and converged (its
-    digest and what was read of it) where given (configure's), in one record.write, nothing sent where it already says
-    so: the one writer of the join field, which configure and Tailscale's sign-in call. record.write's errors raised."""
+    digest and what was read of it) where given (configure's), and what values, the run's settings, switch off or back
+    on (switched_off) where given, in one record.write, nothing sent where it already says so: the one writer of the
+    join field, which configure and Tailscale's sign-in call. record.write's errors raised."""
 
     def change(now: record.Record | None) -> record.Record | None:
         if now is None:
@@ -427,6 +431,7 @@ def record_joined(
             keyed=now.keyed or keyed,
             converged=digest,
             present=present,
+            switched_off=now.switched_off if values is None else switched_off(values, now.switched_off),
         )
         return None if new == now else new
 
@@ -532,6 +537,62 @@ def listed_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, over
     return overrides.resolve(host.home, overrides.ADOPTED, given, machine=target.name, environ=host.environ)
 
 
+def _switched(name: str) -> object:
+    """The value that switches name, a setting of the switch-off list, off, typed as the setting's row types it."""
+    return overrides.typed(registry.row(name), switches.OFF[name])
+
+
+def switched_off(values: Mapping[str, overrides.Value], held: Sequence[str] = ()) -> tuple[str, ...]:
+    """What a VM's record keeps switched off once a run of values, the host's settings with its --set, writes it: held,
+    the record's, less each setting the run gave (--set) another value, with each it gave the list's value, in the
+    list's order. A person's --set name=true turns one back on, and the record keeps the newest."""
+    given = {name: values[name].value == _switched(name) for name in switches.OFF if name in values}
+    given = {name: off for name, off in given.items() if values[name].layer == overrides.RUN}
+    return tuple(name for name in switches.OFF if given.get(name, name in held))
+
+
+def kept_off(held: record.Record | None) -> tuple[str, ...]:
+    """What a VM's record (held) keeps switched off: none where it has no record."""
+    return () if held is None else held.switched_off
+
+
+def vm_settings(values: Mapping[str, overrides.Value], names: Sequence[str]) -> Mapping[str, overrides.Value]:
+    """A VM's settings for a run: values, the host's, with each setting its record keeps switched off (names) at the
+    list's value, but one the run gave itself (--set), which outranks it as a run's value does every file's."""
+    changed = {
+        name: overrides.Value(name, _switched(name), overrides.RUN)
+        for name in names
+        if name in switches.OFF and name in values and values[name].layer != overrides.RUN
+    }
+    return {**values, **changed} if changed else values
+
+
+def in_vain(host: fleet.Host, target: fleet.Target, agent: bool) -> tuple[str, ...]:
+    """The switches an agent's run (agent) gives in vain on target, a machine no agent made: those that take something
+    off it past the run (switches.REMOVES), so that no agent's call ends what a person uses."""
+    if not agent or (target.record is not None and target.record.made_by_agent):
+        return ()
+    return tuple(name for name in switches.REMOVES if name in host.values and host.values[name].layer == overrides.RUN)
+
+
+def beneath(host: fleet.Host, names: Sequence[str]) -> fleet.Host:
+    """host with each setting of names, the run's own, as it is where the run gives none; host itself for no names."""
+    if not names:
+        return host
+    given = {name: value.value for name, value in host.values.items() if value.layer == overrides.RUN}
+    left = {name: value for name, value in given.items() if name not in names}
+    values = overrides.resolve(host.home, host.name, left, environ=host.environ)
+    return dataclasses.replace(host, values={**host.values, **{name: values[name] for name in names}})
+
+
+def own_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
+    """A machine's settings for a run: a listed machine's (listed_settings); a VM's, the host's with what its record
+    keeps switched off (vm_settings)."""
+    if target.kind == fleet.MACHINE:
+        return listed_settings(host, target)
+    return vm_settings(host.values, kept_off(target.record))
+
+
 def listed_profile(host: fleet.Host, target: fleet.Target) -> dict[str, object]:
     """What a listed machine's profile lays over its settings (wiring.profile): its account its own, and the options
     set for it alone left to the person (§16.10)."""
@@ -601,7 +662,7 @@ def settings_of(
     records it, and the GitHub App's opt-in on only where the fleet's record names a controller (§16.10)."""
     import inspect
 
-    values = host.values if values is None else values
+    values = vm_settings(host.values, kept_off(target.record)) if values is None else values
     found = {name: value.value for name, value in values.items()}
     for row in registry.rows():
         value = values.get(row.name)
@@ -653,6 +714,11 @@ class Configuring:
     cloud_init_failed: tuple[str, ...] = ()
     as_root: runner.Target | None = None
     person: str = ""
+    vain: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        self.vain = in_vain(self.host, self.target, self.plan.agent)
+        self.host = beneath(self.host, self.vain)
 
     @property
     def name(self) -> str:
@@ -691,8 +757,12 @@ class Configuring:
 
     @property
     def settings(self) -> dict[str, object]:
-        """What layer 2's steps read of this VM: see the module's docstring, step 6."""
-        return {**settings_of(self.host, self.target, self._settings()), **dict.fromkeys(FOLLOWS, self.plan.follows)}
+        """What layer 2's steps read of this VM: see the module's docstring, step 6; the chain's sign-ins follow but
+        where the VM keeps deploy_sign_in switched off."""
+        own = self._settings()
+        kept = own.get("deploy_sign_in")
+        follows = self.plan.follows and (kept is None or kept.value is not False)
+        return {**settings_of(self.host, self.target, own), **dict.fromkeys(FOLLOWS, follows)}
 
     def line(self) -> Line:
         """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known, and
@@ -784,6 +854,9 @@ class Configuring:
 
         self.ctx.job.redact(*self.secrets)
         target = self.target
+        if self.vain:
+            words = ", ".join(f"{name}={switches.OFF[name]}" for name in self.vain)
+            report.say(self.ctx, self.key, "configure", IN_VAIN.format(name=self.name, words=words), "")
         if target.kind == fleet.MACHINE:
             await self._machine()
             return
@@ -872,8 +945,10 @@ class Configuring:
             if stage == FINISHED and not self.late:
                 converged = await self._still(reached) if left else self.after
             changed = converged is not None and converged != self.kept
-            if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined or changed:
-                await self._record(stage or self.stage, vpns, converged)
+            keeping = self._keeping(found)
+            switching = keeping is not None and switched_off(keeping, found.switched_off) != found.switched_off
+            if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined or changed or switching:
+                await self._record(stage or self.stage, vpns, converged, keeping)
             await self._alias(person)
         finally:
             self._say_late()
@@ -1101,11 +1176,10 @@ class Configuring:
         return listed_profile(self.host, self.target)
 
     def _settings(self) -> Mapping[str, overrides.Value]:
-        """The settings the machine's variables are made from, its profile laid over them: the host's for a VM; a
-        listed machine's resolved for it, the run's values and its own under machines/<its name> among them (§16.10)."""
-        if self.target.kind != fleet.MACHINE:
-            return self.host.values
-        return listed_settings(self.host, self.target)
+        """The settings the machine's variables are made from, its profile laid over them: the host's for a VM, with
+        what its record keeps switched off; a listed machine's resolved for it, the run's values and its own
+        under machines/<its name> among them (§16.10)."""
+        return own_settings(self.host, self.target)
 
     def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
         """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile, taken where
@@ -1543,10 +1617,30 @@ class Configuring:
 
     # ------------------------------------------------------------ step 8: the record and the alias ----
 
-    async def _record(self, stage: str, vpns: tuple[str, ...], converged: tuple[str, str] | None = None) -> None:
+    def _keeping(self, found: record.Record) -> Mapping[str, overrides.Value] | None:
+        """The run's settings whose switches the VM's record keeps: a person's run's; an agent's (plan.agent) only on
+        a VM an agent made (made_by_agent), its set on any other holding for that run alone; None for none."""
+        return None if self.plan.agent and not found.made_by_agent else self.host.values
+
+    async def _record(
+        self,
+        stage: str,
+        vpns: tuple[str, ...],
+        converged: tuple[str, str] | None = None,
+        keeping: Mapping[str, overrides.Value] | None = None,
+    ) -> None:
         owned = self.target.owned
         assert owned is not None
-        await self.call(record_joined, self.host.client, owned, vpns, stage=stage, keyed=True, converged=converged)
+        await self.call(
+            record_joined,
+            self.host.client,
+            owned,
+            vpns,
+            stage=stage,
+            keyed=True,
+            converged=converged,
+            values=keeping,
+        )
         self.stage = stage
 
     async def _alias(self, reached: runner.Target) -> None:

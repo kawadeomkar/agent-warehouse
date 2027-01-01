@@ -220,6 +220,14 @@ CHECK_VAULT_OTHER = (
     "{name}: it answered with the SSH host key {kind} {fingerprint}, and the fleet's vault keeps another for it,"
     " {kept}: {deploy} at a terminal shows both and asks before it puts the new one in place of the old"
 )
+KEPT_NO_WINDOW = (
+    "{name} keeps deploy_code switched off, as a deploy switched it off for it, so this deploy opened no window and"
+    " carried nothing for the project: {code} opens it there."
+)
+STOPPED_NO_WINDOW = (
+    "{name} is stopped and keeps deploy_code switched off, as a deploy switched it off for it, so this deploy opened no"
+    " window and carried nothing for the project: {start} starts it, and then {code} opens it there."
+)
 NO_WINDOW = (
     "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false, so"
     " this deploy opens none. Leave --project out, or open the folder afterwards with {code}."
@@ -440,6 +448,17 @@ def _at_computer(ctx: Context, host: fleet.Host, ready: Sequence[configure.Confi
         report.say(ctx, each.identity, code.MATTER, text, left)
 
 
+def _kept_shut(ctx: Context, host: fleet.Host, name: str, project: str, ready: Sequence[configure.Configured]) -> None:
+    """What a run given project says of name, a VM whose record keeps the window off: code's line, or, where the run
+    left it stopped (not in ready), which code refuses, the line that starts it first."""
+    key = next((each.identity for each in ready if each.name == name), None)
+    opens = Line("code", {"name": name, "project": project}, host_flag=host.host_flag)
+    start = Line("deploy", {"names": [name], "start": True}, host_flag=host.host_flag)
+    text, first = (STOPPED_NO_WINDOW, start) if key is None else (KEPT_NO_WINDOW, opens)
+    left = line(first.verb, first.values, refused=False, host_flag=first.host_flag)
+    report.say(ctx, key, code.MATTER, said(text, {"name": name, "code": opens, "start": start}), left)
+
+
 async def _signed_in(
     ctx: Context, host: fleet.Host, route: routes.Route, ready: Sequence[configure.Configured], asked: Asked
 ) -> dict[str, list[str]]:
@@ -466,7 +485,7 @@ async def _signed_in(
     for target in targets:
         ctx.emit("stage", target.identity, login.STAGE, name=target.name)
     signing_in = await login.queue(
-        ctx, host, route, targets, None, answers=True, attended=asked.attended, in_deploy=True
+        ctx, host, route, targets, None, answers=True, attended=asked.attended, in_deploy=True, agent=asked.agent
     )
     return signing_in.raised()
 
@@ -545,13 +564,26 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
         status = await _template(ctx, host, asked.terminal)
         if status != EXITS["done"]:
             return status
-    settings = {name: value.value for name, value in host.values.items()}
-    sign_in = signing(settings, asked)
+    records = {target.name: target.record for target in found.targets if target.kind != fleet.MACHINE}
+
+    def kept_by(name: str) -> tuple[str, ...]:
+        return configure.kept_off(records.get(name))
+
+    def own_of(name: str) -> dict[str, object]:
+        """The VM's settings, with what its record keeps switched off (configure.vm_settings)."""
+        return {key: value.value for key, value in configure.vm_settings(host.values, kept_by(name)).items()}
+
+    def on(name: str, setting: str) -> bool:
+        return own_of(name).get(setting) is True
+
+    settings = own_of(vms[0]) if len(vms) == 1 else {name: value.value for name, value in host.values.items()}
+    sign_in = signing({name: value.value for name, value in host.values.items()}, asked)
     kept = Kept()
     ctx.job.listen(kept)
     own = {each.name: _own_pages(host, each) if sign_in else () for each in machines}
     at = controlled(host) is not None
-    said_first = opening(vms, settings, host.secrets, sign_in, asked.project, machines=own, controller=at)
+    told = sign_in and (len(vms) != 1 or bool(machines) or on(vms[0], "deploy_sign_in"))
+    said_first = opening(vms, settings, host.secrets, told, asked.project, machines=own, controller=at)
     report.say(ctx, None, "vm", said_first, "")
     choices: list[golden.Choice] = []
     made = await create.provisioned(ctx, host, vms, asked.plan, route=route, choices=choices) if vms else {}
@@ -564,7 +596,7 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
         configured = await configure.configure(ctx, host, going, plan, route=route)
     ready = [each for each in configured if each.outcome == "succeeded" and each.name not in adopted]
     late = {each.identity: [each.late] for each in configured if each.late and each.ok}
-    signs = [each for each in configured if each.outcome == "succeeded"]
+    signs = [each for each in configured if each.outcome == "succeeded" and on(each.name, "deploy_sign_in")]
     if sign_in and signs and not ctx.cancelled.is_set():
         for key, sentences in (await _signed_in(ctx, host, route, signs, asked)).items():
             late.setdefault(key, []).extend(sentences)
@@ -573,16 +605,23 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
     editor = code.EDITORS.get(str(settings.get("editor") or ""), {}).get("name")
     opened = [name for name, ended in made.items() if ended != create.FAILED and name not in going]
     opened += [each.name for each in configured if each.ok and each.name not in adopted]
-    if at:
-        if settings.get("deploy_code") is True:
-            _at_computer(ctx, host, ready, str(editor or "your editor"))
+    windows = [each for each in ready if on(each.name, "deploy_code")]
+    if asked.project and len(asked.chosen) == 1 and opened and settings.get("deploy_code") is not True:
+        _kept_shut(ctx, host, opened[0], asked.project, ready)
+    elif at:
+        _at_computer(ctx, host, windows, str(editor or "your editor"))
     elif settings.get("deploy_code") is True and len(asked.chosen) == 1 and opened:
         window = code.Asked(
-            name=opened[0], project=asked.project, take_over=asked.take_over, given=asked.given, source=asked.source
+            name=opened[0],
+            project=asked.project,
+            take_over=asked.take_over,
+            given=asked.given,
+            source=asked.source,
+            agent=asked.agent,
         )
         await code.window(ctx, host, window, in_deploy=True, route=route)
-    elif settings.get("deploy_code") is True and len(asked.chosen) > 1 and ready and editor:
-        _windows(ctx, host, ready, str(editor), len(asked.chosen))
+    elif len(asked.chosen) > 1 and windows and editor:
+        _windows(ctx, host, windows, str(editor), len(asked.chosen))
     for key in dict.fromkeys([*late, *ctx.job.unended()]):
         ctx.emit("stage", key, FINISH)
         if key in late:
@@ -1509,7 +1548,7 @@ def asked_of(
         stage,
         chosen,
         plan,
-        read.configuring,
+        dataclasses.replace(read.configuring, agent=starter == "mcp"),
         terminal=terminal,
         attended=attended,
         take_over=values.get("take_over") is True,

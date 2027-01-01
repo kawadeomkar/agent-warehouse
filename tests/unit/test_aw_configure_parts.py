@@ -26,6 +26,7 @@ import json
 import threading
 from collections.abc import Iterator
 from types import MappingProxyType, SimpleNamespace
+from unittest import mock
 
 import pytest
 from aw_machine import SSH_FOLDER, Machine
@@ -33,10 +34,10 @@ from fleet_fixture import Template
 from harness import REPO, _lines
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
-from test_aw_create import Made, _making, _ok, _open
+from test_aw_create import FIRST, Made, _making, _ok, _open
 from test_aw_tailscale import KEYS, NODE, ON_STDIN
 
-from claude_vm.engine import aliases, configure, deploy, fleet
+from claude_vm.engine import aliases, configure, deploy, fleet, login
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.guest import desired, system
@@ -46,6 +47,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 from claude_vm.status.lines import checkouts_unnamed
 
 ORDER = [
@@ -68,13 +70,20 @@ STOOD_IN = {
 }
 
 
+REMOTE = "claude_code_remote_control"
+
+
 @dataclasses.dataclass(eq=False)
 class Kept:
     name: str
     part: str
     done: set = dataclasses.field(default_factory=set)
+    follows: list = dataclasses.field(default_factory=list)
+    remote: list = dataclasses.field(default_factory=list)
 
     async def probe(self, ctx: step.Context) -> bool:
+        self.follows.append(ctx.settings.get(configure.FOLLOWS[0]))
+        self.remote.append(ctx.settings[REMOTE])
         return ctx.machine in self.done
 
     async def apply(self, ctx: step.Context, state: object) -> bool:
@@ -157,6 +166,7 @@ def parts(monkeypatch, tmp_path, made, engine_guard):
 
     swapped.refused = False
     swapped.joins = joins
+    swapped.kept = kept
     monkeypatch.setattr(configure, "layer_2", layer_2)
     monkeypatch.setattr(configure, "SUDO", "sudo")
     monkeypatch.setattr(tailscale, "FOREIGN", (str(tmp_path / "foreign" / "tailscaled"),))
@@ -183,9 +193,11 @@ def _logged_out(machine: Machine) -> None:
     (machine.home / "markers" / tailscale.JOINED).unlink(missing_ok=True)
 
 
-def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale", secrets=None, stop=None):
+def _configured(
+    job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str = "tailscale", secrets=None, stop=None, given=None
+):
     where = paths.home(REPO)
-    given = {"vpn": vpn, "tailscale_marker_dir": str(machine.home / "markers")}
+    given = {"vpn": vpn, "tailscale_marker_dir": str(machine.home / "markers"), **(given or {})}
 
     async def body():
         cancelled = asyncio.Event() if stop is None else stop
@@ -282,6 +294,71 @@ def test_the_join_field_s_one_writer_adds_and_sets_the_stage_and_keyed_only_wher
         assert (None if new is None else (new.stage, new.keyed, new.joined)) == then, (now, vpns, fields)
 
 
+def test_a_deploy_keeps_what_it_switched_off_and_takes_it_back_and_an_agent_s_of_a_person_s_vm_keeps_nothing(
+    made, job, heard, parts, monkeypatch
+) -> None:
+    """A VM's record keeps what a person's deploy switched off (--set name=false) and takes back what a later one gives
+    true, written though nothing else changed (review L6-1's H1), so a VM that keeps nothing off is format 1 again; an
+    agent's deploy (Plan.agent) of a VM a person made holds its set for that run alone, the record unchanged (H2), and
+    leaves the VM's Remote Control, which its step would stop and remove, as it is, and says so (review L6-2's M1).
+    Layer 2 is told the chain's sign-ins follow only where the VM keeps deploy_sign_in on (L1). Layer 1's read follows
+    the machine, so a later run finds it converged and changes nothing but what it switches."""
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    _logged_in(machine)
+
+    async def read(job, target, user, ask, *, due, **given):
+        now = [part for part in system.PARTS if (machine.home / TOUCHED.format(part=part)).exists()]
+        return desired.Found({"common": {"touched": now, "joined": any(each.seen for each in parts.joins)}}, ())
+
+    monkeypatch.setattr(desired, "ask", lambda document, wait: desired.Ask(parts={"common": {}}))
+    monkeypatch.setattr(desired, "read", read)
+    plan = dataclasses.replace(configure.Plan.read(), follows=True)
+    [probe, *_] = next(iter(parts.kept.values()))
+    by_agent = dataclasses.replace(plan, agent=True)
+    done, _ = _configured(job, machine, by_agent, given={"deploy_sign_in": False, REMOTE: False})
+    assert (done.outcome, made.record(vmid).stage, made.record(vmid).switched_off) == ("succeeded", "finished", ())
+    told = [text for text in _reports(heard) if "has no effect" in text]
+    assert len(told) == 1 and told[0].startswith(f"delta: {REMOTE}=false has no effect on it"), _reports(heard)
+    assert probe.remote == [True]
+    off = {"deploy_sign_in": False, "deploy_code": False, REMOTE: False}
+    done, _ = _configured(job, machine, plan, given=off)
+    assert (done.outcome, made.record(vmid).switched_off) == ("succeeded", ("deploy_code", "deploy_sign_in", REMOTE))
+    assert probe.remote[-1] is False and [text for text in _reports(heard) if "has no effect" in text] == told
+    assert "agent-warehouse record (format 2)\n" in made.config(vmid)["description"]
+    # No switch is a variable of the play's (guest/wiring.py), so only the switch changes: the record is written still.
+    done, _ = _configured(job, machine, plan, given={"deploy_code": True})
+    kept = ("deploy_sign_in", REMOTE)
+    assert (done.outcome, made.record(vmid).switched_off, probe.follows[-1]) == ("succeeded", kept, False)
+    done, _ = _configured(job, machine, plan, given={"deploy_sign_in": True, REMOTE: True})
+    assert (done.outcome, made.record(vmid).switched_off, probe.follows[-1]) == ("succeeded", (), True)
+    assert "agent-warehouse record (format 1)\n" in made.config(vmid)["description"]
+
+
+def test_an_agent_s_run_takes_remote_control_off_only_a_vm_an_agent_made_in_its_configure_and_its_sign_ins(
+    made, job
+) -> None:
+    """Review L6-2's M1: what layer 2's steps and the deploy's sign-ins, which run Remote Control's step again, read of
+    a machine under --set claude_code_remote_control=false: off for a person's run, and for an agent's only on a VM an
+    agent made, never on a person's, one of no record or a listed machine."""
+    by_agent = Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="finished", made_by_agent=True)
+    vm = fleet.Target("vm", "delta", "id-delta", "pve", "pve", FIRST, "dev", record=by_agent, running=True)
+    person_s = dataclasses.replace(vm, record=dataclasses.replace(by_agent, made_by_agent=False))
+    pi = fleet.Target(fleet.MACHINE, "pi", "id-pi", fleet.LISTED, "", 0, "pi", "203.0.113.9", running=True)
+    every, where = [vm, person_s, dataclasses.replace(vm, record=None), pi], paths.home(REPO)
+    run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
+    at = runner.machine(runner.listed_identity("pi"), "203.0.113.9", "dev", where.root / "control")
+    read = {}
+    with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+        host = dataclasses.replace(opened, values={**opened.values, REMOTE: overrides.Value(REMOTE, False, "run")})
+        for agent in (False, True):
+            plan = dataclasses.replace(configure.Plan.read(), agent=agent)
+            steps = [configure.Configuring(run, host, None, plan, each, configure.Failures()) for each in every]
+            signing = login.targets(run, host, [(each, at, None) for each in every], False, agent)
+            read[agent] = ([each.settings[REMOTE] for each in steps], [each.ctx.settings[REMOTE] for each in signing])
+    assert read == {False: ([False] * 4, [False] * 4), True: ([False, True, True, True],) * 2}
+
+
 def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed_and_joined(
     made, job, heard, parts, monkeypatch
 ) -> None:
@@ -308,7 +385,7 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     assert parts.joins[-1].seen == {machine.identity: True}
     # The join at once, before step 7 (review 2026-12-24's O3), then the stage with its digest (card F28), nothing read
     # of it here.
-    finished = {"stage": "finished", "keyed": True, "converged": (record.converged, "")}
+    finished = {"stage": "finished", "keyed": True, "converged": (record.converged, ""), "values": mock.ANY}
     assert called == [(("tailscale",), {}), (("tailscale",), finished)]
     assert len(record.converged) == 64 and record.present == ""
     # The record's two writes, between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).

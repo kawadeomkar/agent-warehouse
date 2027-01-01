@@ -205,7 +205,7 @@ def test_tailscale_s_package_is_checked_with_the_system_layer_where_it_is_the_vp
 
     monkeypatch.setattr(dry_run.Checking, "_play", play)
     monkeypatch.setattr(dry_run.Checking, "_failed", lambda self, ended: "")
-    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}", kind="vm")
+    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}", kind="vm", record=None)
     for vpn in ("tailscale", "none"):
         host, plan = _host(vpn=vpn), configure.Plan.read("tailscale")
         checking = dry_run.Checking(_Job(), host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]

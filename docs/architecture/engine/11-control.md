@@ -203,8 +203,8 @@ any job, an agent only the jobs its own device admitted (`tests/unit/test_contro
 client's first Ctrl-C sends, admits a job as `job.follow` does, refuses one that has ended (`job.over`), sets the row
 `cancelling` with its audit row in one transaction and only then asks the job's unit to stop (the starter's `cancel`),
 naming the device that asked; `hello` lists it among the extensions, so a client one release older degrades by that
-list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set`, `-v` and every other
-of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
+list. A device of kind `agent` gives no argument its tool refuses (`--push`, `--adopt`, `--set` but on `deploy`, `-v`
+and every other of `words.py`'s refusals, `api.refused_to_agents`), whatever the opt-in says: the one dispatch refuses it with
 `<method>.<argument>:agent` before any handler runs, the MCP's gate held again at the API
 (`tests/unit/test_control_api.py`). Every refusal of an agent's request is a row of the audit trail: the dispatch
 writes it for a method there is none of (under `method`, never the name the agent sent, so an agent's asks are never
@@ -653,13 +653,18 @@ and no other kind does), and the road answers an editor's key only to that compu
 `road.unknown` alike (`tests/unit/test_control_code.py`, `test_control_store.py`). A held machine with no address, or not running, is answered `road.stopped` with its state, which
 the client says as the base's `code` says a stopped VM, or one with no address (L3).
 For a held machine it answers the identity,
-the address, the account (`vm_user`) and state, the machines the device holds, and the host key, which the service
+the address, the account (`vm_user`) and state, what its record keeps switched off (`switched_off`, as status's row says
+it, each of the switch-off list's names), the machines the device holds, and the host key, which the service
 asks the key holder by `host.key` with no grant. It asks only on this road and only for the held machine's identity, a
 VM's alone; every grant keeps its own narrowing. The client runs the base's window (`engine/code.py`'s `window`, given
 the client's `Opening`). Its find takes the road, and its reach writes the alias by `jump.write`, says it as the base's
 alias step does (`aliases.said_written`: the connect line, and the Include line where `claude_ssh_config_include` is
 off, which the `ProxyJump` needs), and reaches the machine with `ProxyJump` to the jump and the editor key, checked
-under its identity. The session copy, the carry and the window go over that road. The session notes carry the
+under its identity. Its find applies what the road says the machine keeps switched off, as the base's find applies its
+record's (`Opening._kept`), so the session copy, the carry and the window do no more at a client than at a computer.
+Its job records the starter `code.run`'s does: `mcp` for one the agents' server started, which may then
+`cancel` it, `detach` for any other detached run, `terminal` for one at a terminal. The session copy, the carry and the
+window go over that road. The session notes carry the
 controller asked (`code_client`), so they say what a client has: the controller's VM, the alias `aw code` writes again,
 and the key the controller holds (M2). GitHub's device flow is held, with `aw login`'s line, since its count reads the
 fleet's hosts, and a gh too old is said as the base says it (L7). A tailnet name is not given yet, so every alias goes
@@ -1149,7 +1154,9 @@ is refused before its dialog, a terminal's, and its instructions and tools' desc
 its ID and the line that follows it, since no folder here holds it (`cli/mcp_runs.py`'s `Controlled`). A folder put
 under `controller/agents/` by hand, a copy of the computer's own among them, is taken as the device it names: whoever
 can write the account's files is the computer already, and through a shell at the computer an agent is the computer, the
-approvals' list and the job's `--set` check holding it there (`tests/unit/test_control_agents_server.py`).
+approvals' list and the job's `--set` check holding it there (`tests/unit/test_control_agents_server.py`): an agent's
+job gives only the switch-off list, each setting only as the value that does less (`schema/switches.py`, `_unset`;
+`tests/unit/test_control_verbs.py`).
 
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current

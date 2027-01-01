@@ -26,7 +26,7 @@ from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
 from . import adoption, claims, fleet, report, routes, runlocks
-from .configure import SUDO, flag_of, listed_settings, settings_of
+from .configure import SUDO, beneath, flag_of, in_vain, listed_settings, settings_of
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -158,7 +158,8 @@ def providers(only: str | None, *, host: fleet.Host | None, route: routes.Route 
 @dataclasses.dataclass(eq=False)
 class Queue:
     """One run's queue: the run, its route, the providers asked, whether a sign-in may prompt (names given, or deploy)
-    and a person can answer one, and inside deploy; each machine's facts and its failures, by key."""
+    and a person can answer one, inside deploy, and for an agent's run; each machine's facts and its failures, by
+    key."""
 
     run: Context
     route: routes.Route
@@ -166,6 +167,7 @@ class Queue:
     prompts: bool
     answers: bool
     in_deploy: bool = False
+    agent: bool = False
     facts: dict[str, Facts] = dataclasses.field(default_factory=dict)
     failed: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     late: dict[str, list[str]] = dataclasses.field(default_factory=dict)
@@ -298,7 +300,7 @@ class Queue:
         reached, unreached = await reach(self.run, host, self.route, found, only, matter)
         for key, sentence in unreached.items():
             self.failed.setdefault(key, []).append(one_line(sentence, None))
-        await self.sign_in(targets(self.run, host, reached, attended))
+        await self.sign_in(targets(self.run, host, reached, attended, self.agent))
 
     async def report(self, targets: Sequence[Target]) -> None:
         """How every one of targets is signed in to each provider asked, read at once: nothing asked or started."""
@@ -437,14 +439,17 @@ def targets(
     host: fleet.Host,
     reached: Sequence[tuple[fleet.Target, runner.Target, runner.Target | None]],
     attended: bool,
+    agent: bool = False,
 ) -> list[Target]:
     """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of: the
     host's for a VM, configure.listed_settings for a listed machine), no sign-in following, as its account, its sudo
-    the machine's own, asking the run's password where it must; its acts as root as aw-auto where it opts in."""
+    the machine's own, asking the run's password where it must; its acts as root as aw-auto where it opts in. An
+    agent's run (agent) leaves out what it gives in vain (configure.in_vain)."""
     made = []
     for target, runner_target, root in reached:
-        own = listed_settings(host, target) if target.kind == fleet.MACHINE else None
-        settings = {**settings_of(host, target, own), "claude_code_sign_in_follows": False}
+        under = beneath(host, in_vain(host, target, agent))
+        own = listed_settings(under, target) if target.kind == fleet.MACHINE else None
+        settings = {**settings_of(under, target, own), "claude_code_sign_in_follows": False}
         password = remote.Password(lambda: host.password)
         ctx = step.Context(
             run.job, runner_target, target.identity, settings, dict(host.environ), run.cancelled, None, SUDO, password
@@ -464,11 +469,12 @@ async def queue(
     answers: bool,
     attended: bool = False,
     in_deploy: bool = False,
+    agent: bool = False,
 ) -> Queue:
     """found reached, then signed in, one machine after another (Queue.reached), to only's provider or every one built:
     the run's queue, and deploy's (in_deploy). The Queue: its raised(), each machine's failures to raise, by key, a
     machine not reached among them, and its facts. answers: a person can answer a prompt (a terminal, or attended)."""
-    signing = Queue(run, route, providers(only, host=host, route=route), True, answers, in_deploy)
+    signing = Queue(run, route, providers(only, host=host, route=route), True, answers, in_deploy, agent)
     await signing.reached(host, found, only, attended)
     return signing
 

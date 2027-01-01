@@ -677,6 +677,23 @@ def test_a_name_too_long_for_its_column_ends_in_an_ellipsis_in_every_section() -
     assert rows and all(f" {name[:10]}… " in row and name[:11] not in row for row in rows), rows
 
 
+def test_a_vm_s_row_says_under_it_what_a_run_switched_off_for_it_and_nothing_where_its_record_keeps_none() -> None:
+    # What an agent's run switched off stays off for the VM's later runs (engine/configure.py's vm_settings), so VMS
+    # says it under the VM's row, stopped or running, where a person looks for why no sign-in or window came.
+    off = {"name": "alpha", "vmid": 101, "state": "stopped", "switched_off": ["deploy_sign_in", "claude_memory_sync"]}
+    running = {**off, "name": "bravo", "vmid": 102, "state": "running", "switched_off": ["deploy_code"], "uptime": 60}
+    model = {"vms": [off, {**off, "name": "charlie", "vmid": 103, "switched_off": []}, running]}
+    said = [screen.plain(line) for line in T._vms_lines(_lined({**model, "proxmox": {"nodes": ["pve"]}}))]
+    rows = [line.strip().split("  ")[0] for line in said[2:]]
+    assert rows == [
+        "101",
+        "switched off for it: deploy_sign_in, claude_memory_sync",
+        "103",
+        "102",
+        "switched off for it: deploy_code",
+    ], said
+
+
 def test_a_hostile_value_never_starts_a_line_of_its_own() -> None:
     fleet = _fleet()
     found = {"localhost": {"fleet": fleet}}

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
@@ -179,7 +179,10 @@ def _before(tool: str) -> dict[str, Fate]:
 
 
 def _property(item: Option | Words) -> Schema:
-    """The schema of one property: exact JSON types, its pattern anchored, and the table's sentence with its form."""
+    """The schema of one property: exact JSON types, its pattern anchored, and the table's sentence with its form, its
+    agent_pattern's in place of its pattern's where the table narrows an agent's value (set's switch-off list)."""
+    if isinstance(item, Option) and item.agent_pattern:
+        item = replace(item, pattern=item.agent_pattern, value_words=None, example=None)
     kind = "words" if isinstance(item, Words) else item.kind
     several = (isinstance(item, Words) and item.plural) or kind == "repeatable"
     if kind == "flag":

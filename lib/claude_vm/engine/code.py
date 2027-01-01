@@ -94,7 +94,7 @@ from ..status.lines import MINT, github_app_on, github_too_old_said
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
 from . import aliases, carry, claims, controller_writes, fleet, fleet_keys, handoff, report, repository, routes
-from .configure import GITHUB_APP, home_of
+from .configure import GITHUB_APP, home_of, kept_off, vm_settings
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -284,8 +284,9 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
-    key ("" for the editor setting's), --session's ID ("" without), --take-over, the settings --set gave, and the
-    folder a repository sync carries from and its word (cli/started.py's source; None for none)."""
+    key ("" for the editor setting's), --session's ID ("" without), --take-over, the settings --set gave, the
+    folder a repository sync carries from and its word (cli/started.py's source; None for none), and whether the
+    agents' server started the run (agent), whose sync carries no ignored file."""
 
     name: str
     project: str = ""
@@ -294,6 +295,7 @@ class Asked:
     take_over: bool = False
     given: tuple[str, ...] = ()
     source: tuple[str, str] | None = None
+    agent: bool = False
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:
@@ -426,9 +428,7 @@ class Opening:
     ) -> None:
         self.ctx, self.host, self.asked, self.key, self.route = ctx, host, asked, key, route
         self.editor = EDITORS[key]
-        self.settings = _values(host.values)
-        if self.settings.get(GITHUB_APP) is True:
-            self.settings[GITHUB_APP] = github_app_on(True, host.fleet.controller)
+        self.settings = self._own(host.values)
         self.machine: str | None = None
         self.step_open = ""
         self.target: fleet.Target | None = None
@@ -439,6 +439,22 @@ class Opening:
         self.handoff = handoff.Handoff(self, asked.session)
         self.carry = carry.Carry(self)
         self.repository = repository.Sync(self)
+
+    def _own(self, values: Mapping[str, object]) -> dict[str, object]:
+        settings = _values(values)
+        if settings.get(GITHUB_APP) is True:
+            settings[GITHUB_APP] = github_app_on(True, self.host.fleet.controller)
+        return settings
+
+    def _kept(self, names: Sequence[str]) -> None:
+        """The settings with what the VM keeps switched off (names, its record's: configure.vm_settings), and the
+        sessions, the carry and the sync made again from them, where it keeps any the run did not give itself."""
+        values = vm_settings(self.host.values, names)
+        if values is not self.host.values:
+            self.settings = self._own(values)
+            self.handoff = handoff.Handoff(self, self.asked.session)
+            self.carry = carry.Carry(self)
+            self.repository = repository.Sync(self)
 
     # ------------------------------------------------------------ what is said ----
 
@@ -626,6 +642,7 @@ class Opening:
         self.step("find")
         if target.kind == fleet.MACHINE:
             return await self.listed(target)
+        self._kept(kept_off(target.record))
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
@@ -1294,6 +1311,15 @@ def _refused(sentence: str) -> int:
     return EXITS["refused"]
 
 
+def started(asked: Asked, given: object) -> tuple[Asked, dict[str, str]]:
+    """The starter a code run's job records (detached.starter where given detached it, else terminal), and asked
+    marked an agent's where the agents' server started it, which the sync's select holds to (repository.py)."""
+    from ..runs import detached
+
+    starter = detached.starter() if getattr(given, "detached_run", False) is True else {"kind": "terminal"}
+    return dataclasses.replace(asked, agent=starter["kind"] == "mcp"), starter
+
+
 def run(given: Any, **values: object) -> int:
     """code's handler (words.py's row): the editor and the managed file refused before the run, then the window as its
     run, under the VM's lock. The exit status: 0 once the window opened, 1 for a
@@ -1328,8 +1354,7 @@ def run(given: Any, **values: object) -> int:
     from .. import runs
     from ..runs import live, locks, textlog
 
-    detached = getattr(given, "detached_run", False) is True
-    starter = {"kind": "detach" if detached else "terminal"}
+    asked, starter = started(asked, given)
     verbosity = getattr(given, "verbosity", 0)
     host_flag = None if values.get("host") else host_name if many else ""
     title = printer.line("code", values, refused=True, host_flag=host_flag)

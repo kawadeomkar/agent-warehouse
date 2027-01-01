@@ -18,8 +18,9 @@ pve/ownership.py's twins, the engine's rule. A template is never a VM of the rep
 
 **The record** gives whether its first deploy finished (its stage), its own list of repositories, whether it joined the
 tailnet before, and whether it was made with a size of its own (engine/record.py's `Record.sized`), against which its
-size is never drift; and its mark that an agent's run made it, each JSON row's made_by_agent, which the agents' server
-counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the design names: an observed difference
+size is never drift; its mark that an agent's run made it, each JSON row's made_by_agent, which the agents' server
+counts against agents_vm_cap (cli/mcp_runs.py); and the settings a run switched off for it, which its later runs keep,
+each JSON row's switched_off. Drift is the three kinds the design names: an observed difference
 (status's own), a deep diff (deploy --check's, card G20), and an unapplied change, whose digests differ (the record's
 against guest/desired.py's of the settings and code now, `desired` given), said with the line that applies it, and "not
 known" while the record keeps no digest to compare (card F28). The template is the guest at proxmox_template_vmid
@@ -276,6 +277,7 @@ class Listed:
             "key_alias": one["identity"],
             "automation": "",
             "push": False,
+            "switched_off": [],
             "alias": one.get("alias"),
             "own_repos": one["repos"],
             "read": True,
@@ -634,7 +636,7 @@ class Pool:
     # --- the fleet and the report --------------------------------------------------------------------------------
     def fleet(self, run: Any, fleet: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The fleet as the model made it, each VM's row from its record: its first deploy, its own repositories, the
-        automation account it was made with, whether its GitHub App token may push (push), and its unapplied change;
+        automation account it was made with, push, what a run switched off for it, and its unapplied change;
         nothing outside the pool said as outside it, since it is the pool that is read; under proxmox_audit_scope: pool,
         the other VMs present and empty; each storage's figure said where it counts less; and the template as
         pve/template.py judges it."""
@@ -652,6 +654,7 @@ class Pool:
                 row["made_by_agent"] = fields.get("made_by_agent") == block.YES
                 row["automation"] = str(fields.get("automation") or "")
                 row["push"] = fields.get("push") == block.YES
+            row["switched_off"] = list(fields.get("switched_off") or ())
             row["unapplied"] = self._unapplied(str(row.get("name") or ""), str(fields.get("converged") or ""))
             rows.append(row)
         fleet["vms"] = rows

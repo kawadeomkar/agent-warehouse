@@ -16,7 +16,7 @@ that is this engine's and that it cannot read - a format number it does not read
 format's, a key twice, a second block, an end with no start - is Unreadable: refused, and never rewritten, so that what
 a newer program or a person wrote is never lost to an older one.
 
-`parse(notes)` gives the block's fields, or None where the notes hold none: each value as a str, but the three lists, a
+`parse(notes)` gives the block's fields, or None where the notes hold none: each value as a str, but the four lists, a
 tuple each. `copied(fields, identity)` says whether they name a UUID that is not the VM's own: a clone made without a
 description of its own carries its source's notes, record and all (experiment 6), so such a record is a copy, which
 engine/record.py's read refuses (Copy) and status reads by the same function. A VM's first form alone names no UUID,
@@ -36,8 +36,9 @@ Every field's value is held to its form here, by both: the UUID to the form Prox
 8-4-4-4-12), the name and the size to the command line's patterns (schema/patterns.py), the job to its line (`JOB`, read
 by `claim`), a template's build to a whole number from 1, the digests to SHA-256's hex, its image's URL to an http or
 https URL, its packages to Debian's names, a golden's or a build's key to SHA-256's hex and when it was built (a build
-VM's when its build began, a golden's when it was made) to a time in UTC (`STAMP`), and the VPNs
-to the mark of one (vpn/model.py's, which a test holds VPN equal to), each list naming each of its items once. So
+VM's when its build began, a golden's when it was made) to a time in UTC (`STAMP`), the settings a run switched off to
+the switch-off list's names (schema/switches.py, `SWITCHED`), and the VPNs to the mark of one (vpn/model.py's, which a
+test holds VPN equal to), each list naming each of its items once. So
 `parse` refuses, Unreadable, every value engine/record.py's typed Record refuses, and status, which reads a record by
 `parse` alone, judges what the engine judges (card G28). The rules across fields - a VM's record names its stage, and
 every record but a VM's first form names its UUID (`first_form`, `NO_UUID`) - are each reader's judge's:
@@ -48,8 +49,10 @@ not bytes, shared with whatever a person typed there (experiment 6, on Proxmox V
 it, TooLong, so nothing is sent that Proxmox would refuse, and nothing a clone could carry that no later write could.
 
 What a value means - a size as a number, a stage beside its kind - is engine/record.py's typed record, which reads and
-writes through these two functions. Standard library only, and of the package text.py and schema/patterns.py alone
-(itself the standard library's alone), so that status reads a record with no other part of the engine loaded.
+writes through these two functions. Standard library only, and of the package text.py, schema/patterns.py and
+schema/switches.py alone (each the standard library's alone), so that status reads a record with no other part of the
+engine loaded. A block is written in the lowest format that holds its fields (`SINCE`), and a block of format 1 that
+names a later field is Unreadable.
 """
 
 from __future__ import annotations
@@ -62,13 +65,13 @@ from collections.abc import Mapping, Sequence
 
 from ..schema.patterns import AUTOMATION as AUTOMATION_ACCOUNT
 from ..schema.patterns import PATTERNS, full
+from ..schema.switches import OFF
 from ..text import one_line
 
-# The format this engine writes, and every format it reads. Format 1 grows on base-next, and is raised once at
-# base-next's release for the fields added since 3.0.0 (automation, push); after that, a change to what a block holds
-# is a new number, which a program that does not read it refuses and never rewrites.
-FORMAT = 1
-FORMATS = frozenset({FORMAT})
+# The newest format this engine writes, and every format it reads. A change to what a block holds is a new number,
+# which a program that does not read it refuses and never rewrites: format 2 adds switched_off (SINCE).
+FORMAT = 2
+FORMATS = frozenset({1, FORMAT})
 _NUMBERS = frozenset(str(each) for each in FORMATS)
 # The line that starts the block, with the format its lines are written in, and the line that ends it. A line is one
 # of them only whole, white space at either end aside, so a person's sentence that names them is a person's text.
@@ -81,7 +84,8 @@ END = "end of agent-warehouse record"
 # token may push (push); its size as created, each part where the run gave one; the build steps' version a template
 # was built by; its image's digest, the URL that image was fetched from and the packages put into it, which a template's
 # configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the digests it
-# last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
+# last converged to and of what was read then (present); an agent's run's mark; the settings a run switched off for
+# it (schema/switches.py's, each by name), which its later runs keep; and the run on it, as info.
 FIELDS = (
     "kind",
     "uuid",
@@ -105,10 +109,12 @@ FIELDS = (
     "converged",
     "present",
     "made_by_agent",
+    "switched_off",
     "job",
 )
+SINCE = {"switched_off": 2}
 # The fields whose value is a list, comma-joined on its line.
-LISTS = frozenset({"repositories", "packages", "joined"})
+LISTS = frozenset({"repositories", "packages", "joined", "switched_off"})
 # The fields that are a mark: written as YES where set, and left out where not.
 FLAGS = frozenset({"provisioned", "keyed", "push", "made_by_agent"})
 YES = "yes"
@@ -146,6 +152,7 @@ JOB = re.compile(
 # A VPN a login of which was seen on a VM: the mark of one, vpn/model.py's MARK, which a test holds this equal to
 # (that module is not this one's to import: status reads a record with the standard library alone).
 VPN = re.compile(r"tailscale")
+SWITCHED = re.compile("|".join(map(re.escape, OFF)))
 # The most characters a VM's notes hold, the record with whatever a person typed there: Proxmox VE's bound on a
 # configuration write's description (qemu-server's schema, maxLength 8192, counted in characters), which a clone's does
 # not have.
@@ -335,6 +342,7 @@ def _form(field: str, text: str) -> str:
 ITEMS = {
     "packages": (PACKAGE, "the record's packages name each Debian package once"),
     "joined": (VPN, "the record's joined names each VPN once"),
+    "switched_off": (SWITCHED, "the record's switched_off names each setting of the switch-off list once"),
 }
 
 
@@ -398,7 +406,7 @@ def parse(notes: str | None) -> dict[str, str | tuple[str, ...]] | None:
             continue
         key, colon, value = line.partition(":")
         key = key.strip()
-        if not colon or key not in FIELDS:
+        if not colon or key not in FIELDS or SINCE.get(key, 1) > int(number):
             raise Unreadable(f"line {at + 1} of the notes is no field of format {number}")
         if key in fields:
             raise Unreadable(f"it names {key} twice")
@@ -409,8 +417,8 @@ def parse(notes: str | None) -> dict[str, str | tuple[str, ...]] | None:
 
 
 def lines(fields: Mapping[str, str | Sequence[str] | None]) -> list[str]:
-    """The block's lines that fields make, in FIELDS' order, a field given None left out: ValueError for a field the
-    format does not have, a value no line can hold, or no kind."""
+    """The block's lines that fields make, in FIELDS' order, a field given None left out: ValueError for a field no
+    format has, a value no line can hold, or no kind."""
     unknown = sorted(set(fields) - set(FIELDS))
     if unknown:
         raise ValueError(f"format {FORMAT} has no field {', '.join(unknown)}")
@@ -430,7 +438,8 @@ def render(notes: str | None, fields: Mapping[str, str | Sequence[str] | None]) 
     added last after a blank line, and every other line as it was. Unreadable where the notes hold a block this engine
     cannot read, which is never rewritten; ValueError for fields no block can hold (lines); TooLong where the notes
     would pass MOST characters."""
-    block = "\n".join([BEGIN.format(format=FORMAT), *lines(fields), END])
+    number = max((SINCE.get(field, 1) for field, value in fields.items() if value is not None), default=1)
+    block = "\n".join([BEGIN.format(format=number), *lines(fields), END])
     parse(notes)
     pieces = _pieces(notes)
     span = _span(pieces)

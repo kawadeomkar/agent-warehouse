@@ -67,7 +67,8 @@ class Record:
     disk, each where the run gave one), a template's build, the digest of the image it was made from, a template's
     image's URL and the packages put into it, a golden's or a build VM's key and when it was built, the VPNs a login of
     which was seen on it (joined), the digests it last converged to and of what was read then (present), an agent's
-    run's mark, and the run on it now (job). A text left "", a build left None and a list () go unwritten."""
+    run's mark, the settings a run switched off for it (switched_off, each of schema/switches.py's list by name), which
+    its later runs keep, and the run on it now (job). A text left "", a build left None and a list () go unwritten."""
 
     kind: str
     uuid: str = ""
@@ -91,13 +92,14 @@ class Record:
     converged: str = ""
     present: str = ""
     made_by_agent: bool = False
+    switched_off: tuple[str, ...] = ()
     job: str = ""
 
     def __post_init__(self) -> None:
         for field in ("provisioned", "keyed", "push", "made_by_agent"):
             if not isinstance(getattr(self, field), bool):
                 raise TypeError(f"the record's {field} is True or False")
-        for field in ("repositories", "packages", "joined"):
+        for field in ("repositories", "packages", "joined", "switched_off"):
             value = getattr(self, field)
             if value is not None and not isinstance(value, tuple):
                 raise TypeError(f"the record's {field} is a tuple")
@@ -147,6 +149,7 @@ class Record:
             "converged": self.converged or None,
             "present": self.present or None,
             "made_by_agent": block.YES if self.made_by_agent else None,
+            "switched_off": self.switched_off or None,
             "job": self.job or None,
         }
 
@@ -182,6 +185,7 @@ class Record:
             converged=str(fields.get("converged", "")),
             present=str(fields.get("present", "")),
             made_by_agent=fields.get("made_by_agent") == block.YES,
+            switched_off=_names(fields.get("switched_off")) or (),
             job=str(fields.get("job", "")),
         )
 
