@@ -260,6 +260,7 @@ class Renew:
     async def __call__(self, ctx: Context) -> str:
         signin, deliver = asked(ctx.arguments)
         named = narrowed(ctx.arguments)
+        owed = deliver or named is not None
         app = await self.opted(ctx)
         asking = scoped(await self.scopes(ctx)) if signin else ()
         listed = await self.machines(ctx)
@@ -275,7 +276,7 @@ class Renew:
         home = _home(private(ctx))
         try:
             return await self._renewed(
-                ctx, home, asking=asking, deliver=deliver, listed=listed, app=app, unlisted=unlisted
+                ctx, home, asking=asking, deliver=deliver, listed=listed, app=app, unlisted=unlisted, owed=owed
             )
         except SignInAgain as again:
             ctx.emit("signin", CONTROLLER, str(again), provider="github", state="wanted")
@@ -293,7 +294,11 @@ class Renew:
         listed: Sequence[Running],
         app: bool,
         unlisted: Sequence[str] = (),
+        owed: bool,
     ) -> str:
+        """The login refreshed and kept, then delivered where due: "succeeded" once the token is kept, each machine not
+        given it said with its next step, the run failed for those only where its delivery was asked (owed: deliver or
+        names, never the scheduler's row, live check F10); SignInAgain or Failed where the login itself fails."""
         before = None
         if asking:
             await self._signed_in(ctx, home, asking)
@@ -327,7 +332,7 @@ class Renew:
         failed = [*unlisted, *unreached, *failed]
         if left | done != settled:
             await ctx.put(store.GITHUB_DELIVERED, Secret(recorded(token, left | done)))
-        if failed:
+        if failed and owed:
             raise Failed(f"the token was not delivered to {', '.join(failed)}")
         return "succeeded"
 

@@ -65,9 +65,12 @@ aw login alpha --only github     # the same, later, for a VM left signed out
 ```
 
 With a [control VM](control-vm.md), the controller keeps one GitHub login and gives it to the VMs; its page renews it
-for the VMs you name. GitHub's first sign-in, where the controller keeps none yet, is `aw login <names> --only github`
-at a computer of yours, which goes on to GitHub's device flow: until then the page offers that line to copy, never a
-button.
+for the VMs you name. On its own it checks the login every five minutes, renews it before it ends, and gives it to
+each running VM that lacks it: that run fails only when the controller's own login does. A VM left without a login
+GitHub takes is that VM's to-do on the page, its GitHub line or that it was not read, never a failed run; a delivery
+you ask for, `aw login alpha --only github` or a VM's Sign in to GitHub, fails when a VM you name isn't given it.
+GitHub's first sign-in, where the controller keeps none yet, is `aw login <names> --only github` at a computer of
+yours, which goes on to GitHub's device flow: until then the page offers that line to copy, never a button.
 
 ### Signing VMs in by the device flow
 
