@@ -1063,12 +1063,14 @@ def _ends(*names: str) -> list[dict[str, str]]:
 
 
 # A run of aw deploy pi from the shell, its system play and markers the test's (nested_aw's argv), no sign-in after it
-# (card J10), and the shell's `kill %1` of a stopped one: up to five seconds for it to be gone, said in words its
-# echoed line does not hold.
+# (card J10), and the shell's `kill %1` of a stopped one: up to twenty seconds for it to be gone, said in words its
+# echoed line does not hold. One that fails to end stops again for good, so the bound has only to outlast a busy lane;
+# its state is said, T where it is stopped.
 RUN = b'"$PY" -I -c "$SWAPPED" "$GIVEN" "$AW_PROGRAM" deploy pi --set deploy_sign_in=false\n'
 KILLED = (
-    b"P=$(jobs -p %1); kill %1; for i in $(seq 100); do kill -0 $P 2>/dev/null || break; sleep 0.05; done; "
-    b'if kill -0 $P 2>/dev/null; then echo "stuck=$((1))"; kill -9 %1; else echo "gone=$((1))"; fi\n'
+    b"P=$(jobs -p %1); kill %1; for i in $(seq 400); do kill -0 $P 2>/dev/null || break; sleep 0.05; done; "
+    b'if kill -0 $P 2>/dev/null; then echo "stuck=$((1)) $(ps -o stat= -p $P)"; kill -9 %1; '
+    b'else echo "gone=$((1))"; fi\n'
 )
 ENDED = re.compile(rb"\bended=(\d+)")
 
