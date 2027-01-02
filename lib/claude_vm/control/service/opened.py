@@ -50,6 +50,7 @@ REPOSITORIES: Final = "repositories"
 PUSH: Final = "push"
 OWN_REPOS: Final = "own_repos"
 SWITCHED_OFF: Final = "switched_off"
+MADE_BY_AGENT: Final = "made_by_agent"
 # §16.11
 OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_file")
 
@@ -59,8 +60,8 @@ class Found:
     """A machine as the newest read that landed its host found it: its host, name, identity (agent-warehouse-<its
     SMBIOS UUID>, the engine's fleet.Target.identity), VMID, state, address, and its record's automation account, each
     "" where it gave none; its record's own repositories (None for none) and push, which its GitHub App token is minted
-    by as configure.settings_of's vm_repos and vm_push; and what its record keeps switched off, which code at a client
-    applies (switched_off)."""
+    by as configure.settings_of's vm_repos and vm_push; what its record keeps switched off, which code at a client
+    applies (switched_off); and whether its record says an agent made it (by_agent)."""
 
     host: str
     name: str
@@ -72,13 +73,14 @@ class Found:
     repositories: tuple[str, ...] | None = None
     push: bool = False
     switched_off: tuple[str, ...] = ()
+    by_agent: bool = False
 
 
 def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
     """The VMs host's report lists, each with a name, an SMBIOS UUID and a VMID, its automation account where its row
     names one of an account's form, its own repositories where its row lists names (own_repos), push where its row
-    says true, and each of the switch-off list its row says switched off; None where it lists none it read (its
-    Proxmox unread, or no list)."""
+    says true, each of the switch-off list its row says switched off, and an agent's where its row says so
+    (made_by_agent); None where it lists none it read (its Proxmox unread, or no list)."""
     from claude_vm import proxmox
     from claude_vm.pve import ownership
     from claude_vm.schema import patterns, switches
@@ -103,7 +105,8 @@ def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
         off = vm.get(SWITCHED_OFF)
         named = [each for each in off if isinstance(each, str)] if isinstance(off, list) else []
         switched = tuple(each for each in named if each in switches.OFF)
-        made.append(Found(host, name, identity, vmid, state, at, account, listed, vm.get(PUSH) is True, switched))
+        kept = (account, listed, vm.get(PUSH) is True, switched, vm.get(MADE_BY_AGENT) is True)
+        made.append(Found(host, name, identity, vmid, state, at, *kept))
     return tuple(made)
 
 
@@ -426,13 +429,15 @@ class Opened:
         if await self.hosts() is None:
             return None
         held = await self.refresh()
-        if await self._setting(APP) is not True:
-            return ()
+        app = await self._setting(APP)
+        if app is not True:
+            return None if app is None else ()
         return sorted({one.identity for host in held for one in held[host]})
 
     async def renewing(self) -> Facts:
         """What a renewal reads of the fleet beyond its layer: each machine found running, by its name and identity,
-        with its place (place, None where it has none); none while no fleet is opened."""
+        with its place (place, None where it has none), and each an agent made, running or not; none while no fleet is
+        opened."""
         from claude_vm.control.job import github
         from claude_vm.control.service import approvals
 
@@ -441,7 +446,8 @@ class Opened:
         held = await self.refresh()
         every = [one for host in sorted(held) for one in held[host]]
         running = [one for one in every if one.state == approvals.RUNNING]
-        return github.Facts(tuple((one.name, one.identity, self.place(one.identity)) for one in running))
+        listed = tuple((one.name, one.identity, self.place(one.identity)) for one in running)
+        return github.Facts(listed, tuple(one.identity for one in every if one.by_agent))
 
     async def github_auth(self) -> bool:
         """Whether the fleet signs gh in on its VMs (github_auth), so that a renewal of the controller's GitHub login
@@ -590,11 +596,13 @@ class Opened:
 
     def holds(self, identity: str) -> bool | None:
         """Whether identity's machine is the fleet's: True where a read that landed its host lists it, False where a
-        read landed every host the home holds and none lists it, None where that is not known."""
+        read landed every host the home holds, none lists it and none said a VM unread that is not held (missed), None
+        where that is not known."""
         if any(one.identity == identity for each in self.held.values() for one in each):
             return True
         hosts = self._hosts()
-        return False if hosts and set(hosts) <= set(self.held) else None
+        known = hosts and set(hosts) <= set(self.held) and not any(self.missed.get(host) for host in hosts)
+        return False if known else None
 
     def took(self, identity: str) -> None:
         """identity kept as taken in the fleet's folder (fleet/taken.py)."""

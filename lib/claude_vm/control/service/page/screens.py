@@ -22,6 +22,7 @@ from claude_vm.control.service.page import shell
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
 from claude_vm.status import model
+from claude_vm.status.lines import NOT_GIVEN
 from claude_vm.text import one_line
 from claude_vm.tui import status as drawn
 
@@ -80,6 +81,7 @@ RECENT: Final = 5
 PROJECTS: Final = "github_projects"
 # §16.11
 FIRST: Final = "github.first"
+UNGIVEN: Final = "github.ungiven"
 FIRST_WORDS: Final = "Sign in to GitHub at Credentials"
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -509,7 +511,7 @@ def _signins(vm: Mapping[str, object], now: float, state: str) -> tuple[tuple[Si
     signins = []
     for part, name in PROVIDERS:
         text, style = cells[part]
-        words = text[2:] if text[:2] in GLYPHS else text
+        words = NOT_GIVEN if part == "github" and drawn.not_given(vm) else text[2:] if text[:2] in GLYPHS else text
         signins.append(Signin(name, MARKS.get(style, "off"), _text(words), part))
     remote = cells["remote_control"][0]
     return tuple(signins), _text(remote[2:] if remote[:2] in GLYPHS else remote), on
@@ -586,7 +588,8 @@ def _machine(
     signins, remote, on = _signins(vm, now, state)
     vmid = _number(vm.get("vmid"))
     running, adopted = state == "Running", vm.get("kind") == MACHINE
-    menu = _menu(host, name, running, adopted, several, offered, name in twins) if linked else ()
+    given = offered | {names.RENEW_GITHUB} if UNGIVEN in offered and drawn.not_given(vm) else offered
+    menu = _menu(host, name, running, adopted, several, given, name in twins) if linked else ()
     cpu, memory, uptime = _figures(vm, running)
     created, created_at = _created(vm, now)
     return Machine(
@@ -767,16 +770,16 @@ def offers(caller: api.Caller) -> frozenset[str]:
 
 
 async def offered_to(page: Page, caller: api.Caller) -> frozenset[str]:
-    """What caller is offered: GitHub's renewal dropped where the settings hand its login to no machine, and FIRST, not
-    a method, in its place where the key holder keeps no GitHub login or only one GitHub refused, which a renewal
-    cannot deliver (main.renews) and a machine's menu does not make again: it leads to Credentials, where the
-    controller is signed in."""
+    """What caller is offered: in place of GitHub's renewal, UNGIVEN, not a method, where the settings hand its login
+    to no machine, which offers it to a VM an agent made alone, whose mints wait for it (_machine); and FIRST, none
+    either, where the key holder keeps no GitHub login or only one GitHub refused, which a renewal cannot deliver
+    (main.renews): it leads to Credentials, where the controller is signed in."""
     from claude_vm.control.service.settings import SHOWN as SETTINGS
 
     offered = offers(caller)
     if names.RENEW_GITHUB in offered and shell.may(caller, SETTINGS):
         if _unhanded(await page.api.dispatch(api.Request(SETTINGS, {}), caller)):
-            offered -= {names.RENEW_GITHUB}
+            offered = (offered - {names.RENEW_GITHUB}) | {UNGIVEN}
     if names.RENEW_GITHUB in offered and await _unkept(page):
         offered = (offered - {names.RENEW_GITHUB}) | {FIRST}
     return offered

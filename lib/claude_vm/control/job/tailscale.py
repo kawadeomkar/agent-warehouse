@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from claude_vm.control.job.images import Opened
     from claude_vm.control.job.main import Context
     from claude_vm.engine import fleet
+    from claude_vm.engine.record import Record
     from claude_vm.guest.layer2 import tailscale as layer
     from claude_vm.guest.layer2.step import Context as Step
 
@@ -87,7 +88,7 @@ class Web:
             if step.target.identity != identity:
                 raise Refused(ELSEWHERE)
             ctx.register(step.job)
-            settings = {**step.settings, **configure.tailscale_of(vm)}
+            settings = {**step.settings, **_kept(vm.record), **configure.tailscale_of(vm)}
             held = _Held(opened, vm, dataclasses.replace(step, settings=settings), identity)
             return await _worked(ctx, held, self.starts)
         finally:
@@ -103,6 +104,14 @@ class _Held:
     vm: fleet.Target
     ctx: Step
     identity: str
+
+
+def _kept(held: Record | None) -> dict[str, str]:
+    """The VPN setting a VM's record (held) keeps off, as an agent's deploy that made it with vpn=none left it."""
+    from claude_vm.engine import configure
+    from claude_vm.schema import switches
+
+    return {name: switches.CREATES[name] for name in configure.kept_off(held) if name in switches.CREATES}
 
 
 async def _read(opened: Opened, name: str, identity: str) -> fleet.Target:

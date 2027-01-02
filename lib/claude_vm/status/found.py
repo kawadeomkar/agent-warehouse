@@ -26,6 +26,7 @@ from .lines import (
     REFUSED,
     github_app_refused,
     github_login_report,
+    github_not_given,
     github_refused,
     github_unchecked,
     tailscale_report,
@@ -129,8 +130,17 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
         kind = part.get("kind") if part.get("kind") in ("pat", "oauth") else "other"
     ours = bool(part.get("marked"))
     is_ours = signed_in and ours
+    # A VM an agent made has the owner's login only by a person's act, and a token of it runs out with none renewing it.
+    lapsed = refused and (ours or APP_ACCOUNT.fullmatch(str(account.get("login") or "")) is not None)
+    not_given = bool(settings.get("not_given") and settings["auth"] and found and rc == 0) and not (
+        signed_in or unchecked or (refused and not lapsed)
+    )
     report: dict[str, object]
-    if unchecked:
+    if not_given:
+        tokened = settings["token_wanted"] and settings["token_set"]
+        gives = settings["configure_command" if tokened else "login_command"]
+        report = {"line": github_not_given(str(gives)), "left": False}
+    elif unchecked:
         report = {"line": github_unchecked(str(account.get("login") or ""), plain_text(error).strip()), "left": False}
     elif refused:
         report = github_refused(
@@ -189,9 +199,10 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
         "account": str(account.get("login") or "") if signed_in else "",
         "kind": kind,
         "managed": settings["auth"],
-        **({"refused": True} if refused else {}),
-        **_app_refused(found, rc, state, error, account, settings, report, unchecked),
-        **({"unnamed": str(settings["unnamed"])} if settings.get("unnamed") else {}),
+        **({"refused": True} if refused and not not_given else {}),
+        **(report if not_given else _app_refused(found, rc, state, error, account, settings, report, unchecked)),
+        **({"not_given": True} if not_given else {}),
+        **({"unnamed": str(settings["unnamed"])} if settings.get("unnamed") and not not_given else {}),
     }
 
 

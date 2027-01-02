@@ -22,6 +22,7 @@ job's folder as regular files whose host is their name's.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import pwd
@@ -911,6 +912,10 @@ async def test_where_sudo_asks_a_password_the_child_s_digest_is_the_vaulted_read
     assert desired.asks(values) and holder.keyed and digests(holder.keyed) == {"alpha": vaulted}
     audit = desired.keyed(Secret("a-Password-0"), Secret(holder.values[f"audit_token@{held.host}"]))
     assert digests(audit) != {"alpha": vaulted} and digests(None) == {}
+    # test: card L13, a VM whose record keeps vpn=none, on a fleet that joins Tailscale
+    joins = {**values, "vpn": dataclasses.replace(values["vpn"], value="tailscale")}
+    unjoined = status_given.worked(["alpha"], status_inputs.unjoined(joins), holder.keyed)
+    assert unjoined == {"alpha": vaulted} != status_given.worked(["alpha"], joins, holder.keyed)
     settings = status_given.settings(where, held.host, environ=os.environ)
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only=API_ONLY)
     holder.refused = frozenset({(keys_service.STATUS_KEYED, "near")})

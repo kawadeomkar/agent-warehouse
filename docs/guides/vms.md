@@ -290,8 +290,9 @@ aw deploy beta --only configure     # in another, side by side
   `aw settings <name> --value` holds it, once for each setting and never a secret:
   `aw deploy alpha --set run_forks=4`. A deploy is the exception for the
   [switch-off list](agents.md#a-vm-with-nothing-of-yours-on-it): a person's deploy keeps one of it given `false` on the
-  VM for its later runs, and given `true` turns it back on; an agent's gives only `false`, kept only on a VM an agent
-  made.
+  VM for its later runs, and given `true` turns it back on, and with no control VM keeps `vpn=none` on a VM it creates
+  until given `vpn=tailscale`; an agent's gives only those off, kept only on a VM an agent made, and `vpn=none` only
+  for a VM it creates.
 - **`-v`**, up to `-vvvvv`, says more of what the system layer does on each machine, its stream in place of the run
   drawn live.
 

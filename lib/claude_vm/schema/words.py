@@ -342,8 +342,9 @@ SET_KEPT = Option(
     "set",
     "One setting's value for this run, never a secret, held to its type as settings --value holds it. A"
     " person's run keeps one of the switch-off list given false on the VM for its later runs, and given true turns it"
-    " back on; an agent's gives only false, kept only on a VM an agent made (the agents' guide): --set <name>=<value>,"
-    " once for each",
+    " back on, and with no control VM keeps vpn=none on a VM it creates until given vpn=tailscale; an agent's gives"
+    " only those off, kept only on a VM an agent made, and vpn=none only for a VM it creates (the agents' guide):"
+    " --set <name>=<value>, once for each",
     PROPERTY,
     "name=value",
     agent_pattern="switch_off",

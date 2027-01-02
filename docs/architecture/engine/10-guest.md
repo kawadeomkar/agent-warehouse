@@ -1291,7 +1291,8 @@ device-flow login's marker is `gh-device-login`, which the step never reads or s
 github.com. `decide(found, wanted)` is auth.yml's decisions in one function, by digests alone, never by a token's
 prefix: the token signs gh in where gh is signed out, signed in by the product, or the method is token, and a login
 made by hand stays, the token only listing there; with the method taking no token, only the marked login is signed out,
-by account, and the marker goes once gh holds no login; a login whose check failed is a login all the same, decided
+by account, and the marker goes once gh holds no login; an agent's run on a VM an agent made, told the store's token
+is withheld (`github_token_withheld`, `configure.withheld`), does nothing to gh; a login whose check failed is a login all the same, decided
 by its digest and said as unchecked or refused, never "not signed in", by `aw status` too: one GitHub refused
 in `status/lines.py`'s `github_refused`, whose it is by the marker and the step that gives gh a token GitHub takes
 (`aw login <name> --only github` as each place prints it, a computer's with `--host` where it has several, a

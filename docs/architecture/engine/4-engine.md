@@ -1617,8 +1617,13 @@ out by (below): `converged`, what the VM should be (`guest/desired.py`'s `digest
 where it was not read); a run that left layer 1 out keeps the record's two, `present` cleared where the VM reads
 otherwise at the run's end, so that the next configure runs the child. That write keeps too what the run switched off
 (`switched_off`, the switch-off list's names, `lib/claude_vm/schema/switches.py`): a setting of the list the run's
-`--set` gave `false` added, one it gave `true` taken away, the rest kept, so the record keeps the newest
-(`configure.switched_off`), written when only that changed too. An agent's run (`Plan.agent`) writes it only on a VM
+`--set` gave the list's value (`false`, `vpn`'s `none`) added, one it gave another taken away, the rest kept, so the
+record keeps the newest (`configure.switched_off`), written when only that changed too; but `vpn=none` is added by the
+VM's create alone, so given for one that exists it is that run's. `vpn` alone of them is a
+variable of the play's, so status works out the digest of a VM that keeps it `none`, and reads its Tailscale, by that
+value (`status_inputs.unjoined`, `Pool.settled`); and an agent's run gives it only for a VM the run creates, refused
+before anything changes where it names one already there (`deploy._joining`, `switches.CREATES`). An agent's run
+(`Plan.agent`) writes it only on a VM
 an agent made (`made_by_agent`; `Configuring._keeping`), its `set` on any other holding for that run alone; and a
 switch that takes something off the machine (`switches.REMOVES`, Remote Control's) has no effect on a machine no agent
 made: the run takes the setting as it is without its `--set` (`in_vain`, `beneath`), in its configure, which says so

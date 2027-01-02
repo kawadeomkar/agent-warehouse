@@ -196,13 +196,13 @@ switches those off for its own run with `deploy`'s `set`, a list of `name=false`
 deploy(names=["scratch"], set=["deploy_sign_in=false", "deploy_code=false", "claude_sessions_sync=false"])
 ```
 
-`deploy` and `code` take only the switch-off list, each only as `false`: `claude_sessions_sync`, `claude_memory_sync`,
-`claude_history_sync`, `claude_instructions_sync`, `claude_settings_sync`, `claude_plugins_sync`,
-`claude_extensions_sync`, `repo_sync`, `repo_sync_ignored`, `deploy_code`, `deploy_sign_in` and
-`claude_code_remote_control`. Switching something off for one run needs no dialog, since it does less than your
-settings would. Any other setting, or any other value, is refused before anything runs, naming the list; changing a
-setting for every run stays `settings_set`'s, which you confirm. With a control VM the controller holds an agent's
-job to the same list.
+`deploy` and `code` take only the switch-off list, each only as `false` but the last: `claude_sessions_sync`,
+`claude_memory_sync`, `claude_history_sync`, `claude_instructions_sync`, `claude_settings_sync`, `claude_plugins_sync`,
+`claude_extensions_sync`, `repo_sync`, `repo_sync_ignored`, `deploy_code`, `deploy_sign_in`,
+`claude_code_remote_control`, and `vpn=none` (below). Switching something off for one run needs no dialog, since it does
+less than your settings would. Any other setting, or any other value, is refused before anything runs, naming the list;
+changing a setting for every run stays `settings_set`'s, which you confirm. With a control VM the controller holds an
+agent's job to the same list.
 
 A VM an agent made keeps what its deploy switched off: later runs of it - a `deploy`, `code` or `login`, the agent's or
 yours - leave those off too, unless that run sets the setting itself, and `aw status` says them under the VM ("switched
@@ -213,6 +213,19 @@ yours with `--set` keeps them the same way. `code`'s `set` is for its run alone 
 good, run a deploy of the VM with it set, such as `aw deploy scratch --set deploy_sign_in=true`. A VM that keeps `deploy_code` off opens no window at the deploy's end,
 and a deploy given `project` says so with the `aw code` line that opens it, after the line that starts the VM where it
 is stopped.
+
+`vpn=none` makes a VM that never joins your tailnet, whatever your settings say, so it is no device there. It is for a
+VM that deploy creates and no other: on one that exists, whoever made it, an agent's run is refused, since it would
+leave that VM's Tailscale unmanaged from then on. The VM is reached at its LAN address, or through its Proxmox host,
+which is how a deploy, `aw status` and `aw code` reach any VM, from a control VM too; only what connects by its tailnet
+name, such as an SSH app on your phone, is lost. To have it join after all, `aw deploy scratch --set vpn=tailscale`;
+with a control VM, whose deploys take no `vpn` from you, make another VM without it.
+
+A VM an agent made gets your GitHub login only from you: neither the control VM's login nor the vault's `github_token`
+goes there by itself, so its public repositories clone, its private ones don't, and `aw status` and the page say "not
+given (an agent's VM)" and ask nothing of you. You give it with `aw login scratch --only github`, the VM's Sign in to
+GitHub on the page, or, for `github_token`, a deploy of yours; a plain `aw login scratch` gives it too, and `--only
+claude` does not. A control VM's login is then renewed until the VM goes.
 
 ## The branch it runs
 

@@ -399,6 +399,8 @@ class Reader(Protocol):
 
     def joined(self, run: Run, entry: Part) -> bool: ...
 
+    def settled(self, run: Run, given: Part, entry: Part) -> Part: ...
+
     def unkeyed(self, run: Run, name: str, how: Part, key_alias: str) -> tuple[str, str]: ...
 
     def wanted(self, run: Run, vm_settings: Part, entry: Part, config: Json) -> Record: ...
@@ -850,7 +852,7 @@ class Run:
         # never the address it reports (status_ssh_args, first, still takes no new key).
         how["ssh_args"] = f"{how['ssh_args']} {vm_ssh_args(row['key_alias'], how['known_hosts'])}"
         before = self.reader.joined(self, entry)
-        vm_settings = inputs.for_vm(self.config, name)
+        vm_settings = self.reader.settled(self, inputs.for_vm(self.config, name), entry)
         # A VM this computer has filed no host key for is not dialled: said, with the way on, as the hop's are.
         unkeyed, way = self.reader.unkeyed(self, name, how, row["key_alias"])
         if unkeyed:

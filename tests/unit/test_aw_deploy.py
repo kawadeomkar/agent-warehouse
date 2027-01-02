@@ -126,7 +126,7 @@ class Run:
 
 
 def _host(host_flag: str = "", controller: str | None = None, **settings: object) -> SimpleNamespace:
-    values = {name: SimpleNamespace(value=value) for name, value in {**SETTINGS, **settings}.items()}
+    values = {name: SimpleNamespace(value=value, layer="") for name, value in {**SETTINGS, **settings}.items()}
     home = SimpleNamespace(handed=None if controller is None else SimpleNamespace(controller=controller))
     return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={}, keys=(), home=home)
 
@@ -232,7 +232,7 @@ def test_with_names_given_the_form_is_read_from_only_and_tags_beside_names_is_co
 
 @pytest.mark.parametrize("follows", [True, False])
 def test_configure_tells_layer_2_whether_the_sign_ins_follow(monkeypatch, follows) -> None:
-    monkeypatch.setattr(configure, "settings_of", lambda host, target, values: {"vm_name": "delta"})
+    monkeypatch.setattr(configure, "settings_of", lambda host, target, values, agent: {"vm_name": "delta"})
     plan = dataclasses.replace(configure.Plan(), follows=follows)
     configuring = SimpleNamespace(host=None, target=None, plan=plan, _settings=dict)
     found = configure.Configuring.settings.fget(configuring)  # type: ignore[attr-defined]

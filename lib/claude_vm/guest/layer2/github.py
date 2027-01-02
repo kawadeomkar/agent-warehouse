@@ -36,6 +36,9 @@ person pasted into gh from none (the kind is the report's alone).
   mint's delivery (`github_token_minted`) signs in over it, the marker held or not, and a run that is no mint's leaves
   it, the store's token beside; with the opt-in off the store's token signs in over it as over any login of the
   product's. It is never signed out, and a login that is not the App's is never signed in over by a mint.
+- **The store's token withheld** (`github_token_withheld`): an agent's run on a VM an agent made is handed no
+  `github_token` the store holds, which a person's run or sign-in of that VM alone gives it, and does nothing to gh: a
+  login there is left as it is, and one signed out is said not given (`github_not_given`), nothing left to do.
 - **The marker** is written, mode 0600 in a folder of 0700, wherever the login is the token's, not only straight after
   a sign-in, so that one gone missing comes back; only where its content or mode differs.
 - **git's helper**: `gh auth setup-git --hostname github.com` where the run manages gh, gh is signed in and git has no
@@ -79,6 +82,7 @@ from claude_vm.status.lines import (
     REFUSED,
     github_app_refused,
     github_login_report,
+    github_not_given,
     github_refused,
     github_too_old_said,
 )
@@ -90,7 +94,14 @@ ROWS = ("github_auth", METHOD, "github_login_scopes")
 SECRET = "github_token"
 APP = "github_app"
 MINTED = "github_token_minted"
-RUN_SET = {"vm_name": None, "host_flag": "", "github_projects_sign_in_follows": False, "github_token_minted": False}
+WITHHELD = "github_token_withheld"
+RUN_SET = {
+    "vm_name": None,
+    "host_flag": "",
+    "github_projects_sign_in_follows": False,
+    "github_token_minted": False,
+    "github_token_withheld": False,
+}
 # §16.11
 OPTIONS = {APP: False}
 METHODS = ("auto", "web", "token")
@@ -186,7 +197,8 @@ def _digest(token: Secret) -> str:
 @dataclasses.dataclass(frozen=True)
 class Wanted:
     """The settings as the step reads them: whether the run manages gh, the method, the token (None where none is set),
-    its digest, the scopes the device flow asks for, whether a sign-in follows in this run, and the lines' commands."""
+    its digest, the scopes the device flow asks for, whether a sign-in follows in this run, the lines' commands, and
+    whether the store's token is withheld from the machine (WITHHELD)."""
 
     auth: bool
     method: str
@@ -200,6 +212,7 @@ class Wanted:
     configure_command: str
     app: bool = False
     minted: bool = False
+    withheld: bool = False
 
     @property
     def token_wanted(self) -> bool:
@@ -272,6 +285,7 @@ def wanted(ctx: Context) -> Wanted:
         configure,
         app,
         minted,
+        _setting(ctx, WITHHELD) is True,
     )
 
 
@@ -428,6 +442,8 @@ class Acts:
 def decide(found: Found, want: Wanted) -> Acts:
     """What auth.yml does in this state, by digests and gh's account alone: see the module's docstring. Failed where
     it fails."""
+    if want.withheld:
+        return Acts()
     if want.auth and found.gh and found.status != 0:
         raise Failed(
             f"gh on {want.name} could not report its login state: {_said(found.status_said) or 'no output'}."
@@ -538,6 +554,8 @@ def reported(found: Found, want: Wanted, case: str, *, login_done: bool = False,
         if not want.app:
             said += f"; or set github_auth_method: web and sign gh in by the device flow with {want.login_command}"
         return said, said
+    if want.withheld and want.auth and found.gh and found.status == 0 and not found.held:
+        return f"{name}: {github_not_given(want.configure_command)}", ""
     if found.held and not found.signed_in:
         return _unchecked(found, want)
     if case == "beside":

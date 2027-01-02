@@ -1,15 +1,15 @@
 """A fleet secret replaced or removed by a person, at the page or a computer's vault <name>: REPLACE asks the passkey's
 approval for its entry alone, never its value, and its asker's repeat spends that approval, its audit row naming the
 entry; the page then hands the value to the key holder's secret.put, and for a computer's bridge the key holder is told
-to take that entry from its device once. REMOVE asks it for a name the key holder takes out, then has it taken out
-(docs/architecture/engine/11-control.md §16.11)."""
+to take that entry from its device once. REMOVE asks it for a name the key holder takes out, then has it taken out.
+And the machines a person signed in to GitHub, by identity (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
 import dataclasses
 import functools
 import sqlite3
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Final
 
 from claude_vm.control.names import Role
@@ -24,6 +24,7 @@ UNTOLD: Final = "secret.untold"
 KEPT: Final = "secret.kept"
 UNSET: Final = "secret.unset"
 UNREMOVED: Final = "secret.unremoved"
+SIGNED: Final = "github.signed."
 PAGE: Final = "page"
 COMPUTER: Final = "computer"
 REFUSALS: Final = {
@@ -56,6 +57,26 @@ def entries() -> frozenset[str]:
 def fits(entry: str, value: str) -> bool:
     """Whether value, whole, is of the kind of entry, one of entries()."""
     return any(row.name == entry and row.scope != "host" and secrets.held(row, value) for row in secrets.ROWS)
+
+
+def signed(connection: sqlite3.Connection) -> frozenset[str]:
+    """The identity of each machine a person signed in to GitHub (sign)."""
+    found = connection.execute("SELECT name FROM settings WHERE name GLOB ?", (f"{SIGNED}*",))
+    return frozenset(str(name).removeprefix(SIGNED) for (name,) in found)
+
+
+def sign(identities: Sequence[str], now: int, connection: sqlite3.Connection) -> None:
+    """A person's sign-in to GitHub of each machine of identities kept, one kept already left as it is."""
+    connection.executemany(
+        "INSERT INTO settings (name, value, changed_at) VALUES (?, 'true', ?) ON CONFLICT DO NOTHING",
+        [(f"{SIGNED}{identity}", now) for identity in identities],
+    )
+
+
+def unsign(identities: Sequence[str], connection: sqlite3.Connection) -> None:
+    """The sign-ins of identities dropped, machines the fleet holds no more."""
+    gone = [(f"{SIGNED}{identity}",) for identity in identities]
+    connection.executemany("DELETE FROM settings WHERE name = ?", gone)
 
 
 def ready(approving: approvals.Approvals) -> Ready:

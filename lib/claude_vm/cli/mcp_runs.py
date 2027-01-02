@@ -64,16 +64,17 @@ DESCRIBED = {
     f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. With project, "
     "a deploy or code also carries the repository of this session's own folder to the VM's checkout of it - its "
     "branches and changes not committed, never its ignored files - never over work made on the VM. set switches "
-    f"settings off for this run with no dialog, each only name=false of: {switches.LISTED.replace('=false', '')}; "
+    f"settings off for this run with no dialog, each only name=false of: {', '.join(switches.NAMES)}; or vpn=none, "
+    "only for a VM the run creates, which then never joins the user's tailnet and is reached on the LAN; "
     "a VM a run of yours made keeps them for its later runs, and any other VM, the user's, holds them for this run "
     "alone, its Remote Control left as it is whatever set says. For a VM with none of the user's Claude state, no "
     "sign-in and no editor, deploy with set=['deploy_sign_in=false', 'deploy_code=false', "
     f"'claude_sessions_sync=false', ...] rather than code. {BUSY}",
     "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
     "code": "With project or session it carries this session's repository there first (deploy says how); set "
-    "switches deploy's list off for this run alone, with no dialog: only deploy makes a VM keep them. To move "
-    "this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working here, "
-    f"where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
+    "switches deploy's list off, never vpn, for this run alone, with no dialog: only deploy makes a VM keep them. To "
+    "move this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working "
+    f"here, where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
     "install": BUSY,
     "init": "With the values given, asking nothing, and never a secret: the vault, the token's secret and the "
     f"Tailscale key stay the user's, at a terminal. {BUSY}",
@@ -703,10 +704,11 @@ def tools(server: Any) -> "list[Tool]":
         except ValueError as error:
             raise ToolError(str(error)) from error
 
-    def switched(words: list[str] | None) -> None:
+    def switched(words: list[str] | None, *, creates: bool) -> None:
         """A call's set held to the switch-off list (schema/switches.py) before anything runs: refused, naming the
-        list, where an entry is not a setting of it at the value that switches it off."""
-        refusal = switches.refusal(words or [])
+        list, where an entry is not a setting of it at the value that switches it off, or is one only a run that
+        creates a VM takes (creates)."""
+        refusal = switches.refusal(words or [], creates=creates)
         if refusal:
             raise ToolError(f"error: {refusal}: nothing was started")
 
@@ -802,7 +804,7 @@ def tools(server: Any) -> "list[Tool]":
         wait_seconds: int | None = None,
     ) -> str:
         ready("deploy", ctx)
-        switched(set)
+        switched(set, creates=True)
         arguments = {"names": names or [], "only": only, "check": check, "tags": tags, "start": start}
         arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "project": project, "host": host}
         arguments["set"] = set or []
@@ -846,7 +848,7 @@ def tools(server: Any) -> "list[Tool]":
         wait_seconds: int | None = None,
     ) -> str:
         config = ready("code", ctx)
-        switched(set)
+        switched(set, creates=False)
         refusal = shared.session_refusal(config, server.environ, session)
         if refusal:
             raise ToolError(refusal)

@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol, TypeIs
 
 from claude_vm.control import names
 from claude_vm.control.keys import store
@@ -92,6 +92,10 @@ MINTS: Final = (
     "{name}: the fleet's GitHub App mints this VM's token, so the controller's GitHub token is not delivered there: a"
     " mint ({mint}) gives it one"
 )
+MINTS_ASKED: Final = (
+    "{name}: an agent made this VM, and the fleet's GitHub App mints its token: one comes within {minutes} minutes"
+    " while it runs"
+)
 UNKEPT: Final = (
     "no GitHub login is kept on the controller: sign in to GitHub on it, at Credentials on its page, the owner at"
     " GitHub's page"
@@ -104,6 +108,7 @@ GIVEN: Final = (
     " off once it runs"
 )
 GIVEN_BY_APP: Final = "the fleet's GitHub App mints each VM's token, so no VM is given this one"
+AGENTS_UNGIVEN: Final = "; a VM an agent made has none until you sign that VM in to GitHub"
 GIVEN_OFF: Final = "github_auth is off, so no VM is given its token"
 DEAD: Final = (
     "{machine}: gh there holds a GitHub token of the controller's that GitHub no longer takes: a renewal that delivers"
@@ -205,13 +210,21 @@ async def still_taken(ctx: Context) -> str:
 class Facts:
     """What a renewal reads of the controller's fleet beyond its layer, as the service reads it at the job's start and
     hands it in the job's inputs (FACTS): each running machine by its name and identity, with its place (Opened.place),
-    None where the service found none."""
+    None where the service found none; the identity of each an agent made, running or not (agents); and of each a
+    person signed in to GitHub (signed, service/credentials.py)."""
 
     running: tuple[tuple[str, str, Mapping[str, object] | None], ...] = ()
+    agents: tuple[str, ...] = ()
+    signed: tuple[str, ...] = ()
+
+    @property
+    def left_out(self) -> frozenset[str]:
+        """The machines no login of the owner's goes to: each an agent made that no person signed in."""
+        return frozenset(self.agents) - frozenset(self.signed)
 
     def said(self) -> dict[str, object]:
         listed = [{"name": name, "identity": identity, "place": place} for name, identity, place in self.running]
-        return {"running": listed}
+        return {"running": listed, "agents": list(self.agents), "signed": list(self.signed)}
 
 
 FACTS: Final = "renewal"
@@ -231,9 +244,14 @@ def facts(ctx: Context) -> Facts:
         for one in listed
         if one and isinstance(one[0], str) and isinstance(one[1], str) and (one[2] is None or isinstance(one[2], dict))
     ]
-    if len(held) != len(each):
+    agents, signed = (said.get(name) if isinstance(said, dict) else None for name in ("agents", "signed"))
+    if len(held) != len(each) or not (_identities(agents) and _identities(signed)):
         raise Failed(UNFACTED)
-    return Facts(tuple(held))
+    return Facts(tuple(held), tuple(agents), tuple(signed))
+
+
+def _identities(given: object) -> TypeIs[list[str]]:
+    return isinstance(given, list) and all(isinstance(one, str) for one in given)
 
 
 def running(machine: Reached) -> Machines:
@@ -298,17 +316,26 @@ class Renew:
             raise
 
     async def _asked(self, ctx: Context, signin: bool, deliver: bool) -> str:
+        from claude_vm.control.job import github_app
+
         named = narrowed(ctx.arguments)
         owed = deliver or named is not None
         app = await self.opted(ctx)
         asking = scoped(await self.scopes(ctx)) if signin else ()
-        ending = signed(await self.auth(ctx), app) if signin else ""
-        listed = await self.machines(ctx)
+        fleet = facts(ctx)
+        listed = [each for each in await self.machines(ctx) if each.identity not in fleet.left_out]
+        ending = signed(await self.auth(ctx), app, bool(fleet.left_out)) if signin else ""
         unlisted = [] if named is None else [name for name in named if name not in {each.name for each in listed}]
         listed = [each for each in listed if named is None or each.name in named]
         for name in unlisted:
             ctx.emit("github.delivered", None, NOT_RUNNING.format(name=name), outcome="failed", name=name)
-        minted = [each.name for each in listed] if app and named is not None else []
+        now = [each for each in listed if each.identity in fleet.agents] if app and named is not None else []
+        for each in now:
+            said = MINTS_ASKED.format(name=each.name, minutes=github_app.PERIOD // 60)
+            ctx.emit("github.delivered", None, said, outcome="minted", name=each.name)
+        if now and len(now) == len(listed) and not unlisted and not signin:
+            return "succeeded"
+        minted = [each.name for each in listed if each not in now] if app and named is not None else []
         for name in minted:
             said = MINTS.format(name=name, mint=names.MINT_GITHUB)
             ctx.emit("github.delivered", None, said, outcome="failed", name=name)
@@ -439,12 +466,14 @@ async def marked(ctx: Context, held: Secret) -> bool:
     return refused is not None and refused.reveal() == digest(held.reveal())
 
 
-def signed(auth: bool, app: bool) -> str:
+def signed(auth: bool, app: bool, left_out: bool = False) -> str:
     """What a sign-in says once its login is kept: when the VMs are given its token, or that none is, where the fleet's
-    github_auth (auth) is off or its GitHub App opt-in (app) is on."""
+    github_auth (auth) is off or its GitHub App opt-in (app) is on; and where the fleet has a VM left out
+    (Facts.left_out), that one an agent made waits for a person."""
     if not auth:
         return SIGNED.format(next=GIVEN_OFF)
-    return SIGNED.format(next=GIVEN_BY_APP if app else GIVEN.format(minutes=PERIOD // 60))
+    given = GIVEN_BY_APP if app else GIVEN.format(minutes=PERIOD // 60)
+    return SIGNED.format(next=given + (AGENTS_UNGIVEN if left_out else ""))
 
 
 def asked(arguments: Mapping[str, object]) -> tuple[bool, bool]:

@@ -41,7 +41,7 @@ from claude_vm.engine import aliases, configure, deploy, fleet, login
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.guest import desired, system
-from claude_vm.guest.layer2 import step, tailscale
+from claude_vm.guest.layer2 import github, step, tailscale
 from claude_vm.hosts.model import Request
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
@@ -321,7 +321,8 @@ def test_a_deploy_keeps_what_it_switched_off_and_takes_it_back_and_an_agent_s_of
     told = [text for text in _reports(heard) if "has no effect" in text]
     assert len(told) == 1 and told[0].startswith(f"delta: {REMOTE}=false has no effect on it"), _reports(heard)
     assert probe.remote == [True]
-    off = {"deploy_sign_in": False, "deploy_code": False, REMOTE: False}
+    # test: card L13, vpn=none is kept by the create alone, so given on a VM that exists it is this run's
+    off = {"deploy_sign_in": False, "deploy_code": False, REMOTE: False, "vpn": "none"}
     done, _ = _configured(job, machine, plan, given=off)
     assert (done.outcome, made.record(vmid).switched_off) == ("succeeded", ("deploy_code", "deploy_sign_in", REMOTE))
     assert probe.remote[-1] is False and [text for text in _reports(heard) if "has no effect" in text] == told
@@ -340,7 +341,9 @@ def test_an_agent_s_run_takes_remote_control_off_only_a_vm_an_agent_made_in_its_
 ) -> None:
     """Review L6-2's M1: what layer 2's steps and the deploy's sign-ins, which run Remote Control's step again, read of
     a machine under --set claude_code_remote_control=false: off for a person's run, and for an agent's only on a VM an
-    agent made, never on a person's, one of no record or a listed machine."""
+    agent made, never on a person's, one of no record or a listed machine. And card L13's rule, the other way: the
+    vault's github_token is every machine's in a person's run, and in an agent's any but a VM an agent made, whose steps
+    are told it is withheld."""
     by_agent = Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="finished", made_by_agent=True)
     vm = fleet.Target("vm", "delta", "id-delta", "pve", "pve", FIRST, "dev", record=by_agent, running=True)
     person_s = dataclasses.replace(vm, record=dataclasses.replace(by_agent, made_by_agent=False))
@@ -348,14 +351,19 @@ def test_an_agent_s_run_takes_remote_control_off_only_a_vm_an_agent_made_in_its_
     every, where = [vm, person_s, dataclasses.replace(vm, record=None), pi], paths.home(REPO)
     run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
     at = runner.machine(runner.listed_identity("pi"), "203.0.113.9", "dev", where.root / "control")
-    read = {}
+    read, tokens = {}, {}
     with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
-        host = dataclasses.replace(opened, values={**opened.values, REMOTE: overrides.Value(REMOTE, False, "run")})
+        values = {**opened.values, REMOTE: overrides.Value(REMOTE, False, "run")}
+        host = dataclasses.replace(opened, values=values, secrets={**opened.secrets, "github_token": Secret("ghp_0")})
         for agent in (False, True):
             plan = dataclasses.replace(configure.Plan.read(), agent=agent)
             steps = [configure.Configuring(run, host, None, plan, each, configure.Failures()) for each in every]
             signing = login.targets(run, host, [(each, at, None) for each in every], False, agent)
             read[agent] = ([each.settings[REMOTE] for each in steps], [each.ctx.settings[REMOTE] for each in signing])
+            handed = [each.settings for each in steps], [each.ctx.settings for each in signing]
+            tokens[agent] = [[("github_token" in one, one[github.WITHHELD]) for one in each] for each in handed]
+    given, kept = (True, False), (False, True)
+    assert tokens == {False: [[given] * 4] * 2, True: [[kept, given, given, given]] * 2}
     assert read == {False: ([False] * 4, [False] * 4), True: ([False, True, True, True],) * 2}
 
 

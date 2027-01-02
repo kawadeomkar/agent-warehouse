@@ -82,7 +82,8 @@ host as `aw deploy` does at a computer, but with no vault: the service hands the
 `host.yml` and anchor, none of them a secret, and the job asks the key holder for the secrets its kind is granted alone.
 The service starts by itself a minute after the control VM boots, and is woken at least hourly, so these scheduled jobs
 go on after a reboot with no device connected. GitHub's renewal runs only where the fleet's `github_auth` is on
-and the controller keeps a GitHub login, or setup's GitHub way is the sign-in.
+and the controller keeps a GitHub login, or setup's GitHub way is the sign-in, and it leaves out a VM an agent made
+until you sign that VM in to GitHub.
 The list of repositories the page's New VM form offers is a short job that reaches GitHub alone, with the
 controller's GitHub login, else `github_token`, else no token, and says the repositories' names and nothing else; a
 list under an hour old is answered again without a job. An agent's device cannot ask for it. New VM ticks from it the

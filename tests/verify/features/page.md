@@ -62,7 +62,7 @@ virtual authenticator over DevTools. Every control is found by its ARIA role and
 steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.png`, `console.txt` and `store.json`:
 
 1. `fleet-390`, `fleet-1280`: phone1's session, `/`. Checks: 200, heading Fleet, a link named alpha, a link New VM,
-   nothing broken (no console error, no policy violation). Heading Fleet and link New VM are each looked for once
+   beta, an agent's VM, said "not given (an agent's VM)" for GitHub, nothing broken (no console error, no policy violation). Heading Fleet and link New VM are each looked for once
    inside the page's main region: the shell's navigation links Fleet and New VM too (the tabs below 768 px, the rail
    from 768, the sidebar from 1024). Every control and each sign-in's chip is whole (`shape.js`), and the link "See all
    in the Inbox" goes to an Inbox whose line starts with the number `#needs` says. Then `refreshed-1280`: the status
@@ -96,7 +96,9 @@ steps, each a folder under `page/` holding `url.txt`, `aria.yml`, `screenshot.pn
    at `/setup` (radio "Not now", button Save). Checks: the store keeps it as phone1's own answer alone,
    `setup.notifications.<phone1's row ID>` (card B4, decision D3); then `/setup` opened as phone2, whose task still says
    "Not started". With no phone2 (the sign-in entry not run) that is a failure, said.
-7. `github-credentials`, `github-waiting`, `github-signed-in` (the entry `github`): `/credentials` at 390, the row
+7. `github-agent`, `github-credentials`, `github-waiting`, `github-signed-in` (the entry `github`): first, with the
+   setting `github_app` on for this page alone, `/vm/pve/beta`, an agent's VM, has a button "Sign in to GitHub" of its
+   own beside its GitHub line, and nothing broke. Then `/credentials` at 390, the row
    `tr#github_login` with the pill Not set; its button "Sign in" goes to `/runs/<job>`, a `credentials.renew` whose
    arguments are `signin` alone in the store and whose heading is "Sign in to GitHub". The browser job starts no job, so the journey appends the job's two
    `signin` events itself, with the renewal's own words: the card then holds the code, a link to GitHub's device page,

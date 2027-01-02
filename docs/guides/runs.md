@@ -290,8 +290,9 @@ alone.
   `aw settings <name> --value` holds it, once for each setting and never a secret; `aw status` takes it too. The run's
   record keeps the value. A deploy is the exception for the
   [switch-off list](agents.md#a-vm-with-nothing-of-yours-on-it): a person's deploy keeps one of it given `false` on the
-  VM for its later runs, and given `true` turns it back on; an agent's gives only `false`, kept only on a VM an agent
-  made.
+  VM for its later runs, and given `true` turns it back on, and with no control VM keeps `vpn=none` on a VM it creates
+  until given `vpn=tailscale`; an agent's gives only those off, kept only on a VM an agent made, and `vpn=none` only
+  for a VM it creates.
 - **`run_forks`**, a setting kept for this computer, is how many VMs one run reaches at once - cloned, booted and
   configured side by side - 20 unless it says otherwise. The VMs begin in the order given, each as soon as another
   ends, and one VM's failure ends no other's: `aw deploy alpha beta gamma --set run_forks=1` takes them one at a time.

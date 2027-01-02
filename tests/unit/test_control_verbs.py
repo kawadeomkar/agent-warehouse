@@ -109,7 +109,7 @@ class Host(SimpleNamespace):
 
 def _host(**settings: object) -> Host:
     """A host opened in a job: its home handed no machines.yml, the settings files read where none is."""
-    values = {name: SimpleNamespace(value=value) for name, value in {**NAMED, **settings}.items()}
+    values = {name: SimpleNamespace(value=value, layer="") for name, value in {**NAMED, **settings}.items()}
     plain = paths.Home(Path("/nonexistent/l21a"), Path("/nonexistent/l21a/state"), Path("/nonexistent/key"), "variable")
     home = dataclasses.replace(plain, handed=paths.Handed("", "", "", functools.partial(overrides.read, plain)))
     return Host(name=HOST, host_flag="", values=values, secrets={}, home=home)
@@ -561,8 +561,10 @@ def test_every_setting_is_on_the_allow_list_or_refused_with_its_reason_and_an_ag
         listed = settable | set(refused)
         assert rows == listed, (verb, rows - listed, listed - rows)
         assert all(refused.values()) and set(verbs.ROUTED) | set(ASKED_FOR) <= set(refused)
-    # An agent's switch-off list is settings a deploy takes at a controller and settings_set may change.
-    assert set(switches.OFF) <= verbs.SETTABLE[names.DEPLOY] and set(switches.OFF) <= set(ALLOWED)
+    # An agent's switch-off list is settings a deploy takes at a controller and settings_set may change, but those for
+    # a VM its run creates, which are neither.
+    assert set(switches.NAMES) <= verbs.SETTABLE[names.DEPLOY] and set(switches.NAMES) <= set(ALLOWED)
+    assert set(switches.CREATES) <= set(verbs.REFUSED[names.DEPLOY]) and set(switches.CREATES).isdisjoint(ALLOWED)
     unlisted = verbs.UNSET.format(name="vm_cores", why=verbs.UNKNOWN_SET)
     assert verbs._unset(["vm_cores=4"], False, "a verb with no list") == unlisted
     assert verbs._unset(["vm_cores=4"], False, names.DEPLOY) is None
@@ -577,6 +579,7 @@ def test_an_agent_s_job_gives_by_set_only_a_setting_of_the_switch_off_list_switc
 
     asked = [
         (True, "deploy_code=false"),
+        (True, "vpn=none"),
         (False, "github_projects_depth=1"),
         (False, "deploy_code=true"),
         (True, "github_projects_depth=1"),
@@ -584,16 +587,18 @@ def test_an_agent_s_job_gives_by_set_only_a_setting_of_the_switch_off_list_switc
         (True, "vm_cores=4"),
         (True, "deploy_code=true"),
         (True, "deploy_code=no"),
+        (True, "vpn=tailscale"),
+        (False, "vpn=none"),
     ]
     said = []
     for agent, word in asked:
         ctx = Ctx({"names": ["alpha"], "set": [word]}, agent=agent)
         asyncio.run(verbs.Deploy(opening, homed=_homed)(ctx))  # type: ignore[arg-type]
         said += [event["text"] for event in ctx.events if event["kind"] == drawn.SAID and "--set" in event["text"]]
-    taken = [(True, "deploy_code=false"), (False, "github_projects_depth=1"), (False, "deploy_code=true")]
-    assert opened == [(agent, (word,)) for agent, word in taken]
-    names = ("github_projects_depth", "vm_cores", "deploy_code", "deploy_code")
-    assert said == [verbs.UNALLOWED.format(name=name, listed=switches.LISTED) for name in names]
+    assert opened == [(agent, (word,)) for agent, word in asked[:4]]
+    unallowed = ("github_projects_depth", "vm_cores", "deploy_code", "deploy_code")
+    refused = verbs.UNSET.format(name="vpn", why=verbs.REFUSED[names.DEPLOY]["vpn"])
+    assert said == [verbs.UNALLOWED.format(name=name, listed=switches.LISTED) for name in unallowed] + [refused] * 2
 
 
 @pytest.mark.parametrize(

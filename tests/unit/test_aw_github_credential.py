@@ -499,6 +499,22 @@ def test_the_token_method_with_no_token_fails_by_name(job, reach):
     assert ran.outcome == "failed" and "github_auth_method is token, but no github_token is set" in ran.why
 
 
+def test_a_token_withheld_from_an_agent_s_run_leaves_gh_as_it_is_and_nothing_to_do(job, reach):
+    """Card L13: on a VM an agent made, an agent's run is told the store's token is withheld: gh signed out stays so and
+    is said not given, with the run that gives it and no next step, under either method; a login a person's run put
+    there from that token stays, its marker too, where a token taken out of the vault signs it out."""
+    out, held = reach(), reach("beta", stored=TOKENS["old"], marked=TOKENS["old"])
+    for method in ("auto", "token"):
+        heard = _heard(job)
+        assert _run(job, out, github_auth_method=method, github_token_withheld=True).outcome == "succeeded"
+        [line], nexts = _said(heard)
+        assert line.startswith("alpha: not given (an agent's VM)") and "aw deploy alpha" in line, line
+        assert nexts == {"github": ""} and _stored(out) is None
+        ran = _run(job, held, github_auth_method=method, github_token_withheld=True)
+        assert ran == step.Ran("succeeded", ((STEP, False),)) and _stored(held) == TOKENS["old"]
+        assert _marker(held).exists() and not {LOGIN, LOGOUT} & set(_gh_calls(held))
+
+
 def test_a_method_for_a_github_app_is_refused_before_the_machine_is_read(job, reach):
     made = reach()
     ran = _run(job, made, TOKENS["vault"], github_auth_method="app")

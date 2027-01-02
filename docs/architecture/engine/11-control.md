@@ -1163,6 +1163,7 @@ under `controller/agents/` by hand, a copy of the computer's own among them, is 
 can write the account's files is the computer already, and through a shell at the computer an agent is the computer, the
 approvals' list and the job's `--set` check holding it there (`tests/unit/test_control_agents_server.py`): an agent's
 job gives only the switch-off list, each setting only as the value that does less (`schema/switches.py`, `_unset`;
+`vpn=none` among them for an agent's deploy alone, since `vpn` is refused in any other run's `--set` here;
 `tests/unit/test_control_verbs.py`).
 
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
@@ -2517,7 +2518,12 @@ off is given nothing. Each machine's base run is registered with the job first, 
 step's children, and each machine's event says what it did: took the token, kept a login of its own, off, or failed,
 with its next step. The store keeps a record of the machines whose delivery of the current token ended (its SHA-256,
 then their keys), and every renewal offers the token to each running machine not in it, refreshed or not, so a machine
-missed by a refresh's delivery has it at the next run. The renewal reads the fleet's GitHub App opt-in (`github_app`,
+missed by a refresh's delivery has it at the next run. A machine an agent made (`Facts.agents`, its record's
+`made_by_agent`) is offered none, whatever the renewal (`Facts.left_out`), until a person signed it in. The service's
+store keeps that as one fact a machine (`github.signed.<identity>` among its settings, `service/credentials.py`): a
+renewal that names machines, which a person alone asks (`names`), writes it for each of them as it is asked, running
+or not and whatever becomes of that renewal (`main._narrowing`); each renewal and the App's mint rows read it; and it
+goes once a read of every host lists the machine no more (`main._unsigned`). The renewal reads the fleet's GitHub App opt-in (`github_app`,
 below) once, through its port `opted`, first, before gh's refresh (review 632's L2: an opt-in it cannot read ends it
 with nothing run), as the service read it of the controller's fleet at the job's start (below), never a machine's own
 settings: while it is on, no
@@ -2545,7 +2551,8 @@ delivered token reaches is that login's scopes over every repository the owner r
 sign-in needs no VM: a person starts it from Credentials, from Set up's Connect GitHub or by `aw login --only github`
 (card L8), and only once its login is kept does its `signin` event say `signed_in`, with when a VM is given the token
 (`github.signed`): each running VM in the same job where the delivery reaches it, else by the next renewal, or none
-where `github_auth` is off or the GitHub App mints each VM's. A renewal asked with `check`, which goes with no other
+where `github_auth` is off or the GitHub App mints each VM's; a VM an agent made that no person signed in has none, as
+the event then says, since this sign-in names no VM and so is no person's sign-in of one. A renewal asked with `check`, which goes with no other
 argument, is Credentials' Test (`lib/claude_vm/control/job/github_check.py`): under the same lock and grant it asks
 github.com's API, never another address `github_projects_api_url` names, for the account of the token the login itself
 holds (never the one kept beside it, which a renewal cut between its puts leaves behind), runs no gh, puts nothing in
@@ -3238,7 +3245,9 @@ own, never a tick's operation, each round a second long at least, so a change sa
 the watch nor holds the loop): with the fleet's
 hosts read, the renewal's, and the status read's and each host's images' where there is a host, an empty fleet
 dropping them; with the machines the App's opt-in mints for read, one mint row each (`github.mint.` and twelve hex
-digits of the identity's SHA-256), and `drop` removes a machine gone, never with a list it could not read; after the
+digits of the identity's SHA-256), and `drop` removes a machine gone, never with a list it could not read; a machine an
+agent made has a row only once a person signed it in (`Facts.left_out`, the one fact above), and the renewal that did
+says the App mints for it and succeeds, needing no login kept; after the
 rows, the key files are sent again where either differs from what the store and the fleet's addresses make, so an
 editor's jump line follows a machine's new address. The service's `Fleet` (its hosts, each host's settings for a
 status read worked out at the ask, the machines a request names, the opt-in and machines the approvals list reads at

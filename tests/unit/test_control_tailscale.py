@@ -14,6 +14,7 @@ machine reached that is not the one named end as before.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import threading
 from types import SimpleNamespace
@@ -72,13 +73,16 @@ def _web(
     starts: bool,
     asked: str = "",
     read: str = "",
+    off: tuple[str, ...] = (),
     **over: object,
 ) -> tuple[str, list[tuple[str, str, dict[str, object]]]]:
     """A start's job (a check's where not starts) for made, asked by its identity (asked's where given), its step under
     the fleet's settings and over, none of GIVEN among them; the VM its host's read finds asked's (read's where given),
-    its record naming no Tailscale: how it ended and each event, its kind, words and data."""
+    its record naming no Tailscale and keeping off switched off: how it ended and each event, its kind, words and
+    data."""
     identity = asked or made.identity
-    vm = {"name": made.name, "vmid": 101, "identity": read or identity, "kind": "vm", "record": RECORD}
+    vm = {"name": made.name, "vmid": 101, "identity": read or identity, "kind": "vm"}
+    vm["record"] = dataclasses.replace(RECORD, switched_off=off)
     proxmox.vm = SimpleNamespace(**vm, owned="owned")
     settings = {name: value for name, value in _settings(made, **over).items() if name not in GIVEN}
 
@@ -146,11 +150,12 @@ def test_a_node_the_web_login_may_not_sign_in_starts_no_up_and_leaves_its_line_f
     assert proxmox.written == ([("tailscale",)] * 2 if expired else [])
 
 
-@pytest.mark.parametrize("case", ["off", "a page not tailscale's", "elsewhere"])
+@pytest.mark.parametrize("case", ["off", "kept off by its record", "a page not tailscale's", "elsewhere"])
 def test_tailscale_off_a_page_of_another_s_and_a_machine_not_the_one_named_end_the_start(
     job: jobs.Job, reach, proxmox: SimpleNamespace, case: str
 ) -> None:
-    """Card L21m: Tailscale off is said, its state none; a page held to neither Tailscale's nor the control server's is
+    """Card L21m: Tailscale off, by the settings or for a VM whose record keeps vpn=none (card L13), is said, its state
+    none; a page held to neither Tailscale's nor the control server's is
     shown to nobody, marks nothing and fails the job; a machine reached, or a VM its host's read finds, that is not the
     one named is refused."""
     made = reach(ts={**LATE, "authurl-base": "https://evil.example"} if case == "a page not tailscale's" else LATE)
@@ -161,10 +166,11 @@ def test_tailscale_off_a_page_of_another_s_and_a_machine_not_the_one_named_end_t
             _web(job, made, proxmox, True, read=f"agent-warehouse-{'e' * 8}-eeee-4eee-8eee-{'e' * 12}")
         assert _ups(made) == [] and proxmox.closed == ["pve", "pve"]
         return
-    ended, said = _web(job, made, proxmox, True, **({"vpn": "none"} if case == "off" else {}))
+    kept = {"off": {"vpn": "none"}, "kept off by its record": {"off": ("vpn",)}}.get(case, {})
+    ended, said = _web(job, made, proxmox, True, **kept)
     [(_, text, data)] = said
     assert "page" not in data and "evil.example" not in text and _joined(made) is None
-    if case == "off":
+    if kept:
         assert (ended, data["state"], _ups(made)) == ("succeeded", joining.NONE, [])
     else:
         assert (ended, data["state"], len(_ups(made))) == ("failed", joining.NONE, 1)

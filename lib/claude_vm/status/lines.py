@@ -116,6 +116,7 @@ def github_login_report(facts: Facts) -> dict[str, object]:
     return {"line": line, "left": bool(left)}
 
 
+NOT_GIVEN = "not given (an agent's VM)"
 # §16.10
 GITHUB_APP_MINTS = (
     f"Under the GitHub App opt-in the controller's mint signs it in with the App's token: a mint now ({MINT})"
@@ -138,6 +139,13 @@ def github_app_on(value: object, controller: str | None) -> bool:
     None for no record, NO_CONTROLLER, fleet/record.py's NONE, for none), whose mint it waits on. With none, every road
     is as with it off (§16.10)."""
     return value is True and controller is not None and controller != NO_CONTROLLER
+
+
+def github_not_given(command: str) -> str:
+    """gh with no login on a VM an agent made, which has the owner's only by a person's act: command, the line that
+    gives it. Nothing is left to do."""
+    said = f"{NOT_GIVEN}, so only public repositories are cloned and git push fails there."
+    return f"{said} A person gives it with: {command}" if command else said
 
 
 def github_refused(facts: Facts) -> dict[str, object]:
