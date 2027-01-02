@@ -17,8 +17,10 @@ import os
 import pwd
 import shutil
 import subprocess
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 from typing import Any, cast
 
 import pytest
@@ -238,19 +240,37 @@ async def test_the_production_reach_takes_its_machine_s_settings_from_the_layer_
 CONFIGURE_ONLY = ("claude_vm.guest.layer2.claude_settings",)
 
 
-def _required() -> dict[str, set[str]]:
-    """Each step module's run-own settings it requires (RUN_SET's rows of no default), by the module's name."""
+def _steps() -> dict[str, ModuleType]:
+    """Each module of layer 2's steps and of the sign-ins, by its name."""
     import importlib
     import pkgutil
 
     from claude_vm.guest import layer2, signin
 
-    found: dict[str, set[str]] = {}
-    for package in (layer2, signin):
-        for each in pkgutil.iter_modules(package.__path__, f"{package.__name__}."):
-            held = getattr(importlib.import_module(each.name), "RUN_SET", None)
-            if isinstance(held, dict):
-                found[each.name] = {name for name, value in held.items() if value is None}
+    found = [
+        each for package in (layer2, signin) for each in pkgutil.iter_modules(package.__path__, f"{package.__name__}.")
+    ]
+    return {each.name: importlib.import_module(each.name) for each in found}
+
+
+def _required() -> dict[str, set[str]]:
+    """Each step module's run-own settings it requires (RUN_SET's rows of no default), by the module's name."""
+    held = {name: getattr(module, "RUN_SET", None) for name, module in _steps().items()}
+    return {
+        name: {row for row, value in rows.items() if value is None}
+        for name, rows in held.items()
+        if isinstance(rows, dict)
+    }
+
+
+def _read() -> dict[str, object]:
+    """Every setting a step that a controller's job runs reads (its module's ROWS, OPTIONS and RUN_SET), with what it
+    goes by where it is handed none."""
+    found: dict[str, object] = {}
+    for name, module in _steps().items():
+        if name not in CONFIGURE_ONLY:
+            found |= dict.fromkeys(getattr(module, "ROWS", ()))
+            found |= {**getattr(module, "OPTIONS", {}), **getattr(module, "RUN_SET", {})}
     return found
 
 
@@ -261,10 +281,12 @@ async def test_every_producer_of_a_step_s_settings_yields_every_run_own_setting_
     from the real one, yields every run-own setting (RUN_SET's rows of no default) of every step it feeds: a computer's
     and a controller's configure (configure.settings_of) every step's; a controller job's reach (reach.step_settings,
     from the fleet's layer) each step its jobs run but those within a configure alone (CONFIGURE_ONLY), Tailscale's
-    jobs adding configure.tailscale_of as they do."""
+    jobs adding configure.tailscale_of as they do. The three yield alike, in type and value, each setting those
+    steps read, so that a sign-in or a delivery at a controller does on a VM what it does at a computer."""
     from types import SimpleNamespace
 
     from claude_vm.engine import configure, fleet
+    from claude_vm.engine.record import Record
 
     required = _required()
     assert {"claude_vm.guest.layer2.github", "claude_vm.guest.signin.claude"} <= set(required), sorted(required)
@@ -284,6 +306,23 @@ async def test_every_producer_of_a_step_s_settings_yields_every_run_own_setting_
         fed = joining if module == "claude_vm.guest.layer2.tailscale" else controller
         assert needed <= set(fed), (module, needed - set(fed))
     assert (controller["vm_name"], controller["host_flag"]) == (place.name, "")
+    # And each yields what those steps read alike, name, type and value, for one fleet's settings and one VM's record.
+    own = {"vm_user": "fleet-dev", "github_app": True, "vm_projects_dir": "work", "claude_code_login_timeout": 90}
+    # A VM's own row under machines is left out: a computer's run resolves none (fleet.open_for_run names no machine).
+    given = {layer.FLEET: own, layer.MACHINES: {}, layer.HOSTS: {"lab": {}}}
+    host.values, host.fleet.controller = layer.resolved(given, "lab"), "c1"
+    held = Record(
+        kind="vm", uuid=str(uuid.uuid4()), stage="finished", repositories=("app",), push=True, joined=("tailscale",)
+    )
+    vm = dataclasses.replace(vm, record=held)
+    computer = configure.settings_of(host, vm)  # type: ignore[arg-type]
+    found = {name: computer[name] for name in ("network_proxy", "tls_ca_file")}
+    place = reach.placed({**PLACE, **found, reach.REPOSITORIES: ["app"], reach.PUSH: True})
+    controller = reach.step_settings(await reach.layered(cast("main.Context", Layered(given)), place), place)
+    controller |= configure.tailscale_of(vm)
+    alike = {name: [made.get(name, default) for made in (computer, controller)] for name, default in _read().items()}
+    differs = {name: two for name, two in alike.items() if two[0] != two[1] or type(two[0]) is not type(two[1])}
+    assert alike["vm_repos"] == [("app",)] * 2 and not differs, differs
 
 
 # ------------------------------------------------------------------ end to end ----
