@@ -20,6 +20,7 @@ import json
 import os
 import socket
 import sqlite3
+import sys
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -177,6 +178,13 @@ def test_peer_uid_is_the_account_at_the_other_end_of_the_socket() -> None:
     with one, other:
         assert admission.peer_uid(one) == ME
 
+    class Answering:
+        def getsockopt(self, level: int, option: int, length: int, /) -> bytes:
+            return admission.LINUX_UCRED.pack(11, 22, 33)
+
+    if sys.platform == "linux":  # a peer whose process, account and group have three numbers
+        assert admission.peer_uid(Answering()) == 22
+
 
 def test_each_role_is_its_account_s_uid_and_no_two_roles_share_one() -> None:
     uids = {names.ROLE_ACCOUNTS[role]: number for number, role in enumerate(admission.API_ROLES, start=1)}
@@ -236,11 +244,12 @@ async def test_a_client_cannot_state_a_device(tmp_path: Path) -> None:
     async with _service(tmp_path / "bridge", {ME: Role.BRIDGE}) as bridged, _serving(bridged) as path:
         after = await _talk(path, _attach("editor1"), _attach("laptop1", ident=1), _request("logs", 2))
         first = await _talk(path, _request("hello", 1), _attach("laptop1"), _request("logs", 2))
+        short = await _talk(path, _attach("laptop1").rstrip(b"\n"))
     async with _service(tmp_path / "root", {ME: Role.ROOT}) as rooted, _serving(rooted) as path:
         other = await _talk(path, _attach("laptop1"), _request("hello", 1))
     refused = [(None, "method.not_admitted")]
-    assert (_outcomes(after), _outcomes(first), _outcomes(other)) == (refused, refused, refused)
-    cut = [("editor1", api.ATTACH), (None, api.ATTACH)]
+    assert [_outcomes(each) for each in (after, first, short, other)] == [refused] * 4
+    cut = [("editor1", api.ATTACH), (None, api.ATTACH), (None, api.ATTACH)]
     assert [(caller.device, method) for caller, method, _ in bridged.audits] == cut
     assert [(caller.role, method) for caller, method, _ in rooted.audits] == [(Role.ROOT, api.ATTACH)]
 
@@ -273,6 +282,8 @@ ATTACHES = [
     pytest.param(_attach(channel="input"), id="another-channel"),
     pytest.param(_attach(**{"from": "100.64.0.7\n"}), id="no-address-s-form"),
     pytest.param(_request("hello", 1), id="a-request"),
+    pytest.param(_attach().replace(b'"2.0"', b'"1.0"'), id="another-version"),
+    pytest.param(b'{"jsonrpc":"2.0","method":"bridge.attach","params":[]}\n', id="arguments-no-object"),
     pytest.param(b'{"jsonrpc":"2.0","method":"bridge.attach","method":"bridge.attach","params":{}}\n', id="twice"),
     pytest.param(b"not json\n", id="no-json"),
 ]
@@ -288,7 +299,7 @@ async def test_an_attach_is_refused_for_a_device_unknown_revoked_or_of_another_k
         assert await service.admission.attach(_attach("agent1"), _Connection(), ME) is not None
         bulk = _attach(channel="bulk", save="3f9a0c1e7b2d4a58-1")
         collecting = await service.admission.attach(bulk, _Connection(), ME)
-        assert collecting is not None and (collecting.methods, collecting.save) == (frozenset(), "3f9a0c1e7b2d4a58-1")
+        assert collecting == api.Caller(frozenset(), ME, Role.BRIDGE, "laptop1", save="3f9a0c1e7b2d4a58-1")
     assert [(caller.role, method, code) for caller, method, code in service.audits] == [
         (Role.BRIDGE, api.ATTACH, "method.not_admitted")
     ]
@@ -311,6 +322,8 @@ async def test_the_page_is_admitted_by_its_session_s_device_and_refused_the_four
         page = callers[0]
         assert page is not None
         replies = {name: await service.api.dispatch(api.Request(name, {}), page) for name in service.api.operations}
+        kinds = [await service.admission.kind(device) for device in ("laptop1", "gone1", "nobody1")]
+    assert kinds == [admission.Kind.COMPUTER, None, None]
     assert [None if caller is None else caller.device for caller in callers] == [device for _, device in SESSIONS]
     not_admitted = {"error": service.api.error("method.not_admitted")}
     refused = sorted(method for method, reply in replies.items() if reply == not_admitted)
@@ -344,13 +357,17 @@ async def test_a_revoke_closes_the_device_s_connections_and_has_its_line_left_ou
             opened[2][1].write(_request("hello", 2))
             kept = json.loads(await asyncio.wait_for(opened[2][0].readline(), 10))
             again = await _talk(path, _attach("laptop1"), _request("hello", 1))
+            # A save's download refused on a second connection leaves the first one the device's, which its revoke ends.
+            bulk = await _talk(path, _attach("agent1", channel="bulk", save="3f9a0c1e7b2d4a58-1"))
+            assert await service.admission.revoke("agent1")
+            ends.append(await asyncio.wait_for(opened[2][0].read(), 10))
         finally:
             for _, writer in opened:
                 writer.close()
-    assert ends == [b"", b""]
+    assert ends == [b"", b"", b""] and _outcomes(bulk) == [(None, "method.not_admitted")]
     assert kept["id"] == 2 and "result" in kept
     assert _outcomes(again) == [(None, "method.not_admitted")]
-    assert service.rewrites == [["agent1", "editor1"]] and revoked == ["laptop1"]
+    assert service.rewrites == [["agent1", "editor1"], ["editor1"]] and revoked == ["laptop1", "agent1"]
 
 
 class Failed(Exception):

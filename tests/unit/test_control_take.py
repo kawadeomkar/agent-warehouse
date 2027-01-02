@@ -666,7 +666,8 @@ def test_the_vault_key_goes_only_from_the_home_s_own_place_and_control_take_runs
     assert not sealed.path(where).exists() and paths.key_file(where).exists()
     paths.client_file(where).unlink()
     assert paths.key_file(where).exists() and elsewhere.exists()
-    assert vaultkey.taken_out(where, None, [], environ={}) is True and not paths.key_file(where).exists()
+    for _ in range(2):  # gone already, it is as good as taken out
+        assert vaultkey.taken_out(where, None, [], environ={}) is True and not paths.key_file(where).exists()
     words: list[tuple[object, ...]] = []
     monkeypatch.setattr(state, "switch", lambda *given: controller)
     monkeypatch.setattr(taken, "word", lambda *given: words.append(given) or 0)

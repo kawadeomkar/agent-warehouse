@@ -63,7 +63,7 @@ from test_control_approvals import (
 )
 
 from claude_vm.control import restore
-from claude_vm.control.names import Role
+from claude_vm.control.names import ROLE_ACCOUNTS, Role
 from claude_vm.control.service import (
     admission,
     api,
@@ -595,6 +595,7 @@ class Life(RuleBasedStateMachine):
         kept = self.waiting(device, request)
         if kept is not None and self.gone(kept):
             assert _code(reply) == UNKNOWN, reply
+            await self.trailed(seat, UNKNOWN, kept.id)
             return None
         if kept is not None:
             spends = kept.state == APPROVED and method in SPENT_BY_ASKER
@@ -733,8 +734,14 @@ class Life(RuleBasedStateMachine):
                 return
         assert _code(reply) == expected, (reply, expected)
         if unadmitted is None:
-            [last] = await self.rows("SELECT outcome, approval FROM audit ORDER BY seq DESC LIMIT 1")
-            assert last == (expected, asked.id), ("each refusal of an approval is its audit row", last, expected)
+            by_job = expected in (api.BUSY, "lock.held")
+            await self.trailed((asked.role, asked.device) if by_job else seat, expected, asked.id)
+
+    async def trailed(self, seat: tuple[Role, str], code: str | None, approval: str) -> None:
+        """Each refusal of an approval is its audit row, with who sent it: a job's refused admission, its asker."""
+        query = "SELECT name, account, outcome, approval FROM audit LEFT JOIN devices ON devices.id = device"
+        [last] = await self.rows(f"{query} ORDER BY seq DESC LIMIT 1")
+        assert last == (seat[1], ROLE_ACCOUNTS[seat[0]], code, approval), (last, seat, code)
 
     def given(self, asked: Asked, signed: Signed, typing: str, before: list[tuple]) -> str | None:
         """The refusal approval.approve answers before its assertion is verified, or "rotated" past that check."""

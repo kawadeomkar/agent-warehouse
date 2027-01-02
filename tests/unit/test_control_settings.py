@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_control_approvals import BY_COMPUTER
+from test_control_approvals import BY_COMPUTER, BY_LAPTOP, WHO
 
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.names import Role
@@ -242,6 +242,9 @@ async def test_approvals_cli_takes_a_passkey_under_both_values_and_typed_runs_th
         listed = await served.ask(settings.SET, request_id="l1", name="vm_user", value="dev2")
         back = await served.ask(settings.SET, request_id="c2", name=approvals.CLI, value="page")
         trail = await served.rows("SELECT outcome, subject FROM audit WHERE approval IS NOT NULL ORDER BY seq")
+        who = f"SELECT outcome, {WHO} FROM audit WHERE approval = ? ORDER BY seq"
+        by = await served.opened.read(lambda c: c.execute(who, (listed["result"]["approval"],)).fetchall())
+    assert by == [(outcome, *BY_LAPTOP) for outcome in ("admitted", approvals.APPROVED, "set")]
     assert [_code(reply) for reply in refused] == [settings.NOT_BUILT, *[settings.NO_DEVICE] * 4, settings.VALUE]
     assert (_code(desk), _code(unwritten), kept) == (approvals.REQUIRED, settings.NO_DEVICE, [(0,)])
     assert _code(first) == approvals.REQUIRED and typed["result"]["value"] == "typed:laptop1"

@@ -247,9 +247,13 @@ async def test_a_hold_is_lifted_without_its_holder_by_a_passkey_s_act_by_its_rev
         def audited(connection: sqlite3.Connection, act: jobs.Act) -> None:
             lifts.append(act)
 
-        await service.store.write(functools.partial(admission._revoke, "agent1", 600, False, audited))
+        async def rewrite(devices: object) -> None:
+            return None
+
+        admitting = admission.Admission(served, service.store, {}, rewrite, lambda: 600, audit=audited)
+        await admitting.revoke("agent1")
         kept = await service.store.read(jobs.holder)
-        await service.store.write(functools.partial(admission._revoke, "laptop1", 600, False, audited))
+        await admitting.revoke("laptop1")
         revoked = await service.store.read(jobs.holder)
         holding = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop2', 0)"
         await service.store.write(lambda connection: connection.execute(holding, (jobs.HOLD,)))

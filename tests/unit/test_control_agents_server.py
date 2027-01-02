@@ -562,7 +562,7 @@ def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusa
     assert said[1][0] == EXITS["done"] and "settings.set runs at its asker's repeat" in said[1][1]
     assert said[2][0] == EXITS["done"] and "it is spent" in said[2][1] and "nothing was started" in said[2][1]
     assert said[3][0] == EXITS["refused"] and "no approval of yours has that ID" in said[3][2]
-    assert control.SPENT == approvals.SPENT and "runs as job" not in said[2][1]
+    assert (control.SPENT, control.JOB_ID) == (approvals.SPENT, approvals.JOB) and "runs as job" not in said[2][1]
     refused = control.REFUSED_APPROVAL.format(approval=approval, controller=CONTROLLER)
     assert said[4] == (EXITS["refused"], "", f"{refused}\n")
 

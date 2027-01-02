@@ -1054,6 +1054,7 @@ def test_a_secret_is_never_said_and_the_words_beside_it_stay(made) -> None:
     @example(inner="f47-one\nf47-two", around=("f47-a\"b'", "\\tail99"), inner_first=False).via("a secret of lines")
     @example(inner="E", around=("says ", ""), inner_first=True).via("a letter of the mask's own")
     @example(inner="f5-nested-value", around=("", "-and-its-tail"), inner_first=False).via("the longer one second")
+    @example(inner="0", around=("0", "\n"), inner_first=False).via("a line break at its end")
     def never_said(inner: str, around: tuple[str, str], inner_first: bool) -> None:
         outer = around[0] + inner + around[1]
         secrets = [inner, outer] if inner_first else [outer, inner]
@@ -1071,8 +1072,9 @@ def test_a_secret_is_never_said_and_the_words_beside_it_stay(made) -> None:
         struck = struck_all("\n".join(lines[:2] + lines[3:]), held)
         assert not _said(struck, MARK, secrets), struck
         assert struck.startswith(BESIDE + "\n") and struck.endswith("\n" + BESIDE), struck
-        # Of two where one holds the other, the longer is struck whole, whichever comes first.
-        assert (callback.masked(outer), struck_all(outer, held)) == (callback.MASK, MARK)
+        # Of two where one holds the other, the longer is struck whole, whichever comes first: by ansible-core without
+        # the blanks at its ends, which it registers none of.
+        assert (callback.masked(outer).strip(" \t\r\n"), struck_all(outer, held)) == (callback.MASK, MARK)
         reader = events.Heard(made, IDENTITY, "alpha", held)
         assert reader.clean(outer) == MARK and not _said(reader.clean(f"says {outer} and {inner}"), MARK, secrets)
         assert not _said(reader.rendered({"k": [outer, inner]}), MARK, secrets)
