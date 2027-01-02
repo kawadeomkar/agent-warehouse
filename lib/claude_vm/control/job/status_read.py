@@ -437,11 +437,13 @@ def _listed_known(asked: Mapping[str, Asked]) -> str | None:
 
 
 async def _handed(ctx: Context, host: str) -> dict[str, object]:
-    """What host's read is handed beside its settings and token (status_given's HELD, KEYED and VALUES, card L46j): what
-    the key holder tells the job of the fleet's secrets (Context.facts), every setting's value for a run against host
-    from the fleet's layer the service handed (Context.values, none where it handed none or it cannot be read), and
-    where they ask sudo for the VMs' password, its digest keyed as configure keys it (Context.keyed), and the job's own
-    file of the host keys the key holder files (_known), where it tells them; never the vault."""
+    """What host's read is handed beside its settings and token (status_given's handed): what the key holder tells of
+    the fleet's secrets (Context.facts), every setting's value for a run against host (Context.values, none where the
+    service handed no layer or it cannot be read) with the VMs the controller took (layer.TAKEN), the VMs' password's
+    digest keyed as configure keys it where sudo asks for it (Context.keyed), and the job's own file of the host keys
+    the key holder files (_known), where it tells them; never the vault."""
+    from claude_vm.cli import status_given
+    from claude_vm.control import layer
     from claude_vm.control.job import main
     from claude_vm.guest import desired
 
@@ -454,6 +456,7 @@ async def _handed(ctx: Context, host: str) -> dict[str, object]:
     except main.Refused:
         return said
     said[VALUES] = {name: [one.value, one.layer] for name, one in values.items()}
+    said[status_given.TAKEN] = (ctx.files or {}).get(layer.TAKEN, [])
     if desired.asks(values):
         said[KEYED] = await ctx.keyed(host)
     return said

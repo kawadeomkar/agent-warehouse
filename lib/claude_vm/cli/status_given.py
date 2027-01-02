@@ -29,6 +29,7 @@ HELD: Final = "held"
 FILED: Final = "filed"
 KEYED: Final = "keyed"
 VALUES: Final = "values"
+TAKEN: Final = "taken"
 UNWORKED: Final = "unworked"
 OPTS: Final = "opts"
 CONTROL: Final = "cp"
@@ -160,18 +161,21 @@ def owned(config: dict[str, Any], keys: object) -> None:
 class Handed:
     """What the job hands a host's read beside its settings: what the key holder told it of the fleet's secrets (None:
     nothing, as for the listed machines), the identities filed for the fleet key, the VMs' password's digest keyed as
-    configure keys it where sudo asks (the key holder's status.keyed), and every setting's value for a run against the
-    host, as the job worked it out from the fleet's layer and the controller's own rows (None: none was handed)."""
+    configure keys it where sudo asks (the key holder's status.keyed), every setting's value for a run against the
+    host, as the job worked it out from the fleet's layer and the controller's own rows (None: none was handed), and
+    the identities of the VMs the controller took (fleet/taken.py)."""
 
     held: status_held.Held | None = None
     filed: tuple[str, ...] = ()
     keyed: str | None = None
     values: Mapping[str, overrides.Value] | None = None
+    taken: tuple[str, ...] = ()
 
 
 def handed(given: dict[str, Any]) -> Handed:
-    """HELD, KEYED and VALUES taken out of given, as the job hands them; Refused where one is of no such form."""
+    """HELD, KEYED, VALUES and TAKEN out of given, as the job hands them; Refused where one is of no such form."""
     said, keyed, values = given.pop(HELD, None), given.pop(KEYED, None), given.pop(VALUES, None)
+    took = given.pop(TAKEN, ())
     if keyed is not None and not isinstance(keyed, str):
         raise Refused("the password's digest is text")
     if values is not None and not (
@@ -182,6 +186,8 @@ def handed(given: dict[str, Any]) -> Handed:
     filed = said.get(FILED) if isinstance(said, dict) else ()
     if not isinstance(filed, (list, tuple)) or not all(isinstance(one, str) for one in filed):
         raise Refused("the identities filed are a list of names")
+    if not isinstance(took, (list, tuple)) or not all(isinstance(one, str) for one in took):
+        raise Refused("the identities taken are a list of names")
     try:
         held = None if said is None else status_held.read(said)
     except status_held.Refused as refused:
@@ -191,6 +197,7 @@ def handed(given: dict[str, Any]) -> Handed:
         tuple(filed),
         keyed,
         None if values is None else {name: overrides.Value(name, *pair) for name, pair in values.items()},
+        tuple(took),
     )
 
 
@@ -223,8 +230,10 @@ def digests(client: Any, pool: Mapping[str, Any], own: Iterable[str], given: Han
     return worked({*own, *_members(client, str(pool["pool"]))}, values, given.keyed)
 
 
-def worked(names: Collection[str], values: Mapping[str, overrides.Value], keyed: str | None) -> dict[str, str]:
-    """digests' of names, from values and keyed, the password's digest."""
+def worked(
+    names: Collection[str], values: Mapping[str, overrides.Value], keyed: str | None, taken: bool = False
+) -> dict[str, str]:
+    """digests' of names, from values and keyed, the password's digest; taken, as VMs the controller took."""
     from claude_vm.guest import desired
 
     try:
@@ -235,7 +244,7 @@ def worked(names: Collection[str], values: Mapping[str, overrides.Value], keyed:
     for name in sorted(names):
         try:
             chosen = desired.Choices(name, (keyed or "") if desired.asks(values) else "")
-            found[name] = desired.digest(values, chosen, version)
+            found[name] = desired.digest(values, chosen, version, taken=taken)
         except (ValueError, OSError):
             continue
     return found
@@ -335,21 +344,31 @@ def _pool(given: dict[str, Any], secret: Secret | None, handed: Handed | None = 
     pool["vault_keys"] = frozenset(pool["vault_keys"])
     pool["own"] = True
     unjoined: dict[str, str] = {}
+    told = handed or Handed()
+    pool["taken"] = frozenset(told.taken)
     if pool["desired"] is None:
-        told = handed or Handed()
         pool["desired"] = digests(pool["client"], pool, given.get("per_vm", {}), told)
         if pool["desired"] and told.values is not None:
             unjoined = worked(pool["desired"], status_inputs.unjoined(told.values), told.keyed)
-    pool["desired"] = known({str(name): str(digest) for name, digest in dict(pool["desired"]).items()}, unjoined)
+    digests_of = {str(name): str(digest) for name, digest in dict(pool["desired"]).items()}
+    pool["desired"] = known(digests_of, unjoined, told)
     return status_pool.Pool(pool, listed)
 
 
-def known(digests: Mapping[str, str], unjoined: Mapping[str, str] = MappingProxyType({})) -> Callable[..., str]:
-    """The digest each VM digests names converges to now, unjoined's for one whose record keeps vpn=none (joins false);
-    ValueError for any other, whose change status says is not known."""
+def known(
+    digests: Mapping[str, str], unjoined: Mapping[str, str] = MappingProxyType({}), told: Handed | None = None
+) -> Callable[..., str]:
+    """The digest each VM digests names converges to now, unjoined's for one whose record keeps vpn=none (joins false),
+    and for one the controller took (taken) told's values', as its configure there records it; ValueError for any
+    other, whose change status says is not known."""
+    from claude_vm.guest import desired as guest
 
-    def desired(name: str, joins: bool = True) -> str:
+    def desired(name: str, joins: bool = True, taken: bool = False) -> str:
         held = digests if joins else unjoined
+        if taken and told is not None and told.values is not None:
+            if guest.asks(told.values) and told.keyed is None:
+                raise ValueError("sudo asks for a password whose digest was not handed")
+            held = worked([name], told.values if joins else status_inputs.unjoined(told.values), told.keyed, True)
         if name not in held:
             raise ValueError(f"no digest was worked out for {name}")
         return held[name]
