@@ -1321,9 +1321,10 @@ async def _unsigned(made: Parts) -> None:
 
 async def started(made: Parts) -> None:
     """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
-    where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
-    again, the export's row and the rows put, then again at each change of the fleet, the attention list's gone marks
-    forgotten, closed destroys' takes dropped again (_start_untook), the status read due (_start_reread), loop begun."""
+    where they differ from the store, the rows' starts the last run's stop cut short due again (Scheduler.remake), each
+    job and sign-in's attempt it left open settled or watched again, the export's row and the rows put, then again at
+    each change of the fleet, the attention list's gone marks forgotten, closed destroys' takes dropped again
+    (_start_untook), the status read due (_start_reread), loop begun."""
     import asyncio
 
     from claude_vm.control.service import backup, keyfiles, retention
@@ -1337,6 +1338,7 @@ async def started(made: Parts) -> None:
         await made.keyfiles.start()
     except (OSError, keyfiles.Unwritten) as error:
         _fault(keyfiles.REQUEST)(error)
+    await made.scheduler.remake()
     await made.jobs.recover()
     await made.signins.recover()
     await backup.put(made.scheduler, made.scheduler.clock())

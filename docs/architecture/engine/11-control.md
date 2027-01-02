@@ -2881,15 +2881,24 @@ still open is not started again, however many periods pass, and once its job has
 starts at the next tick. A start sends a `request_id` of the row's name and the time it was due
 (`schedule.<name>:<due>`), so a start of an operation that makes a job, made again after a tick that failed, is answered
 with the job the first one made, never a second; an operation served in process takes no `request_id`, and is served
-again. The seal is read at each tick and before each start: while the store is sealed, or while the seal cannot be read,
-the rows are held, and a row due meanwhile runs once when it is released. A row is put only between ticks. `put` makes a
-row due at the time it is given; `keep` puts it only where the schedules hold none of its name, or one of another
-operation, arguments or period, and else leaves it as it is, so that a kind's rows put at each start of the service
-never move their due times; `drop` deletes the rows whose names start with a prefix, a row's name up to a dot, but
-those kept (a gone host's); `due` makes a row it holds due now, where it was due later, and wakes the loop, never
-making one missing. Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it
-would wait for the lock its own tick holds, and its start would pass its deadline at every tick. No module but the
-scheduler reads or writes a row of the `schedules` table. `scheduler.kick`, root's alone, which the kick timer (`names.KICK_TIMER`) sends a minute after each boot
+again. A start the service's own stop cut short is no such start: its job was admitted and, its unit given no grant yet,
+ends having begun nothing, and an answer with it would leave the row a whole period unstarted (two minutes for the pool
+read, and up to one more for the tick that started the status read after it, so that status had no host for up to three
+after an import; fifteen for the status read; a day for an image's build). So each start of the service, before it
+settles the jobs its last run left open, gives each such row that job as its last start's and makes it due anew
+(`Scheduler.remake`, in `main.started`), and the row starts again at the first tick that finds that job closed, once
+more than it needs where the unit had its grant by then and worked on (`tests/unit/test_control_wiring.py`). The seal is
+read at each tick and before each start: while the store is sealed, or while the seal cannot be read, the rows are held,
+and a row due meanwhile runs once when it is released. A row is put only between ticks. `put` makes a row due at the
+time it is given; `keep` puts it only where the schedules hold none of its name, or one of another operation, arguments
+or period, and wakes the loop where it put it, so that the status read put as a pool read ends starts then and not at
+the next minute's tick, and else leaves it as it is, so that a kind's rows put at each start of the service never move
+their due times; `drop` deletes the rows whose names start with a prefix, a row's name up to a dot, but those kept (a
+gone host's); `due` makes a row it holds due now, where it was due later, and wakes the loop, never making one missing.
+Each waits for a tick that runs, so no operation a row starts puts, keeps or drops a row: it would wait for the lock its
+own tick holds, and its start would pass its deadline at every tick. No module but the scheduler reads or writes a row
+of the `schedules` table.
+`scheduler.kick`, root's alone, which the kick timer (`names.KICK_TIMER`) sends a minute after each boot
 (`install.KICK_AFTER_BOOT`, since the service starts on a connection alone, X5) and hourly, wakes the loop at once
 (`tests/unit/test_control_schedule.py`).
 
