@@ -217,6 +217,7 @@ LINES: Final[dict[str, tuple[str, Mapping[str, object]]]] = {
     "claude_code": ("deploy", {"names": [PLACEHOLDER], "tags": "claude_code"}),
     "tailscale": ("deploy", {"names": [PLACEHOLDER], "tags": "tailscale"}),
     "template": ("deploy", {"only": "template"}),
+    "destroy": ("destroy", {"names": [PLACEHOLDER]}),
     "status": ("status", {}),
     "status_one": ("status", {"names": [PLACEHOLDER]}),
     "help_status": ("help", {"command": "status"}),
@@ -227,8 +228,9 @@ LINES: Final[dict[str, tuple[str, Mapping[str, object]]]] = {
 def lines(host: str) -> dict[str, str]:
     """LINES, each the printer's whole line, ending --host <host> where host is not "" (a fleet of more than one host);
     init's names the host by its own --host."""
+    flagged = ("deploy", "status", "code", "destroy")
     printed = {
-        key: printer.line(verb, values, refused=False, host_flag=host if verb in ("deploy", "status", "code") else "")
+        key: printer.line(verb, values, refused=False, host_flag=host if verb in flagged else "")
         for key, (verb, values) in LINES.items()
     }
     printed["init"] = printer.line("init", {"host": host} if host else {}, refused=False, host_flag="")

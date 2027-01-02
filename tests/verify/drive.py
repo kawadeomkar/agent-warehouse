@@ -596,6 +596,8 @@ def journey_deploy(world: World) -> None:
 
 
 def journey_status(world: World) -> None:
+    import fleet_fixture
+
     from claude_vm.schema.words import STATUS_EXITS
 
     ev, f = world.evidence, "status"
@@ -645,6 +647,10 @@ def journey_status(world: World) -> None:
     ev.check(f, "agent-joined", "an agent is handed the VM's tailnet name", name in handed, handed[:300])
     ev.check(f, "agent-joined", "and <account> in the account's place", "in the tailnet <account> as" in handed, "")
     ev.check(f, "agent-joined", "and the account nowhere", account not in handed, "")
+    fleet_fixture.recorded(world.base, [9012], made_by_agent=True)
+    idle = world.aw("agents-stopped", "status", first_on_path=guests)
+    line = "aw destroy gamma"
+    ev.check(f, "agents-stopped", "an agent's stopped VM is listed with the line that deletes it", line in idle.stdout)
 
 
 def journey_destroy(world: World) -> None:

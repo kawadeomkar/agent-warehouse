@@ -37,6 +37,7 @@ steps, each a folder under `status/`:
 6. `agent-joined`: the agents' server (`tools/mcp`, over stdio as Claude Code starts it) asked its `status` tool of the
    same fleet; its answer is the step's `result.txt`. Checks: the VM's tailnet name is there, `<account>` stands in the
    account's place, and the account is nowhere.
+7. `agents-stopped`: `aw status` with the fake's stopped gamma recorded as an agent's. Checks: the line that deletes it.
 
 An entry of its own: `drive.py run --feature status --entry <name> --world vm -- 'status --only capacity'`.
 

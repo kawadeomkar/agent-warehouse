@@ -1385,6 +1385,18 @@ def _template_items(template: Part, on: str = "", settings: Part | None = None) 
     return [_item("todo", "template", text, f"{rebuilds} rebuilds it now")]
 
 
+def _stopped_by_agents(vms: Sequence[Part], settings: Part) -> list[Record]:
+    """The stopped VMs agents' runs made, which turn themselves off when idle, as one thing to do with the one destroy
+    line that deletes them all. Said under two words, which no VM's name can be, so that no page links it to a VM."""
+    stopped = [str(vm.get("name")) for vm in vms if vm.get("made_by_agent") and vm.get("state") == "stopped"]
+    if not stopped:
+        return []
+    names = ",".join(stopped)
+    line = printed_line(settings, "destroy", f"aw destroy {names}{_host_flag(settings)}", names)
+    text = f"stopped, as an idle VM of an agent's is: {and_list(stopped)}. Delete what you are done with"
+    return [_item("todo", "agents' VMs", text, line)]
+
+
 def _storage_items(storages: Iterable[Part]) -> list[Record]:
     items: list[Record] = []
     for s in storages:
@@ -1533,6 +1545,7 @@ def status_report(
     for vm in vms:
         items += _vm_items(vm, settings, live)
         items += _ssh_items(vm, settings, live, now)
+    items += _stopped_by_agents(vms, settings)
     items += _storage_items(fleet.get("storages") or [])
     items += _template_items(fleet.get("template") or {}, _host_flag(settings), settings)
     # Two VMs of one name each say the same thing about it: once is enough.
