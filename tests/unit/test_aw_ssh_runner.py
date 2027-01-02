@@ -1089,7 +1089,7 @@ def test_a_machine_whose_socket_s_path_would_be_too_long_connects_alone(tmp_path
 
 
 def test_a_target_marked_alone_logs_in_by_itself_where_its_socket_fits(tmp_path) -> None:
-    # control --retire's proof (section 16.11): a login of its own, never a master's that still lives; never one that
+    # control --retire's proof (section 16.12): a login of its own, never a master's that still lives; never one that
     # only rides, which a master alone carries.
     target = _marked(runner.machine(IDENTITY, ADDRESS, "dev", CONTROL, known_hosts=tmp_path / "known_hosts"))
     assert target.shared

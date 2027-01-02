@@ -161,7 +161,7 @@ QEMU = "qemu"
 RUNNING = "running"
 # The lock a VM's configuration holds while its clone runs, before it joins its pool.
 CLONING = "clone"
-# §16.11
+# §16.12
 RETIRE_LEFT = (
     "error: {names}: this computer's retire of the control VM {controller} has still to take its key out there, so"
     " nothing changes {them} but {retire} run again at this computer, which finishes it (and, where a take-over made"

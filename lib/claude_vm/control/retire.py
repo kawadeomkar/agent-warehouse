@@ -1,4 +1,4 @@
-"""control --retire at the person's computer (card L25, §16.11): where this computer's record stands (`planned`), then
+"""control --retire at the person's computer (card L25, §16.12): where this computer's record stands (`planned`), then
 in order the hand-back and the import, each VM's keys put back and proved, the controller held, its saves collected, the
 record then the pool's mark, each VM's fleet key taken out, the tokens and the control VM (`retired`), a stop finished
 by a run again, adopted machines on the one list (card L25e); before the record, the retire given up (`given_up`, L74).
@@ -211,7 +211,7 @@ class Joined:
 
 @dataclasses.dataclass(frozen=True)
 class Rekeyed:
-    """The store re-keyed at a person's approval (§16.11's rule 5): what was said, and whether the retire was then
+    """The store re-keyed at a person's approval (§16.12's rule 5): what was said, and whether the retire was then
     given up at the controller."""
 
     said: str
@@ -497,7 +497,7 @@ async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) ->
 
 
 async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> None:
-    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), with
+    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.12's rule 5), with
     any take-over's word voided, since the controller answers (review 744's M1); the digest of what the import opened
     kept once imported (ruling 694)."""
     import asyncio
@@ -592,7 +592,7 @@ async def _unappeared(plan: Plan, over: Over) -> None:
 
 
 async def given_up(home: Home, held: Held, *, say: Callable[[str], None]) -> Ended:
-    """The retire under way given up before its record (§16.11's rule 5): the controller told, with this computer's
+    """The retire under way given up before its record (§16.12's rule 5): the controller told, with this computer's
     word from retire.json that a hand-back was asked, and held for the re-key where one is owed; then retire.json
     taken out, the retire to begin afresh. Ended, exit 0, or 1 where the record no longer names the controller (PAST)
     or none is to retire, 2 where the controller did not answer."""
@@ -629,7 +629,7 @@ def _giving_up(home: Home) -> str:
 
 
 async def rekeyed(home: Home, held: Rekeying, secret: Secret, *, say: Callable[[str], None]) -> Ended:
-    """The controller's store re-keyed (§16.11's rule 5), then its retire given up: retire.json taken out where it
+    """The controller's store re-keyed (§16.12's rule 5), then its retire given up: retire.json taken out where it
     was, its word that a re-key is owed set false where another's retire holds, the re-key made. Ended, exit 0 once
     re-keyed, 1 where the record names no controller, else the refusal's."""
     import asyncio
@@ -708,7 +708,7 @@ async def retired(
     removes: bool = True,
     word: Callable[[str], Awaitable[str]] | None = None,
 ) -> Ended:
-    """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; then the mark and its
+    """The retire from plan's stage (§16.12): FRESH runs steps 2 to 6 (_before) and the record; then the mark and its
     copy (J18) unless kept, or run again the VMs listed; step 8 on the list and the plan's left (PASSED), the tell
     (failed: settled by a take-over's typed ID, TAKING; else owed where removes is false, until word gives it, _taken),
     the tokens (9), the controller's end (10) and standalone. Ended, J6's status: 0 once all ran, 3 where only machines

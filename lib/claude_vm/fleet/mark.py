@@ -19,7 +19,7 @@ its pattern.
 comment that already holds it is returned as it is, and one with no mark gains it at its end, after one space where
 the comment does not end in white space, since Proxmox's page edits a pool's comment on one line. It never writes over
 another mark, of another fleet or naming a control VM, and never over a comment it cannot read. `named(mark,
-comment)` is the add-on's one other writer, control's last step (card L18j, §16.11): this fleet's mark of none named
+comment)` is the add-on's one other writer, control's last step (card L18j, §16.12): this fleet's mark of none named
 the control VM, compared first, and never over another fleet's or another control VM's; `unnamed(mark, comment)` its
 reverse, control --retire's step 7 (card L25): the mark naming the retired control VM rewritten to none, compared
 first alike.
@@ -132,12 +132,12 @@ def _controlled(found: Mark) -> str:
     return f"error: this fleet has a control VM ({found.controller}): change it there, or retire it"
 
 
-# §16.11
+# §16.12
 FINISHING = (
     "error: this fleet is being handed over to the control VM {controller}, which the pool's mark names and this"
     " computer's record does not yet: control run again at this computer finishes the hand-over"
 )
-# §16.11
+# §16.12
 RETIRING = (
     "error: this fleet's control VM {controller}, which the pool's mark still names, is being retired, and this"
     " computer's record says so: control --retire run again at this computer finishes the retire"

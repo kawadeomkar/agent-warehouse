@@ -1,4 +1,4 @@
-"""The re-key a retire's hand-back owes (card L74, docs/architecture/engine/11-control.md §16.11's rule 5): at the key
+"""The re-key a retire's hand-back owes (card L74, docs/architecture/engine/12-handover.md §16.12's rule 5): at the key
 holder, lib/claude_vm/control/keys/service.py's store.wrap line naming the identity released, its status saying the
 re-key owed, and a computer's rekey at a person's approval; at the service, retiring.py's retire.given_up, store.rekey
 and the lift, revoke and rebuild that hold the controller until it is re-keyed; at the computer, retire.py's given_up

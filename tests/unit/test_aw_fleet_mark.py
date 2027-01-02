@@ -580,7 +580,7 @@ def test_a_mark_of_another_fleet_is_refused_naming_both() -> None:
 
 
 def test_a_mark_naming_the_control_vm_the_record_hands_over_to_says_control_run_again_finishes() -> None:
-    # Review 606's M1: §16.11's stop between the pool's mark and the record.
+    # Review 606's M1: §16.12's stop between the pool's mark and the record.
     over = record.HandingOver(CONTROLLER, ())
     handing = dataclasses.replace(record.first(FLEET), format=record.CONTROLLED, handing_over=over)
     assert mark.may_change(Mark(FLEET, CONTROLLER), handing) == (

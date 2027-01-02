@@ -1,5 +1,5 @@
 """The kinds names.SCAN_MACHINE and names.PROVE_MACHINE, the controller's two acts on an adopted machine in its
-hand-over (card L20f, docs/architecture/engine/11-control.md §16.11): the scan of its host keys at the address the
+hand-over (card L20f, docs/architecture/engine/12-handover.md §16.12): the scan of its host keys at the address the
 controller's machines.yml gives, and the proof, its host key filed for the fleet key, a login as the account listed
 signing through the relay, J5's read of its marker and sudo -n true, then the read job's line put on the person's
 account (card L84), nothing else."""

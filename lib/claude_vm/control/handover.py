@@ -1,8 +1,8 @@
-"""The hand-over's steps as root on the control VM (L18c, L18f, L18h, L18i, L19c; docs/architecture/engine/11-control.md
-§16.11): one step a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request
-one JSON object on standard input, every secret in it, and its answer one JSON line, ok and said, on standard output.
-Each step reads what is there before it acts, so a run that stopped is run again; no secret it is given is written or
-put on a command line."""
+"""The hand-over's steps as root on the control VM (L18c, L18f, L18h, L18i, L19c;
+docs/architecture/engine/12-handover.md §16.12): one step a run, `python -I -m claude_vm.control.handover <step>` from
+the release current names, its request one JSON object on standard input, every secret in it, and its answer one JSON
+line, ok and said, on standard output. Each step reads what is there before it acts, so a run that stopped is run again;
+no secret it is given is written or put on a command line."""
 
 from __future__ import annotations
 
@@ -669,7 +669,7 @@ def _store_request(request: Mapping[str, Any]) -> tuple[str, bool, dict[str, str
 
 
 def _rekeyed(ask: Ask, passphrase: str, marker: Path, digest: str) -> str | None:
-    """The export's store re-keyed by root once for the rebuild of digest, before the machine slot is made (§16.11's
+    """The export's store re-keyed by root once for the rebuild of digest, before the machine slot is made (§16.12's
     rule 5): the name of the identity it held, written in marker beside digest before the re-key and marked DONE after,
     so a rebuild run again re-keys only where it is not and keeps the name the first run read; None where unknown."""
     kept = (_read(marker) or "").split()
@@ -874,7 +874,7 @@ def hand(
     LAN interface as the agents' bridge and no owner's interface (control --on's keeps both), then marked; then the
     bootstrap account closed whole: its sudo rule taken out of each of rules (unruled), its key files
     (key_paths of sshd's -T) removed and the account expired, so that this ssh is its last and a run again is refused by
-    the key (§16.11; the updater's closed finishes the key and the expiry)."""
+    the key (§16.12; the updater's closed finishes the key and the expiry)."""
     import os
     import pwd
     import subprocess
@@ -1004,7 +1004,7 @@ def _name_request(request: Mapping[str, Any]) -> tuple[str, str, str]:
 def kept(request: Mapping[str, Any], ask: Ask | None = None, keys: Ask = slots.asked) -> dict[str, object]:
     """Step 10's saves (card L18h): root's saves.keep of the computer's recipient, with the recovery key's where one is
     given, then, once kept, the key holder's computer.keep of that recipient and the computer's device, all the
-    hand-back's wrap is sealed to (§16.11); the answer: kept, saying how many recovery keys are kept, or not where this
+    hand-back's wrap is sealed to (§16.12); the answer: kept, saying how many recovery keys are kept, or not where this
     computer's is not kept and no recovery key was given (a set too full for a new pair refused before then)."""
     asking = ask or api_asked
     computer, recovery, device = _saves_request(request)

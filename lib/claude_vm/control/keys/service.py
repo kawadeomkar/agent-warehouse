@@ -1011,7 +1011,7 @@ class Holder:
 
     async def _owed(self, held: Store | None) -> bool:
         """Whether a hand-back released held's identity (a store.wrap line of the release log naming it, no refusal)
-        and no re-key has made another since (§16.11's rule 5); true where the log cannot be read."""
+        and no re-key has made another since (§16.12's rule 5); true where the log cannot be read."""
         import asyncio
 
         named = None if held is None else held.named()
@@ -1153,7 +1153,7 @@ class Holder:
     async def _export(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The store's document and the host keys filed; for a grant of Allowed.wrap, read under the store's lock, the
         identity sealed to the computer root kept (computer.keep) and its recipient beside them, released only once its
-        line is in the log (§16.11): wrap.unkept where none is kept, wrap.device where that device is not the grant's
+        line is in the log (§16.12): wrap.unkept where none is kept, wrap.device where that device is not the grant's
         target (the asker) or no computer of the service's table or revoked, store.sealed while sealed."""
         grant = self._grant(peer)
         if not grant.allowed.export:
@@ -1217,7 +1217,7 @@ class Holder:
     async def _computer_keep(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """Root's word at the hand-over's saves step and the rebuild's restore step: the computer's device and the
         recipient its saves are sealed to, kept as COMPUTER in the holder's folder, the one recipient the hand-back's
-        wrap is sealed to (§16.11)."""
+        wrap is sealed to (§16.12)."""
         import asyncio
 
         from claude_vm.control.service.keyfiles import DEVICE
@@ -1473,7 +1473,7 @@ class Holder:
 
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """A new identity, every secret sealed again, logged with its name, so the hand-back's wrap opens nothing
-        sealed after (§16.11's rule 5): root's, refused while the machine slot exists; a computer's, its passphrase
+        sealed after (§16.12's rule 5): root's, refused while the machine slot exists; a computer's, its passphrase
         relayed by its bridge, once the service said a person approved it (rekey.approved), only where it opens the
         passphrase's slot, the machine slot kept by the credential systemd hands the key holder."""
         import asyncio

@@ -1,4 +1,4 @@
-"""control --retire's hold of the controller from the computer (card L25a, X76's B3, §16.11): retire.hold asked once and
+"""control --retire's hold of the controller from the computer (card L25a, X76's B3, §16.12): retire.hold asked once and
 answered at once; then retire.drained asked each step until no job the controller started is open, and asked again at
 the deadline before deciding. Drained, retire.hold asked once more gives the hand-back's digest; else the jobs left are
 named, each with the machines it locks, and the run stops with the hold standing, which the run again goes on from."""

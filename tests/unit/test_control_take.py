@@ -1,4 +1,4 @@
-"""The hand-over's end (card L19c; docs/architecture/engine/11-control.md §16.11), in this process:
+"""The hand-over's end (card L19c; docs/architecture/engine/12-handover.md §16.12), in this process:
 
 - The controller's import (handover.py's import): asked for the passphrase where it has none; then the export opened
   by the base's reader, its vault's secrets put into the key holder's store and its VMs' host keys filed for the fleet

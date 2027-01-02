@@ -178,7 +178,7 @@ PATTERNS: dict[str, Pattern] = {
         "a host's name or an IP address: letters, digits, dots, colons and hyphens",
         ("pve.example", "192.0.2.10"),
     ),
-    # §16.11
+    # §16.12
     "ip_prefix": Pattern(
         "[0-9A-Fa-f.:]*(/[0-9]{1,3})?",
         "an IP address and its prefix's length, joined by /",

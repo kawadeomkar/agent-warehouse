@@ -400,7 +400,7 @@ def asked(
 
 def unbootstrapped(folder: Path, controller: str, err: IO[str]) -> None:
     """The bootstrap key's halves a hand-over cut short between the fleet's record and their removal left in the
-    client's folder removed, and said; one that cannot be removed said (§16.11)."""
+    client's folder removed, and said; one that cannot be removed said (§16.12)."""
     found = [each for end in ("", ".pub") if os.path.lexists(each := folder / f"{state.BOOTSTRAP_KEY}{end}")]
     try:
         for each in found:

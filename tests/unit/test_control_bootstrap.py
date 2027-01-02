@@ -1,4 +1,4 @@
-"""control's bootstrap at a computer (lib/claude_vm/control/bootstrap.py, cards L18 and L18b; §16.11): the values
+"""control's bootstrap at a computer (lib/claude_vm/control/bootstrap.py, cards L18 and L18b; §16.12): the values
 to their forms, the configuration the control VM lacks, the record, the plan it keeps and the bootstrap key kept across
 runs, the host key pinned once, the privileges checked; against the fake Proxmox (tests/molecule/fake_pve_api.py) as an
 administrator, the control VM cloned into no pool, configured, grown, started and, once its first boot is done, its host

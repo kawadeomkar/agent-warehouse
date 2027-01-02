@@ -1,4 +1,4 @@
-"""The retire's hold (card L25a, X76's B1 to B3 and C3; docs/architecture/engine/11-control.md §16.11): at the
+"""The retire's hold (card L25a, X76's B1 to B3 and C3; docs/architecture/engine/12-handover.md §16.12): at the
 controller, lib/claude_vm/control/service/retiring.py's retire.hold and retire.drained, and jobs.py's admission refusing
 every job but an export's and the holder's own key job while held; at the computer, lib/claude_vm/control/client/hold.py
 asking until the jobs open have ended, or naming them at its deadline."""

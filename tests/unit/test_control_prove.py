@@ -1,5 +1,5 @@
-"""The controller's two acts on an adopted machine in its hand-over (card L20f; docs/architecture/engine/11-control.md
-§16.11), in this process:
+"""The controller's two acts on an adopted machine in its hand-over (card L20f; docs/architecture/engine/12-handover.md
+§16.12), in this process:
 
 - The scan's work (job/prove.py's scan): ssh-keyscan of the address and port the controller's machines.yml gives, the
   keys said in one event; none answered refused, saying where.

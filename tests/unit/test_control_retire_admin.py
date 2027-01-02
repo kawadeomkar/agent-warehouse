@@ -1,4 +1,4 @@
-"""control --retire's last acts (card L63; docs/architecture/engine/11-control.md §16.11): retire_hosts.Admin, each
+"""control --retire's last acts (card L63; docs/architecture/engine/12-handover.md §16.12): retire_hosts.Admin, each
 host's administrator signed in once for the run, renewed or asked again, its privileges read first; the tokens made
 again and the status reads' deleted, the control VM removed at its host and its tailnet device by the node's ID kept at
 the join (bootstrap's TAILNET); the import of the hand-back (control/client/handback.py), its host keys filed where

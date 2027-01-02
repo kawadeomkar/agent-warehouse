@@ -98,6 +98,7 @@ nav = [
       { "16.9 fleet/" = "architecture/engine/9-fleet.md" },
       { "16.10 guest/" = "architecture/engine/10-guest.md" },
       { "16.11 control/" = "architecture/engine/11-control.md" },
+      { "16.12 control/, the hand-over" = "architecture/engine/12-handover.md" },
     ] },
   ] },
   { "Development" = [

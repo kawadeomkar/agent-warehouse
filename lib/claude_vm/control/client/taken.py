@@ -1,4 +1,4 @@
-"""control take at the computer that handed the fleet over (card L19c, docs/architecture/engine/11-control.md §16.11):
+"""control take at the computer that handed the fleet over (card L19c, docs/architecture/engine/12-handover.md §16.12):
 each VM the hand-over handed (bootstrap.json's handed) not yet settled, one job of names.TAKE_MACHINE at a time, each
 kept as taken, gone or unaccounted as it ended; then, once every one is taken or gone, the fleet's vault removed from
 this computer where it is the one the controller imported, and its vault key where nothing kept is opened by it. A run

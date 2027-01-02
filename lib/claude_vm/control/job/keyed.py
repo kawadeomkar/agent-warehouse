@@ -1,5 +1,5 @@
-"""The kind names.RETIRE_KEYED, the retire's step 6 at the held controller (card L68b, §16.11 of
-docs/architecture/engine/11-control.md): one VM the retire names, read by a changing read of its host, its cloud-init
+"""The kind names.RETIRE_KEYED, the retire's step 6 at the held controller (card L68b, §16.12 of
+docs/architecture/engine/12-handover.md): one VM the retire names, read by a changing read of its host, its cloud-init
 keys in Proxmox given the person's (vm_ssh_public_keys) beside every other key they held, the fleet key's line out by
 its key; where it runs, each of the person's keys put on the account its fleet key is on, as that account through the
 relay; a stopped one is not started, and is left to a start in Proxmox itself."""

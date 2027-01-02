@@ -59,7 +59,7 @@ class Names:
 @dataclass(frozen=True)
 class Owed:
     """The key holder's store's identity, by its SHA-256 (None where none is made), and whether the re-key a
-    hand-back's release owes is owed (§16.11's rule 5)."""
+    hand-back's release owes is owed (§16.12's rule 5)."""
 
     identity: str | None
     rekey: bool
@@ -142,7 +142,7 @@ class Holder:
 
     async def owed(self) -> Owed:
         """The name of the key holder's store's identity and whether a hand-back released it with no re-key since
-        (§16.11's rule 5), by its own word; ValueError where it says neither."""
+        (§16.12's rule 5), by its own word; ValueError where it says neither."""
         said = await self._ask(STATUS, {})
         named, rekey = said.get("identity"), said.get("rekey")
         if not (named is None or (isinstance(named, str) and DIGEST.fullmatch(named))) or not isinstance(rekey, bool):

@@ -1,4 +1,4 @@
-"""init --import --take-over at the person's computer (card L25d, §16.11): refused while the controller answers, taken
+"""init --import --take-over at the person's computer (card L25d, §16.12): refused while the controller answers, taken
 on the control VM's ID typed (X76), then under the fleet's lock: each host signed in (a dead one left behind), the
 control VM refused while it runs and set not to start at boot, the last export imported by the passphrase, the VMs
 listed with the adopted machines (card L25e), the record, every pool's mark, each token made again and this computer's

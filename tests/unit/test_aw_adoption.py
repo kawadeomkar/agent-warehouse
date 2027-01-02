@@ -1058,7 +1058,7 @@ READS = {
     "claude_vm.control.adopted.Reach",
     "claude_vm.control.adopted.Plan",
 }
-# The one road from a marker's read to a write of fleet.json (§16.11, M-4's order): the hand-over writes the record's
+# The one road from a marker's read to a write of fleet.json (§16.12, M-4's order): the hand-over writes the record's
 # list of machines still to hand over from its plan, takes a machine off it once this computer's compare-and-write
 # named the controller in its marker or the owner said no, names the controller by J18's copy last, or drops a list
 # left empty; control's last step (card L20f) drives it, writing the VMs' list and the record's controller itself.

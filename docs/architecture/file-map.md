@@ -29,6 +29,7 @@ docs/                             the wiki (docs/development/docs.md): getting-s
 docs/architecture/engine/         §16, a page a section, which §7's table links: 1-the-two-engines.md (the rule between
                                   the package's parts), 2-schema.md, 3-cli.md, 4-engine.md, 5-pve.md, 6-ssh.md,
                                   7-vendors.md, 8-runs.md, 9-fleet.md, 10-guest.md, 11-control.md (a subpackage each)
+                                  and 12-handover.md (the control VM made, the fleet handed over)
 zensical.toml                     the wiki as a site: navigation, theme, GitHub-style anchors
 justfile                          the repository's own tasks, never the product's: install, lint, test, docs, vagrant
                                   and clean (just help); the product's verbs are aw's (§13)

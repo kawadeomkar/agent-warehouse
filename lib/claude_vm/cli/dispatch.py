@@ -83,7 +83,7 @@ BY_OPTION = {
     ("init", "import_"): "engine.init_import:init_import",
     ("init", "rekey"): "engine.rekey:rekey",
 }
-# §16.11
+# §16.12
 BY_FLAG = {("init", "take_over"): "control.take_over:take_over"}
 EMPTY = "error: {line} takes a value, and an empty one names nothing: nothing is run"
 # §16.11

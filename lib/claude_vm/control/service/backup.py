@@ -128,7 +128,7 @@ class Backups:
         return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **REFUSALS})
 
     def handback(self, made: jobs.Jobs) -> api.Operation:
-        """names.RETIRE_HANDED, the retire's hand-back (§16.11): made's job-starting operation under plan, given no
+        """names.RETIRE_HANDED, the retire's hand-back (§16.12): made's job-starting operation under plan, given no
         recipient, since the job seals it to the computer the key holder keeps alone, its grant for the asking device
         (jobs.ASKER); approvals.py lists it."""
         return made.operation(names.RETIRE_HANDED, None, dataclasses.replace(self.plan, asker=True))
@@ -197,7 +197,7 @@ def _began(connection: sqlite3.Connection) -> int | None:
 
 def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
     """The grant the job is opened with (starter.Grants): its kind, for the controller; the hand-back's for the device
-    that asked it (jobs.ASKER), the one computer the key holder wraps for (§16.11)."""
+    that asked it (jobs.ASKER), the one computer the key holder wraps for (§16.12)."""
     if method == names.RETIRE_HANDED:
         return method, str(arguments.get(jobs.ASKER, ""))
     return (method, TARGET) if method == names.EXPORT_BACKUP else None

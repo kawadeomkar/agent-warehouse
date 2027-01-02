@@ -135,7 +135,7 @@ probe (`HELD_ARGV`), and reads what comes before its frame within `BEFORE_MOST` 
 an alarm of `INSTALLED_SECONDS`. `status/reach.py` sends a reader's machine `ssh -T` with no command, its input
 `reader.sent(...)`: the pinned script framed by its length then the nine inputs, or the installed program's frame of
 them. A controller writes an adopted machine's line on the person's account at its proof in the hand-over, and again
-at each configure it runs (card L84, [§16.11](11-control.md)): `keylines.add_reader` sends `keylines-add` with `reader`
+at each configure it runs (card L84, [§16.12](12-handover.md)): `keylines.add_reader` sends `keylines-add` with `reader`
 true, which takes only the line `adopted_line` writes for the account asked: the gate's own text (its digest held
 with the pins taken out, `GATE`), the product's comment after the key. It holds the line where it is the first of its
 key's lines sshd reads; else it takes the key's other lines out of the first file and appends it there, saying how many
@@ -166,7 +166,7 @@ it whole again, so a VM user or workspace that changed is pinned anew. The hand-
 the bootstrap's record keeps (`bootstrap.probe_line`) and the workspace configure reads (`vm_projects_dir`, else
 `projects` in the VM user's home from `getent`), so a VM handed over is read from the controller's first read (review
 730's M1); one not made stops the hand-over at that VM (`UNREAD`), which control run again goes on from. The retire
-removes it (`machines._reader_dropped`, step 8, [§16.11](11-control.md)): the helper's `reader-drop`, `account-drop`'s removal
+removes it (`machines._reader_dropped`, step 8, [§16.12](12-handover.md)): the helper's `reader-drop`, `account-drop`'s removal
 of `aw-reader` (its rule and keys first, then the account, read back), refusing one agent-warehouse did not make. A VM's
 first boot cannot carry them: Proxmox's cloud-init makes one account, `ciuser`, with the keys `sshkeys` gives it, and
 anything more would be a snippet file on a storage, which Proxmox's API does not upload. Where the gate's words refuse
@@ -335,7 +335,7 @@ reads the account could not make that root may see otherwise: `marker-look` is a
 sees (`said`, in `described`'s words) before the write, and the write expects that token. The decision made from the
 outcomes is card J6's. Every write of the add-on's is to go through these: the hand-over's at the person's computer
 swaps, with the token of the plan's own read (card L20b, `control/adopted.py`, the one module of `control/` that swaps a
-marker, [§16.11](11-control.md)); configure's `_finished`, deploy's adopt and `aw release` write and remove the marker
+marker, [§16.12](12-handover.md)); configure's `_finished`, deploy's adopt and `aw release` write and remove the marker
 by `marker-write` and `marker-remove`, with no token to compare, at a computer and at a client alike (card L44 runs a
 client's release at the person's computer and routes none of them; a client's adopt is card L44b's), and since card L20e
 each takes the folder's lock too, so that a plain write waits out a swap's comparison and change and never lands between
@@ -404,7 +404,7 @@ machine (its own directory, the session notes and copies, a clone) is the person
 units or the accounts a lock guards. At the run's end, before each lock is given up, each machine's marker is read once
 more where the run was not stopped, and a marker that names another fleet now is said (`TAKEN_DURING`): a check, X75's
 second comparison, that changes nothing. The hand-over takes each machine's lock with no wait at its `lock` seam
-([§16.11](11-control.md)). A destroy takes none: it refuses every machine `machines.yml` lists, so it never changes one
+([§16.12](12-handover.md)). A destroy takes none: it refuses every machine `machines.yml` lists, so it never changes one
 (`tests/unit/test_control_destroy.py` holds that it never calls `take`). `tests/unit/test_aw_run_lock_wired.py` holds a
 job and a run at a terminal taking turns, the read again under the lock, the order, a take not reached, the end's check,
 login's take, each verb's lock given up at a cancel and a lost lock; `test_aw_release_machine.py` release's take, before
@@ -412,7 +412,7 @@ its first change, and its stop at a lost lock.
 
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
 in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20b,
-[§16.11](11-control.md)) and a take by typed name, `release`, the retire and the take-over remove (cards J13a, J16,
+[§16.12](12-handover.md)) and a take by typed name, `release`, the retire and the take-over remove (cards J13a, J16,
 L26): each through
 `lib/claude_vm/guest/keylines.py` and four verbs of the helper, `lib/claude_vm/guest/helper/keylines.py`, sent by
 `remote.py`'s `helper` alone under a wall clock of 20 seconds a call (`LIMITS`), each answering one JSON line and
@@ -456,7 +456,7 @@ ending the sessions is card L26's. `keylines-add` (`add`, card L19) puts one key
 no options: held where a file sshd reads holds a line of its key, declined where a copy of one commented out stands
 (the owner's no), else added at the end of the first file under the same lock, a newline given to a last line first
 (said, `newline`), the file made 0600 and `~/.ssh` 0700 where missing, and another account's file or one of two hard
-links refused as a removal refuses them. The undo of a hand-over's refused proof (`Over.undo`, [§16.11](11-control.md))
+links refused as a removal refuses them. The undo of a hand-over's refused proof (`Over.undo`, [§16.12](12-handover.md))
 names that file to `keylines-remove` (`newline`), which takes the newline out with the line where that line is still
 the file's last, so the file is left byte for byte, newline or none (card L89); every other removal keeps it. `keylines-only` (`only`, card L19c) leaves an automation account with one key: once a line of
 that key stands in a file sshd reads for the account (else `unkept`, nothing changed), every other key's line is taken
@@ -980,7 +980,7 @@ does not bar a key's login through PAM), takes off any expiry (a drop that stopp
 `/etc/sudoers.d/90-aw-auto` (`aw-auto ALL=(ALL:ALL) NOPASSWD: ALL`, 0440) to a temporary name checked by `visudo -cf`
 before the rename, reads the rule back by `sudo -n -l -U`, and makes the keys exact. `bootstrap-make` makes `control
 --on`'s bootstrap account `aw-bootstrap` the same way (GECOS `agent-warehouse bootstrap`, rule
-`/etc/sudoers.d/90-aw-bootstrap`; card L20g, [§16.11](11-control.md)), its key the one the computer made, through the
+`/etc/sudoers.d/90-aw-bootstrap`; card L20g, [§16.12](12-handover.md)), its key the one the computer made, through the
 person's `sudo` in place of cloud-init, its expiry two days on in place of none (a day at least: review 687's H2),
 and refuses an account whose expiry has passed, changing nothing: `closed` where a hand-over closed it (its expiry
 1), `expired` where a run that stopped left it to lapse (review 692's L6); the hand-over closes it whole, as it does a
@@ -1067,7 +1067,7 @@ back with every kind left named (`left`). A drop that stops leaves an account no
 second one goes on;
 an absent account has only its rule removed. `lib/claude_vm/guest/account.py` calls them and holds each answer to its
 fixed words and counts (`outcome`, `sentence`); L20f's hand-over and L25's retire and take-over call them too
-([§16.11](11-control.md)). `tests/unit/test_aw_automation_account.py` holds it on F30's stand-in machines and in its own
+([§16.12](12-handover.md)). `tests/unit/test_aw_automation_account.py` holds it on F30's stand-in machines and in its own
 process, and the `account` scenario holds X73's five items as root against a real sshd
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 

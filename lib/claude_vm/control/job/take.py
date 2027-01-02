@@ -1,4 +1,4 @@
-"""The kind names.TAKE_MACHINE, the hand-over's end (card L19c, docs/architecture/engine/11-control.md §16.11): one
+"""The kind names.TAKE_MACHINE, the hand-over's end (card L19c, docs/architecture/engine/12-handover.md §16.12): one
 machine the fleet's record hands over, reached by its identity (reach.Machines) as its automation account, proving the
 fleet key through the relay, and in the same reach every other key's line taken off that account (keylines' only). A
 machine refused, or holding no line of the fleet key, keeps every key; one reached as vm_user's own account is settled

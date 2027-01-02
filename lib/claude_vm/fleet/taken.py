@@ -1,5 +1,5 @@
-"""The VMs a controller's take job left with the fleet key alone (card L19c, docs/architecture/engine/11-control.md
-§16.11): their identities, one a line, in the fleet's folder, kept there by the service as each take ends so, dropped
+"""The VMs a controller's take job left with the fleet key alone (card L19c, docs/architecture/engine/12-handover.md
+§16.12): their identities, one a line, in the fleet's folder, kept there by the service as each take ends so, dropped
 as a destroy's job that deleted one closes (card L46r), and read by the controller's deploy (card L46d), never from job
 rows or a computer's record."""
 

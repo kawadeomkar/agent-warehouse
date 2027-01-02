@@ -2963,7 +2963,7 @@ def _refused(sentence: str) -> int:
     return EXITS["refused"]
 
 
-# §16.11
+# §16.12
 HANDED = (
     "error: this computer's record of the fleet ({file}) names the control VM {controller}, which runs the fleet"
     " now: init writes nothing here, so no vault, vault key or token comes back to this computer, and every other"

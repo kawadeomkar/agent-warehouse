@@ -1,4 +1,4 @@
-"""control's hand-over of the fleet's VMs (lib/claude_vm/control/machines.py, card L19; §16.11), against the fake
+"""control's hand-over of the fleet's VMs (lib/claude_vm/control/machines.py, card L19; §16.12), against the fake
 Proxmox (tests/molecule/fake_pve_api.py) with a whole fleet folder and F30's stand-in machines: the VMs the fleet owns
 listed, a member with no record left out; each VM given the fleet's key in the product's form beside the person's, on
 its automation account where its record names one and vm_user's otherwise, and its cloud-init keys in Proxmox set to

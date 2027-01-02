@@ -1,4 +1,4 @@
-"""control --retire at the command line (lib/claude_vm/control/retire_run.py, card L25c; §16.11).
+"""control --retire at the command line (lib/claude_vm/control/retire_run.py, card L25c; §16.12).
 
 In this process, the run as tools/aw starts it, its parties stood in: the plan said and the fleet's ID typed, from a
 client and from a record at none, to each of its exits; --give-up and rekey; review 665's M3 (machines.Refused from

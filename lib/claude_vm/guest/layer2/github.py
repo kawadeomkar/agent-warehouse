@@ -148,7 +148,7 @@ print("digest", hashlib.sha256(token.encode()).hexdigest() if token else "none")
 '"""
 FORGET = 'rm -f -- "$HOME/$1"'
 DIGEST = re.compile(r"[0-9a-f]{64}")
-# §16.11
+# §16.12
 UNSTORE = """f="${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml"
 [ -e "$f" ] && grep -q "^github[.]com:" "$f" || exit 0
 umask 077

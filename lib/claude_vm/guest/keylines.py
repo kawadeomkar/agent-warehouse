@@ -617,7 +617,7 @@ async def remove(
 
 def product_line(key: ssh_keys.Key, fleet: str, controller: str) -> str:
     """key's line in the product's form, naming fleet and controller (PRODUCT): what add puts on an account and
-    control's hand-over writes as a VM's cloud-init keys, the same line (§16.11)."""
+    control's hand-over writes as a VM's cloud-init keys, the same line (§16.12)."""
     return f"{key.type} {key.data} {PRODUCT.format(fleet=fleet, controller=controller)}"
 
 
@@ -684,7 +684,7 @@ async def add_person(
 ) -> Added | File | NotReached:
     """A person's key line (person_line) put on target's account by keylines-add as the account, as add puts the
     product's: in the first file sshd reads for it, where none of them holds a line of the key; added_outcome's answer.
-    Refused before anything is asked where it is no such line (the retire's step 6, §16.11)."""
+    Refused before anything is asked where it is no such line (the retire's step 6, §16.12)."""
     if person_line(line) is None:
         raise Refused("a person's key is put on by its own line: a key with no options, never the product's comment")
     found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)

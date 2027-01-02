@@ -1,5 +1,5 @@
 """The adopted machines in control --retire and in a take-over (lib/claude_vm/control/retire_machines.py, card L25e;
-§16.11; L26's Build, folded into L25 and cut out again; N-23 section 13's points 17 to 21; X73; X76).
+§16.12; L26's Build, folded into L25 and cut out again; N-23 section 13's points 17 to 21; X73; X76).
 
 In this process, each machine one of the test's own (`Box`, retire_machines.Machine's acts on a list of key lines and a
 marker): the judgement before the yes; the person's login proved; step 8 machine by machine (the marker rewritten to

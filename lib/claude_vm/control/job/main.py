@@ -409,7 +409,7 @@ class Context:
 
     async def wrapped(self) -> tuple[str, dict[str, str], str, str]:
         """exported's document and host keys with the hand-back's wrap, the store's identity sealed to the computer the
-        key holder keeps, and that computer's recipient, where the grant's kind allows (store.export, §16.11)."""
+        key holder keeps, and that computer's recipient, where the grant's kind allows (store.export, §16.12)."""
         said = await self._job.granted().ask("store.export", {})
         document, hosts = _exported(said)
         wrap, recipient = said.get("wrap"), said.get("recipient")

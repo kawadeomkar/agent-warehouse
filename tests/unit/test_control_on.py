@@ -1,5 +1,5 @@
 """control --on <machine> refused before anything, and what every plan of control's says plainly (card L20c,
-lib/claude_vm/control/on.py; docs/architecture/engine/11-control.md §16.11; N-23 section 13's points 10, 21 and 23).
+lib/claude_vm/control/on.py; docs/architecture/engine/12-handover.md §16.12; N-23 section 13's points 10, 21 and 23).
 
 Every case runs in this process against a fleet in the test's own home (conftest.py's aw_home): one host, nuc, at a
 made-up name of its own, and machines.yml written by the test.

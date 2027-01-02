@@ -88,7 +88,7 @@ AUTOMATION = (
     " lists in vm_user's, which the alias, the editor and the sign-ins use."
 )
 
-# §16.11
+# §16.12
 TAKING = "taking_over"
 
 

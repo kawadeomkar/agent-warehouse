@@ -411,7 +411,7 @@ MOVED = (
 def automation(account: object, user: object, passwordless: object, taken: bool = False) -> str:
     """The automation account vm_automation_user names, "" for none (§16.10); Refused where it is vm_user's, one the
     base image has for itself, or while common_user_passwordless_sudo is false unless taken: the controller's configure
-    of a machine it took, whose automation account holds the fleet key alone (card L19c, §16.11)."""
+    of a machine it took, whose automation account holds the fleet key alone (card L19c, §16.12)."""
     if not account:
         return ""
     if account == user:

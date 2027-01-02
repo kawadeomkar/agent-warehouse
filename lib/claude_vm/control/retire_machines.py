@@ -1,4 +1,4 @@
-"""The adopted machines' share of control --retire and of a take-over (cards L25e, L98, §16.11): each one machines.yml
+"""The adopted machines' share of control --retire and of a take-over (cards L25e, L98, §16.12): each one machines.yml
 or the export's copy lists judged by its marker before the yes (`judged`), the person's login proved before the record
 (`proved`), and after it, one by one, its marker rewritten to none, the retired controller's lines out of every file
 sshd reads, its sessions ended (the owner's, and the automation account's where it is there: card L96), its gh login

@@ -25,7 +25,7 @@ page of `engine/`, listed in [§7](custom-code.md)'s table.
 13. [Toolchain](toolchain.md)
 14. [File map](file-map.md)
 15. [Design decisions](decisions.md)
-16. The engine, a page a subpackage: [16.1](engine/1-the-two-engines.md) to [16.11](engine/11-control.md)
+16. The engine, a page a subpackage: [16.1](engine/1-the-two-engines.md) to [16.12](engine/12-handover.md)
 
 ---
 

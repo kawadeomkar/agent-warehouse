@@ -1,4 +1,4 @@
-"""The adopted machines' hand-over driven from the computer (card L20f, docs/architecture/engine/11-control.md §16.11):
+"""The adopted machines' hand-over driven from the computer (card L20f, docs/architecture/engine/12-handover.md §16.12):
 the controller's scan and proof of each machine as jobs over its API (Relayed, adopted.Controller's real acts), and
 each machine as this computer reaches it by the person's key from machines.yml (reaches, an adopted.Over each)."""
 
