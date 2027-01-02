@@ -8,7 +8,8 @@ puts nothing back of what gh left, keeps the refused login's digest, and every l
 without presenting it. A machine is offered the token under the method auto, never where its github_auth is off, and one
 the delivery missed is offered it at the next run. A run with nothing to refresh and no machine to give it to writes
 nothing and delivers nothing. The first sign-in is gh's device flow on the controller, its code and page the events of
-an observed sign-in.
+an observed sign-in, and it ends once its login is kept. A check, github_check.py (card L8, Credentials' Test), asks
+GitHub alone whether it still takes the login, and renews and delivers nothing.
 
 gh is tests/molecule/fake_gh.sh, answering as GitHub did in X34 from a folder that stands for GitHub, with a clock the
 test owns; the machines are F30's stand-ins (tests/unit/aw_machine.py), reached through B3's runner; the key holder is
@@ -22,6 +23,7 @@ grant; its start's hour rule runs on the scheduler's clock over a store of the t
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import json
 import os
@@ -46,7 +48,7 @@ from harness import REPO
 from hypothesis import strategies as st
 
 from claude_vm.control import layer, names
-from claude_vm.control.job import github, github_app, github_repos, main, reach, units
+from claude_vm.control.job import github, github_app, github_check, github_repos, main, reach, units
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs, schedule, signins
 from claude_vm.control.service import main as service_main
@@ -56,7 +58,7 @@ from claude_vm.guest.layer2 import github as layer2
 from claude_vm.guest.layer2 import step
 from claude_vm.runs import job as runs
 from claude_vm.secret import MARK, Secret
-from claude_vm.vendors.github import Account, Denied, Listing, Repository
+from claude_vm.vendors.github import Account, Denied, GitHubError, Listing, Repository
 
 FAKE = REPO / "tests" / "molecule" / "fake_gh.sh"
 JOB = "0123456789abcdef"
@@ -235,7 +237,8 @@ def _held(made: Machine) -> str:
 
 async def _signed_in(tmp_path: Path, hub: GitHub, keys: Keys, reached: list[step.Context]) -> None:
     """The first sign-in, the device flow approved at once: a renewal with signin, the fleet's scopes [workflow]."""
-    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached), scopes=_scopes(("workflow",)))
+    fleet = github.Renew(opted=_opted(False), auth=_opted(True), scopes=_scopes(("workflow",)))
+    work = dataclasses.replace(fleet, gh=str(hub.gh), machines=_given(reached))
     async with _context(tmp_path, keys, signin=True) as ctx:
         assert await work(ctx) == "succeeded"
 
@@ -660,6 +663,162 @@ async def test_a_renewal_with_no_login_kept_says_a_sign_in_is_wanted_as_an_event
     assert (said["text"], said["data"]) == (github.UNKEPT, {"provider": "github", "state": "wanted"})
 
 
+GIVEN = github.GIVEN.format(minutes=5)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("settings", "said"),
+    [
+        ({}, GIVEN),
+        ({"github_app": True}, github.GIVEN_BY_APP),
+        ({"github_auth": False}, github.GIVEN_OFF),
+    ],
+)
+async def test_a_sign_in_ends_once_its_login_is_kept_saying_when_a_vm_is_given_its_token(
+    tmp_path: Path,
+    hub: GitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, object],
+    said: str,
+) -> None:
+    """Card L8: a sign-in with no VM named is signed in only once the key holder keeps its login, and says then whether
+    and when a VM is given its token; one the key holder does not keep never says it is signed in."""
+    monkeypatch.setattr(main.Context, "settings", lambda self: settings)
+    work = github.Renew(gh=str(hub.gh), machines=_given([]))
+    keys, unkept = Keys(), Keys()
+    unkept.allowed = service.GRANTS[names.LIST_GITHUB]
+    async with _context(tmp_path, keys, signin=True) as ctx:
+        assert await work(ctx) == "succeeded"
+    ends = [event for event in _events(tmp_path) if event["kind"] == "signin"]
+    assert [event["data"]["state"] for event in ends] == ["waiting", "signed_in"]  # type: ignore[index]
+    assert ends[-1]["text"] == github.SIGNED.format(next=said) and store.GITHUB_LOGIN in keys.kept
+    (tmp_path / "jobs" / JOB / jobs.EVENTS).unlink()
+    async with _context(tmp_path, unkept, signin=True) as ctx:
+        with pytest.raises(api.Refused):
+            await work(ctx)
+    assert "signed_in" not in [event["data"].get("state") for event in _events(tmp_path)]  # type: ignore[attr-defined]
+
+
+class _Asked:
+    """GitHub's API asked by a check: the settings it was opened with, the tokens asked of, and how it answers (None
+    for an account, else the error raised)."""
+
+    def __init__(self, answer: Exception | None) -> None:
+        self.answer, self.closed = answer, 0
+        self.settings: list[Mapping[str, object]] = []
+        self.tokens: list[str] = []
+
+    def __call__(self, settings: Mapping[str, object]) -> _Asked:
+        self.settings.append(settings)
+        return self
+
+    def account(self, token: Secret) -> Account:
+        self.tokens.append(token.reveal())
+        if self.answer is not None:
+            raise self.answer
+        return Account("octo", None, 1, "User")
+
+    def repositories(self, name: str, *_: object, **__: object) -> Listing:
+        raise AssertionError("a check lists nothing")
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+DENIED, DOWN = Denied("GET /user"), GitHubError("GET /user was not answered: the connection timed out")
+CHECKS = (
+    # what GitHub answers, hours past the sign-in, whether a renewal's refusal is kept before -> the end, the state said
+    ("works", None, 1, False, "", "works"),
+    # Also a controller's clock an hour behind, and a 401 of GitHub's own: the renewals go on.
+    ("revoked", DENIED, 1, False, github_check.TURNED, "wanted"),
+    ("its token ended", DENIED, 9, False, "which runs every 5 minutes, asks GitHub for a new one", ""),
+    ("its token ended, github_auth off", DENIED, 9, False, "github_auth is off, so nothing renews the login", ""),
+    ("GitHub down", DOWN, 1, False, "GitHub did not say whether it still takes", ""),
+    ("refused before", None, 1, True, github_check.MARKED.format(takes="takes"), "wanted"),
+    ("refused before and still", DENIED, 1, True, github_check.MARKED.format(takes="does not take"), "wanted"),
+    # A renewal cut between its puts: the login new, the token kept beside it the old, dead one.
+    ("cut renewal", None, 1, False, "", "works"),
+    ("none kept", None, 1, False, github.UNKEPT, "wanted"),
+)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case", "answer", "hours", "marked", "why", "state"), CHECKS, ids=[case for case, *_ in CHECKS]
+)
+async def test_a_check_asks_github_alone_whether_it_takes_the_login_and_renews_and_delivers_nothing(
+    tmp_path: Path,
+    hub: GitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    answer: Exception | None,
+    hours: int,
+    marked: bool,
+    why: str,
+    state: str,
+) -> None:
+    """Card L8 (finding F14): Credentials' Test passed a login revoked at GitHub, as it read gh's expiry alone, and
+    failed over a VM it did not reach. A check asks github.com's API, whatever the fleet's own, each time, with the
+    login's own token, and says what GitHub answered, and that no renewal runs where one found the login refused or
+    github_auth is off; it keeps and clears nothing, so the renewals go on as they did (review L8-1's H1); no gh is
+    run, no machine reached, and the account is never said."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    if case == "none kept":
+        keys = Keys()
+    elif marked:
+        _kept(keys, store.GITHUB_REFUSED, github.digest(keys.kept[store.GITHUB_LOGIN]))
+    token = keys.kept.get(store.GITHUB_ACCESS)
+    if case == "cut renewal":
+        _kept(keys, store.GITHUB_ACCESS, "ghu_old")
+    before, calls, puts = dict(keys.kept), hub.calls(), len(keys.puts)
+    (tmp_path / "jobs" / JOB / jobs.EVENTS).unlink()
+    off = {"github_auth": False} if case.endswith("off") else {}
+    monkeypatch.setattr(main.Context, "settings", lambda self: {**ENTERPRISE, **off})
+    asked = _Asked(answer)
+    check = github_check.Checker(client=asked, clock=lambda: START + hours * 3600)
+
+    async def machines(ctx: main.Context) -> Sequence[github.Running]:
+        raise AssertionError("a check reaches no machine")
+
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=machines, check=check)
+    async with _context(tmp_path, keys, check=True) as ctx:
+        if why:
+            with pytest.raises((github.SignInAgain, github.Failed)) as ended:
+                await work(ctx)
+            assert why in str(ended.value)
+        else:
+            assert await work(ctx) == "succeeded"
+    asks = case != "none kept"
+    assert asked.tokens == [token] * asks and asked.closed == len(asked.tokens)
+    assert [each["github_projects_api_url"] for each in asked.settings] == [github_repos.API] * asks
+    assert hub.calls() == calls and keys.puts[puts:] == [] and keys.kept == before
+    said = [(event["text"], event["data"]) for event in _events(tmp_path)]
+    assert "octo" not in str(said)
+    refused = {} if why == github.UNKEPT else {"refused": True, "expires": before[store.GITHUB_EXPIRES]}
+    if state == "works":
+        data = {"provider": "github", "state": state, "expires": before[store.GITHUB_EXPIRES]}
+        assert said == [(github_check.WORKS, data)]
+    else:
+        assert said == ([(why, {"provider": "github", "state": state, **refused})] if state else [])
+
+
+def test_a_check_is_handed_no_machine_of_the_fleet_s_so_its_grant_opens_no_host_key() -> None:
+    """Card L8: the service hands a check's job no running machine, so the grant it opens names none of them, as the
+    renewal's names each."""
+    place, alias = {"host": "lab", "name": "alpha"}, "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+
+    class Fleet:
+        async def renewing(self) -> github.Facts:
+            return github.Facts((("alpha", alias, place),))
+
+    plan = service_main.renewal(cast("service_main.Fleet", Fleet()))
+    assert plan.inputs is not None and plan.reached is not None
+    handed = [plan.reached(asyncio.run(plan.inputs(given))) for given in ({}, {"check": True})]  # type: ignore[arg-type]
+    assert handed == [(alias,), ()]
+
+
 @pytest.mark.anyio
 async def test_an_opt_in_the_renewal_cannot_read_ends_it_before_gh_runs(tmp_path: Path, hub: GitHub) -> None:
     """Review 632's L2: the renewal reads the opt-in it was handed before anything else, so one it cannot read ends it
@@ -711,7 +870,8 @@ async def test_each_machine_is_offered_the_token_by_its_own_choice_and_one_misse
 
     monkeypatch.setattr(step, "run_steps", checked)
     keys = Keys()
-    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached), scopes=_scopes(()))
+    fleet = github.Renew(opted=_opted(False), auth=_opted(True), scopes=_scopes(()))
+    work = dataclasses.replace(fleet, gh=str(hub.gh), machines=_given(reached))
     named = ",".join(made.name for made in (alpha, beta, gamma, delta))
     async with _context(tmp_path, keys, ran, signin=True, deliver=True, names=named) as ctx:
         with pytest.raises(github.Failed, match=f"{beta.identity}$"):
@@ -778,6 +938,11 @@ ASKED = (
     ({"names": ["alpha"]}, None),
     ({"deliver": True, "names": "alpha,beta"}, (False, True)),
     ({"other": True}, None),
+    ({"check": True}, (False, False)),
+    ({"check": False, "deliver": True}, (False, True)),
+    ({"check": True, "signin": True}, None),
+    ({"check": True, "names": "alpha"}, None),
+    ({"check": "yes"}, None),
 )
 
 
@@ -848,6 +1013,7 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
     assert github.grant(names.RENEW_GITHUB, {}) == (names.RENEW_GITHUB, "controller")
     assert github.grant(names.READ_STATUS, {}) is None
     assert github.PLAN.locks({}) == {"login:github.com": jobs.Mode.EXCLUSIVE}
+    assert [list(github.PLAN.stages(each)) for each in ({}, {"check": True})] == [["renew", "deliver"], ["check"]]
     for given, expected in ASKED:
         if expected is None:
             with pytest.raises(github.Failed):

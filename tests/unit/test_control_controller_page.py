@@ -32,7 +32,7 @@ from test_control_keyfiles import _key
 from test_control_passkeys import NODES, PHONE, STRANGER, Holder, Page, _code, _none, _put
 
 from claude_vm.control.client import status as told
-from claude_vm.control.names import Role
+from claude_vm.control.names import RENEW_GITHUB, Role
 from claude_vm.control.service import (
     admission,
     api,
@@ -54,7 +54,7 @@ from claude_vm.control.service.page import control, guard, runs, session
 from claude_vm.fleet import sealed as sealing
 
 NOW = 1_800_000_000
-RUN = "0123456789abcdef"
+RUN, SIGNING, RENEWAL = "0123456789abcdef", "f" * 16, RENEW_GITHUB
 JUMP = "/etc/agent-warehouse/jump_authorized_keys"
 BRIDGE = "/etc/agent-warehouse/authorized_keys"
 EDITOR_KEY = _key(2)
@@ -253,12 +253,13 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
         reboot = (await page.post(f"/call/{controller.REBOOT}", {"request_id": "r0"})).json()
         refusing = {"approval": reboot["error"]["data"]["approval"], "request_id": "r1"}
         assert "result" in (await page.post(f"/call/{approvals.REFUSE}", refusing)).json()
-        for job, kind in ((RUN, "deploy"), ("J1", "destroy")):
+        made = ((RUN, "deploy", "{}"), ("J1", "destroy", "{}"), (SIGNING, RENEWAL, '{"signin": true}'))
+        for job, kind, given in made:
             await page.store.write(
-                lambda connection, job=job, kind=kind: connection.execute(
+                lambda connection, given=(job, kind, f"r{job}", given, NOW): connection.execute(
                     "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES "
-                    "(?, ?, 'running', (SELECT id FROM devices WHERE name = 'phone1'), ?, '{}', ?)",
-                    (job, kind, f"r{job}", NOW),
+                    "(?, ?, 'running', (SELECT id FROM devices WHERE name = 'phone1'), ?, ?, ?)",
+                    given,
                 )
             )
         shown = await page.get("/control")
@@ -310,10 +311,10 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     unadmitted = control.UNADMITTED_SAID.format(counts="agent1 1")
     assert [line for line in drawn.warnings if line.startswith(unadmitted)] != [] and control.RESTART in drawn.warnings
     jobs_drawn = {name: words for part, name, words, _ in drawn.rows if part == "Running now"}
-    assert jobs_drawn.keys() == {"Create or configure", "Delete"}
+    assert jobs_drawn.keys() == {"Create or configure", "Delete", "Sign in to GitHub"}
     assert jobs_drawn["Create or configure"].startswith("started by phone1")
     linked = [(href, words.split()[0]) for href, words in drawn.links if href.startswith("/runs/")]
-    assert linked == [(runs.path(RUN), "Create")]
+    assert sorted(linked) == [(runs.path(RUN), "Create"), (runs.path(SIGNING), "Sign")]
     [(advanced, folded), (_, alone)] = drawn.within[controller.REBOOT]
     assert (advanced, folded, alone) == ("Advanced", False, False)
     assert drawn.within[passkeys.REVOKE] == (("Devices", True),)

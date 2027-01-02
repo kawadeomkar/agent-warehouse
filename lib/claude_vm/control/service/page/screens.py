@@ -80,7 +80,7 @@ RECENT: Final = 5
 PROJECTS: Final = "github_projects"
 # §16.11
 FIRST: Final = "github.first"
-FIRST_WORDS: Final = "Sign in to GitHub at a terminal"
+FIRST_WORDS: Final = "Sign in to GitHub at Credentials"
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 Posted = Callable[["Request", str], "int | None"]
@@ -159,13 +159,14 @@ class Said:
 
 @dataclass(frozen=True)
 class Act:
-    """One item of a machine's menu: its words, its aw line, the road a button posts it by (None: Copy alone), and the
-    provider's key in SIGNINS where it signs the machine in."""
+    """One item of a machine's menu: its words, its aw line, the road a button posts it by (None: Copy alone), the
+    provider's key in SIGNINS where it signs the machine in, and whether it is a link to Credentials (FIRST)."""
 
     words: str
     line: str
     road: Road | None = None
     signs: str = ""
+    first: bool = False
 
 
 @dataclass(frozen=True)
@@ -369,7 +370,7 @@ def _menu(
     """The items of a machine's menu the caller is offered, each line the printer's of the values its road posts: its
     sign-ins, but GitHub's and Tailscale's where two hosts hold its name (twin), as their lines name no host; the
     deploys that set it up again, while it runs; its start, while a VM of the fleet's is stopped; its editor's line.
-    GitHub's sign-in is its line to copy alone where the caller is offered FIRST, the key holder keeping no login."""
+    GitHub's sign-in is a link to Credentials where the caller is offered FIRST, the key holder keeping no login."""
     flag = host if several else ""
     made: list[tuple[str, dict[str, object], str]] = []
     if running:
@@ -397,7 +398,7 @@ def _menu(
         only = str(values["only"])
         method, words = SIGNINS[only]
         if method not in offered:
-            acts.append(Act(FIRST_WORDS, line, None, only))
+            acts.append(Act(FIRST_WORDS, line, None, only, first=True))
             continue
         acts.append(Act(words, line, Road(method, words, (("signin", only),), host, name), only))
     code = _line("code", name, flag)
@@ -768,8 +769,8 @@ def offers(caller: api.Caller) -> frozenset[str]:
 async def offered_to(page: Page, caller: api.Caller) -> frozenset[str]:
     """What caller is offered: GitHub's renewal dropped where the settings hand its login to no machine, and FIRST, not
     a method, in its place where the key holder keeps no GitHub login or only one GitHub refused, which a renewal
-    cannot deliver (main.renews) and only the terminal's aw login --only github makes again by GitHub's device flow,
-    so that its line is kept to copy, never a button."""
+    cannot deliver (main.renews) and a machine's menu does not make again: it leads to Credentials, where the
+    controller is signed in."""
     from claude_vm.control.service.settings import SHOWN as SETTINGS
 
     offered = offers(caller)

@@ -106,7 +106,7 @@ configure (a `deploy` but `--only provision` or `ssh-config`, any `--tags`): its
 The page, its controls found by ARIA role and accessible name at a phone's width (390) and a desktop's (1280):
 
 ```
-tools/env-run python -I tests/browser/verify_page.py journey page                # fleet, sign-in, approval, redesign
+tools/env-run python -I tests/browser/verify_page.py journey page                # fleet, sign-in, approval, redesign, github
 tools/env-run python -I tests/browser/verify_page.py journey page --only fleet
 ```
 
@@ -175,7 +175,7 @@ name> --drop`). The evidence brought back stays where `fetch` put it.
 | Helper | Where it runs | Invocation |
 | --- | --- | --- |
 | `tests/verify/drive.py` | a lane | `tools/env-run python -I tests/verify/drive.py doctor \| journey <feature\|all> \| run --feature F --entry E [--world init\|fleet\|vm] [--guest stand-in\|none] -- '<aw words>'... \| system \| pack <stamp> \| cleanup [<stamp>]`, each journey also `[--evidence DIR] [--isolate auto\|netns\|none] [--keep-scratch]` |
-| `tests/browser/verify_page.py` | a lane with Chromium | `tools/env-run python -I tests/browser/verify_page.py journey page [--only fleet,sign-in,approval,redesign] [--evidence DIR]` |
+| `tests/browser/verify_page.py` | a lane with Chromium | `tools/env-run python -I tests/browser/verify_page.py journey page [--only fleet,sign-in,approval,redesign,github] [--evidence DIR]` |
 | `tests/verify/fetch` | this computer | `tests/verify/fetch <lane\|docker> <stamp> <folder> [--worktree <name>] [--drop-remote]` |
 
 ## What the stand-ins leave unproved for a live run

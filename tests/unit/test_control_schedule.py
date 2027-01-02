@@ -612,8 +612,8 @@ async def test_every_job_kind_whose_end_changes_what_status_shows_makes_the_stat
     """Card L88 (review 725's M1) and card L21k, found live at L43's sitting (finding 20): eight minutes after a sign-in
     status still said to sign in, as the read was made due after a deploy or a destroy alone, the old test holding that
     another kind left it. Every job kind (each the key holder grants) closed through Jobs' settle in the state its exit
-    record says makes the status read's row due at once where its end changes what status shows; any other kind, and a
-    job still open, leaves the row due when it was."""
+    record says makes the status read's row due at once where its end changes what status shows; any other kind, a job
+    still open, and a check of GitHub's login (review L8-2's L2), leaves the row due when it was."""
     from claude_vm.control.job import status_read
     from claude_vm.control.keys import service as keys_service
     from claude_vm.control.service import admission, audit
@@ -631,6 +631,8 @@ async def test_every_job_kind_whose_end_changes_what_status_shows_makes_the_stat
     units, folder = Living(), tmp_path / "jobs"
     kinds = {f"20261216120{index:05d}": kind for index, kind in enumerate(sorted(keys_service.GRANTS))}
     assert CHANGES_ENDED | CHANGES_SUCCEEDED <= set(kinds.values())
+    check = "20261216130000000"
+    kinds[check] = names.RENEW_GITHUB
     due: dict[str, list[object]] = {}
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
@@ -645,8 +647,8 @@ async def test_every_job_kind_whose_end_changes_what_status_shows_makes_the_stat
             await opened.write(
                 lambda connection, job=job, kind=kind: connection.execute(
                     "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
-                    "VALUES (?, ?, 'running', ?, '{}', 0)",
-                    (job, kind, job),
+                    "VALUES (?, ?, 'running', ?, ?, 0)",
+                    (job, kind, job, json.dumps({"check": True} if job == check else {})),
                 )
             )
         for job, kind in kinds.items():
@@ -655,7 +657,7 @@ async def test_every_job_kind_whose_end_changes_what_status_shows_makes_the_stat
                 units.living = living
                 await made.jobs.settle(job)
                 await asyncio.gather(*made.watching)
-                due.setdefault(kind, []).extend(
+                due.setdefault(check if job == check else kind, []).extend(
                     await opened.read(
                         lambda connection: connection.execute(
                             "SELECT due_at FROM schedules WHERE name = ?", (status_read.ROW,)
@@ -664,7 +666,8 @@ async def test_every_job_kind_whose_end_changes_what_status_shows_makes_the_stat
                 )
         await trail.aclose()
     changes = CHANGES_ENDED | (CHANGES_SUCCEEDED if outcome == "succeeded" else set())
-    assert due == {kind: [1900, 1000 if kind in changes else 1900] for kind in kinds.values()}, due
+    kept = {check: [1900, 1900]}
+    assert due == {kind: [1900, 1000 if kind in changes else 1900] for kind in kinds.values()} | kept, due
 
 
 def _found() -> dict[str, object]:

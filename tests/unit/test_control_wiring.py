@@ -921,10 +921,11 @@ async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_f
     puts them due now, the pool read's gone.
     A status read's row kept is a mark read already, so a start after needs no pool read. The renewal's row goes with
     the close of the renewal that finds GitHub refusing the kept login, and comes back with the close of one that signed
-    in anew, though a delivery after failed it (live check F1)."""
+    in anew, though a delivery after failed it (live check F1); the row is due at once as a sign-in ends, left
+    unfinished or not, which refused each renewal while it held the lock (review L8-1's L1), never as another ends."""
     held, fleet = Keyholder(), Fleet()
     held.status = {"sealed": False, "secrets": {"github_login": {}}, "refused": []}
-    renewals = iter([(["github_login"], "failed"), ([], "failed")])
+    renewals = iter([(["github_login"], "failed"), ([], "failed"), ([], "succeeded"), ([], "failed")])
     outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
 
     async def pools(ctx: job.Context) -> str:
@@ -966,6 +967,15 @@ async def test_the_status_read_s_and_the_images_rows_wait_for_a_pool_read_that_f
             renewed.append(await _ended(made, str(reply["result"]["id"])))
             await _watched(made, row)
             renewing.append(github.ROW in {name for name, *_ in await _schedules(made)})
+        await made.scheduler.put(github.ROW, names.RENEW_GITHUB, {}, due_at=5299, period=github.PERIOD)
+        dues = []
+        for request, asked in (("r3", {}), ("r4", {"signin": True})):
+            params = {**asked, jobs.REQUEST_ID: request}
+            reply = await made.api.dispatch(api.Request(names.RENEW_GITHUB, params), _caller(made))
+            await _ended(made, str(reply["result"]["id"]))
+            await _watched(made, {github.ROW})
+            dues.append(await made.store.read(functools.partial(_due, github.ROW)))
+    assert dues == [(5299, github.PERIOD), (5000, github.PERIOD)]
     assert (renewed, renewing) == (["failed", "failed"], [True, False, True])
     assert seen == [
         (None, [images.POOL_ROW], waiting),

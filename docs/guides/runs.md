@@ -139,7 +139,9 @@ browser cannot come back it asks for the code at once, and NEXT STEPS lists the 
 Tailscale sign-in follows, where Tailscale is on: its page opens in your browser here, and each Enter asks the
 controller once whether it is signed in (`--only tailscale` asks it alone). Then the controller's GitHub token is given
 to the VMs named, each said; where the controller keeps no GitHub login yet, `--only github` signs it in first, its code
-and GitHub's page shown here, and otherwise it is left under NEXT STEPS. Enter alone at Claude's code cancels that VM's
+and GitHub's page shown here, and otherwise it is left under NEXT STEPS. `aw login --only github` with no name signs
+the controller alone in the same way, and where GitHub still takes its login says so and starts nothing; while an
+earlier sign-in waits with its terminal closed, it names that run, whose `aw logs <id> --follow` shows the code. Enter alone at Claude's code cancels that VM's
 sign-in and goes on to the next, and Ctrl-C, there or while it waits on the controller, lets what the controller is
 doing for that VM end, cancels its sign-in and stops the run; Ctrl-C again while it cancels stops the run at once, the
 cancel going on there. A sign-in that could not be cancelled is said so, and ends by itself at its deadline. It asks

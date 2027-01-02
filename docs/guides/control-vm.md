@@ -113,15 +113,16 @@ A job does not wait for you: an approval is given before its job starts, and a C
 service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
 short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page for your
 browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job still
-waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while you enter its
-code at GitHub's page, which `aw login <names> --only github` at your computer asks where the controller keeps no GitHub
+waits for you, holding its lock while it does: the controller's sign-in to GitHub, for up to about 15 minutes while you enter its
+code at GitHub's page. Credentials' Sign in, Setup's Connect GitHub and `aw login --only github` start it with no VM,
+and `aw login <names> --only github` at your computer asks it where the controller keeps no GitHub
 login yet, then gives the token to the VMs named. It stays one job: making it two would need a new way for the
 controller to keep a sign-in going between jobs, which it does not have.
 The page starts the same sign-ins for a VM that exists: Claude's, naming the VM's host where two hosts hold a VM of
 that name, as `aw login <name> --host <host>` does at your computer (Claude's sign-in alone); Tailscale's web login, whose page it shows whole only on your computer's own page that started it, never on
 your phone's, another device's or an agent's; and GitHub's renewal, which gives the controller's GitHub login to the
-VMs you name, or starts GitHub's first sign-in where it keeps none, as `aw login <names> --only github` does; like
-Tailscale's, it refuses a name two hosts hold, whose token would reach both.
+VMs you name, as `aw login <names> --only github` does (where the controller keeps no login, sign it in at Credentials
+first); like Tailscale's, it refuses a name two hosts hold, whose token would reach both.
 
 ## Making one
 
@@ -358,10 +359,12 @@ A secret is replaced behind your passkey too, on the page's Credentials or with 
 one secret the controller's key holder takes out, `anthropic_api_key`, is removed with `aw vault anthropic_api_key
 --remove`, which waits for your passkey and sends the name alone; every other `--remove` is refused, nothing asked.
 Credentials lists the fleet's secrets, never a value, with each host's read-only API token, which the controller's
-status reads use, and GitHub's sign-in where the controller keeps one. Each says what the controller's jobs last found
+status reads use, and GitHub's sign-in, Not set where the controller keeps none. Each says what the controller's jobs last found
 of it (Working, Refused or Ended; Not checked before any job has), or else Set or Not set (Not known while the
 controller's key holder is locked or does not answer), and when it was last checked. Test on a host's read-only token
-starts a status read, and on GitHub's sign-in a renewal; Remove on `anthropic_api_key` takes it out behind your passkey,
+starts a status read, and on GitHub's sign-in asks GitHub whether it still takes it, renewing and
+changing nothing; one GitHub refuses says Refused until a sign-in, a refresh or a later Test works. GitHub's sign-in also has Sign in, beside Test where the controller keeps none or GitHub refuses it and under Details otherwise, whose
+run shows the code to enter at GitHub's page. Remove on `anthropic_api_key` takes it out behind your passkey,
 as `aw vault anthropic_api_key --remove` does.
 
 The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your

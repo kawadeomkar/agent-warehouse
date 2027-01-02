@@ -186,8 +186,9 @@ REVEALS: dict[str, str] = {
     " alone (card L29): never in an event, the record or said",
     "lib/claude_vm/control/job/github.py": "the owner's GitHub login, read in _renewed alone into gh's hosts.yml in the"
     " job's private HOME, 0600 in gh's folders of 0700 there, removed as the work ends, and, with the token kept"
-    " beside it, to compare it with what gh holds; the token, the refused login and the machines that took it, each"
-    " read into a SHA-256 alone (card L28): the token and both refresh tokens struck from every event, never said",
+    " beside it, to compare it with what gh holds, and in asking for the token it holds itself and its end; the token,"
+    " the refused login and the machines that took it, each read into a SHA-256 alone (card L28): each token and both"
+    " refresh tokens struck from every event, never said",
     "lib/claude_vm/control/job/github_app.py": "the GitHub App's token as GitHub minted it, read in Mint.__call__ alone"
     " into the job's held secrets, so that it is struck from every event, then offered to gh on the machine on its"
     " standard input by layer 2's step (card L29): never said",

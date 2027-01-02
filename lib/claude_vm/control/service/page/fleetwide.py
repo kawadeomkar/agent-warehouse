@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control.job.github import CHECK
 from claude_vm.control.job.status_read import REFRESH
 from claude_vm.control.keys import store
 from claude_vm.control.keys.service import DEVICE_METHODS, PUT, REMOVABLE
@@ -50,7 +51,8 @@ REPLACE: Final = ("name", "value", "do", "request_id")
 ASK: Final = "ask"
 SET: Final = "set"
 REMOVE: Final = "remove"
-RENEW: Final = "renew"
+TEST: Final = "test"
+SIGN_IN: Final = "signin"
 RESET: Final = "reset"
 JSON: Final = "application/json"
 ABOUT_MOST: Final = 400
@@ -95,7 +97,7 @@ AUDIT_ABOUT: Final = (
 )
 LOGIN_ABOUT: Final = (
     "The controller's own sign-in to GitHub, made by GitHub's device flow: renewed here and delivered to the VMs, never"
-    " pasted."
+    " pasted. Test asks GitHub whether it still takes it, and renews and delivers nothing."
 )
 HOST_TOKEN: Final = (
     "Made for each host by control at your computer, which holds the administrator's credential: no road at the"
@@ -124,6 +126,8 @@ SET_WORDS: Final = "Set"
 NOT_SET: Final = "Not set"
 NOT_KNOWN: Final = "Not known"
 AHEAD: Final = "at a time to come, by this controller's clock"
+FIRST: Final = "first"
+AGAIN: Final = "again"
 OFFERED: Final = (REFRESH, RENEW_GITHUB, secret.REPLACE, secret.REMOVE)
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -211,8 +215,9 @@ class Host:
 @dataclass(frozen=True)
 class Health:
     """What a job already said of a credential, never its value: READ where the newest status read read its host with
-    it, REFUSED where Proxmox refused it, ENDS where the newest renewal of GitHub's login said when it ends (ends, in
-    seconds since the epoch), UNCHECKED where no job says; at, when it was said, None for UNCHECKED."""
+    it, REFUSED where Proxmox refused it, or GitHub its login, ENDS where the newest renewal or check of GitHub's login
+    said when it ends (ends, in seconds since the epoch), UNCHECKED where no job says; at, when it was said, None where
+    no job says when."""
 
     state: str = UNCHECKED
     at: float | None = None
@@ -221,11 +226,11 @@ class Health:
 
 @dataclass(frozen=True)
 class Credential:
-    """A secret of the vault's list, or a host's audit token or GitHub's login, as its row draws it: its entry, name,
-    host and friendly label (LABELS', with its host), what it is for, its kind, whether the key holder keeps it (None
-    where it did not say), whether this page takes a new one, whether it may be removed, the method of its Test ("" for
-    none), its form's request ID, its pill's words and mark, when it was last checked as an age at the page's clock and
-    as ISO 8601, when GitHub's login ends, what it says where no road here makes one, and what jobs said of it."""
+    """A secret of the vault's list, or a host's audit token or GitHub's login, as its row draws it: whether the key
+    holder keeps it (None: unsaid), may be given a new one here (taken) or let go (removable); the method of its Test
+    ("" for none) and the sign-in it offers (FIRST where GitHub's login is missing or refused, AGAIN where it is taken,
+    "" for none), each with its form's request ID; its pill, when it was last checked (an age, then ISO 8601) and
+    ends, its note where no road here makes one, and what jobs said of it."""
 
     entry: str
     name: str
@@ -237,7 +242,9 @@ class Credential:
     taken: bool
     removable: bool
     test: str
+    signin: str
     request_id: str
+    signin_id: str
     pill: str
     mark: str
     checked: str
@@ -448,10 +455,10 @@ def credentials(
     offered: Collection[str] = (),
 ) -> tuple[Credential, ...]:
     """Each secret of the vault's list, the fleet's once and a host's per host named, each host's audit token, and
-    GitHub's login where kept or said of; by the key holder's names (None: unsaid), put whether the device may hand it
-    a new one, said health()'s, now the page's clock, offered the methods of OFFERED the caller may ask now: a Test
-    (REFRESH for an audit token, RENEW_GITHUB for a kept login), Replace and Remove (a REMOVABLE kept secret), these
-    two with put, only where offered."""
+    GitHub's login where kept, said of or signed in from here; by the key holder's names (None: unsaid), put whether
+    the device may hand it a new one, said health()'s, now the page's clock, offered the methods of OFFERED the caller
+    may ask now: a Test (REFRESH for an audit token, RENEW_GITHUB for a kept login), GitHub's sign-in (RENEW_GITHUB),
+    Replace and Remove (a REMOVABLE kept secret), these two with put, only where offered."""
     from claude_vm.fleet import secrets as listed
 
     found = []
@@ -460,10 +467,15 @@ def credentials(
     for name, hosted, about, kind in rows:
         for host in sorted(host_names) if hosted else [""]:
             entry = f"{name}{listed.AT}{host}" if host else name
-            if name == store.GITHUB_LOGIN and entry not in said and (names is None or entry not in names.kept):
-                continue
             known = None if names is None else entry in names.kept
             health = said.get(entry, Health())
+            signin = ""
+            if name == store.GITHUB_LOGIN:
+                if not known and entry not in said and (names is None or RENEW_GITHUB not in offered):
+                    continue
+                health = _login(names, health)
+                if known is not None and RENEW_GITHUB in offered:
+                    signin = AGAIN if known and health.state != REFUSED else FIRST
             pill, mark = _pill(name, known, health, now)
             checked, checked_at = _checked(health.at, now)
             test = ""
@@ -483,7 +495,9 @@ def credentials(
                     taken=put and entry in secret.entries() and secret.REPLACE in offered,
                     removable=put and bool(known) and entry in REMOVABLE and secret.REMOVE in offered,
                     test=test,
+                    signin=signin,
                     request_id=secrets.token_hex(16),
+                    signin_id=secrets.token_hex(16),
                     pill=pill,
                     mark=mark,
                     checked=checked,
@@ -494,6 +508,16 @@ def credentials(
                 )
             )
     return tuple(found)
+
+
+def _login(names: Names | None, health: Health) -> Health:
+    """What jobs said of GitHub's login, held to what the key holder says now: nothing of one it does not keep, and
+    REFUSED where it keeps GitHub's refusal of this one, which a check's refusal alone is not kept as."""
+    if names is None:
+        return health
+    if store.GITHUB_LOGIN in names.kept & names.refused:
+        return Health(REFUSED, health.at)
+    return health if store.GITHUB_LOGIN in names.kept else Health()
 
 
 def _pill(name: str, known: bool | None, health: Health, now: float) -> tuple[str, str]:
@@ -510,7 +534,7 @@ def _pill(name: str, known: bool | None, health: Health, now: float) -> tuple[st
         return NOT_KNOWN, "warn"
     if not known:
         return NOT_SET, ""
-    return (NOT_CHECKED, "") if name in CHECKED else (SET_WORDS, "ok")
+    return (NOT_CHECKED, "") if name in CHECKED and health.at is None else (SET_WORDS, "ok")
 
 
 def _checked(at: float | None, now: float) -> tuple[str, str]:
@@ -538,7 +562,8 @@ def _clock(at: float | None) -> str:
 def health(answer: Mapping[str, object], renewed: Renewal | None) -> dict[str, Health]:
     """What jobs said of each credential they use, by its entry: each host's audit token by the status operation's
     answer (its newest document read, or Proxmox's refusal of the token there or in a read failed since), and GitHub's
-    login by the newest renewal that said when it ends. States and dates alone: no value is read."""
+    login by the newest renewal or check that said when it ends or that GitHub refuses it. States and dates alone: no
+    value is read."""
     from claude_vm.fleet import secrets as listed
 
     result = screens._mapping(answer.get("result"))
@@ -552,7 +577,9 @@ def health(answer: Mapping[str, object], renewed: Renewal | None) -> dict[str, H
         newest = _token(held.get("report"), held.get("read_at"))
         since = _token(screens._mapping(failed.get("hosts")).get(host), failed.get("ended_at"))
         said[f"{store.AUDIT_TOKEN}{listed.AT}{host}"] = since if since.state == REFUSED else newest
-    if renewed is not None:
+    if renewed is not None and renewed.refused:
+        said[store.GITHUB_LOGIN] = Health(REFUSED, renewed.said_at)
+    elif renewed is not None:
         try:
             said[store.GITHUB_LOGIN] = Health(ENDS, renewed.said_at, _ends(renewed.expires))
         except ValueError:
@@ -584,7 +611,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     """The three screens' routes, each served to a session's caller alone, every request of the service's made through
     the API's one dispatch as that caller: a new secret handed to the key holder's put where the session's device kind
     may put one and its replacement's approval was spent at this request, a secret removed by secret.remove behind its
-    own approval where that kind may put, and GitHub's login renewed, its run's page next, at its Test."""
+    own approval where that kind may put, and GitHub asked of its login at its Test, or signed in to at its Sign in,
+    the run's page next."""
     from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
     from starlette.routing import Route
 
@@ -681,7 +709,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         kind = None if caller.device is None else await page.admission.kind(caller.device)
         return kind is not None and PUT in DEVICE_METHODS[kind]
 
-    async def credentials_drawn(request: Request, caller: api.Caller, said: str = "", code: int = 200) -> Response:
+    async def credentials_drawn(
+        request: Request, caller: api.Caller, said: str = "", code: int = 200, holding: str = ""
+    ) -> Response:
         answer = await page.api.dispatch(api.Request(screens.STATUS, {}), caller)
         result = answer.get("result")
         named = screens._mapping(result.get("hosts")) if isinstance(result, Mapping) else {}
@@ -717,8 +747,11 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             credentials=made,
             notices=notices,
             said=said,
+            holding=holding,
             refresh=REFRESH,
             renew=RENEW_GITHUB,
+            first=FIRST,
+            again=AGAIN,
         )
 
     async def credentials_page(request: Request) -> Response:
@@ -730,10 +763,10 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
     def said_back(request: Request, said: str, code: int) -> Response | None:
         return JSONResponse({"said": said}, code) if scripted(request) else None
 
-    async def renewed(request: Request, caller: api.Caller, given: Mapping[str, str]) -> Response:
+    async def of_github(request: Request, caller: api.Caller, given: Mapping[str, str]) -> Response:
         if given["name"] != store.GITHUB_LOGIN or given["value"]:
             return refused(400)
-        asked = {"request_id": given["request_id"]}
+        asked = {CHECK if given["do"] == TEST else SIGN_IN: True, "request_id": given["request_id"]}
         answer = await page.api.dispatch(api.Request(RENEW_GITHUB, asked), caller)
         job = screens._job(answer)
         if job:
@@ -741,7 +774,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
             return JSONResponse({"go": go}) if scripted(request) else RedirectResponse(go, 303)
         message = screens._text(screens._mapping(answer.get("error")).get("message"), screens.LINE_MOST)
         said = screens.REFUSED.format(said=message or "no answer")
-        return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422)
+        held = runs.holding(answer)
+        return said_back(request, said, 422) or await credentials_drawn(request, caller, said, 422, held)
 
     async def removed(request: Request, caller: api.Caller, given: Mapping[str, str]) -> Response:
         name = given["name"]
@@ -773,8 +807,8 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         given = form(await request.body(), REPLACE)
         if given is None or not approvals._ID.fullmatch(given["request_id"]):
             return refused(400)
-        if given["do"] == RENEW:
-            return await renewed(request, caller, given)
+        if given["do"] in (TEST, SIGN_IN):
+            return await of_github(request, caller, given)
         if not await may_put(caller):
             return refused(403)
         if given["do"] == REMOVE:

@@ -40,7 +40,7 @@ from test_control_keys import _group as _slice
 from test_control_wiring import ALIAS, IDENTITY, LISTED, LISTED_PLACE, PLACE, Fleet, _service
 
 from claude_vm.control import names
-from claude_vm.control.job import images, opening, status_read, verbs
+from claude_vm.control.job import github, images, opening, status_read, verbs
 from claude_vm.control.job import main as job
 from claude_vm.control.keys import client, store
 from claude_vm.control.keys import service as keys
@@ -233,6 +233,8 @@ def _given(kind: str) -> list[Given]:
         return [({"machine": IDENTITY, "place": places[0]}, frozenset()), *named]
     if kind == names.TAKE_MACHINE:
         return [(given, frozenset()) for given, _ in placed]
+    if kind == names.RENEW_GITHUB:
+        return [({}, frozenset()), ({"signin": True}, frozenset()), ({github.CHECK: True}, frozenset())]
     if kind == names.SCAN_MACHINE:
         return [({"machine": LISTED, "place": dict(LISTED_PLACE)}, frozenset())]
     if kind == names.PROVE_MACHINE:

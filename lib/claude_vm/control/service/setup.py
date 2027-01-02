@@ -49,10 +49,10 @@ UNREACHED: Final = "The key holder did not answer, so what the controller holds 
 AFTER: Final = "{title} first."
 NO_NOTICES: Final = "This controller sends no notifications yet."
 NONE_READ: Final = "No status read has landed yet."
-WAITING_LOGIN: Final = "Waiting for the controller's sign-in to GitHub."
+WAITING_LOGIN: Final = "Waiting for the controller's sign-in to GitHub: save this way again to start it."
 WAITING_APP: Final = "Waiting for your GitHub App to be made at the controller."
 NO_KEY: Final = "No API key is in the controller's store: paste it again."
-REFUSED_LOGIN: Final = "GitHub refused the controller's sign-in: sign the controller in to GitHub again."
+REFUSED_LOGIN: Final = "GitHub refused the controller's sign-in: save this way again to sign it in."
 OUTRANKS: Final = (
     "An API key is still in the controller's store, and it outranks each VM's own sign-in: choose this way again to"
     " take it out."
@@ -130,7 +130,8 @@ TASK_LIST: Final = (
                         SIGN_IN,
                         "Sign the controller in to GitHub as you",
                         "Your login stays on the controller, renewed there; each VM gets a token of at most eight "
-                        "hours.",
+                        "hours. Where the controller holds no login, saving this starts the sign-in: a code to enter "
+                        "at GitHub's page.",
                     ),
                     Choice(
                         "app",
@@ -253,7 +254,8 @@ def asked(task: Task, answers: Mapping[str, Mapping[str, str]]) -> tuple[Field, 
 
 
 def status(task: Task, facts: Facts) -> tuple[Status, str]:
-    """task's status from facts, and the line that says why where one is due."""
+    """task's status from facts, and the line that says why where one is due; GitHub's, unanswered with the
+    controller's login kept, is the sign-in's, which a person made elsewhere."""
     for need in task.needs:
         said, why = status(BY_NAME[need], facts)
         if said is not Status.COMPLETED:
@@ -268,6 +270,8 @@ def status(task: Task, facts: Facts) -> tuple[Status, str]:
         kept = task.name in facts.answers or any(one.name in facts.rows for one in task.fields)
         return (Status.COMPLETED, "") if kept else (Status.NOT_STARTED, "")
     answers = facts.answers.get(task.name)
+    if answers is None and task.name == GITHUB and facts.held is not None and GITHUB_LOGIN in facts.held.kept:
+        answers = {"way": SIGN_IN}
     if answers is None:
         return Status.NOT_STARTED, ""
     way = answers.get("way", "")
@@ -287,6 +291,13 @@ def status(task: Task, facts: Facts) -> tuple[Status, str]:
     if name in facts.held.refused:
         return Status.PROBLEM, REFUSED_LOGIN
     return (Status.COMPLETED, "") if name in facts.held.kept else (short, why)
+
+
+def unsigned(answer: object) -> bool:
+    """Whether what TASKS answers says that the sign-in GitHub's task chose is still to be made."""
+    tasks = answer.get("tasks") if isinstance(answer, Mapping) else None
+    lines = [one for one in tasks if isinstance(one, Mapping)] if isinstance(tasks, list) else []
+    return any(one.get("task") == GITHUB and one.get("why") in (WAITING_LOGIN, REFUSED_LOGIN) for one in lines)
 
 
 def rendered(value: object) -> str:

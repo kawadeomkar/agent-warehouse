@@ -544,6 +544,20 @@ def _pattern(field_name: str) -> str:
     return ""
 
 
+def holding(answer: Mapping[str, object]) -> str:
+    """The job that holds the lock answer's request was refused for; "" for another answer."""
+    data = screens._mapping(screens._mapping(answer.get("error")).get("data"))
+    holder = data.get("holder") if data.get("code") == "lock.held" else None
+    return holder if isinstance(holder, str) and patterns.full("job_id", holder) else ""
+
+
+def renewals_of(found: Sequence[str], connection: sqlite3.Connection) -> dict[str, str]:
+    """The title of each job of found that is a GitHub renewal, by what its stored arguments ask."""
+    query = f"SELECT id, arguments FROM jobs WHERE kind = ? AND id IN ({', '.join('?' * len(found))})"
+    rows = connection.execute(query, (names.RENEW_GITHUB, *found)).fetchall()
+    return {str(job): titles.stored(names.RENEW_GITHUB, str(arguments)) for job, arguments in rows}
+
+
 def _run(one: Mapping[str, object], now: float) -> Run:
     ident, state = one_line(one.get("id"), 64), one_line(one.get("state"), 32)
     kind = one_line(one.get("kind"), 64)
@@ -881,6 +895,9 @@ def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], fl
         host = host if patterns.full("current_host", host) else ""
         answer = await page.api.dispatch(api.Request(LOGS, {listing.HOST: host} if host else {}), caller)
         found, said = listed(answer, clock())
+        plain = [run.id for run in found if run.title == titles.worded(names.RENEW_GITHUB)]
+        renewals = await page.jobs.store.read(functools.partial(renewals_of, plain)) if plain else {}
+        found = [dataclasses.replace(run, title=renewals.get(run.id, run.title)) for run in found]
         shown_runs = kept(found, show, caller.device)
         drawn = {
             "title": "Runs",

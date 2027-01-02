@@ -813,7 +813,8 @@ _VERBS: tuple[Verb, ...] = (
             True,
             "names",
             "vm_name",
-            "The VMs to sign in, one after another; none reports every VM this project created",
+            "The VMs to sign in, one after another; none reports every VM this project created, or, with --only github "
+            "where a controller runs the fleet, signs the controller itself in to GitHub",
             PROPERTY,
         ),
         options=(

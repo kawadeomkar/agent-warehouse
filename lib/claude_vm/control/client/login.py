@@ -64,6 +64,15 @@ GIVE_FAILED: Final = "GitHub's token was not given to every VM named: {why}. {li
 GIVE_AGENT: Final = "GitHub's token is given at a person's terminal, never by an agent: {line} there."
 GIVE_STOPPED: Final = "Stopped while GitHub's token was given: {line} gives it again."
 GIVE_OFF: Final = "github_auth is off for {names}: nothing is given; {line} with true as its value turns it on"
+OWN: Final = "every VM"
+OWN_FIRST: Final = (
+    "The controller signs in to GitHub: enter the code it shows at GitHub's page. The controller waits up to 15"
+    " minutes, and a Ctrl-C ends that wait."
+)
+OWN_UNASKED: Final = "GitHub: {said}. {line} signs it in at a terminal."
+OWN_AGENT: Final = "The controller is signed in to GitHub at a person's terminal, never by an agent: {line} there."
+OWN_FAILED: Final = "The controller's sign-in to GitHub: {why}. {line} tries again."
+OWN_STOPPED: Final = "Stopped before the controller was signed in to GitHub: {line} starts again."
 TAILSCALE: Final = "tailscale"
 JOINS: Final = "{name}: signing in to Tailscale."
 JOIN_PROMPT: Final = "Press Enter once you have signed in to Tailscale at that page: "
@@ -78,7 +87,8 @@ JOIN_AGENT: Final = "{name}: Tailscale's sign-in is asked at a person's terminal
 JOIN_STOPPED: Final = "Stopped at {name}: its Tailscale page stays valid for 7 days, and {line} gives a fresh one."
 UNNAMED: Final = (
     "error: {command} names no VM: at a client of the controller {controller} a login signs in the VMs it names, and"
-    " {status} reads how every VM is signed in: nothing was asked of it"
+    " {status} reads how every VM is signed in, and {github} signs the controller itself in to GitHub: nothing was"
+    " asked of it"
 )
 OPTION: Final = (
     "error: {command}: {option} is not built yet for a login at a client of the controller {controller}: nothing was"
@@ -104,6 +114,7 @@ AGENT: Final = (
 NOBODY: Final = "{name}: Claude Code's sign-in was skipped: nobody to ask: run it at a terminal."
 UNFORMED: Final = "{name}: that is not the whole code the page shows, <code>#<state>: paste it whole."
 JOB_ENDED: Final = "{name}: {ended}."
+HELD_BY: Final = "{why}; {logs} shows it"
 JOB_SAID: Final = "its job {id} on the controller ended {state}{why}; {logs} shows its log"
 MISSED: Final = (
     "its Claude sign-in could not be cancelled on the controller ({why}), so claude waits there until its deadline"
@@ -184,11 +195,11 @@ def asked(
     detach: bool = False,
     browse: Callable[[str], bool] | None = None,
 ) -> int:
-    """aw login with values at a client of controller: its exit status, each line said on out or err; read gives the
-    code typed hidden after its prompt, and answers whether anyone is there to ask (a terminal the run holds where
-    None); an agent's device starts each attempt and says its link, never asking a code; each VM's Claude sign-in, then
-    its Tailscale web login, then GitHub's token given to them all, each where the fleet uses it, or the one provider
-    --only names; with --host, Claude's alone, on that host's VM of each name; --detach is refused."""
+    """aw login with values at a client of controller, its lines said on out or err: its exit status. read gives the
+    code typed hidden after its prompt, answers whether anyone is there to ask (a terminal the run holds where None);
+    an agent's device says each attempt's link and is asked no code. Each VM's Claude sign-in, then Tailscale's, then
+    GitHub's token for them all, each where the fleet uses it or --only names it; --host, Claude's alone; no VM and
+    --only github, the controller's own sign-in (_Queue.own); --detach is refused."""
     from claude_vm.control.client import control
     from claude_vm.runs import ask
 
@@ -206,9 +217,10 @@ def asked(
         option = "--detach" if detach else f"--{extra[0].replace('_', '-')}"
         print(printer.said(OPTION, {**named, "command": command, "option": option}), file=err)
         return EXITS["refused"]
-    if not names:
-        status = Line("status", {"only": "sign-ins"}, host_flag="")
-        print(printer.said(UNNAMED, {**named, "command": command, "status": status}), file=err)
+    if not names and only != GITHUB:
+        lines = {"status": Line("status", {"only": "sign-ins"}, host_flag="")}
+        lines["github"] = Line(LOGIN, {"only": GITHUB}, host_flag="")
+        print(printer.said(UNNAMED, {**named, "command": command, **lines}), file=err)
         return EXITS["refused"]
     there = ask.terminal() is not None if answers is None else answers
     queue = _Queue(controller, control_dir, connect or transport.connect, out, err, read or control._hidden)
@@ -217,7 +229,7 @@ def asked(
     queue.wants = (only,) if isinstance(only, str) else (claude.MATTER,) if flag else (claude.MATTER, TAILSCALE, GITHUB)
     queue.narrowed, queue.flag = not isinstance(only, str) and not flag, flag
     queue.unhosted = bool(flag) and not isinstance(only, str)
-    return queue.signed(names)
+    return queue.signed(names) if names else queue.own()
 
 
 def _again(name: str, only: str, flag: str) -> str:
@@ -229,7 +241,7 @@ class _Drawn:
     """What a followed job's events said of its failure: the last failed step's words, else its end's."""
 
     def __init__(self, shown: Callable[[str, str], None] | None = None) -> None:
-        self.step, self.end, self.said, self.wanted = "", "", "", ""
+        self.step, self.end, self.said, self.wanted, self.signed = "", "", "", "", ""
         self.joined: Mapping[str, object] | None = None
         self.given: list[tuple[str, str]] = []
         self.off: list[str] = []
@@ -248,6 +260,8 @@ class _Drawn:
             self.off += [self.given[-1][0]] if outcome == "off" else []
         elif kind == "signin" and held.get("provider") == GITHUB and held.get("state") == "wanted":
             self.wanted = one_line(text, 300)
+        elif kind == "signin" and held.get("provider") == GITHUB and held.get("state") in ("works", "signed_in"):
+            self.signed = one_line(text, 400)
         elif kind == "signin" and held.get("provider") == GITHUB and held.get("state") == "waiting" and self.shown:
             self.shown(plain_text(text), str(held.get("page", "")))
         if kind == "end" and event.get("machine") is None:
@@ -336,6 +350,52 @@ class _Queue:
             unasked = {one: Line(LOGIN, {NAMES: list(names), "only": one}, host_flag="") for one in (TAILSCALE, GITHUB)}
             print(printer.said(UNHOSTED, unasked), file=self.out)
             self.left += [printer.line(LOGIN, line.values, refused=False, host_flag="") for line in unasked.values()]
+        return self._ending(failed, stopped, unreached)
+
+    def own(self) -> int:
+        """The controller itself signed in to GitHub, no VM named: GitHub asked first whether it takes the login kept
+        there, by a renewal's check, and only where none is kept or GitHub refuses it a sign-in started, its code and
+        page said here; the run's exit, as signed gives it. An agent starts nothing, and nobody to ask leaves the
+        line."""
+        failed, stopped, unreached, why = False, False, False, ""
+        line = printer.line(LOGIN, {"only": GITHUB}, refused=False, host_flag="")
+        if self.agent:
+            print(printer.said(OWN_AGENT, {"line": line}), file=self.out)
+            self.left.append(line)
+            return self._ending(failed, stopped, unreached)
+        try:
+            if self._github_off():
+                print(_off([OWN]), file=self.err)
+                return EXITS["refused"]
+            ended, why = self._renewal({"check": True})
+            if self.drawn.wanted and not self.answers:
+                print(printer.said(OWN_UNASKED, {"said": self.drawn.wanted, "line": line}), file=self.out)
+                self.left.append(line)
+                return self._ending(failed, stopped, unreached)
+            if self.drawn.wanted:
+                print(OWN_FIRST, file=self.out)
+                ended, why = self._renewal({"signin": True})
+            failed = ended != "succeeded"
+        except (_Interrupted, KeyboardInterrupt):
+            print(printer.said(OWN_STOPPED, {"line": line}), file=self.err)
+            stopped = True
+        except _Unreached as gone:
+            print(remote._unreached(self.controller, gone.lost), file=self.err)
+            unreached = True
+        except (transport.Answered, transport.Lost, transport.Skewed) as error:
+            failed, why = True, _why(error)
+        if failed:
+            print(printer.said(OWN_FAILED, {"why": why, "line": line}), file=self.err)
+        elif not (stopped or unreached):
+            print(f"GitHub: {self.drawn.signed}", file=self.out)
+        self.left += [line] if failed or stopped or unreached else []
+        return self._ending(failed, stopped, unreached)
+
+    def _ending(self, failed: bool, stopped: bool, unreached: bool) -> int:
+        """NEXT STEPS said where a line is left, and the run's exit."""
+        from claude_vm.runs import live
+        from claude_vm.text import banner
+
         if self.left:
             print(banner(self.left, live.NEXT_STEPS), file=self.out, end="")
         if unreached:
@@ -848,8 +908,12 @@ def _off(names: Sequence[str]) -> str:
 
 
 def _why(error: Exception) -> str:
-    """A refusal's, a lost connection's or a skew's words, one line."""
+    """A refusal's, a lost connection's or a skew's words, one line; a lock's with the line that follows its holder."""
     if isinstance(error, transport.Answered):
+        holder = one_line(error.facts.get("holder", ""), 64)
+        if error.code == "lock.held" and holder:
+            logs = Line("logs", {remote.JOB: holder, "follow": True}, host_flag="")
+            return printer.said(HELD_BY, {"why": one_line(error.message, 400), "logs": logs})
         return one_line(error.message, 400)
     return one_line(error.why if isinstance(error, transport.Lost) else str(error), 400)
 

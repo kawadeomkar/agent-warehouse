@@ -61,7 +61,8 @@ SIGN_IN: Final = (
 )  # fmt: skip
 BROKERED: Final = ("read:public_key",)
 SCOPE: Final = re.compile(r"[a-z][a-z_:]{0,63}")
-ASKED: Final = ("signin", "deliver", "names")
+CHECK: Final = "check"
+ASKED: Final = ("signin", "deliver", "names", CHECK)
 WORD: Final = re.compile(r"[!-~]{1,255}")
 RENEWED: Final = "github.renewed"
 EXPIRY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z")
@@ -79,7 +80,9 @@ def handed(inputs: Mapping[str, object]) -> tuple[str, ...]:
 
 
 PLAN: Final = jobs.Plan(
-    lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["renew", "deliver"], reached=handed
+    lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE},
+    lambda arguments: [CHECK] if arguments.get(CHECK) is True else ["renew", "deliver"],
+    reached=handed,
 )
 NOT_RUNNING: Final = (
     "{name}: the controller's fleet holds no running VM of that name, so the controller's GitHub token was not"
@@ -90,13 +93,18 @@ MINTS: Final = (
     " mint ({mint}) gives it one"
 )
 UNKEPT: Final = (
-    "no GitHub login is kept on the controller: sign in to GitHub on it, a renewal with signin, the owner at GitHub's"
-    " page"
+    "no GitHub login is kept on the controller: sign in to GitHub on it, at Credentials on its page, the owner at"
+    " GitHub's page"
 )
-REFUSED: Final = (
-    "GitHub refused the controller's GitHub login, whose refresh token was spent: sign in to GitHub on the controller"
-    " again, a renewal with signin, the owner at GitHub's page"
+AGAIN: Final = "sign in to GitHub on the controller again, at Credentials on its page, the owner at GitHub's page"
+REFUSED: Final = f"GitHub no longer takes the controller's GitHub login: {AGAIN}"
+SIGNED: Final = "signed in to GitHub, and the controller keeps the login: {next}"
+GIVEN: Final = (
+    "each running VM is given its token now or by the next renewal, which runs every {minutes} minutes, and one that is"
+    " off once it runs"
 )
+GIVEN_BY_APP: Final = "the fleet's GitHub App mints each VM's token, so no VM is given this one"
+GIVEN_OFF: Final = "github_auth is off, so no VM is given its token"
 DEAD: Final = (
     "{machine}: gh there holds a GitHub token of the controller's that GitHub no longer takes: a renewal that delivers"
     " ({renew} with deliver) gives it the current one"
@@ -148,6 +156,14 @@ class SignInAgain(Exception):
     """No login GitHub takes is kept: the owner signs in to GitHub on the controller again."""
 
 
+class NoLongerTaken(SignInAgain):
+    """GitHub refuses the login kept, whose token ends at ends where a check read it."""
+
+    def __init__(self, said: str, ends: str = "") -> None:
+        super().__init__(said)
+        self.ends = ends
+
+
 class Failed(Exception):
     """A renewal that did not end as it should, said in one sentence."""
 
@@ -168,9 +184,21 @@ async def opted_in(ctx: Context) -> bool:
     return ctx.settings().get("github_app") is True
 
 
+async def auth_on(ctx: Context) -> bool:
+    """Whether the fleet signs gh in on its VMs (github_auth), from the fleet's layer the job was handed."""
+    return ctx.settings().get("github_auth") is not False
+
+
 async def opted_now(ctx: Context) -> bool:
     """Whether the fleet's github_app is on as the service reads it now (Context.fleet_opted), never as handed."""
     return await ctx.fleet_opted()
+
+
+async def still_taken(ctx: Context) -> str:
+    """GitHub asked whether it still takes the login kept (github_check.py), nothing renewed or delivered."""
+    from claude_vm.control.job import github_check
+
+    return await github_check.work(ctx)
 
 
 @dataclass(frozen=True)
@@ -247,22 +275,34 @@ async def reached(
 @dataclass(frozen=True)
 class Renew:
     """The kind's work: gh by its path, the running machines a delivery reaches, each a layer-2 context riding the
-    job's control directory, the fleet's github_login_scopes and its github_app, each by default as the service handed
-    them at the job's start (Facts, the layer), and how long gh's token and the device flow may take."""
+    job's control directory, the fleet's github_login_scopes, github_app and github_auth, each by default as the
+    service handed them at the job's start (Facts, the layer), what a check alone asks GitHub, and how long gh's token
+    and the device flow may take."""
 
     gh: str = GH
     machines: Machines = unwired
     scopes: Scopes = fleet_scopes
     opted: Opted = opted_in
+    auth: Opted = auth_on
+    check: Callable[[Context], Awaitable[str]] = still_taken
     wait: float = WAIT
     flow: float = FLOW
 
     async def __call__(self, ctx: Context) -> str:
         signin, deliver = asked(ctx.arguments)
+        try:
+            return await (self.check(ctx) if ctx.arguments.get(CHECK) else self._asked(ctx, signin, deliver))
+        except SignInAgain as again:
+            refused = {"refused": True, "expires": again.ends} if isinstance(again, NoLongerTaken) else {}
+            ctx.emit("signin", CONTROLLER, str(again), provider="github", state="wanted", **refused)
+            raise
+
+    async def _asked(self, ctx: Context, signin: bool, deliver: bool) -> str:
         named = narrowed(ctx.arguments)
         owed = deliver or named is not None
         app = await self.opted(ctx)
         asking = scoped(await self.scopes(ctx)) if signin else ()
+        ending = signed(await self.auth(ctx), app) if signin else ""
         listed = await self.machines(ctx)
         unlisted = [] if named is None else [name for name in named if name not in {each.name for each in listed}]
         listed = [each for each in listed if named is None or each.name in named]
@@ -276,11 +316,16 @@ class Renew:
         home = _home(private(ctx))
         try:
             return await self._renewed(
-                ctx, home, asking=asking, deliver=deliver, listed=listed, app=app, unlisted=unlisted, owed=owed
+                ctx,
+                home,
+                asking=asking,
+                ending=ending,
+                deliver=deliver,
+                listed=listed,
+                app=app,
+                unlisted=unlisted,
+                owed=owed,
             )
-        except SignInAgain as again:
-            ctx.emit("signin", CONTROLLER, str(again), provider="github", state="wanted")
-            raise
         finally:
             _removed(home)
 
@@ -290,6 +335,7 @@ class Renew:
         home: Path,
         *,
         asking: Sequence[str],
+        ending: str,
         deliver: bool,
         listed: Sequence[Running],
         app: bool,
@@ -306,14 +352,15 @@ class Renew:
             held = await _kept(ctx, store.GITHUB_LOGIN)
             if held is None:
                 raise SignInAgain(UNKEPT)
-            refused = await _kept(ctx, store.GITHUB_REFUSED)
-            if refused is not None and refused.reveal() == digest(held.reveal()):
-                raise SignInAgain(REFUSED)
+            if await marked(ctx, held):
+                raise NoLongerTaken(REFUSED)
             before = held.reveal()
             _held_refresh(ctx, before)
             _written(home, before)
         with ctx.shielded():
             token, changed, fresh, expires = await self._refreshed(ctx, home, before)
+        if asking:
+            ctx.emit("signin", CONTROLLER, ending, provider="github", state="signed_in")
         if ctx.stopping.is_set():
             return "cancelled"
         record = await _kept(ctx, store.GITHUB_DELIVERED)
@@ -344,7 +391,7 @@ class Renew:
         if status != 0:
             if before is not None and after is not None and after != before and not credential(after):
                 await ctx.put(store.GITHUB_REFUSED, Secret(digest(before)))
-                raise SignInAgain(REFUSED)
+                raise NoLongerTaken(REFUSED)
             raise Failed(f"gh auth token exited {status}: {one_line(plain_text(err), 400) or 'no output'}")
         said = out.strip()
         if after is None or not WORD.fullmatch(said):
@@ -372,7 +419,6 @@ class Renew:
             await _ended(process)
         if process.returncode != 0 or _read(home) is None:
             raise SignInAgain(f"gh's sign-in to GitHub failed: {one_line(plain_text(said), 400) or 'no output'}")
-        ctx.emit("signin", CONTROLLER, "signed in to GitHub", provider="github", state="signed_in")
 
     async def _gh(self, ctx: Context, home: Path, words: Sequence[str], wait: float) -> tuple[int, str, str]:
         import asyncio
@@ -387,13 +433,29 @@ class Renew:
         return process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
 
 
+async def marked(ctx: Context, held: Secret) -> bool:
+    """Whether the key holder keeps GitHub's refusal of the login held, which a renewal found."""
+    refused = await _kept(ctx, store.GITHUB_REFUSED)
+    return refused is not None and refused.reveal() == digest(held.reveal())
+
+
+def signed(auth: bool, app: bool) -> str:
+    """What a sign-in says once its login is kept: when the VMs are given its token, or that none is, where the fleet's
+    github_auth (auth) is off or its GitHub App opt-in (app) is on."""
+    if not auth:
+        return SIGNED.format(next=GIVEN_OFF)
+    return SIGNED.format(next=GIVEN_BY_APP if app else GIVEN.format(minutes=PERIOD // 60))
+
+
 def asked(arguments: Mapping[str, object]) -> tuple[bool, bool]:
     """Whether a renewal signs in first, and whether it delivers though nothing was refreshed (its names beside them,
-    narrowed); Failed for any other."""
-    flags = ASKED[:2]
+    narrowed), a check asked alone; Failed for any other."""
+    flags = ("signin", "deliver", CHECK)
     flagged = all(isinstance(arguments.get(name, False), bool) for name in flags)
     if not set(arguments) <= set(ASKED) or not isinstance(arguments.get("names", ""), str) or not flagged:
         raise Failed(f"{names.RENEW_GITHUB} takes signin and deliver, each true or false, and names, a text, alone")
+    if arguments.get(CHECK) and len(arguments) > 1:
+        raise Failed(f"{names.RENEW_GITHUB} takes check, true or false, with nothing beside it")
     return bool(arguments.get("signin", False)), bool(arguments.get("deliver", False))
 
 
@@ -438,6 +500,18 @@ def environment(home: Path) -> dict[str, str]:
 def digest(login: str) -> str:
     """What a refused login, or a token offered, is kept as: its SHA-256, never the value."""
     return hashlib.sha256(login.encode()).hexdigest()
+
+
+def asking(ctx: Context, held: Secret) -> tuple[Secret, str]:
+    """The token the login held holds itself, held for redaction, and when it ends, as expiry reads it; Failed where
+    it holds none or records no end."""
+    login = held.reveal()
+    ends, user = expiry(login), _user(login)
+    refreshable = user.get("refreshable_oauth_token")
+    token = refreshable.get("access_token") if isinstance(refreshable, dict) else None
+    if not isinstance(token, str) or not WORD.fullmatch(token):
+        raise Failed("gh's login holds no token to ask GitHub with")
+    return ctx.hold(token), ends
 
 
 def given(record: str, token: Secret) -> frozenset[str]:

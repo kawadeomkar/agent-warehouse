@@ -988,6 +988,61 @@ def test_the_screens_scripts_copy_open_fold_compare_and_draw_markup_as_text(
     watched.context.close()
 
 
+def test_a_github_sign_in_s_run_shows_its_code_and_github_s_page_then_how_it_ended(
+    page_served: Served, chromium: Browser
+) -> None:
+    """Card L8: the controller's own sign-in to GitHub has no attempt the service keeps, so its run draws its card from
+    its events alone: the code with its Copy and GitHub's page in a new tab while it waits, kept past the read of the
+    run's sign-ins, then that it is signed in; a page that is not GitHub's is no link, and a login GitHub refuses leads
+    to Credentials' Sign in. A run cancelled while it waited leaves no code on the page."""
+    watched = _context(chromium, page_served, WIDTHS[0])
+    page = watched.context.new_page()
+    jobs_of = {"waits": "d3e4f50617283940", "strays": "e4f5061728394051", "refused": "f506172839405162"}
+    for job in jobs_of.values():
+        page_served.write(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
+            " VALUES (?, 'credentials.renew', 'running', ?, '{\"signin\": true}', 0, 1)",
+            job,
+            f"r-{job}",
+        )
+
+    def said(job: str, state: str, text: str, **data: object) -> None:
+        given = {"provider": "github", "state": state, **data}
+        page_served.said(job, {"kind": "signin", "machine": "controller", "text": text, "data": given})
+
+    device = "https://github.com/login/device"
+    card = page.locator("section.signcard", has_text="The controller's GitHub sign-in")
+    link = card.get_by_role("link", name="Open GitHub's page")
+    page.goto(f"{ORIGIN}/runs/{jobs_of['waits']}")
+    with page.expect_response(re.compile(r"/signins$")):
+        page.reload()
+    said(jobs_of["waits"], "waiting", f"enter ABCD-1234 at {device}", code="ABCD-1234", page=device)
+    expect(card.locator("code")).to_have_text("ABCD-1234")
+    opens = [link.get_attribute(name) for name in ("href", "target", "rel")]
+    assert opens == [device, "_blank", "noopener noreferrer"]
+    expect(page.locator("#pill")).to_have_text("Waiting for you")
+    said(jobs_of["waits"], "signed_in", "signed in to GitHub, and the controller keeps the login")
+    expect(card.locator(".okline")).to_have_text("Signed in to GitHub, and the controller keeps the login.")
+    assert card.locator("code").count() == 0 and link.count() == 0
+    expect(page.locator("#pill")).to_have_text("Running")
+    page.goto(f"{ORIGIN}/runs/{jobs_of['strays']}")
+    said(jobs_of["strays"], "waiting", "enter ABCD-1234 there", code="ABCD-1234", page="https://x.example/device")
+    expect(card).to_contain_text("not GitHub's own")
+    assert link.count() == 0
+    page_served.write("UPDATE jobs SET state = 'cancelled', ended_at = 1 WHERE id = ?", jobs_of["strays"])
+    expect(page.locator("#pill")).to_have_text("Cancelled")
+    expect(card).to_be_hidden()
+    page.goto(f"{ORIGIN}/runs/{jobs_of['refused']}")
+    said(jobs_of["refused"], "wanted", "GitHub no longer takes the login", refused=True)
+    expect(card.get_by_role("link", name="Sign in at Credentials")).to_have_attribute(
+        "href", "/credentials#github_login"
+    )
+    assert watched.broken(page) == []
+    for job in jobs_of.values():
+        page_served.write("UPDATE jobs SET state = 'cancelled', ended_at = 1 WHERE id = ?", job)
+    watched.context.close()
+
+
 # The good run's steps all drawn by the script: its third skipped, its last never begun, which its end settles.
 SKIPPED = "() => document.querySelectorAll('#steps > li.skip').length === 2"
 

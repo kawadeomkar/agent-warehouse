@@ -12,8 +12,9 @@ Run on a lane whose checkout environment has the browser group and Chromium (pag
 The entries, in order: fleet (the fleet's view at a phone's width and a desktop's), sign-in (phone2's first passkey by
 its one-time link, then a sign-in by it, a sign-out and a sign-in again), approval (phone1's delete of alpha approved
 by phone2's passkey, then one the browser refuses, its authenticator unable to verify the user, nothing approved, then
-one refused by its Refuse and dialog, nothing run) and redesign (the controls the redesign added: a new VM's
-repositories and the sign-ins waiting on a run and in the Inbox, then notifications per device on /setup).
+one refused by its Refuse and dialog, nothing run), redesign (the controls the redesign added: a new VM's
+repositories and the sign-ins waiting on a run and in the Inbox, then notifications per device on /setup) and github
+(the controller signed in to GitHub from Credentials, no VM named, its run showing the code).
 
 Each step writes <evidence>/page/<NN>-<entry>-<width>/: url.txt, aria.yml (the main region's ARIA snapshot),
 screenshot.png (the whole page), console.txt (console errors and the policy's violations) and store.json (each table of
@@ -40,7 +41,7 @@ for _folder in (REPO / "tests" / "verify", REPO / "tests" / "browser", REPO / "t
 from drive import EVIDENCE, Evidence, network, redacted, shown, stamp
 
 PHONE_PX, DESKTOP_PX = 390, 1280
-ENTRIES = ("fleet", "sign-in", "approval", "redesign")
+ENTRIES = ("fleet", "sign-in", "approval", "redesign", "github")
 SHAPE = Path(__file__).with_name("shape.js").read_text()
 # The browser job's own watch of the page's policy (tests/browser/test_page_on_a_phone.py's WATCHED).
 WATCHED = """
@@ -340,6 +341,56 @@ def redesign(d: Driven) -> None:
     context.close()
 
 
+def github(d: Driven) -> None:
+    """The controller signed in to GitHub with no VM (card L8): Credentials says the sign-in is not set, its Sign in
+    starts the run and goes to it, and the run shows the code and GitHub's page as its job says them (the events the
+    renewal's own work emits, appended here, since the browser job starts no job), then that it is signed in."""
+    from served import ORIGIN, PHONE
+
+    from claude_vm.control import names
+    from claude_vm.control.job import github as renewal
+    from claude_vm.guest.signin import github as device
+
+    d.served.forwarding.address = PHONE
+    context = d.context(PHONE_PX)
+    page = context.new_page()
+    page.goto(f"{ORIGIN}/credentials")
+    row = page.locator("tr#github_login")
+    pill = row.locator(".pill").first.text_content() if row.count() == 1 else "no row"
+    d.check("github-credentials", "the GitHub sign-in is listed, not set", pill == "Not set", pill)
+    broken = d.keep("github-credentials", page, PHONE_PX)
+    with page.expect_navigation(url=re.compile(r"/runs/[0-9a-f]{16}$")):
+        row.get_by_role("button", name=re.compile(r"^Sign in")).click()
+    job = page.url.rsplit("/", 1)[1]
+    made = d.served.rows("SELECT kind, arguments FROM jobs WHERE id = ?", job)
+    asked = [(kind, json.loads(given)) for kind, given in made]
+    alone = asked == [(names.RENEW_GITHUB, {"signin": True})]
+    d.check("github-credentials", "Sign in starts the controller's sign-in, no VM named", alone, asked)
+    titled = page.locator("#title").text_content()
+    d.check("github-run", "its run is titled a sign-in", titled == "Sign in to GitHub", titled)
+
+    def said(state: str, text: str, **data: object) -> None:
+        given = {"provider": "github", "state": state, **data}
+        d.served.said(job, {"kind": "signin", "machine": renewal.CONTROLLER, "text": text, "data": given})
+
+    said("waiting", f"enter ABCD-1234 at {device.PAGE}", code="ABCD-1234", page=device.PAGE)
+    card = page.locator("section.signcard").filter(has_text="The controller's GitHub sign-in")
+    card.wait_for()
+    shown_code = card.locator("code").text_content()
+    d.check("github-run", "the run shows the code", shown_code == "ABCD-1234", shown_code)
+    link = card.get_by_role("link", name="Open GitHub's page")
+    went = link.get_attribute("href") if link.count() == 1 else None
+    d.check("github-run", "its link opens GitHub's device page", went == device.PAGE, went)
+    broken += d.keep("github-waiting", page, PHONE_PX)
+    said("signed_in", renewal.signed(True, False))
+    card.locator(".okline").wait_for()
+    ended = card.inner_text()
+    d.check("github-run", "it says when the VMs are given the token", "by the next renewal" in ended, ended)
+    broken += d.keep("github-signed-in", page, PHONE_PX)
+    d.check("github-run", "nothing broke", broken == [], broken)
+    context.close()
+
+
 def notifications(d: Driven, page: Any) -> None:
     """Notifications per device (B4, decision D3): phone1 answers "Not now" at /setup, kept as its own answer alone
     (setup.notifications.<its device's row ID>), and phone2's /setup still says Not started."""
@@ -397,6 +448,8 @@ def journey(only: list[str], evidence: Path) -> int:
                     signed.close()
             if "redesign" in only:
                 redesign(d)
+            if "github" in only:
+                github(d)
         except BaseException as error:
             ev.failed_world("page", error)
             if isinstance(error, KeyboardInterrupt):

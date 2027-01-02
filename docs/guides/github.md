@@ -69,8 +69,12 @@ for the VMs you name. On its own it checks the login every five minutes, renews 
 each running VM that lacks it: that run fails only when the controller's own login does. A VM left without a login
 GitHub takes is that VM's to-do on the page, its GitHub line or that it was not read, never a failed run; a delivery
 you ask for, `aw login alpha --only github` or a VM's Sign in to GitHub, fails when a VM you name isn't given it.
-GitHub's first sign-in, where the controller keeps none yet, is `aw login <names> --only github` at a computer of
-yours, which goes on to GitHub's device flow: until then the page offers that line to copy, never a button.
+You sign the controller itself in once, with no VM: **Sign in** on Credentials' GitHub sign-in, **Connect GitHub** on
+Setup, or `aw login --only github` at a computer of yours. Each shows a code and GitHub's page, waits up to 15
+minutes, and says when your VMs get the token: a running one now or at the next renewal. `aw login <names> --only
+github` signs it in first too, where it holds no login, then gives the token to those VMs. **Test** on that row asks
+GitHub whether it still takes the login; it renews nothing and sends nothing to a VM. With no control VM,
+`aw login --only github` only reports how each VM is signed in, as `aw login` does.
 
 ### Signing VMs in by the device flow
 
