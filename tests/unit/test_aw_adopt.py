@@ -735,7 +735,7 @@ def test_no_unattended_run_and_no_agent_gets_past_what_the_typed_name_takes_and_
     assert all("--adopt does not take it: " in decision.sentence for decision in script.decisions)
     assert not any(_writes(one) for one in machines.values())
     # The second person's fleet lists pi as an account of their own; the marker is the machine's, the first fleet's.
-    also_takes(made.root, machines["pi"], "owner2")
+    also_takes(made.root, machines["pi"], "owner2", line=_made_up_key())
     machines_yml = paths.fleet_dir(paths.home(REPO)) / "machines.yml"
     machines_yml.write_text(f"pi:\n  address: {machines['pi'].address}\n  user: owner2\n")
     second = _adopting(job, OTHER, "pi")

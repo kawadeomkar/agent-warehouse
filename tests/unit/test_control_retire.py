@@ -942,7 +942,7 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
         (made["beta"].home / ".ssh" / "authorized_keys").write_text(f"{PRODUCT}\n")
         (made["alpha"].home / ".ssh" / "authorized_keys2").write_text(f"{FLEET_KEY} copied\n")
         offered(made["alpha"], PERSON)
-        also_takes(root, made["alpha"], "aw")
+        also_takes(root, made["alpha"], "aw", line=PERSON)
         engine_guard.first_on_path(ssh_stand_in(root, list(made.values())))
         sshd = _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2")[0]
         alone = _stood(monkeypatch, sshd)

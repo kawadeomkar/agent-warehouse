@@ -16,13 +16,14 @@ control VM's tailscale0, the computer, the name, the passkeys and approvers (a b
 for the computer and a phone), the saves, the import of a fleet this computer made with aw init and exported against a
 fake Proxmox in the container, then the last step, after which the LAN's SSH is closed; between the import and the
 last step the controller's own status read job runs on that fleet, under its unit as installed, and a computer's device
-asks status of it through the bridge, then deploys a VM there, which its job makes at the fake and reaches by
-the fleet key, its read job's account made there as a controller's configure makes it and read inside by the
-controller's status, destroys it, and removes that account as the retire does. Then aw control itself runs whole on
-that fleet at a pseudo-terminal in the computer's namespace, against the control VM as a new one but for its release
-(step 4 finds 0.0.3-scenario running and changes nothing), and ends with the computer's fleet record and the pool's
-mark naming the controller. Its rebuild case restores an export onto the control VM with the service's state folder
-never made, and the service starts on the store.
+asks status of it through the bridge, then, on that fleet and again once it names an automation account, deploys a VM
+there whole, which its job makes at the fake and configures (its system layer and the vendors' steps stood in), reaching
+it by the fleet key as the one account that holds it, and naming the computer's editor line, and destroys it, each
+login's account and key read from its sshd's own log; the controller's status reads inside the second, and its read
+job's account is removed as the retire does. Then aw control itself runs whole on that fleet at a pseudo-terminal in the
+computer's namespace, against the control VM as a new one but for its release (step 4 finds 0.0.3-scenario running and
+changes nothing), and ends with the computer's fleet record and the pool's mark naming the controller. Its rebuild case
+restores an export onto the control VM with the service's state folder never made, and the service starts on the store.
 """
 
 from __future__ import annotations
@@ -943,7 +944,7 @@ DEVICES = (
 # and a browser sends, the passkeys P-256 keys of their own (test_control_approvals.py's Soft); the computer's part
 # enrols its passkey by the first link, its key and session kept in PAGE_KEPT for the phone's part, which adds a phone
 # on the page, approves it with that passkey, and joins and enrols it from the phone's node; the approve part signs an
-# approval with that passkey (L59d's destroy)
+# approval with that passkey (L59d's destroys), its signature counter one more each time
 PAGE_KEPT = "/root/scenario-page.json"
 PAGE = (
     "import base64, hashlib, http.client, json, os, re, socket, sys\n"
@@ -1027,12 +1028,15 @@ PAGE = (
     "    elif part == 'approve':\n"
     "        with open(given['kept']) as file:\n"
     "            kept = json.load(file)\n"
+    "        kept['count'] = kept.get('count', 1) + 1\n"
+    "        with open(given['kept'], 'w') as file:\n"
+    "            json.dump(kept, file)\n"
     "        cookies[given['computer']] = kept['cookie']\n"
     "        key = serialization.load_pem_private_key(kept['key'].encode(), None)\n"
     "        computer = Soft(key, base64.urlsafe_b64decode(kept['credential'] + '=='))\n"
     "        approval = given['approval']\n"
     "        shown = asked('/call/approval.get', given['computer'], {'approval': approval})[1].get('result') or {}\n"
-    "        response = computer.asserted(shown['publicKey']['challenge'], 2)\n"
+    "        response = computer.asserted(shown['publicKey']['challenge'], kept['count'])\n"
     "        approve = {'approval': approval, 'response': response}\n"
     "        signed = asked('/call/approval.approve', given['computer'], approve)\n"
     "        said['approved'] = (signed[1].get('result') or {}).get('state')\n"
@@ -1567,8 +1571,26 @@ MADE_KEYS = "/etc/ssh/scenario-made-keys"
 MADE_PID = "/run/scenario-made.pid"
 MADE_SSHD = (
     "ListenAddress {address}:22\n"
-    f"HostKey {MADE_HOST}\nPidFile {MADE_PID}\nAuthorizedKeysFile {MADE_KEYS}/%u\n"
-    "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+    f"HostKey {MADE_HOST}\nPidFile {MADE_PID}\nAuthorizedKeysFile {MADE_KEYS}/%u .ssh/authorized_keys\n"
+    "PasswordAuthentication no\nKbdInteractiveAuthentication no\nLogLevel VERBOSE\n"
+)
+# each key its sshd let in or refused, by account, as VERBOSE logs it, and each login that ended let in by none, one
+# that offered no key among them: L43's faults 18 and 24 were logins as vm_user
+MADE_LOG = "/var/log/scenario-made-sshd.log"
+LOGIN = re.compile(
+    r"(Accepted|Failed) publickey for (?:invalid user )?(\S+) from \S+ port \d+ ssh2: \S+ (SHA256:\S+)"
+    r"|(?:by|from|Disconnecting) (?:authenticating|invalid) user (\S+)"
+)
+# the fleet's vm_user, the default's, which holds the fleet key on a VM until the fleet names a vm_automation_user
+# (NAMED, in the service's fleet between the two deploys), which alone holds it then
+VM_USER = "dev"
+AUTOMATION = "scenario-auto"
+NAMED = (
+    "import sys\n"
+    "from claude_vm.control.service import opened\n"
+    "from claude_vm.fleet import overrides\n"
+    "home = opened.home()\n"
+    "overrides.set(home, 'vm_automation_user', sys.argv[1], None, overrides.read(home, None).fleet.digest)\n"
 )
 ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 MADE_ROOT = "/var/lib/scenario-made"
@@ -1582,12 +1604,41 @@ MADE_START = (
     f"mount --bind {MADE_ROOT}/sudoers.d /etc/sudoers.d\n"
     f"mount --bind {MADE_ROOT}/tailscale {TAILNET_STATE}\n"
     "mount -t tmpfs scenario-made /lib/systemd/system\n"
-    f"exec /usr/sbin/sshd -f {MADE_CONF}\n"
+    f"exec /usr/sbin/sshd -f {MADE_CONF} -E {MADE_LOG}\n"
 )
+# put at the end of the running release's engine/configure.py for the deploy, as ADDED is at install.py's: what reaches
+# Ansible's play and the vendors stood in, the play by the one thing of it the cases rest on, vm_user's account with the
+# keys the play's own variables list (roles/common's keys.yml): none here; every login, the order of the chain, the
+# home, the read job's account, the record and the editor's stage the product's own
+CONFIGURE = "lib/claude_vm/engine/configure.py"
+STOOD_IN = f"""
+
+async def _scenario_system(self, reached, parts, key="system", *, left=False):
+    listed = "".join(f"{{each}}\\n" for each in self._variables(parts)["common_user_ssh_public_keys"])
+    make = "id {VM_USER} >/dev/null 2>&1 || useradd -m -p '*' -s /bin/bash {VM_USER}; "
+    make += "install -d -o {VM_USER} -m 700 ~{VM_USER}/.ssh && cat >~{VM_USER}/.ssh/authorized_keys"
+    given, env = [SUDO, "-n", "sh", "-c", make], dict(self.host.environ)
+    made = await runner.run(self.ctx.job, reached, given, listed.encode(), QUICK, env)
+    if not isinstance(made, runner.Done) or made.status != 0:
+        raise Failed(f"the scenario's system layer: {{made}}")
+    return tuple(parts)
+
+
+async def _scenario_steps(self, reached, ran):
+    return None
+
+
+async def _scenario_converged(self, reached):
+    return "", ""
+
+
+Configuring._system, Configuring._steps = _scenario_system, _scenario_steps
+Configuring._converged = _scenario_converged
+"""
 LISTED_SECONDS = 600
 WAITED_END = " s for the controller's status read to end. "
 # card L93: the status read's row made due by the store, once a read listing the VM has landed, so that a read starts
-# after the read job's account is made on it
+# after the installed helper is put beside the read job's account on it
 DUE = (
     "import sqlite3, sys, time\n"
     "from claude_vm.control.service import store\n"
@@ -1711,64 +1762,78 @@ def _booted(container: str, base: str, stop: threading.Event, seen: dict[str, An
         return
 
 
-def _reader_made(container: str, seen: dict[str, Any], publics: object, failed: list[str]) -> dict[str, object]:
-    """Card L93: what a controller's configure makes on a VM for its read (configure._vm_reader), made on MADE: the
-    helper's reader-make run as root with the probe key the key holder made, read back (its entry, its rule as visudo
-    and sudo read it, its one key line, each the product's word for word); then, MADE's sshd and sudo reading files of
-    their own (MADE_KEYS, MADE_ROOT's sudoers.d), the same line and rule there and the installed helper beside them, as
-    configure's system layer installs it, so that the controller's status read after the deploy reads inside it."""
+def _inside(container: str, line: str) -> str:
+    """line run as root in MADE's own mount namespace, where its sudoers.d is its own."""
+    return sh(container, f"nsenter -m -t $(cat {MADE_PID}) sh -c {shlex.quote(line)}")
+
+
+def _reader_held(container: str, publics: object, failed: list[str]) -> dict[str, object]:
+    """Card L93: the read job's account the deploy's configure made on MADE (configure._vm_reader) with the probe key
+    the key holder made: its entry, its rule as visudo and sudo read it and its one key line, each the product's word
+    for word; then the installed helper put beside them, as configure's system layer installs it, so that the
+    controller's status read after the deploy reads inside it."""
     from claude_vm.control.keys import store as keys_store  # noqa: TID251
-    from claude_vm.guest import account, bundle, keys, reader, remote
+    from claude_vm.guest import bundle, keys, reader
 
     given = publics.get(keys_store.PROBE_KEY) if isinstance(publics, dict) else None
     probe = keys.parsed(given) if isinstance(given, str) else None
-    person = str(seen.get("user") or "")
-    if probe is None or not ACCOUNT.fullmatch(person):
-        failed.append(f"no probe key or VM account to make the read job's account for: {given} {person}")
+    if probe is None:
+        failed.append(f"no probe key to read the read job's account by: {given}")
         return {}
-    folder, public = f"/home/{person}/projects", f"{probe.type} {probe.data}"
-    asked = {"key": public, "account": person, "folder": folder}
-    script = bundle.script([account.READER_MAKE], asked).encode()  # noqa: TID251
-    ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,  # noqa: TID251
-                         timeout=120, check=False)  # fmt: skip
-    lines = ran.stdout.decode(errors="replace").splitlines()
-    answered = remote.Answer(ran.returncode, tuple(json.loads(line) for line in lines[1:]), "")
-    said: dict[str, object] = {"made": repr(account.outcome(account.READER_MAKE, answered))}
-    if lines[:1] != [bundle.STARTED] or not isinstance(account.outcome(account.READER_MAKE, answered), account.Made):
-        failed.append(f"reader-make did not make the read job's account: {lines} {ran.stderr.decode()[-600:]}")
-        return said
-    line, rule = reader.vm_line(public, person, folder), reader.sudoers(person, folder)
+    folder = f"/home/{VM_USER}/projects"
+    line, rule = reader.vm_line(f"{probe.type} {probe.data}", VM_USER, folder), reader.sudoers(VM_USER, folder)
     checked = f"stat -c '%U:%G %a' {READER_RULE} && cat {READER_RULE} && visudo -c >/dev/null && echo ok"
     held = {
         "entry": sh(container, f"getent passwd {READER} | cut -d: -f5"),
-        "rule": sh(container, checked),
-        "listed": bundle.INSTALLED in sh(container, f"sudo -n -l -U {READER}"),
+        "rule": _inside(container, checked),
+        "listed": bundle.INSTALLED in _inside(container, f"sudo -n -l -U {READER}"),
         "keys": sh(container, f"cat /home/{READER}/.ssh/authorized_keys"),
     }
     wanted = {"entry": "agent-warehouse status reader", "rule": f"root:root 440\n{rule}ok", "listed": True}
     wanted["keys"] = line
     if held != wanted:
-        failed.append(f"the read job's account reader-make made is not the product's: {held}, not {wanted}")
-    sh(container, f"install -m 0644 /home/{READER}/.ssh/authorized_keys {MADE_KEYS}/{READER}")
-    sh(container, f"install -m 0440 {READER_RULE} {MADE_ROOT}/sudoers.d/90-{READER}")
+        failed.append(f"the read job's account the deploy made is not the product's: {held}, not {wanted}")
     docker(container, "sh", "-c", f"install -D -m 0755 /dev/stdin {INSTALLED}", given=bundle.installed().encode())
-    return said | {"held": held}
+    return {"held": held}
+
+
+def _logins(
+    container: str, publics: object, account: str, since: int, verb: str, failed: list[str]
+) -> list[tuple[str, str, str]]:
+    """What MADE's sshd logged past the first since of each key offered it and each login that ended let in by none
+    ("Ended", with no key): verb logged in as account by the fleet key, at least once, and nothing else did but the
+    controller's own status read, as aw-reader by the probe key, refused before the deploy made that account. Another
+    account or key, let in or not, and another account with no key to offer, fails."""
+    from claude_vm.control.keys import store as keys_store  # noqa: TID251
+
+    kept = (keys_store.FLEET_KEY, keys_store.PROBE_KEY)
+    given = publics if isinstance(publics, dict) else {}
+    named = {keyfiles.fingerprint(str(given[key])): key for key in kept if given.get(key)}
+    logged = LOGIN.findall(sh(container, f"cat {MADE_LOG} 2>/dev/null"))
+    found = [(how, who, named.get(key, key)) if how else ("Ended", ended, "") for how, who, key, ended in logged]
+    fleet = ("Accepted", account, keys_store.FLEET_KEY)
+    allowed = {fleet, ("Ended", account, ""), ("Ended", READER, "")}
+    allowed |= {(how, READER, keys_store.PROBE_KEY) for how in ("Accepted", "Failed")}
+    if set(found[since:]) - allowed or fleet not in found[since:]:
+        failed.append(f"the {verb}'s logins to {MADE} are not {account}'s by the fleet key alone: {found[since:]}")
+    return found
 
 
 def _reader_dropped(container: str, failed: list[str]) -> dict[str, object]:
     """Card L93, review 730's H1: the helper's reader-drop, which the retire's step 8 runs on each VM, run as root
-    where reader-make made aw-reader: the account, its home and its rule gone, read back so; run again, none there."""
+    where the deploy made aw-reader: the account, its home and its rule gone, read back so; run again, none there."""
     from claude_vm.guest import account, bundle, remote
 
     said: dict[str, object] = {}
     for run in ("dropped", "again"):
         script = bundle.script([account.READER_DROP], {}).encode()  # noqa: TID251
-        ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,  # noqa: TID251
-                             timeout=120, check=False)  # fmt: skip
+        entered = f"exec nsenter -m -t $(cat {MADE_PID}) {shlex.join(bundle.command())}"  # noqa: TID251
+        ran = subprocess.run(["docker", "exec", "-i", container, "sh", "-c", entered], input=script,
+                             capture_output=True, timeout=120, check=False)  # fmt: skip
         lines = ran.stdout.decode(errors="replace").splitlines()
         answered = remote.Answer(ran.returncode, tuple(json.loads(line) for line in lines[1:]), "")
         said[run] = account.outcome(account.READER_DROP, answered)
-    left = sh(container, f"getent passwd {READER}; ls -d /home/{READER} {READER_RULE} 2>/dev/null")
+    left = _inside(container, f"getent passwd {READER}; ls -d /home/{READER} {READER_RULE} 2>/dev/null")
     dropped, again = said["dropped"], said["again"]
     whole = isinstance(dropped, account.Dropped) and dropped.dropped
     if not whole or again != account.Dropped(False) or left:
@@ -1859,43 +1924,52 @@ def _ended(said: dict[str, Any], container: str, verb: str, failed: list[str]) -
     return job
 
 
-def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> dict[str, Any]:
-    """Review 713's M-b (L46r's Tests): the destroy of MADE asked through the bridge with its name typed, waiting for
-    its approval, which the computer's passkey gives on the page (PAGE's approve part), then followed to its end: the
-    VM gone from the fake; its host key unfiled from the key holder once gone; its release logging out the VM's own
-    Tailscale node, never the control VM's, its device left to delete by hand (the fleet holds no API credential); and
-    the person's alias left for their next aw code. The service knows the VM a request names from its newest status
-    read, which the deploy's end made due (card L88): that read is waited for, LISTED_SECONDS at most, nothing of the
-    store written; then the read made due again (DUE) and the next one, started after _reader_made, reads inside the
-    VM (card L93)."""
-    from claude_vm.control.keys import relay  # noqa: TID251
-    from claude_vm.engine import aliases
-
-    read = _asked(container, "status", MADE)
-    if not read.get("read"):
-        shown = (read.get("shown") or {}).get("result") or read
-        failed.append(f"no status read listing {MADE} landed within {LISTED_SECONDS} s of the deploy's end: {shown}")
-        return {"read": read}
-    first = str(read["read"])
+def _read_inside(container: str, first: str, failed: list[str]) -> bool:
+    """The status read's row made due again (DUE), and the read after first landed within LISTED_SECONDS, which reads
+    inside MADE (card L93): whether one landed."""
     due = docker(container, _current_python(), "-I", "-c", DUE, names.READ_STATUS, user=names.SERVICE, check=False)
     read = _asked(container, "status", f"{MADE} {first}")
     if due.strip() != "1" or not read.get("read"):
         shown = (read.get("shown") or {}).get("result") or read
         failed.append(f"no status read after {first}, made due ({due}), landed within {LISTED_SECONDS} s: {shown}")
-        return {"read": read}
+        return False
     report = ((((read.get("shown") or {}).get("result") or {}).get("hosts") or {}).get(HOST) or {}).get("report") or {}
     vm = next((one for one in report.get("vms") or () if one.get("name") == MADE), None)
     unread = [item for item in report.get("attention") or () if item.get("vm") == MADE
               and str(item.get("text") or "").startswith("not read")]  # fmt: skip
     if vm is None or (vm.get("ssh") or {}).get("unreachable") or unread:
         failed.append(f"the controller's status did not read inside the VM its deploy made (card L93): {vm} {unread}")
+    return True
 
+
+def _destroyed(
+    container: str, base: str, identity: str, failed: list[str], *, after: str = "", inside: bool = False
+) -> dict[str, Any]:
+    """Review 713's M-b (L46r's Tests): the destroy of MADE asked through the bridge with its name typed, waiting for
+    its approval, which the computer's passkey gives on the page (PAGE's approve part), then followed to its end: the
+    VM gone from the fake; its host key unfiled from the key holder once gone; its release logging out the VM's own
+    Tailscale node, never the control VM's, its device left to delete by hand (the fleet holds no API credential); and
+    the person's alias left for their next aw code. The service knows the VM a request names from its newest status
+    read, which the deploy's end made due (card L88): that read, another than after, is waited for, LISTED_SECONDS at
+    most, nothing of the store written; then, where inside, the read made due again (DUE) and the next one, started
+    after _reader_held's helper, reads inside the VM (card L93)."""
+    from claude_vm.control.keys import relay  # noqa: TID251
+    from claude_vm.engine import aliases
+
+    read = _asked(container, "status", f"{MADE} {after}".strip())
+    if not read.get("read"):
+        shown = (read.get("shown") or {}).get("result") or read
+        failed.append(f"no status read listing {MADE} landed within {LISTED_SECONDS} s of the deploy's end: {shown}")
+        return {"read": read}
+    first = str(read["read"])
+    if inside and not _read_inside(container, first, failed):
+        return {"read": read}
     logouts = f"cat {TAILNET_STATE}/calls.log 2>/dev/null | grep -c '^logout'"
     before = sh(container, logouts)
     asked = _asked(container, "ask", json.dumps({"method": "destroy", "params": {"names": [MADE], "confirm": MADE}}))
     data = ((asked.get("asked") or {}).get("error") or {}).get("data") or {}
     approval = str(data.get("approval") or "")
-    said: dict[str, Any] = {"asked": asked}
+    said: dict[str, Any] = {"asked": asked, "read": first}
     if data.get("code") != "approval.required" or not approval:
         failed.append(f"the destroy asked through the bridge did not wait for a person's approval: {asked}")
         return said
@@ -1928,15 +2002,60 @@ def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> d
     return said | {"gone": gone}
 
 
+def _deployed(
+    container: str, base: str, line: str | None, publics: object, account: str, failed: list[str], after: str | None
+) -> dict[str, Any]:
+    """MADE deployed through the bridge and followed to its end: its first boot given line alone, the fleet key's, for
+    account; the VM as _made holds it; the computer's `aw code` line named at the editor's stage; then, where after is
+    a read's ID, its read job's account (_reader_held) and a status read inside it, and its destroy (_destroyed). Each
+    of the two logs in as account by the fleet key alone (_logins). What it made here is taken off after."""
+    sh(container, f"rm -rf {MADE_LOG} {MADE_KEYS}")
+    stop, seen = threading.Event(), dict[str, Any]()
+    booting = threading.Thread(target=_booted, args=(container, base, stop, seen), daemon=True)
+    said: dict[str, Any] = {}
+    try:
+        booting.start()
+        said = _asked(container, "ask", json.dumps({"method": "deploy", "params": {"names": [MADE]}}))
+        said["job"] = said.get("job") or ((said.get("asked") or {}).get("result") or {}).get("id")
+        _ended(said, container, "deploy", failed)
+        stop.set()
+        booting.join(timeout=30)
+        if line is None or seen.get("keys") != [line] or seen.get("user") != account:
+            failed.append(f"the first boot was not {account}'s with the fleet key's line alone: {seen}, not {line}")
+        opens = re.compile(rf"aw code {MADE}\b.* at your computer opens it")
+        if not any(opens.search(str(text)) for text in said.get("said") or ()):
+            failed.append(f"the deploy did not name the computer's aw code line: {(said.get('said') or [])[-20:]}")
+        said |= {"booted": dict(seen), **_made(container, base, seen, failed)}
+        if identity := str(said.get("identity") or ""):
+            deployed = _logins(container, publics, account, 0, "deploy", failed)
+            inside = after is not None
+            said["reader"] = _reader_held(container, publics, failed) if inside else None
+            said["destroy"] = _destroyed(container, base, identity, failed, after=after or "", inside=inside)
+            said["logins"] = _logins(container, publics, account, len(deployed), "destroy", failed)
+            said["unread"] = _reader_dropped(container, failed) if inside else None
+    finally:
+        stop.set()
+        booting.join(timeout=30)
+        sh(container, f"[ -e {MADE_PID} ] && kill $(cat {MADE_PID}); rm -rf {MADE_PID} {MADE_ROOT}")
+        sh(container, f"userdel -r {READER} 2>/dev/null; rm -f {INSTALLED}")
+        if "address" in seen:
+            sh(container, f"ip netns exec {NAMESPACE} ip addr del {seen['address']}/24 dev mach1")
+        _gone(base, seen)
+    return said
+
+
 def deploys(
     container: str, address: str, fleet: dict[str, Any], stored: dict[str, object], failed: list[str]
 ) -> dict[str, object]:
     """L59d (L59's Q11; review 679's L2): a computer's device asks the controller through the bridge to deploy MADE
-    with --only provision, which waits for no approval, and follows its job to its end: the clone made from the fake's
-    usable template, started, its address read from its guest agent, its first boot given the fleet key's line alone
-    in the product's form (the scenario's fleet has no person's key and no console password), its first use's host key
-    filed with the key holder and its login made with the fleet key through the relay (_made); then its destroy
-    (_destroyed)."""
+    whole, which waits for no approval, and follows its job to its end: the clone made from the fake's usable template,
+    started, its address read from its guest agent, its first boot given the fleet key's line alone in the product's
+    form (the scenario's fleet has no person's key and no console password), its first use's host key filed with the key
+    holder and its login made with the fleet key through the relay (_made), configured with what reaches Ansible and the
+    vendors stood in (STOOD_IN), its read job's account made and its editor's stage left to the computer's `aw code`;
+    then its destroy. Twice (_deployed): on the fleet as it was imported, which names no automation account, as
+    vm_user; then on one that names AUTOMATION, as that account, its read job's account read inside. There a login as
+    vm_user, L43's fault 18 at the editor's stage and 24 at the destroy's save, is one MADE's sshd refuses."""
     from claude_vm.control.keys import store as keys_store  # noqa: TID251
     from claude_vm.guest import keylines, keys
 
@@ -1950,37 +2069,22 @@ def deploys(
     sh(container, f"[ -e {DEPLOYER_KEY} ] || ssh-keygen -q -t ed25519 -N '' -f {DEPLOYER_KEY}")
     public = " ".join(docker(container, "cat", f"{DEPLOYER_KEY}.pub").split()[:2])
     docker(container, python, "-I", "-c", DEVICE_ROW, DEPLOYER, public, "put", "", user=names.SERVICE)
-    stop, seen = threading.Event(), dict[str, Any]()
-    booting = threading.Thread(target=_booted, args=(container, base, stop, seen), daemon=True)
-    said: dict[str, Any] = {}
+    configure = f"{sh(container, f'readlink {names.CURRENT}')}/{CONFIGURE}"
+    sh(container, f"cp -a {configure} {configure}.kept")
+    docker(container, "sh", "-c", f"cat >> {configure}", given=STOOD_IN.encode())
+    said: dict[str, object] = {}
     try:
         if (active := _restarted(container)) != "active":
-            failed.append(f"the service, before the deploy: {active}")
-        booting.start()
-        asked = {"method": "deploy", "params": {"names": [MADE], "only": "provision"}}
-        said = _asked(container, "ask", json.dumps(asked))
-        said["job"] = said.get("job") or ((said.get("asked") or {}).get("result") or {}).get("id")
-        _ended(said, container, "deploy", failed)
-        stop.set()
-        booting.join(timeout=30)
-        if line is None or seen.get("keys") != [line]:
-            failed.append(f"the VM's first boot was not given the fleet key's line alone: {seen}, not {line}")
-        said |= {"booted": dict(seen), **_made(container, base, seen, failed)}
-        if said.get("identity"):
-            said["reader"] = _reader_made(container, seen, publics, failed)
-            said["destroy"] = _destroyed(container, base, str(said["identity"]), failed)
-            said["unread"] = _reader_dropped(container, failed)
+            failed.append(f"the service, before the deploys: {active}")
+        said["vm_user"] = plain = _deployed(container, base, line, publics, VM_USER, failed, None)
+        docker(container, python, "-I", "-c", NAMED, AUTOMATION, user=names.SERVICE)
+        read = str((plain.get("destroy") or {}).get("read") or "")
+        said["automation"] = _deployed(container, base, line, publics, AUTOMATION, failed, read)
     finally:
-        stop.set()
-        booting.join(timeout=30)
         docker(container, python, "-I", "-c", DEVICE_ROW, DEPLOYER, public, "gone", "", user=names.SERVICE, check=False)
-        sh(container, f"[ -e {MADE_PID} ] && kill $(cat {MADE_PID}); rm -rf {MADE_PID} {PAGE_KEPT} {MADE_ROOT}")
-        sh(container, f"userdel -r {READER} 2>/dev/null; rm -f {READER_RULE} {MADE_KEYS}/{READER} {INSTALLED}")
-        if "address" in seen:
-            sh(container, f"ip netns exec {NAMESPACE} ip addr del {seen['address']}/24 dev mach1")
-        _gone(base, seen)
+        sh(container, f"[ -e {configure}.kept ] && mv -f {configure}.kept {configure}; rm -f {PAGE_KEPT}")
         if (active := _restarted(container)) != "active":
-            failed.append(f"the service, after the deploy: {active}")
+            failed.append(f"the service, after the deploys: {active}")
     return said
 
 

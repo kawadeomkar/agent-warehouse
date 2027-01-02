@@ -321,7 +321,9 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
     pve = hop(tmp_path / "machines", address=LOOPBACK)
     alpha = machine(tmp_path / "machines", "alpha")
-    also_takes(tmp_path / "machines", alpha, reader.ACCOUNT)
+    probe = (short / "probe.pub").read_text()
+    also_takes(tmp_path / "machines", alpha, reader.ACCOUNT, line=probe)
+    offered(alpha, probe)
     planted(held.base, 9010, alpha)
     filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
     recorded(held.base, [9010])
@@ -450,7 +452,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     users = {name: "root" if name == "rt" else one.account for name, one in listed.items()}
     lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {users[one.name]}\n" for one in listed.values())
     (paths.fleet_dir(ours) / "machines.yml").write_text(lines.replace("\nnas:", "\n  automation: true\nnas:", 1))
-    also_takes(tmp_path / "machines", listed["pi"], "aw-auto")
+    also_takes(tmp_path / "machines", listed["pi"], "aw-auto", line="")
     fleet_key, stranger = (" ".join((short / f"{name}.pub").read_text().split()[:2]) for name in ("fleet", "stranger"))
     product = f"agent-warehouse:fleet={named.fleet}:controller={CONTROLLER}"
     me = pwd.getpwuid(os.getuid()).pw_name
@@ -536,7 +538,8 @@ async def _handed_readers(root: Path, made: list[Any], probe: str, monkeypatch) 
 
     async def helper(job, target, name, *, asked, as_root, **_):
         assert name == account.READER_MAKE and as_root and verb.reader_words(asked), (name, asked)
-        also_takes(root, by[target.address], verb.READER.account)
+        also_takes(root, by[target.address], verb.READER.account, line=asked["key"])
+        offered(by[target.address], asked["key"])
         return remote.Answer(0, ({"made": True, "changed": ["account"], "removed": 0, "left": 0},), "")
 
     with monkeypatch.context() as patched:

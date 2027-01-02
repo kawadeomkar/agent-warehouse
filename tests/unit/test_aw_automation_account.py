@@ -1227,7 +1227,7 @@ def _opted(made, found: dict) -> dict:
     kept = settings.read_text() if settings.exists() else ""
     settings.write_text(kept + f"vm_ssh_public_keys: [{PERSON!r}]\n")
     for one in found.values():
-        also_takes(made.root, one, "aw-auto")
+        also_takes(made.root, one, "aw-auto", line=PERSON)
     return found
 
 

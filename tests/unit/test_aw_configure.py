@@ -67,7 +67,7 @@ from harness import REPO, _pve
 from live_kit import ESCAPES, SYNC_ON
 from pki import proxmox_pki
 from test_aw_claims import _theirs
-from test_aw_create import FIRST, SECOND, Made, _making, _ok, _open
+from test_aw_create import FIRST, KEY, SECOND, Made, _making, _ok, _open
 from test_aw_create import _ends as _job_ends
 from test_aw_routes import _set
 
@@ -541,7 +541,7 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     where = paths.home(REPO)
     digest = overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
     machine = made.stand_in("m0", FIRST)
-    also_takes(made.root, machine, "aw")
+    also_takes(made.root, machine, "aw", line=KEY)
     _ok(made.deploy("delta"))
     assert (made.config(FIRST)["ciuser"], made.record(FIRST).automation) == ("aw", "aw")
     assert {who for who, _ in _logins(machine, 0)} == {"aw"}

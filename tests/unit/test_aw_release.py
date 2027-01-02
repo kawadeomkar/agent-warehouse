@@ -289,12 +289,11 @@ def test_a_controller_s_destroy_reaches_a_vm_as_its_record_s_automation_account_
     alpha = _signed_in(stand, monkeypatch)
     _sessions(alpha.home)
     _record(fake, ALPHA, name="alpha", automation="aw-auto")
-    if at != "unkeyed":
-        also_takes(stand.root, alpha, "aw-auto")
     key, line = tmp_path / "fleet-key", f"{_made_up_key()} fleet"
+    # The key on the one account a take leaves it on: aw-auto at a controller, vm_user at a computer, nowhere unkeyed.
+    also_takes(stand.root, alpha, "aw-auto", line=line if at == "controller" else "")
     (alpha.home / ".ssh").mkdir(exist_ok=True)
-    with (alpha.home / ".ssh" / "authorized_keys").open("a") as keys:
-        keys.write(f"{line}\n")
+    (alpha.home / ".ssh" / "authorized_keys").write_text(f"{line}\n" if at == "computer" else "")
     offered(alpha, line)
     acted: list[tuple[str, str]] = []
     tars: list[list[str]] = []

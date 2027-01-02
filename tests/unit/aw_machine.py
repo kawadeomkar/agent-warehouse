@@ -61,10 +61,11 @@
 - `unsigned(machine)` makes every login to the machine, or to a hop with no shared connection live, one its sshd
   answers and the person's agent never signs.
 - `offered(machine, line)` lets a login of its own (ControlPath none) in only where a line of line's key stands in the
-  account's authorized_keys or authorized_keys2, as sshd would; one riding a socket, a master the stand-in keeps live,
-  is asked nothing. A login runs the command= of that key's line where it has one, as sshd runs a forced command (the
-  read job's line, card L84), the command it gave, if any, in SSH_ORIGINAL_COMMAND; one that gives none is refused
-  where the line has none.
+  account's authorized_keys or authorized_keys2 (another account's own file, `also_takes`), as sshd would; one naming a
+  socket is asked too, but where a login of that account's opened a master there (ControlMaster yes or auto) not stopped
+  since, which it rides, asked nothing. A login runs the
+  command= of that key's line where it has one, as sshd runs a forced command (the read job's line, card L84), the
+  command it gave, if any, in SSH_ORIGINAL_COMMAND; one that gives none is refused where the line has none.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
   `target(machine)` is the machine as B3's runner reaches it, its key checked strictly in the file `filed` writes by
   default, marked as a route marks one (runner.Target.routed_as, with what it was decided from): straight at it, or
@@ -73,8 +74,10 @@
   address on the VM's own network card, and its SMBIOS UUID is the identity's, so that a VM made against the fake is
   reached at the stand-in. An adopted machine is one made without it, reached at the address machine() gave it, under
   the account it was made with.
-- `also_takes(root, machine, *accounts)` makes the machine's ssh take those accounts too, as a VM with an automation
-  account beside the person's does.
+- `also_takes(root, machine, *accounts, line=...)` makes the machine's ssh take those accounts too, as a VM with an
+  automation account beside the person's does, each with a key file of its own, which holds line, or nothing: with
+  `offered`, the key opens only the account whose own file holds it, a fleet key on the automation account never the
+  person's.
 - `layer1_host(machine)` is the host variables of a play of one task over F3's test-only local connection, which
   touches only the machine's own directory. The real roles never run on a stand-in: they would run as root on the
   runner (F6's Molecule scenario converges them).
@@ -641,12 +644,35 @@ def take(path, name, kind, body):
         pass
 
 
-def forced(home, body):
-    """The command= of the line of the key whose base64 is body in home's authorized_keys or authorized_keys2, as sshd
-    reads the option: one word, or none where no such line has one."""
-    for each in ("authorized_keys", "authorized_keys2"):
+def key_files(machine, account):
+    """The files sshd reads for account on machine: the account it was made with's two in its home, another's its own
+    (also_takes())."""
+    if account != machine["account"]:
+        return [os.path.join(machine["directory"], "keys", account)]
+    return [os.path.join(machine["home"], ".ssh", each) for each in ("authorized_keys", "authorized_keys2")]
+
+
+def opens(machine, account):
+    """Whether a login as account is let in by the key this computer logs in with, where the test names one (offered(),
+    the file "offered"): a line of it stands in a file sshd reads for that account."""
+    with open(os.path.join(machine["directory"], "offered")) as held:
+        body = held.read().strip()
+    words = []
+    for each in key_files(machine, account):
         try:
-            with open(os.path.join(home, ".ssh", each)) as lines:
+            with open(each) as lines:
+                words += lines.read().split()
+        except OSError:
+            pass
+    return body in words
+
+
+def forced(files, body):
+    """The command= of the line of the key whose base64 is body in files, as sshd reads the option: one word, or none
+    where no such line has one."""
+    for each in files:
+        try:
+            with open(each) as lines:
                 for text in lines:
                     found = re.match(r'\S*?command="((?:\\"|[^"])*)"\S* \S+ (\S+)', text)
                     if found and found.group(2) == body:
@@ -799,6 +825,13 @@ if policy not in POLICIES or (first(options, "batchmode") or "").lower() != "yes
     said("stand-in ssh: refused: a connection to a machine checks its host key strictly, or takes it at a first use,"
          " and never asks (StrictHostKeyChecking=yes or accept-new, and BatchMode=yes, the first value of each), and"
          " this one does not", 255)
+# The key a test names (offered()), and the mark of the master a login of this account's opened at this socket.
+offered = os.path.join(machine["directory"], "offered")
+opened = None
+if socket is not None:
+    marked = hashlib.sha256(f"{account}\0{socket}".encode()).hexdigest()
+    opened = os.path.join(machine["directory"], f"opened-{marked}")
+riding = opened is not None and os.path.exists(opened)
 control = (valued.get("O") or [None])[0]
 if control is not None:
     if account not in (machine["account"], *machine.get("others", ())):
@@ -816,13 +849,16 @@ if control is not None:
         if held == "stale":
             said(f"Control socket connect({socket}): Connection refused\r", 255)
         said(f"Control socket connect({socket}): No such file or directory\r", 255)
-    if control == "check" and os.path.exists(os.path.join(machine["directory"], "unsigned")):
+    unopened = os.path.exists(offered) and not riding
+    if control == "check" and (unopened or os.path.exists(os.path.join(machine["directory"], "unsigned"))):
         log(calls, "-O check")
         said(f"Control socket connect({socket}): No such file or directory\r", 255)
     if control == "check":
         log(calls, "-O check")
         said(f"Master running (pid={os.getpid()})\r", 0)
     if control == "stop":
+        if riding:
+            os.remove(opened)
         log(calls, "-O stop")
         said("Stop listening request sent.\r", 0)
     log(calls, f"refused: -O {control}")
@@ -903,23 +939,13 @@ if found == "new" and files:
 if account not in (machine["account"], *machine.get("others", ())):
     log(calls, "refused: another account")
     said(f"{account}@{address}: Permission denied (publickey).", 255)
-# The key this computer logs in with, where the test names one (offered(), the file "offered"): a login of its own
-# (ControlPath none) is let in only where a line of it stands in the account's authorized_keys or authorized_keys2;
-# one that names a socket rides the master a stand-in keeps live, and is asked nothing, as ssh's is not.
-offered = os.path.join(machine["directory"], "offered")
-if socket is None and os.path.exists(offered):
-    with open(offered) as held:
-        body = held.read().strip()
-    words = []
-    for each in ("authorized_keys", "authorized_keys2"):
-        try:
-            with open(os.path.join(machine["home"], ".ssh", each)) as lines:
-                words += lines.read().split()
-        except OSError:
-            pass
-    if body not in words:
-        log(calls, "refused: no line of the key offered")
-        said(f"{account}@{address}: Permission denied (publickey).", 255)
+# The key this computer logs in with (offered()) is asked of the account's own files (opens) at each login but one that
+# rides a master, as ssh's rides are; one let in with ControlMaster yes or auto is the master from then on.
+if os.path.exists(offered) and not riding and not opens(machine, account):
+    log(calls, "refused: no line of the key offered")
+    said(f"{account}@{address}: Permission denied (publickey).", 255)
+if opened is not None and (first(options, "controlmaster") or "").lower() in ("yes", "auto"):
+    open(opened, "w").close()
 if os.path.exists(os.path.join(machine["directory"], "unsigned")) and (hop is None or master() != "live"):
     log(calls, "unsigned")
     if (first(options, "loglevel") or "").upper() == "DEBUG1":
@@ -1003,7 +1029,7 @@ if hop is None and os.path.exists(os.path.join(machine["directory"], "says")):
 original = None
 if os.path.exists(offered):
     with open(offered) as held:
-        made = forced(machine["home"], held.read().strip())
+        made = forced(key_files(machine, account), held.read().strip())
     if made:
         original, command = (" ".join(command) if command else None), made
     if made or not command:
@@ -1534,14 +1560,20 @@ def hop(
 
 
 def offered(made: Machine, line: str) -> None:
-    """made let in by the stand-in ssh, on a login of its own, only where a line of line's key (an authorized_keys
-    line) stands in its account's authorized_keys or authorized_keys2: the key this computer logs in with."""
+    """made let in by the stand-in ssh only where a line of line's key (an authorized_keys line), the key this computer
+    logs in with, stands in the files of the account the login names: the made account's authorized_keys or
+    authorized_keys2, another's own file (also_takes)."""
     (made.directory / "offered").write_text(line.split()[1] + "\n")
 
 
-def also_takes(root: Path, made: Machine, *accounts: str) -> None:
+def also_takes(root: Path, made: Machine, *accounts: str, line: str) -> None:
     """made's ssh, the stand-in's under root, takes accounts too from now on, beside the one it was made with, as a VM
-    with an automation account beside the person's (card F23) does; its sudo stays the made account's."""
+    with an automation account beside the person's (card F23) does, each with a key file of its own that holds line
+    ("" where no key opens it), which offered() has each login held to; its sudo stays the made account's."""
+    keys = made.directory / "keys"
+    keys.mkdir(exist_ok=True)
+    for account in accounts:
+        (keys / account).write_text(f"{line}\n" if line else "")
     record = json.loads((made.directory / "machine.json").read_text())
     record["others"] = list(accounts)
     (made.directory / "machine.json").write_text(json.dumps(record))
