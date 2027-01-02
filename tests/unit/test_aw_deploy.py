@@ -1234,9 +1234,12 @@ def test_a_deploy_killed_in_each_stage_past_the_clone_and_run_again_ends_as_a_cl
     each. The last walks to its end: the one clone ever sent, its record finished with no run's line on it, one alias
     and one Include, Claude signed in, nothing of any run still on the VM; and once more changes nothing and asks
     nothing. The stages before have their own: a build cut short (test_aw_engine_template.py), the clone, the steps
-    between it and the play (test_aw_create.py)."""
+    between it and the play (test_aw_create.py). All while Proxmox's listing still gives the new VM stopped and with no
+    name, as it does for a while after a create: each stage, the sign-in among them, reads the VM itself."""
     machine, ssh, gate = _delta(made), made.home / ".ssh", tmp_path / "gate"
     gate.mkdir()
+    _pve(made.base, "PUT", "fake/listing-lag", listings=10**6)
+    _pve(made.base, "PUT", "fake/unnamed", vmid=FIRST)
     # A line of the person's own, so that ssh is asked, slowly here, whether their config reads the alias's file yet.
     (ssh / "config").write_text("Host other\n")
     slow = made.root / SSH_FOLDER / "slow-G"
@@ -1282,6 +1285,7 @@ def test_a_deploy_killed_in_each_stage_past_the_clone_and_run_again_ends_as_a_cl
     record = made.record(FIRST)
     assert (record.uuid, record.stage, record.job) == (machine.uuid, "finished", ""), record
     assert made.members() == {TEMPLATE, FIRST} and len(_clones(made)) == 1, made.listed()
+    assert made.listed()[FIRST]["status"] == "stopped" and "name" not in made.listed()[FIRST], made.listed()
     assert (ssh / "config").read_text().count("Include ") == 1 and alias.read_text().count("Host delta\n") == 1
     assert left(machine) == [], left(machine)
     before = standing()
