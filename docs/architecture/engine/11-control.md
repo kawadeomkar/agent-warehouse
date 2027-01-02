@@ -2720,9 +2720,12 @@ account's own shell instead ([§7.12](../custom-code.md#712-libclaude_vmmcp--the
 person's ssh configuration may name a ProxyCommand written for it.
 Each VM's `desired` digest is worked out in the child (`status_given.digests`, card L46j), for every VM of the host's
 pool, from the values the job worked out from the layer and, where sudo asks, the keyed digest: none where no values,
-or no digest where sudo asks, were handed; a pool the host's API
-did not list (any failure of the client, its transport's among them) leaves its names out, and one the child was not
-given is "not known", never a change to apply. A host's `end` line is written as `status-<host>.json`, said by a
+or no digest where sudo asks, were handed. A VM the controller took (its identity among `layer.TAKEN`, which the job
+hands the child with the values) has nothing to apply where its record holds either of two digests: the one the
+controller's configure of it records, made with `taken`, or the one its configure before the take did, without it, since
+all `taken` changes is that common's include of `keys.yml` for the automation account is skipped. It is "not known" only
+where neither can be worked out, and any other digest is a change, whether sudo asks a password or not. A pool the host's API did not list (any failure of the client, its transport's among them)
+leaves its names out, and one the child was not given is "not known", never a change to apply. A host's `end` line is written as `status-<host>.json`, said by a
 `status.landed` event. One host never fails another's read: a read past the deadline is killed with its whole session,
 and a host the child refused, or whose read ended with no report, is written as that host's document all the same, one
 unread line about its Proxmox host in status's shape (`unread`, with the command that reads it instead where there is

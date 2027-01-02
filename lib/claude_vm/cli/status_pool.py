@@ -377,6 +377,7 @@ class Pool:
         self.own = given.get("own") is True
         self.controller = str(given.get("controller") or "")
         self.desired: Callable[..., str] | None = given.get("desired")
+        self.taken: frozenset[str] = given.get("taken") or frozenset()
         self.read: dict[int, _Read] = {}
         self.configs: dict[int, dict[str, Any]] = {}
         self.listing: list[dict[str, Any]] = []
@@ -679,7 +680,9 @@ class Pool:
                 row["push"] = fields.get("push") == block.YES
             row["switched_off"] = list(fields.get("switched_off") or ())
             joins = VPN not in row["switched_off"]
-            row["unapplied"] = self._unapplied(str(row.get("name") or ""), str(fields.get("converged") or ""), joins)
+            taken = f"{ownership.IDENTITY}{fields.get('uuid')}" in self.taken
+            name, converged = str(row.get("name") or ""), str(fields.get("converged") or "")
+            row["unapplied"] = self._unapplied(name, converged, joins, taken)
             rows.append(row)
         fleet["vms"] = rows
         fleet["pool_outside"], fleet["pool_read"] = list[dict[str, object]](), True
@@ -692,17 +695,22 @@ class Pool:
             fleet["template"] = self._template(run, dict(fleet.get("template") or {}), results)
         return fleet
 
-    def _unapplied(self, name: str, converged: str, joins: bool = True) -> str:
+    def _unapplied(self, name: str, converged: str, joins: bool = True, taken: bool = False) -> str:
         """Whether the VM named name has a change to apply: its record's digest against the settings' and code's now
         (guest/desired.py's), under vpn=none where its record keeps it off (joins false), said with the line that
-        applies it; not known where either is not known."""
+        applies it; for one the controller took (taken), against its configure's there and the one before the take,
+        which differ by no change to the VM; not known where the record's, or each of them, is not."""
         if not name or not converged or self.desired is None:
             return NOT_KNOWN
-        try:
-            wanted = self.desired(name) if joins else self.desired(name, False)
-        except (ValueError, OSError):
+        wanted = set[str]()
+        for words in (() if joins else (False,), *([(joins, True)] if taken else [])):
+            try:
+                wanted.add(self.desired(name, *words))
+            except (ValueError, OSError):
+                continue
+        if not wanted:
             return NOT_KNOWN
-        if wanted == converged:
+        if converged in wanted:
             return UNAPPLIED[0]
         line = printer.line("deploy", {"names": [name], "only": "configure"}, refused=False, host_flag=self.host_flag)
         self.said.append(_item("todo", name, CHANGED_SINCE.format(name=_plain(name)), line))

@@ -53,11 +53,11 @@ from claude_vm.control.keys import relay, store
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, jobs, starter
-from claude_vm.fleet import export, hopkeys, hosts, overrides, paths, record, sealed, vaultkey
+from claude_vm.fleet import export, hopkeys, hosts, overrides, paths, record, sealed, taken, vaultkey
 from claude_vm.guest import reader, system
 from claude_vm.guest.helper import held as held_probe
 from claude_vm.guest.helper import status_probe
-from claude_vm.pve import access, outside, pin
+from claude_vm.pve import access, outside, ownership, pin
 from claude_vm.pve.client import Proxmox
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -178,8 +178,9 @@ def _holder(short: Path, host: str, token: Secret) -> Holder:
 
 
 def _layered(where: paths.Home) -> dict[str, object]:
-    """The fleet's layer and the controller's own rows of the fleet at where, as the service hands them a job."""
-    return {"layer": layer.of(where, {}, os.environ), "controller": layer.own(where, os.environ)}
+    """The fleet's layer, the controller's own rows and the files of the fleet at where, as the service hands them."""
+    own = layer.own(where, os.environ)
+    return {"layer": layer.of(where, {}, os.environ), "controller": own, "files": layer.files(where, os.environ)}
 
 
 def _context(
@@ -191,7 +192,7 @@ def _context(
     layered: Mapping[str, object] | None = None,
 ) -> tuple[Any, Any]:
     """main.Context over a stand-in of what it reads of its main.Job: the job's folder open, its events kept, its
-    control folder control under home, and the fleet's layer the service handed (_layered; none: none)."""
+    control folder control under home, and the fleet's layer and files the service handed (_layered; none: none)."""
     (jobs_folder / JOB).mkdir(parents=True)
     said: list[tuple[str, str, dict[str, object]]] = []
 
@@ -205,6 +206,7 @@ def _context(
         said=said, granted=lambda: holder, held=Secret, control=str(home / control), runtime=home,
         layer=None if layered is None else layered["layer"],
         controller={} if layered is None else layered["controller"],
+        files=None if layered is None else layered["files"],
     )  # fmt: skip
     return job, main.Context(cast("main.Job", job))
 
@@ -657,6 +659,86 @@ async def test_each_read_compares_against_the_settings_as_they_are_when_it_start
     client = SimpleNamespace(pool=lambda pool: unanswered(cast("Proxmox", None), pool))
     digests = status_given.digests(client, {"host": held.host, "pool": "p"}, ["alpha"], told)
     assert set(digests) == {"alpha"}
+
+
+@pytest.mark.anyio
+async def test_a_vm_the_controller_took_has_a_change_only_once_the_settings_change(
+    held, home, tmp_path, short, pki
+) -> None:
+    """With an automation account, a VM the controller took (fleet/taken.py) has nothing to apply while its record holds
+    the digest of the computer's configure before the take, or of the controller's after it, its tailnet kept off by its
+    record or not, and has a change once the settings change, sudo asking a password or not; one not taken reads as
+    before."""
+    from claude_vm.engine import configure, fleet
+
+    where = paths.home(REPO)
+    alpha, beta, gamma = FLEET_VMS
+    uuids = recorded(held.base, FLEET_VMS)
+    key = vaultkey.open(where, key_file="", key_command=())
+    sealed.put(where, key, "vm_password", Secret("a-Password-0"))
+    vault = status_inputs._secrets(sealed.read(where, key) or {})
+    token = _audited(held, pki)
+    holder = _holder(short, held.host, token)
+
+    def configured(*vmids: int) -> None:
+        """Each VM's record as a configure now leaves it: the computer's before any take, the controller's after."""
+        for vmid in vmids:
+            _configured(vmid, ("vpn",) if vmid == gamma else ())
+
+    def _configured(vmid: int, off: tuple[str, ...]) -> None:
+        handed = cast("Any", _layered(where))
+        values = layer.resolved(handed["layer"], held.host, controller=handed["controller"])
+        host = SimpleNamespace(
+            home=where, environ=os.environ, values=values, own={}, name=held.host, held=object(),
+            tokens={held.host: vault.get(("token", held.host))}, password=vault.get(("vm_password", None)),
+            taken=frozenset(handed["files"][layer.TAKEN]),
+        )  # fmt: skip
+        made = object.__new__(configure.Configuring)
+        object.__setattr__(made, "host", host)
+        target = fleet.Target(
+            kind=fleet.KIND, name=FLEET_VMS[vmid], identity=f"{ownership.IDENTITY}{uuids[vmid]}", host=held.host,
+            node="pve", vmid=vmid, user="dev", record=cast("Any", SimpleNamespace(switched_off=off)),
+        )  # fmt: skip
+        object.__setattr__(made, "target", target)
+        recorded(held.base, [vmid], converged=made._wanted(), switched_off=off)
+
+    async def read(name: str) -> tuple[list[str], list[str]]:
+        settings = status_given.settings(where, held.host, environ=os.environ)
+        settings["opts"] = status_given.opts(str(tmp_path / "cache"), only=API_ONLY)
+        given = status_read.arguments({held.host: settings})
+        ran, ctx = _context(tmp_path / name, short, given, holder, layered=_layered(where))
+        assert await status_read.work(_child(short))(ctx) == "succeeded"
+        _ended(ran, short)
+        report = cast("Any", (await status_read.Documents(tmp_path / name).read(JOB))[held.host])
+        changed = [vm for vm, text, _ in _todos(report) if text == status_pool.CHANGED_SINCE.format(name=vm)]
+        return [vm["unapplied"] for vm in report["vms"]], changed
+
+    def setting(name: str, value: object) -> None:
+        overrides.set(where, name, value, None, overrides.read(where, None).fleet.digest)
+
+    setting("vpn", "tailscale")
+    setting("vm_automation_user", "aw-auto")
+    configured(alpha, beta, gamma)
+    for vmid in (alpha, gamma):
+        taken.keep(where, f"{ownership.IDENTITY}{uuids[vmid]}")
+    found = [await read("just-taken")]
+    setting("vm_extra_packages", ["ripgrep"])
+    found.append(await read("changed"))
+    configured(alpha, beta, gamma)
+    found.append(await read("configured"))
+    setting(system.PASSWORDLESS, False)
+    found.append(await read("sudo-changed"))
+    configured(alpha, gamma)
+    found.append(await read("sudo-configured"))
+    # beta's configure is refused while sudo asks, its account's keys a person's: whether it has a change is not known.
+    unknown = status_pool.NOT_KNOWN
+    assert found == [
+        (["no", "no", "no"], []),
+        (["yes", "yes", "yes"], ["alpha", "beta", "gamma"]),
+        (["no", "no", "no"], []),
+        (["yes", unknown, "yes"], ["alpha", "gamma"]),
+        (["no", unknown, "no"], []),
+    ]
 
 
 def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_not_known(
@@ -1133,7 +1215,7 @@ async def test_a_host_s_read_is_handed_the_vm_password_s_keyed_digest_where_its_
     said = []
     for passwordless in (False, True, None):
         row = {} if passwordless is None else {system.PASSWORDLESS: overrides.Value("x", passwordless, "fleet")}
-        ctx = SimpleNamespace(facts=told, values=values(row), keyed=keyed)
+        ctx = SimpleNamespace(facts=told, values=values(row), keyed=keyed, files=None)
         said.append(await status_read._handed(cast("main.Context", ctx), "lab"))
     unlayered = await status_read._handed(cast("main.Context", SimpleNamespace(facts=told, values=values(None))), "lab")
     assert [one.get(status_read.KEYED) for one in said] == ["d" * 64, None, None]
