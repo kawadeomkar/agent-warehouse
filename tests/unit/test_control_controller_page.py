@@ -272,7 +272,9 @@ async def test_the_page_draws_health_devices_passkeys_trail_and_jobs_and_says_bo
     assert refused == 403 and unsigned.status_code == 303 and unsigned.headers["location"] == "/signin"
     assert shown.status_code == 200 and 'data-ceremony="control"' in text
     drawn = _drawn(shown.text)
-    assert {("/", "Fleet"), ("/operations", "All operations")} <= set(drawn.links)
+    # The page's own links, above its heading: the shell's menus link both on every page.
+    own = shown.text.partition("<main")[2].partition("<h1>")[0]
+    assert {("/", "Fleet"), ("/operations", "All operations")} <= set(_drawn(own).links)
     assert [(words, kind.split()) for part, name, words, kind in drawn.rows if (part, name) == ("", "control")] == [
         ("Needs attention", ["pill", "warn"])
     ]
