@@ -80,6 +80,22 @@ add them to the `ask` list:
 "Bash(aw deploy:*)", "Bash(aw login:*)", "Bash(aw code:*)"
 ```
 
+## Idle VMs
+
+A VM an agent made turns itself off after 45 minutes with nobody logged in, no Remote Control running and the CPU quiet;
+no other VM does. Work a login left running (tmux, `nohup`) keeps it on, and so does anything the VM cannot read about
+itself; a container or a service counts only while it keeps the CPU busy. Remote Control runs on every VM signed in to
+Claude unless it is switched off, so in practice these are the VMs never signed in, or made with it
+[switched off](#a-vm-with-nothing-of-yours-on-it). A VM is stopped, never deleted: `aw deploy <name> --start` starts it
+again (with a control VM, an agent's start waits for your approval), and `aw status` lists the stopped ones with the one
+line that deletes them.
+
+The minutes are yours to set (`aw settings agents_vm_idle_shutdown_minutes --value 90`, or 0 for off), never an agent's,
+and a VM takes a change at its next configure. A control VM's status read doesn't count as a login; `aw status` from a
+computer does. So does a scheduled delivery of GitHub's token, which leaves out a VM an agent made until you sign that VM
+in to GitHub: with the GitHub App it comes every 20 minutes, so that VM then stays on. The agent has root on its VM and
+could turn this off: it tidies up, and guards nothing.
+
 ## Register it
 
 ```sh

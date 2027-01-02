@@ -100,8 +100,8 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
     # What options() lists is every option no row names, each passed or refused, and nothing else.
     listed = {each.name for each in passthrough.options()}
     assert set(passed) <= listed <= set(names) and not listed & rows
-    # 63 options today: 42 passed through, the rest a row's or refused.
-    assert (len(names), len(passed)) == (63, 42)
+    # 65 options today: 42 passed through, the rest a row's or refused.
+    assert (len(names), len(passed)) == (65, 42)
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:

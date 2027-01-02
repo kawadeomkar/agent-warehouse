@@ -14,3 +14,5 @@
         common_timezone: Europe/Amsterdam
         # The agent under its unit's full name; side_effect.yml runs it under the default's.
         common_enabled_services: [qemu-guest-agent.service, agent-warehouse-stand-in]
+        # Long enough that no check powers the container off while the scenario runs.
+        common_idle_shutdown_minutes: 600

@@ -556,7 +556,9 @@ the same locks and opens the vault as a terminal's run does
   never goes past a marker of another fleet's or a controller's, or one that cannot be read: only a person types its
   name, at a terminal. `settings_set` writes only an allow list's settings - never where a credential is sent, what runs on every
   VM, what reaches this computer, or who reaches the VMs. A `deploy` that would make a VM is refused past
-  `agents_vm_cap` VMs (5 by default) that an agent's run made.
+  `agents_vm_cap` VMs (5 by default) that an agent's run made. Such a VM turns itself off once idle
+  ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), by a check its root can turn
+  off: it tidies up, and bounds nothing.
 - **What an agent may start, and what the rules ask.** In auto mode, without an `ask` rule, Claude Code's classifier
   alone decides whether an agent deploys, signs in or opens a VM, so `aw mcp` prints permission rules for the person to
   add: the eight tools the rules allow (`status`, `settings`, `logs`, `log`, `jobs`, `job`, `hosts`, `approval_read`),

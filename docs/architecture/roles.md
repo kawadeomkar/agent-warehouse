@@ -60,7 +60,9 @@ baseline packages (~26, including `qemu-guest-agent` and `python3-debian`) → e
 cache of what was left → timezone → hostname → user, groups and passwordless sudo → authorised keys
 → sshd hardening → `~/.local/bin` on PATH for login shells → the same directories on PATH for ssh
 commands, through an sshd drop-in checked with `sshd -T -C` → tmux's settings in `/etc/tmux.conf` →
-enable and start services → mask the units a headless VM has no use for.
+enable and start services → the idle shutdown, where `common_idle_shutdown_minutes` is above 0 (a check and its
+timer; taken away at 0, [§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) → mask
+the units a headless VM has no use for.
 
 Notable choices:
 

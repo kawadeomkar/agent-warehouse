@@ -89,6 +89,7 @@ LISTED = "pi"
 # The rows the card names that no agent may change, each a row of the table.
 NEW_ROWS = (
     "agents_vm_cap",
+    "agents_vm_idle_shutdown_minutes",
     "run_detached_limit",
     "run_lock",
     "machine_claims",

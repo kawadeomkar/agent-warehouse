@@ -611,9 +611,10 @@ LEFT_INSTALLED = (
     " files in /etc/profile.d/, /etc/environment, /etc/tmux.conf, /etc/default/tailscaled and tailscaled's drop-ins in"
     " /etc/systemd/system/tailscaled.service.d/; its hostname, time zone, sudo rules and cloud-init settings in"
     " /etc/hostname, /etc/timezone, /etc/localtime, /etc/sudoers.d/ and /etc/cloud/cloud.cfg.d/; /usr/local/bin's"
-    " files and /usr/local/lib/agent-warehouse/; the account's membership of the docker group; Claude Code, the"
-    " settings this project manages in ~/.claude/settings.json, ~/.claude/CLAUDE.md, ~/.gitconfig, ~/.ansible/tmp and"
-    " the checkouts in its home; and /var/lib/agent-warehouse/, which keeps tailscale-installed. Remove any of them by"
+    " files, /usr/local/sbin/agent-warehouse-idle and /usr/local/lib/agent-warehouse/; the account's membership of the"
+    " docker group; Claude Code, the settings this project manages in ~/.claude/settings.json, ~/.claude/CLAUDE.md,"
+    " ~/.gitconfig, ~/.ansible/tmp and the checkouts in its home; and /var/lib/agent-warehouse/, which keeps"
+    " tailscale-installed. Remove any of them by"
     " hand."
 )
 

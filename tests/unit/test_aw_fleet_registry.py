@@ -310,6 +310,7 @@ def test_six_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "run_forks": 1,
         "run_detached_limit": 0,
         "agents_vm_cap": 0,
+        "agents_vm_idle_shutdown_minutes": 0,
         "github_projects_clone_jobs": 1,
         "claude_signin_code_seconds": 1,
     }

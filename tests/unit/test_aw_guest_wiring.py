@@ -92,7 +92,11 @@ def _specs() -> dict[str, dict[str, dict]]:
 
 # The road a row the engine adds makes, which today's inventory has none of (card F23): where a case sets its row,
 # the one value that differs from today's.
-NEW_ROAD = {("common_automation_user", "vm_automation_user")}
+NEW_ROAD = {
+    ("common_automation_user", "vm_automation_user"),
+    ("common_idle_shutdown_minutes", "agents_vm_idle_shutdown_minutes"),
+    ("common_idle_shutdown_remote_control", "claude_code_remote_control_service"),
+}
 # The rows a person gives for one run alone, never in a file.
 RUN_ROWS = frozenset(row.name for row in registry.rows() if row.home == "run")
 
@@ -694,6 +698,8 @@ ROWS_SET = {
     "vpn": "tailscale",
     "tailscale_upload_logs": False,
     "tailscale_daemon_flags": ["--port=41641"],
+    "agents_vm_idle_shutdown_minutes": 30,
+    "claude_code_remote_control_service": "my-remote-control",
 }
 ROWS_APART = {
     "dev_tools_install_node": False,

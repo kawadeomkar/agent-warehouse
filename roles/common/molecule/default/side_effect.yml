@@ -334,6 +334,90 @@
         argv: [mv, "{{ common_side_effect_home }}/keys-elsewhere", "{{ common_side_effect_home }}/.ssh"]
       changed_when: true
 
+# The idle shutdown converge installed (600 minutes), run by its unit as its timer
+# runs it, over this container's own sshd, logind and journal: each case does
+# something, waits for the session it ended to go, and reads what the check says.
+# The load average is the host's in a container, so a file stands over it.
+- name: Ask the idle shutdown what uses the machine
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    common_side_effect_ssh: >-
+      ssh -i /root/idle-key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+      -o LogLevel=ERROR
+  tasks:
+    - name: Make the reader's account, a key for it and dev, and a quiet load average
+      ansible.builtin.shell:
+        cmd: |
+          set -eo pipefail
+          systemctl is-active agent-warehouse-idle.timer
+          useradd --create-home --shell /bin/sh aw-reader
+          ssh-keygen -q -t ed25519 -N '' -f /root/idle-key
+          for user in dev aw-reader; do
+            home=$(getent passwd $user | cut -d: -f6)
+            install -d -m 0700 -o $user -g $user $home/.ssh
+            install -m 0600 -o $user -g $user /root/idle-key.pub $home/.ssh/authorized_keys2
+          done
+          echo '0.00 0.00 0.00 1/99 1' > /run/idle-load
+          mount --bind /run/idle-load /proc/loadavg
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Run each case
+      ansible.builtin.shell:
+        cmd: |
+          set -eo pipefail
+          {{ item.start }}
+          # Until logind has the session the case is of, or none.
+          for _ in $(seq 100); do
+            [ "$(grep -rhs -D skip ^STATE= /run/systemd/sessions)" != "{{ item.session | default('') }}" ] || break
+            sleep 0.1
+          done
+          systemctl reset-failed agent-warehouse-idle.service
+          systemctl start agent-warehouse-idle.service
+          journalctl --sync
+          journalctl --quiet --output=cat --unit=agent-warehouse-idle.service | grep -E '^(in use|idle)' | tail -1
+        executable: /bin/bash
+      register: common_side_effect_idle
+      changed_when: true
+      failed_when: common_side_effect_idle.rc != 0 or item.says not in common_side_effect_idle.stdout
+      loop_control:
+        label: "{{ item.start }}"
+      # dev's logins last: one of a second ago still counts at the next check.
+      loop:
+        - {start: rm -f /run/agent-warehouse-idle, says: "in use: not known"}
+        - {start: "true", says: idle for 0 of 600 minutes}
+        - start: systemd-run --quiet --collect --unit=claude-remote-control sleep 600
+          says: "in use: Remote Control"
+        - {start: systemctl stop claude-remote-control, says: idle for}
+        - {start: echo '0.00 0.90 0.00 1/99 1' > /run/idle-load, says: "in use: the CPU"}
+        - start: echo '0.00 0.00 0.00 1/99 1' > /run/idle-load; {{ common_side_effect_ssh }} aw-reader@127.0.0.1 true
+          says: idle for
+        - start: systemd-run --quiet --collect --unit=idle-held {{ common_side_effect_ssh }} dev@127.0.0.1 sleep 600
+          session: STATE=active
+          says: "in use: a login session"
+        - start: >-
+            systemctl stop idle-held; pkill --uid dev --exact sleep;
+            {{ common_side_effect_ssh }} dev@127.0.0.1 'nohup sleep 600 >/dev/null 2>&1 </dev/null &'
+          session: STATE=closing
+          says: "in use: a login session"
+        - start: pkill --uid dev --exact sleep; {{ common_side_effect_ssh }} dev@127.0.0.1 true
+          says: "in use: a login since"
+
+    - name: Fetch the key, for the play below to log in with
+      ansible.builtin.fetch:
+        src: /root/idle-key
+        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/idle-key"
+        flat: true
+
+    - name: Keep the key to this user, as ssh asks
+      ansible.builtin.file:
+        path: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/idle-key"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
 # A machine of the person's own, as the machines profile runs the role: its
 # account, sudo, clock, hardening, units and guest agent are its owner's. Over
 # an account of the machine's, the role leaves the account's shell and groups,
@@ -344,11 +428,23 @@
 # dev's sessions, the agent, and the policy file converge wrote.
 # Never the whole role a second time in one run: apt.yml registers
 # common_apt_downloads over the path vars/main.yml names.
+# Over SSH as dev, as a configure runs it: the play after this one holds that
+# its session ends with it, since one left open would keep a VM on for good.
 - name: Run the role as a machine's profile runs it
   hosts: all
   become: true
   vars:
     common_side_effect_account: owner
+    ansible_connection: ssh
+    ansible_host: 127.0.0.1
+    ansible_user: dev
+    ansible_ssh_private_key_file: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/idle-key"
+    # One connection for the run, as a configure's, which ends soon after it.
+    ansible_ssh_args: -o ControlMaster=auto -o ControlPersist=2s
+    # Into the container by docker exec, which reaches its sshd wherever Docker runs.
+    ansible_ssh_common_args: >-
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ProxyCommand="docker exec -i {{ inventory_hostname }}
+      bash -c 'exec 3<>/dev/tcp/127.0.0.1/22; cat <&3 & cat >&3; kill $!'"
   tasks:
     - name: Make the machine's own account, with a shell and groups of its owner's
       ansible.builtin.user:
@@ -467,3 +563,26 @@
       ansible.builtin.systemd_service:
         name: qemu-guest-agent.service
         state: started
+
+- name: Check that the run over SSH left no login session behind
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Look for a login session
+      ansible.builtin.command:
+        argv: [find, /run/systemd/sessions, -type, f, -exec, cat, "{}", +]
+      register: common_side_effect_sessions
+      changed_when: false
+      until: common_side_effect_sessions.stdout == ''
+      retries: 10
+      delay: 1
+
+    - name: Take the cases' key, account and load average away
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          umount /proc/loadavg
+          userdel --remove aw-reader
+          rm /root/idle-key /root/idle-key.pub /run/idle-load ~dev/.ssh/authorized_keys2
+      changed_when: true

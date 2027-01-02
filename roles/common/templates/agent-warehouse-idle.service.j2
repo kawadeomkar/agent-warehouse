@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+[Unit]
+Description=agent-warehouse: power the VM off once nobody has used it for {{ common_idle_shutdown_minutes }} minutes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/agent-warehouse-idle {{ common_idle_shutdown_minutes }} {{ common_idle_shutdown_remote_control | quote }}
