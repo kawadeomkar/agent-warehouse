@@ -1,4 +1,4 @@
-"""aw control --retire at the person's computer (card L25c, §16.11), from a client (client/remote.py) and from a record
+"""aw control --retire at the person's computer (card L25c, §16.12), from a client (client/remote.py) and from a record
 at none (bootstrap.py): the plan said, the fleet's ID typed, then retire.py's retired over the held controller
 (client/bridged.py's Bridged), each host's administrator (retire_hosts.Admin) and this computer (Here, the adopted
 machines by retire_machines.py's acts: card L25e); --give-up and rekey, retire.py's given_up and rekeyed over Bridged;

@@ -58,9 +58,9 @@ AGENT: Final = "agent"
 # §16.11
 MACHINES: Final = "machines"
 HOLD: Final = restore.HELD
-RETIRED: Final = "retire.retired"  # §16.11
-RELEASED: Final = "retire.released"  # §16.11
-REKEY: Final = "retire.rekey"  # §16.11
+RETIRED: Final = "retire.retired"  # §16.12
+RELEASED: Final = "retire.released"  # §16.12
+REKEY: Final = "retire.rekey"  # §16.12
 KEYED: Final = names.RETIRE_KEYED
 ASKER: Final = "device"
 DEPLOYS_MOST: Final = 20  # §16.11
@@ -1056,7 +1056,7 @@ def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection
 
 
 def rekeying(connection: sqlite3.Connection) -> str | None:
-    """The computer the controller is held for the re-key a hand-back's release owes by (REKEY, §16.11's rule 5): the
+    """The computer the controller is held for the re-key a hand-back's release owes by (REKEY, §16.12's rule 5): the
     one that gave its retire up, was revoked, or rebuilt it; None where it is not."""
     found = connection.execute("SELECT value FROM settings WHERE name = ?", (REKEY,)).fetchone()
     return None if found is None else str(found[0])
@@ -1078,7 +1078,7 @@ def release(connection: sqlite3.Connection) -> tuple[str, str | None] | None:
 
 
 def released(connection: sqlite3.Connection, device: str | None, now: int, identity: str | None = None) -> None:
-    """RELEASED kept for device, the store's identity named where known (§16.11's rule 5): at the hand-back's
+    """RELEASED kept for device, the store's identity named where known (§16.12's rule 5): at the hand-back's
     admission, before the key holder can release, and once the key holder names what it released."""
     connection.execute(
         "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"

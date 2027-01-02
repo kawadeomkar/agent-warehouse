@@ -33,4 +33,4 @@ hold here too.
   [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_status_read.py`, `test_control_bootstrap.py`, `test_control_opened.py`).
 - **A fleet is taken back from its controller (`init --import --take-over`) only at a person's terminal, on the control
   VM's ID typed, never from an agent's device or with `--confirm`, and never while the controller answers** (X76). Read
-  [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_take_over.py`).
+  [§16.12](../../docs/architecture/engine/12-handover.md) first (`test_control_take_over.py`).

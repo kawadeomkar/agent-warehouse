@@ -1,4 +1,4 @@
-"""The retire's hold at the controller (§16.11): retire.hold keeps the asking computer as the holder (jobs.HOLD) in the
+"""The retire's hold at the controller (§16.12): retire.hold keeps the asking computer as the holder (jobs.HOLD) in the
 transaction that reads the open jobs and cancels the sign-ins waiting; retire.drained reads the same; retire.lift, an
 approved act, lifts a hold (card L62); retire.told keeps the controller retired (card L68b). A hand-back's release owes
 a re-key (rule 5, card L74): retire.given_up, a revoke or a rebuild while it stands hold the controller for it
@@ -82,7 +82,7 @@ async def _handed_back(saves: Saves | None) -> list[str]:
 
 
 def owing(found: Owed | None, release: tuple[str, str | None] | None) -> bool:
-    """Whether the re-key a hand-back's release owes stands (§16.11's rule 5): the key holder says its store's identity
+    """Whether the re-key a hand-back's release owes stands (§16.12's rule 5): the key holder says its store's identity
     was released, or the service's own record of a release names that identity or none yet; where the key holder was
     not read or names no identity, wherever a release is recorded."""
     if found is None or found.identity is None:
@@ -118,7 +118,7 @@ def _named(
 def held_for_rekey(connection: sqlite3.Connection, device: str, now: int, identity: str | None = None) -> None:
     """The controller held for the re-key (jobs.REKEY) in connection's transaction, by device's word, its hold kept
     for device where none stands and a release to device of identity recorded where none is, so no job but an export
-    starts and no secret is taken until a re-key (§16.11's rule 5)."""
+    starts and no secret is taken until a re-key (§16.12's rule 5)."""
     upsert = (
         "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
         " ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at"
@@ -210,7 +210,7 @@ def rekey(
     approved: Approved,
     clock: Callable[[], float] = time.time,
 ) -> api.Operation:
-    """store.rekey, an approved act its asker's repeat runs, a computer's (§16.11's rule 5): the release recorded named
+    """store.rekey, an approved act its asker's repeat runs, a computer's (§16.12's rule 5): the release recorded named
     by the identity it released, then the key holder told a person approved this computer's re-key, which its bridge
     then sends with the passphrase once (UNTOLD where it was not told)."""
 
@@ -233,7 +233,7 @@ def lift(
 ) -> api.Operation:
     """retire.lift, an approved act its asker's repeat runs (review 673's M4), needing no word of the holding
     computer's: the hold of the holder it names (review 681's L3) lifted, that holder answered, None where it holds
-    none; refused api.REKEYING while the re-key a hand-back's release owes stands (§16.11's rule 5), its records taken
+    none; refused api.REKEYING while the re-key a hand-back's release owes stands (§16.12's rule 5), its records taken
     out once it does not."""
 
     async def lifted(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
@@ -253,7 +253,7 @@ def _lifted(device: str, found: Owed | None, now: int, connection: sqlite3.Conne
 
 def revoked_hold(connection: sqlite3.Connection, device: str, now: int, audit: jobs.Audit | None, why: str) -> None:
     """A revoke's word on the hold, in its transaction (review 681's L6): where a release is recorded that went to
-    device or whose hold device has, the controller held for the re-key it owes, with audit's row (§16.11's rule 5);
+    device or whose hold device has, the controller held for the re-key it owes, with audit's row (§16.12's rule 5);
     else device's hold lifted, with audit's row naming why."""
     release = jobs.release(connection)
     if release is not None and device in (jobs.holder(connection), release[0]) and not jobs.retired(connection):

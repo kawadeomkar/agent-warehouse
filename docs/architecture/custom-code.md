@@ -39,6 +39,7 @@ code is a pointer to a section, a test or an upstream issue, or a tool's directi
 | [7.26](#726-libclaude_vmfleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark) | `fleet/`: the fleet's files, the settings, the secrets and the fleet's mark | [16.9](engine/9-fleet.md) |
 | [7.27](#727-libclaude_vmguest--the-helper-the-system-layers-inputs-layer-2) | `guest/`: the helper, the system layer's inputs, layer 2 | [16.10](engine/10-guest.md) |
 | [7.28](#728-libclaude_vmcontrol--what-exists-only-with-a-control-vm) | `control/`: what exists only with a control VM | [16.11](engine/11-control.md) |
+| [7.28](#728-libclaude_vmcontrol--what-exists-only-with-a-control-vm) | `control/`: the control VM made, the fleet handed over and taken back | [16.12](engine/12-handover.md) |
 
 The live run's model, which draws the repository's own tasks, is described under
 [The repository's tasks' live run](#the-repositorys-tasks-live-run) at this page's end.

@@ -1,4 +1,4 @@
-"""The hand-over's steps as root on the control VM (lib/claude_vm/control/handover.py, card L18c; §16.11), in this
+"""The hand-over's steps as root on the control VM (lib/claude_vm/control/handover.py, card L18c; §16.12), in this
 process against the key holder served as root's peer: the store made or opened by its passphrase, its two keys made
 once, its tokens put, the machine slot made only where asked and none is; the tailnet joined with the key on
 tailscale's standard input alone, as a tagged node or logged out again, Serve set once; the computer's step (card L18f),

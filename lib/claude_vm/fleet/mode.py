@@ -61,17 +61,17 @@ BEHIND = {
     " set back by hand and is to name none again",
 }
 
-# §16.11
+# §16.12
 LEFT = (
     "this computer's retire of the control VM {controller} has still to finish {names}: control --retire run again at"
     " this computer finishes it"
 )
-# §16.11
+# §16.12
 JOINED = "joined"
-# §16.11
+# §16.12
 MINE = "joined_listed"
 RETIRE = Line("control", {"retire": True}, host_flag="")
-# §16.11
+# §16.12
 JOINED_WAY = (
     "{name} is listed by the controller's machines.yml alone, not by yours: list it in machines.yml here, copying its"
     " entry from machines.yml in the fleet's folder at the computer that adopted it, and run {retire} again, and it is"

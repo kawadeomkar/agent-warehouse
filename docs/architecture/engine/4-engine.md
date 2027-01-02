@@ -1110,7 +1110,7 @@ the connections' notes. `Route.proxy_jump` is the hop as an alias's `ProxyJump` 
 so an alias gains it only through a hop that was checked. Every `ssh` for the hop itself is `route.py`'s, under its hard
 limits; never `-O exit`.
 
-One `ssh` to a VM is no runner's: control's step 4 ([§16.11](11-control.md)) takes its route's words from `way`,
+One `ssh` to a VM is no runner's: control's step 4 ([§16.12](12-handover.md)) takes its route's words from `way`,
 settled as a run's against the host. Under any route, a jump of the person's own, from their `vm_ssh_options` or what
 `ssh -G` resolves for the address, is kept, said through the host; otherwise it takes nothing more where the route is
 direct, and through the host the hop's `ProxyCommand` to its address, after the hop's login and the forward a run makes

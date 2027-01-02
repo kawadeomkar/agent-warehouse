@@ -20,7 +20,7 @@ person's own, which the editor's alias names too, or a scratch file; the one sha
 characters, where a machine whose socket's path would pass 86 bytes (a long home: 103, the most macOS binds a socket's
 path to, less the 17 `ssh` adds while it binds one) takes no shared connection (`shared`: each of its connections logs
 in alone, `ControlPath=none`), as does every connection of a `Target` marked `alone`, never riding a master that
-lives, which is how `control --retire` proves this computer's own login ([§16.11](11-control.md)); an identity file or
+lives, which is how `control --retire` proves this computer's own login ([§16.12](12-handover.md)); an identity file or
 none (this computer's `claude_ssh_identity_file`, which `Route.targets` gives each machine's `Target`, so that a person
 with no agent logs in with the key file it names, where none named leaves `ssh` to offer what the agent and the default
 files hold); the hop through the Proxmox host or none (`Hop`, the route settles

@@ -1,4 +1,4 @@
-"""control's hand-over of the fleet's VMs on every host (cards L19, L19b, §16.11): every VM of each host's pool the
+"""control's hand-over of the fleet's VMs on every host (cards L19, L19b, §16.12): every VM of each host's pool the
 fleet owns listed (engine/fleet.py's members and refusal), each running and of a name the record can list, then, one at
 a time, the fleet's key put on the account a run logs in as beside the person's, the VM's sshkeys set to that line,
 the read job's account made (L93); and control --retire's acts on a VM (card L25): the person's login proved
@@ -56,7 +56,7 @@ UNKEYED: Final = (
     " run again goes on from it"
 )
 STOPPED: Final = "error: the run stopped: the hand-over's list keeps the VMs left, and control run again goes on"
-# §16.11
+# §16.12
 UNREAD: Final = (
     "error: {name} took the fleet's key, but the controller's read job's account {account} was not made there ({why}):"
     " the hand-over's list keeps it, and control run again goes on from it"

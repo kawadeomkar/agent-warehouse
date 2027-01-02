@@ -1,5 +1,5 @@
 """The adopted machines' hand-over at the person's computer (card L20b): control/adopted.py's planned, handed and one
-(docs/architecture/engine/11-control.md §16.11; experiment M-4, N-23 section 13's points 8, 11 to 14 and 16).
+(docs/architecture/engine/12-handover.md §16.12; experiment M-4, N-23 section 13's points 8, 11 to 14 and 16).
 
 The machines stand in this process where a table holds the cases: J17's keylines and J5's and L20's marker functions are
 replaced, by the target's identity, with a machine of the test's own (`Box`), so the real `Over` and the hand-over's
@@ -314,7 +314,7 @@ def test_two_machines_one_off_named_before_the_yes_untouched_and_finished_by_a_r
 
 
 def test_a_machine_whose_run_lock_another_run_holds_is_not_handed_over_and_the_next_one_is(tmp_path, monkeypatch):
-    """§16.11 under L20a's lock: each machine's lock taken before its first change, never waited for; a held at once by
+    """§16.12 under L20a's lock: each machine's lock taken before its first change, never waited for; a held at once by
     another run is left untouched, said naming whose run, and refused (3), and b is handed over."""
     a, b = _box("a"), _box("b")
     boxes = _boxes(a, b)

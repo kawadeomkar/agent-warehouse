@@ -25,7 +25,7 @@ REVIEW: Final = "devices.review"
 IMPORTED: Final = "import.digest"
 IMPORT: Final = "controller.import"
 CLEARED: Final = ("sessions", "enrolments", "push_subscriptions")
-HELD: Final = "retire.held"  # §16.11
+HELD: Final = "retire.held"  # §16.12
 REBUILT: Final = "the controller rebuilt from an export taken while held"
 RELEASED: Final = "the controller rebuilt from an export taken once a hand-back released its store"
 UNCONSUMED: Final = (
@@ -204,7 +204,7 @@ def cleared(
 ) -> bytes:
     """store as a controller takes it back from the export of digest: its page sessions, enrolments, push subscriptions
     and approvals no job consumed removed, a retire's hold lifted (review 673's M4), then held for the re-key by device
-    where a release is recorded, named released, the identity the rebuild re-keyed away, where unnamed (§16.11's rule
+    where a release is recorded, named released, the identity the rebuild re-keyed away, where unnamed (§16.12's rule
     5); a review of every device owed to device, which rebuilt it, and the export's digest kept, a row of the trail
     each at at; Refused where device is none of its computers."""
     from claude_vm.control.service import audit, jobs, retiring

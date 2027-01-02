@@ -177,4 +177,4 @@ managed SSH config, `aw code` and the repository sync. `CLAUDE.md`'s groups hold
   `test_aw_cli_rules.py`, `test_aw_schema.py` and
   `test_justfile.py::test_just_with_no_word_lists_the_repository_s_tasks_alone_and_names_aw`.
 - **One mode for a fleet at a time, by the mark** (`fleet/mark.py`'s `may_change`), the computer keeping no vault once
-  the controller runs it. Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_take.py`).
+  the controller runs it. Read [§16.12](../../docs/architecture/engine/12-handover.md) first (`test_control_take.py`).

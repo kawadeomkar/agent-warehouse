@@ -314,7 +314,7 @@ writer of the current host, the literal list of `host.yml`'s fields, and the sca
 its `repos` and `automation`, true or false (`AUTOMATION`, the account of the product's it opts the machine in to,
 card L20d, [§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); the product reads it and
 never writes it but as a controller's copy, which its import and a computer's `machines.listed` write
-([§16.11](11-control.md)), and `init` prints `EXAMPLE`, the block to copy. `load(home,
+([§16.12](12-handover.md)), and `init` prints `EXAMPLE`, the block to copy. `load(home,
 vms=...)` reads it with the overrides' one reader of literals (`overrides.literals`: no expression, anchor, alias or key
 given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
 where the file is not there. A machine's name is its SSH alias, which every connection of this computer's meets first,
@@ -364,7 +364,7 @@ names the fleet's controller, `none` or an ID (card J6a), and `handing_over` a h
 (`HandingOver`, card J15): the controller's ID and the machines still to hand over, each once in any case, by a name
 `machines.py`'s `name_refusal` takes. The record holds its shape: a record that names a controller keeps a hand-over
 only to it and with a machine still to hand over, and below `CONTROLLED` none. Nothing of the base writes
-`handing_over`: the add-on's hand-over (card L20b, [§16.11](11-control.md)) writes it from the yes, with every machine to
+`handing_over`: the add-on's hand-over (card L20b, [§16.12](12-handover.md)) writes it from the yes, with every machine to
 hand over, takes a machine off the list once its marker names the controller or its owner said no, and names the
 controller in the record last, keeping the machines still to hand over, through `mode.py`'s copy of the pool's mark,
 which keeps it, or drops a list left empty where nothing named the controller; so the field is absent on a computer
@@ -453,7 +453,7 @@ with no mark, and no sentence says a byte of the comment but an ID that matched 
 puts the mark at the comment's end, after one space where it does not end in white space, since Proxmox's page edits
 a pool's comment on one line, and keeps the rest byte for byte; it writes `controller=none` alone, and never over
 another mark or one it cannot read. `named(mark, comment)` is the add-on's one other writer, `control`'s last step
-([§16.11](11-control.md), card L18j): this fleet's mark of none, or of that control VM already, named the control VM in
+([§16.12](12-handover.md), card L18j): this fleet's mark of none, or of that control VM already, named the control VM in
 place, the rest byte for byte, and refused over no mark, another fleet's, another control VM's or one it cannot read;
 `unnamed(mark, comment)` its reverse, `control --retire`'s step 7 (card L25): the mark naming the retired control VM
 rewritten to none in place, as it is where it says none, refused alike.
@@ -462,7 +462,7 @@ change: nothing where the mark is the fleet's that `fleet.json` names, with no c
 with no mark, a mark of another fleet (naming both IDs), or a mark that names any control VM: "this fleet has a control
 VM: change it there, or retire it", which the base never writes and always refuses; where the record hands the fleet
 over to that control VM and names none yet (`FINISHING`, a hand-over stopped between the mark and the record), the
-sentence says that `aw control` run again at this computer finishes it ([§16.11](11-control.md)); where the record's
+sentence says that `aw control` run again at this computer finishes it ([§16.12](12-handover.md)); where the record's
 retire retires that control VM, or it keeps it as retired, and the record names none (`retires`; `RETIRING`, a retire
 stopped between the record and the mark), that `aw control --retire` run again does.
 `tests/unit/test_aw_fleet_mark.py` holds the three modules, with a scan that nothing else of `fleet/` or `runs/` makes
@@ -929,7 +929,7 @@ the age public key `--recipient` names, the one way with no terminal, and writte
 fleet's folder or in a git work tree (`git rev-parse --show-toplevel` from the target's folder), which a person copies
 or a commit may publish: the refusal names a place outside. A fleet of machines alone, with no host's folder, is
 exported as one with hosts, its `machines.yml` and its vault in it and no hop's key asked (card L71); the controller's
-import reads it ([§16.11](11-control.md)), and `init --import` at a computer still refuses one (`importing.NO_HOST`),
+import reads it ([§16.12](12-handover.md)), and `init --import` at a computer still refuses one (`importing.NO_HOST`),
 whose hosts it reads first. The handler holds the fleet's lock exclusively, as `init` does in every
 mode, opens the key as `vault` does, and checks the target and the fleet before it asks the passphrase. The dispatch
 hands it `init --export` (16.3's `BY_OPTION`, whose option given at all, even empty, takes its handler, and given empty

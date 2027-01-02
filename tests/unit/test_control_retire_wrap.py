@@ -1,4 +1,4 @@
-"""The retire's hand-back's wrap (card L68, docs/architecture/engine/11-control.md §16.11, its reading as an attacker
+"""The retire's hand-back's wrap (card L68, docs/architecture/engine/12-handover.md §16.12, its reading as an attacker
 would): lib/claude_vm/control/keys/service.py's computer.keep, root's word at the hand-over's saves step, and its
 store.export on a hand-back's grant answering the store's identity sealed to that computer alone, released only once
 logged, and only to the computer that asked it; lib/claude_vm/control/job/backup.py's hand-back sealed to that computer

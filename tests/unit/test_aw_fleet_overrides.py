@@ -619,7 +619,7 @@ KEY_SETTINGS = ("vault_key_file", "vault_key_command")
 KEY_READERS = {
     "lib/claude_vm/fleet/overrides.py": "vault_key, the one reader",
     "lib/claude_vm/control/client/taken.py": "unvaulted, which reads vault_key_file's layer alone, whether a person"
-    " named it (review 645's L4, §16.11), its value through vault_key",
+    " named it (review 645's L4, §16.12), its value through vault_key",
 }
 
 

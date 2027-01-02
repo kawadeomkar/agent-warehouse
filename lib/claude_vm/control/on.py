@@ -1,4 +1,4 @@
-"""control --on <machine> (cards L20c, L20g and L20h, §16.11): the controller on another always-on machine, refused by
+"""control --on <machine> (cards L20c, L20g and L20h, §16.12): the controller on another always-on machine, refused by
 name where that machine is a member of the fleet or its Proxmox host; installed by the bootstrap account made through
 the person's own SSH and sudo, the fleet's Proxmox hosts driven as control's own Proxmox part drives them but for the
 VM's making, then control's own half (bootstrap._half); and what a plan of control's says plainly of a controller

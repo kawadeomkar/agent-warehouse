@@ -1,4 +1,4 @@
-"""control --retire's acts as each of the fleet's hosts' administrators (cards L25b and L63, §16.11): Admin, each
+"""control --retire's acts as each of the fleet's hosts' administrators (cards L25b and L63, §16.12): Admin, each
 host's administrator signed in once for the run (its login renewed or asked again), its privileges read before its call;
 unnamed, the pool's mark on every host rewritten to name no control VM, every pool compared before any is written, the
 current host's first, and each read again; tokens, the fleet's token made again and the status reads' deleted; removed,

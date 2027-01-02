@@ -1,4 +1,4 @@
-"""init --import --take-over at the person's computer (lib/claude_vm/control/take_over.py, card L25d; §16.11).
+"""init --import --take-over at the person's computer (lib/claude_vm/control/take_over.py, card L25d; §16.12).
 
 In this process, the handler as tools/aw starts it, its parties stood in (test_control_retire.py's World): the take-over
 of a dead controller, the hosts and the plan said and the controller's ID typed before any act, then the import, the

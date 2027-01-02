@@ -1,4 +1,4 @@
-"""control --retire's acts as each host's administrator (card L25b; docs/architecture/engine/11-control.md §16.11),
+"""control --retire's acts as each host's administrator (card L25b; docs/architecture/engine/12-handover.md §16.12),
 lib/claude_vm/control/retire_hosts.py: the pool's mark on every host rewritten to name no control VM, every pool
 compared before the first write, the current host's first, and a retire stopped between two hosts finished run again."""
 

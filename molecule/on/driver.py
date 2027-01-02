@@ -1,5 +1,5 @@
 """The on scenario's driver: control --on run whole against the built command, in containers as machines (card L20i,
-docs/architecture/testing.md §11.3, docs/architecture/engine/11-control.md §16.11), in experiment M-4's (X71's) and
+docs/architecture/testing.md §11.3, docs/architecture/engine/12-handover.md §16.12), in experiment M-4's (X71's) and
 X72's style.
 
 Five containers boot systemd: the computer, the controller's machine and three adopted machines, on a LAN of the

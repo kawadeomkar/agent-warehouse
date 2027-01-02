@@ -155,7 +155,7 @@ def audit_token(admin: Administrator, user: str, fleet: str) -> Secret:
 
 def token_again(admin: Administrator, user: str, name: str) -> Secret:
     """user's token name, the one the fleet runs on, made again (regenerate), its settings and grants kept: its new
-    secret, every earlier copy refused from now on (§16.11's retire, step 9). Taken, before any call, where name is
+    secret, every earlier copy refused from now on (§16.12's retire, step 9). Taken, before any call, where name is
     AUDIT."""
     if name == AUDIT:
         raise Taken(f"{user}!{AUDIT} is the status reads' token, never the fleet's")
@@ -164,7 +164,7 @@ def token_again(admin: Administrator, user: str, name: str) -> Secret:
 
 def unaudited(admin: Administrator, user: str, fleet: str) -> bool:
     """user's token AUDIT deleted where user holds it, each grant naming it taken away first, which Proxmox's token
-    delete leaves in user.cfg (§16.11's retire, step 9; card L43's finding 34): whether it was there. Taken, before any
+    delete leaves in user.cfg (§16.12's retire, step 9; card L43's finding 34): whether it was there. Taken, before any
     call, where fleet, the name of the token the fleet runs on, is AUDIT."""
     if fleet == AUDIT:
         raise Taken(f"{user}!{AUDIT} is the token the fleet runs on")
@@ -202,7 +202,7 @@ def token_deleted(
 
 def pool_marked(admin: Administrator, pool: str, named: Callable[[str], str], write: bool = True) -> bool:
     """pool's comment read and named's of it, which refuses as it says, sent in its place where write and it differs:
-    whether it differs (§16.11's last step, fleet/mark.py's named)."""
+    whether it differs (§16.12's last step, fleet/mark.py's named)."""
     comment = admin.pool(pool).comment
     after = named(comment)
     if write and after != comment:

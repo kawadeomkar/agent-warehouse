@@ -431,7 +431,7 @@ async def way(
     machine: tuple[str, str, str, str, int],
 ) -> Way:
     """The route to one machine an ssh of its own reaches outside the runner - its name as said, address, account, ssh
-    program and port (control's step 4, §16.11) - settled as settle settles a run's against host name: under any route
+    program and port (control's step 4, §16.12) - settled as settle settles a run's against host name: under any route
     a jump vm_ssh_options or ssh -G for its address gives, kept; else none where direct, and through the host the hop's
     ProxyCommand to its address, after the login and the forward a run makes. Unusable or Refused as settle's."""
     said_as, address, account, program, port = machine

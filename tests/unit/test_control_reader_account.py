@@ -1,5 +1,5 @@
 """The read job's account aw-reader on a VM as control's hand-over makes it and the retire's step 8 removes it (card
-L93, review 730's M1 and H1; docs/architecture/engine/10-guest.md §16.10, 11-control.md §16.11): machines._reader_made
+L93, review 730's M1 and H1; docs/architecture/engine/10-guest.md §16.10, 12-handover.md §16.12): machines._reader_made
 after the fleet key's line, machines.unkeyed's removal after the keys; each verb's own half is
 test_aw_made_vm_read.py's, root's on a real sudo the `controller` scenario's.
 """

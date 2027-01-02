@@ -1,4 +1,4 @@
-"""control --retire's acts at this computer on its own folders (card L63, §16.11): imported, the hand-back (a control
+"""control --retire's acts at this computer on its own folders (card L63, §16.12): imported, the hand-back (a control
 VM's export sealed to this computer's key to the controller's saves, the store's identity wrapped for that key), or for
 init --import --take-over the controller's last export, its store opened by the passphrase (card L25d), read into the
 fleet's vault over the home that holds the fleet, each VM's host key it carries filed where none is and one that

@@ -1,4 +1,4 @@
-"""control --retire at the person's computer (lib/claude_vm/control/retire.py, card L25; §16.11).
+"""control --retire at the person's computer (lib/claude_vm/control/retire.py, card L25; §16.12).
 
 In this process: the mark's rewrite to none (mark.unnamed) and the rule's sentence while a retire is under way
 (mark.may_change's RETIRING), the copy's refusal and behind's line for a retire stopped between the record and the mark

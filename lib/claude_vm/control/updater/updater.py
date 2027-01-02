@@ -319,7 +319,7 @@ def _gid(account: str) -> int:
 
 def closed(place: Place) -> list[str]:
     """Where the controller is marked handed over (place.handed), the bootstrap account's key file removed and the
-    account expired, each where it is not yet, whatever the last step's run did (card L18j, §16.11): what was done.
+    account expired, each where it is not yet, whatever the last step's run did (card L18j, §16.12): what was done.
     Refused where usermod fails."""
     if not os.path.lexists(place.handed):
         return []
@@ -1341,7 +1341,7 @@ def _first_request(line: bytes) -> dict[str, str]:
 
 
 def first(place: Place, request: Mapping[str, str], handing: bool = False) -> dict[str, Any]:
-    """control's install before the hand-over (§16.11): request's version, or current's where newer, kept and checked
+    """control's install before the hand-over (§16.12): request's version, or current's where newer, kept and checked
     again or fetched, checked against request's signers; its role run by its own ansible-playbook, which makes current
     where none is; else current switched to it by one rename; where handing, bridged's, but on a machine of the
     person's own (OWN, control --on), whose interfaces stay as they were. Refused once handed over

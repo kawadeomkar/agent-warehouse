@@ -1,4 +1,4 @@
-"""control --retire's acts of the held controller, asked from the computer over the bridge (card L68b, §16.11):
+"""control --retire's acts of the held controller, asked from the computer over the bridge (card L68b, §16.12):
 Bridged, retire.Held's acts, each on sessions of its own (transport.connect): the hand-back asked, approved and
 collected unopened; each VM's key job followed; the hold and its waits (hold.py); the saves collected; the controller
 told it is retired; a retire given up, held for the re-key its hand-back owes, and that re-key made (card L74)."""
@@ -173,7 +173,7 @@ class Bridged:
         return await asyncio.to_thread(self._sessioned, lambda session: self._given_up(session, rekey))
 
     async def rekeyed(self, secret: Secret) -> retire.Rekeyed:
-        """The store re-keyed (§16.11's rule 5): retiring.REKEY asked through its approval, then the passphrase,
+        """The store re-keyed (§16.12's rule 5): retiring.REKEY asked through its approval, then the passphrase,
         secret, sent once over the input channel to the key holder, then the retire given up to lift the hold: what
         was said, REKEYED where lifted, and whether it was given up; retire.Refused where it was not re-keyed."""
         import asyncio

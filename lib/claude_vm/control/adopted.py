@@ -1,4 +1,4 @@
-"""The adopted machines' hand-over at the person's computer (card L20b, §16.11): the plan before the yes (`planned`),
+"""The adopted machines' hand-over at the person's computer (card L20b, §16.12): the plan before the yes (`planned`),
 then each machine's key line, the controller's proved login and its marker, and the record last (`handed`), in an order
 safe to stop anywhere; at a client, a machine's typed name as that one machine's hand-over (`one`). The controller's
 two acts (`Controller`) and this computer's on a machine (`Reach`, `Over` the real one) are handed in; nothing here

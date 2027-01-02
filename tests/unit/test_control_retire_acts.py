@@ -1,5 +1,5 @@
 """The retire's controller acts at the held controller and their adapter at the computer (card L68b;
-docs/architecture/engine/11-control.md §16.11), in this process:
+docs/architecture/engine/12-handover.md §16.12), in this process:
 - retire.keyed's work (job/keyed.py): the VM read by a changing read, its cloud-init keys the person's with the fleet
   key's line out by its key; where it runs each of the person's keys put on its fleet key's account, where it is stopped
   none, said so; a VM of no listed key, read elsewhere, a write or a put that fails each refused;
@@ -122,7 +122,7 @@ def _work(opened: Any, step: SimpleNamespace, reached: list[str]) -> keyed.Keyed
 async def test_the_key_job_makes_the_cloud_init_keys_the_person_s_and_puts_each_on_a_running_vm_s_fleet_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Step 6 at the held controller (§16.11, review 656: the fleet's line out by its key, never its text): sshkeys
+    """Step 6 at the held controller (§16.12, review 656: the fleet's line out by its key, never its text): sshkeys
     keep another's key, lose the fleet's whatever its comment, gain each listed key once; a running VM takes each line
     on the account its fleet key is on, said; a stopped one takes none and is said as such, its sshkeys written all
     the same; a VM the read finds as already keyed is written nothing. The fleet key listed under a person's comment

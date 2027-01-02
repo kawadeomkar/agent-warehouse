@@ -1,4 +1,4 @@
-"""control's bootstrap at a computer (cards L18 to L19, §16.11): the plan, the yes; a fleet with machines exported
+"""control's bootstrap at a computer (cards L18 to L19, §16.12): the plan, the yes; a fleet with machines exported
 first; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
 over the bootstrap account's SSH, the release, store and tailnet, this computer enrolled. The last step: the record
 handing the VMs over, each given the fleet's key, the hand ssh, the pool's mark then the record naming the controller,
@@ -72,7 +72,7 @@ LACKING: Final = (
     "error: the administrator {who} lacks {privileges} on the host {host}'s /, which control's calls there ask"
     " ({calls}): nothing was made"
 )
-# §16.11
+# §16.12
 ELSEWHERE_CALLS: Final = frozenset({"audit_token", "pool_marked", "machine_keys"})
 # §16.11
 OLD_WRITE: Final = (frozenset({"configure"}), frozenset({"onboot"}))
@@ -91,7 +91,7 @@ DIFFERS: Final = (
     "error: {record} keeps control's plan for VMID {vmid}, {kept}, and this run gives another: nothing was made. Run"
     " it as it was planned: {line}"
 )
-# §16.11
+# §16.12
 REPLAN_ASKED: Final = (
     "{record} keeps control's plan for VMID {vmid}, {kept}, and this run gives {given}. Drop the kept plan (a control"
     " VM it made removed only once you confirm that too), and make the control VM as this run gives it? (yes/no)"
@@ -102,7 +102,7 @@ MADE_FROM: Final = (
     " the fleet's store: --replan removes a control VM only before that, so nothing was changed. Run control as it was"
     " planned: {line}"
 )
-# §16.11
+# §16.12
 REMOVE_ASKED: Final = (
     "{record}'s control VM {name} (VMID {vmid}) is on the host {host}, made from the kept plan, nothing of the fleet's"
     " on it yet. Remove it, its disks with it, after this run's yes, so that this run makes it as it gives it? (yes/no)"
@@ -205,7 +205,7 @@ IMPORT_UNOPENED: Final = (
     " again asks it again"
 )
 UNTAKEN: Final = "The fleet's VMs keep the person's key, and this computer its vault: {why}"
-# §16.11
+# §16.12
 EXPORT_RENEWED: Final = (
     "The fleet's export {earlier} {why}, so it was written again at {target}, sealed with your passphrase, before the"
     " controller imported it: keep that one apart from this computer."
@@ -231,7 +231,7 @@ FORGOTTEN: Final = (
 )
 FORGOTTEN_ON: Final = "This computer's copy of the bootstrap key is removed."
 UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: what was made stays"
-# §16.11
+# §16.12
 HANDING_VMS: Final = (
     "  then, at the last step, the fleet's key put on each of the fleet's VMs, {names}, beside your key, which stays:"
     " on the account a run logs in as (its automation account, else vm_user's) over your SSH, and as its cloud-init"
@@ -347,18 +347,18 @@ LOGIN_LOST: Final = (
     "error: the host {host}'s administrator could not sign in ({why}): the control VM {name} is made and stays, and"
     " control run again signs in again and finishes the hand-over"
 )
-# §16.11
+# §16.12
 HOSTS_CHANGED: Final = (
     "error: the fleet's hosts are not those the plan named, whose tokens the key holder was given ({kept}): {changed};"
     " the hand-over finishes over the hosts it began with, so take each host added out of the fleet and give each host"
     " changed the API and certificate it had, then run control again, and add or change a host once the controller has"
     " the fleet: what was made stays, and nothing was marked or sent"
 )
-# §16.11
+# §16.12
 HOST_ADDED: Final = "added"
 HOST_MOVED: Final = "changed (its API or certificate is not the one the plan named)"
 HOST_GONE: Final = "gone"
-# §16.11
+# §16.12
 LEFT_BEHIND: Final = (
     "The hosts {hosts}, which an earlier plan named, are out of the fleet now: the hand-over goes on without them,"
     " their pools' marks left as they are and their two tokens left in the key holder."
@@ -386,19 +386,19 @@ REBUILD_ADDED: Final = (
     "The hosts {hosts}, added since the old controller was handed the fleet, are handed to the rebuilt one too: each"
     " one's token is given from the vault, and its pool's mark names the controller."
 )
-# §16.11
+# §16.12
 EXPORT_STALE: Final = (
     "The fleet's export an earlier run of control wrote at {earlier} is of other hosts than the fleet's now"
     " ({changed}), so it is written again."
 )
-# §16.11
+# §16.12
 OTHER_HOSTS: Final = (
     "  the fleet's other hosts, {hosts}, handed over with it: each one's administrator signed in to now and again at"
     " the last step, its read-only token for the status reads made, its two tokens given to the key holder, and its"
     " pool's mark naming the controller at the last step, after this host's and before the fleet's record"
 )
 SIGNING_IN: Final = "Signing in to the host {host} as its administrator, which the hand-over of its pool and VMs asks."
-# §16.11
+# §16.12
 RUN_OUT: Final = "Proxmox no longer takes its ticket, which lasts two hours"
 EXPIRED: Final = (
     "The host {host}'s administrator's login from this run's start has run out ({why}): signing in again, as the last"
@@ -558,7 +558,7 @@ UNTYPED: Final = (
     "error: the store's passphrase is one line of text, at most 1024 characters: nothing was sent, and control run"
     " again asks it again"
 )
-# §16.11
+# §16.12
 EXPORTING: Final = (
     "control first writes the fleet's export to {target}, before anything of the fleet or Proxmox changes, sealed"
     " with a passphrase asked next: keep it apart from this computer, as it rebuilds the fleet should the hand-over"
@@ -612,7 +612,7 @@ TAILNET_KEY: Final = (
 UNKEYED: Final = (
     "error: no Tailscale auth key (tskey-auth-...) was given: nothing was sent, and control run again asks it again"
 )
-# §16.11
+# §16.12
 ASKS: Final = 3
 REASKED: Final = "{refused}: asked again, {left} more {times} at most."
 REKEYED: Final = (
@@ -651,7 +651,7 @@ class Size:
     disk: int
 
 
-# §16.11
+# §16.12
 SIZE: Final = Size(2, 4096, 16)
 
 
@@ -832,7 +832,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
     """The bootstrap's record in folder: the VMID, plan (Plan.kept) and mark and, once written, the export's place and
     the vault and hosts it was of, the fleet key's line, the VMs handed and those settled (client/taken.py), the
     import's digests, whether an export was sealed to the vault key (KEYED, fleet/export.py's keyed), and the hosts the
-    yes named with those a rebuild left behind (§16.11); None where there is none, or a record of what _record carries
+    yes named with those a rebuild left behind (§16.12); None where there is none, or a record of what _record carries
     alone (_carried: KEYED, a rebuild's digest and old control VM). Refused where it is no record of control's."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
@@ -1098,7 +1098,7 @@ def _marked(
     """The fleet's record at where, read again, written handing the fleet over to controller (card J15's field), its
     machines those given, else those it lists already (none once it names controller with none), and key kept as that
     controller's (J13a), with reader, its probe key's, where it keeps none (L84); or, where handed, naming it with the
-    machines still listed (§16.11). Refused, what was made staying, where it cannot."""
+    machines still listed (§16.12). Refused, what was made staying, where it cannot."""
     from ..fleet import record as records
 
     try:
@@ -1503,7 +1503,7 @@ def _off(where: Any, controller: str, name: str) -> None:
 
 def _dropped(where: Any, controller: str) -> None:
     """The fleet's record's hand-over to controller dropped where it lists no machine and the record names no
-    controller: a hand-over that handed nothing over (§16.11); Refused, what was made staying, where it cannot."""
+    controller: a hand-over that handed nothing over (§16.12); Refused, what was made staying, where it cannot."""
     from ..fleet import record as records
 
     try:
@@ -2363,7 +2363,7 @@ async def installed(
     most: float = INSTALL_MOST,
     ssh: str = SSH,
 ) -> str:
-    """Step 4 (§16.11): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
+    """Step 4 (§16.12): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
     over the bootstrap account's SSH by way, the ssh program ssh: what it said; Refused, saying what was made stays,
     where it refused or did not answer in most."""
     given = payload(plan, root or PROGRAM_ROOT, kept_name(folder))
@@ -2645,7 +2645,7 @@ def _place(environ: Mapping[str, str], host: str = "") -> _Place:
 
 def places(environ: Mapping[str, str], *, alone: bool = False) -> tuple[_Place, ...]:
     """The fleet's Proxmox hosts' places, the current one first, then each other host it reaches (_place): what
-    control's two roads drive (card L20h, §16.11); where alone, none for a fleet of machines alone, with no host's
+    control's two roads drive (card L20h, §16.12); where alone, none for a fleet of machines alone, with no host's
     folder (the retire's, card L95); _place's refusals."""
     from ..fleet import hosts, paths
 
@@ -2847,7 +2847,7 @@ async def adopted_over(
     say: Callable[[str], None],
     pool: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[int, str]:
-    """The adopted machines machines.yml lists handed over to controller (card L20f, §16.11), the file sent first where
+    """The adopted machines machines.yml lists handed over to controller (card L20f, §16.12), the file sent first where
     the controller's copy is another (_relisted): each reached by the person's key (client/handing.py), scanned and
     proved by the controller's jobs, its marker written here, a stop refusing each not begun; pool (the pools' marks,
     a first run's) run once; one only a rebuild's export lists kept on the list, failed, until listed here (card L98).
@@ -3051,7 +3051,7 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
 
 @dataclass
 class Where:
-    """Where control's half after the controller answers runs (card L60, §16.11): the fleet's home, its Proxmox hosts
+    """Where control's half after the controller answers runs (card L60, §16.12): the fleet's home, its Proxmox hosts
     the current one first (none for a fleet with none, card L20g), the environment, the vault's key as it is opened,
     the hosts' logins the Proxmox part made, by host, which the last step takes before it signs in again, whether the
     current host holds the controller, whose calls it checks there whole (not for control --on, card L20h), and the
@@ -3129,7 +3129,7 @@ def worded(text: str, noun: str = VM_NOUN, again: Line | None = None, signed: bo
 
 
 def _half(half: Half) -> Halves:
-    """control's half after the controller answers (card L60, §16.11), its steps bound to half: the release, the
+    """control's half after the controller answers (card L60, §16.12), its steps bound to half: the release, the
     secrets, the tailnet, this computer enrolled and the last step, at half's where (no Proxmox host for --on)."""
     import asyncio
     import contextlib
@@ -3654,7 +3654,7 @@ def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) where the fleet names no controller: under the fleet's lock, every host's
     login and privileges, the template judged, the yes, the export of a fleet with machines, the control VM made, the
     release, store and tailnet, this computer enrolled; then as the administrator the record handing over, the hand ssh,
-    every pool mark then the record naming the controller, the key removed (§16.11). A record handing over sends the
+    every pool mark then the record naming the controller, the key removed (§16.12). A record handing over sends the
     last step alone (client/control.py's later words); --retire goes to retire_run.py. The exit status."""
     import sys
 

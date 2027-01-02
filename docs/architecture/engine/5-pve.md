@@ -714,7 +714,7 @@ before holds the digest the caller judged it on (`Changed` otherwise, nothing se
 fleet's, `machine_keys` (cards L19 and L46n), its cloud-init keys set to the fleet key's line alone, its comment the
 product's, read, held to its SMBIOS UUID and written with that read's digest (`edit_config`), nothing sent where they hold it already. Each is sent once by the client's own sending, so `Exists`, `Locked` and `DigestMismatch` are told as
 every write's are, and decides nothing; `control/bootstrap.py` reads what is there first
-([§16.11](11-control.md#1611-control--what-exists-only-with-a-control-vm)). Their rows, `privileges.py`'s
+([§16.12](12-handover.md)). Their rows, `privileges.py`'s
 `CONTROL_CALLS`, are apart from `ROWS`, so neither `needed` nor enforcement reads them, and the engine's token never
 holds one: the control VM is outside the pool the engine's grants are on. `control` checks the administrator holds
 each of them on `/` before it asks anything more, as `init`'s `_lacking` checks its own.
