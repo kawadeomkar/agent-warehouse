@@ -1253,20 +1253,38 @@ def test_a_cancel_while_asyncio_makes_a_child_ends_its_group_and_comes_out_of_st
 # a loop held till the child's end.
 BEAT_GAP = 1.0
 FREED_AFTER = 5.0
+# How long a stop sent is given to take before it is sent again, and how long in all.
+SENT_AGAIN_AFTER = 0.5
+STOPPED_WITHIN = 10.0
+
+
+def _stopped(pid: int, signum: signal.Signals) -> int:
+    """Send signum to pid's group till stopped_by reads that stop, and give how many it took: macOS now and then loses
+    one. It blocks the loop it is called on, so what the loop is handed at the stop waits for the loop's next step."""
+    deadline = time.monotonic() + STOPPED_WITHIN
+    for sent in itertools.count(1):
+        os.killpg(pid, signum)
+        again = time.monotonic() + SENT_AGAIN_AFTER
+        while time.monotonic() < again:
+            if children.stopped_by(pid) == signum:
+                return sent
+            time.sleep(0.01)
+        if again > deadline:
+            break
+    pytest.fail(f"no {signum.name} stopped the child, {sent} sent in {STOPPED_WITHIN:.0f} s: ps says {_state(pid)!r}")
 
 
 def test_the_loop_runs_on_while_a_child_start_made_is_stopped(made) -> None:
-    """A child children.start made, its group sent SIGTTOU: the loop beats on, every 0.05 s for 2 s, while the child
-    stays stopped. asyncio's own watcher on macOS with 3.14.7 to 3.14.9 hands the loop a reap at a stop and holds it
-    till the child ends, so start makes its watcher children.StopTakingWatcher there: a watchdog thread kills a child a
-    held loop waits on after FREED_AFTER, and the failure says how long the loop went without a beat (card C43)."""
+    """A child children.start made, running and then stopped by SIGTTOU: from the stop on, the loop beats every 0.05 s
+    for 2 s, while the child stays stopped. asyncio's own watcher on macOS with 3.14.7 to 3.14.9 hands the loop a reap
+    at a stop and holds it till the child ends, so start makes its watcher children.StopTakingWatcher there: a watchdog
+    thread kills a child a held loop waits on after FREED_AFTER, and the failure says how long the loop went without a
+    beat (card C43)."""
     seen: dict = {}
 
     async def run() -> None:
-        argv = [sys.executable, "-I", "-c", WAITS]
-        process = await children.start(
-            made, argv, children.GROUP, dict(os.environ), PIPE, DEVNULL, DEVNULL, children.SSH
-        )
+        argv = [sys.executable, "-I", "-c", f"print('up', flush=True); {WAITS}"]
+        process = await children.start(made, argv, children.GROUP, dict(os.environ), PIPE, PIPE, DEVNULL, children.SSH)
         done = threading.Event()
 
         def watchdog() -> None:
@@ -1281,7 +1299,9 @@ def test_the_loop_runs_on_while_a_child_start_made_is_stopped(made) -> None:
 
         thread = threading.Thread(target=watchdog, name="c43-watchdog", daemon=True)
         try:
-            os.killpg(process.pid, signal.SIGTTOU)
+            assert process.stdout is not None
+            assert await asyncio.wait_for(process.stdout.readline(), 30) == b"up\n"
+            seen["stops sent"] = _stopped(process.pid, signal.SIGTTOU)
             thread.start()
             beats = [time.monotonic()]
             while beats[-1] - beats[0] < 2:
@@ -1292,7 +1312,8 @@ def test_the_loop_runs_on_while_a_child_start_made_is_stopped(made) -> None:
             seen["read at the end"] = children.stopped_by(process.pid)
         finally:
             done.set()
-            thread.join()
+            if thread.is_alive():
+                thread.join()
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
             seen["status"] = await process.wait()
