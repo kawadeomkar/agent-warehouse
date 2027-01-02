@@ -17,6 +17,7 @@ import dataclasses
 import hashlib
 import inspect
 import json
+import re
 import sqlite3
 import warnings
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -30,7 +31,7 @@ from fido2.cose import ES256
 from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
 
 from claude_vm.control.job import github_manifest
-from claude_vm.control.names import COMPLETE_GITHUB_APP, MAKE_GITHUB_APP, Role
+from claude_vm.control.names import COMPLETE_GITHUB_APP, MAKE_GITHUB_APP, ROLE_ACCOUNTS, Role
 from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, settings, signins, store
 from claude_vm.fleet import registry
 from claude_vm.mcp import confirm
@@ -46,6 +47,9 @@ FLEET = {
 }
 KEY_SCALAR = 0x5EED_0F_A9_9A0E_1C0D_E5_0F_1A_10
 OTHER_SCALAR = 0x0DD_5EED_0F_2B
+# Who a row of the trail says sent a request, as SQL reads it, and as laptop1 sends one through the bridge and the page.
+WHO = "(SELECT name FROM devices WHERE id = audit.device), account"
+BY_LAPTOP, BY_PAGE = (("laptop1", ROLE_ACCOUNTS[role]) for role in (Role.BRIDGE, Role.SERVICE))
 CREDENTIAL = bytes(range(32))
 COPY = bytes(range(32, 64))
 
@@ -442,7 +446,7 @@ async def test_a_listed_request_makes_one_approval_a_repeat_names_and_an_unliste
         other = await service.ask("vm.destroy", LAPTOP, request_id="r1", names=["beta"], confirm="beta")
         unlisted = await service.ask("deploy", LAPTOP, request_id="r2", names=["beta"])
         rows = await service.rows("SELECT device, role, request_id, operation, digest, nonce, state FROM approvals")
-        acts = await service.rows("SELECT operation, outcome, approval, detail FROM audit ORDER BY seq")
+        acts = await service.rows(f"SELECT operation, outcome, approval, detail, {WHO} FROM audit ORDER BY seq")
     assert again == approval and _code(other) == "request.reused"
     assert unlisted["result"] == {"id": service.unit.started[0], "state": "running"}
     [(_, role, request, operation, digest, nonce, state)] = rows
@@ -452,9 +456,9 @@ async def test_a_listed_request_makes_one_approval_a_repeat_names_and_an_unliste
     ]
     assert digest == approvals.digest_of(str(operation))
     assert acts[:3] == [
-        ("vm.destroy", approvals.REQUIRED, approval, "destroy"),
-        ("vm.destroy", approvals.REQUIRED, approval, "destroy"),
-        ("vm.destroy", "request.reused", None, "destroy"),
+        ("vm.destroy", approvals.REQUIRED, approval, "destroy", *BY_LAPTOP),
+        ("vm.destroy", approvals.REQUIRED, approval, "destroy", *BY_LAPTOP),
+        ("vm.destroy", "request.reused", None, "destroy", *BY_LAPTOP),
     ]
 
 
@@ -494,7 +498,8 @@ async def test_a_counter_that_does_not_rise_is_refused_audited_and_an_attention_
             )
         [(counter,)] = await service.rows("SELECT counter FROM passkeys")
         pending = await service.rows("SELECT request_id FROM approvals WHERE state = 'pending' ORDER BY request_id")
-        refused = await service.rows("SELECT subject, detail FROM audit WHERE outcome = ?", approvals.COUNTER)
+        query = f"SELECT subject, detail, {WHO} FROM audit WHERE outcome = ? AND approval IS NOT NULL"
+        refused = await service.rows(query, approvals.COUNTER)
         listed = _attention(service)
         items = await listed.items()
         await service.write("UPDATE passkeys SET revoked_at = ? WHERE id = ?", NOW, passkey)
@@ -503,8 +508,8 @@ async def test_a_counter_that_does_not_rise_is_refused_audited_and_an_attention_
     assert said == [(None, "approval.used"), *spent, (None, "approval.used")] and counter == 6
     assert pending == [("r2",), ("r3",)]
     assert refused == [
-        (approvals.subject(passkey), "stored 5, assertion 0"),
-        (approvals.subject(passkey), "stored 5, assertion 5"),
+        (approvals.subject(passkey), "stored 5, assertion 0", *BY_PAGE),
+        (approvals.subject(passkey), "stored 5, assertion 5", *BY_PAGE),
     ]
     [item] = items
     assert (item.kind, item.machine) == (attention.COPIED, approvals.subject(passkey))
@@ -713,6 +718,7 @@ def test_the_not_read_yet_and_the_listed_sentences_are_each_one_constant_whereve
     tail = LISTED_DESTROY.format(them="")
     listed = [approvals.REFUSALS[approvals.LISTED_NAMED].message, fleet.listed_destroy(["pi"])]
     assert all(one.endswith(tail) for one in listed), listed
+    assert all(refusal.message for refusal in approvals.REFUSALS.values()), "a refusal that says nothing of why"
 
 
 @pytest.mark.anyio
@@ -733,8 +739,9 @@ async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path) ->
         ]
         challenge = await _challenge(service, approval)
         revoked = await _approve(service, approval, copy.asserted(challenge, 0))
+        garbled = await _approve(service, approval, "{}")
         approved = await _approve(service, approval, soft.asserted(challenge, 0))
-    assert shown == ["method.not_admitted"] * 4
+    assert shown == ["method.not_admitted"] * 4 and _code(garbled) == "assertion.invalid"
     assert _code(revoked) == "assertion.invalid" and _code(approved) is None
 
 
@@ -1039,6 +1046,7 @@ async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_r
     shown = pending["result"]
     assert isinstance(shown, dict) and polled == 0, pending
     assert shown["state"] == approvals.PENDING and shown["link"] == f"{ORIGIN}{approvals.PAGE}{approval}"
+    assert shown["expires_at"] == NOW + approvals.TTL
     assert shown["operation"]["machines"] == [{"name": "alpha", "identity": FLEET["alpha"].identity, "vmid": 4010}]
     assert _code(by_agent) == "method.not_admitted"
     assert not {approvals.GET, approvals.APPROVE} & AGENT_SEAT.methods and approvals.READ in AGENT_SEAT.methods
@@ -1072,8 +1080,13 @@ async def test_a_person_s_computer_lists_the_approvals_that_wait_newest_first_an
     """approval.list answers a computer's page what waits for a person, each with what it signs and who asked it,
     pending, unexpired (one lapsed though not yet swept too) and of an asker not revoked alone, read-only, and a revoked
     asker's approval unknown to a refusal; an agent's or an editor's device, or a revoked computer, is refused it and
-    approval.refuse alike, the approval still waiting."""
-    async with _service(tmp_path) as service:
+    approval.refuse alike, the approval still waiting. A deploy that waits is listed with the names and the host it
+    asks, a VM the fleet does not hold yet among them."""
+
+    async def machines(verb: str, given: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        return [] if verb == "deploy" else _reached(given)
+
+    async with _service(tmp_path, machines=machines) as service:
         soft = Soft()
         await _enrolled(service, soft)
         given = await _destroy(service, "r1", name="gamma")
@@ -1102,6 +1115,9 @@ async def test_a_person_s_computer_lists_the_approvals_that_wait_newest_first_an
         phone = dataclasses.replace(PAGE_SEAT, device="phone1")
         revoked = [await service.ask(approvals.WAITING, phone), await service.ask(approvals.REFUSE, phone, **refusal)]
         still = await service.rows("SELECT state FROM approvals WHERE id = ?", newer)
+        await service.ask("deploy", LAPTOP_SEAT, request_id="s1", names=["zeta"], start=True, host="lab")
+        waits = _listed(await service.ask(approvals.WAITING, PAGE_SEAT))
+        [deploy] = [item for item in waits if item["reason"] == START]
     assert [item["approval"] for item in listed] == [newer, older] and audited == unchanged
     assert [item["approval"] for item in lapsed] == [item["approval"] for item in unasked] == [newer]
     assert _code(orphaned) == "approval.unknown"
@@ -1114,6 +1130,7 @@ async def test_a_person_s_computer_lists_the_approvals_that_wait_newest_first_an
         "asker": {"device": "agent1", "kind": "agent"},
     }
     assert listed[0]["asker"] == {"device": "laptop1", "kind": "computer"}
+    assert deploy["operation"] == {"method": "deploy", "verb": "deploy", "names": ["zeta"], "host": "lab"}
     assert [_code(each) for each in (*others, *revoked)] == ["method.not_admitted"] * 8
     assert still == [("pending",)]
     seats = admission.table({})
@@ -1148,8 +1165,8 @@ async def test_a_refusal_ends_a_waiting_approval_with_no_passkey_starts_nothing_
         state = await service.rows("SELECT state FROM approvals WHERE id = ?", approval)
         rows = await service.rows(
             "SELECT devices.name, subject, outcome FROM audit JOIN devices ON devices.id = audit.device"
-            " WHERE operation = ? AND approval = ?",
-            approvals.REFUSE,
+            " WHERE outcome = ? AND approval = ? ORDER BY seq",
+            approvals.REFUSED,
             approval,
         )
         made = await service.rows("SELECT id FROM jobs")
@@ -1162,7 +1179,7 @@ async def test_a_refusal_ends_a_waiting_approval_with_no_passkey_starts_nothing_
     assert not {approvals.JOB, "job_state", "link", "refused"} & said.keys() and "laptop1" not in json.dumps(said)
     error = again["error"]
     assert isinstance(error, dict) and error["data"] == {"code": approvals.REFUSED, "approval": approval}
-    assert rows == [("laptop1", "agent1", approvals.REFUSED)]
+    assert rows == [("laptop1", "agent1", approvals.REFUSED), ("agent1", None, approvals.REFUSED)]
 
 
 @pytest.mark.anyio
@@ -1217,7 +1234,8 @@ async def test_an_approval_given_while_the_job_socket_is_stopped_stays_pending_a
     """Review 551's M1 and L1 on the approve road: while the updater's switch has the job socket stopped, a verified
     approval is refused controller.busy at its job's admission, no job made, and stays pending for the next touch; a
     start refused busy after its admission (the socket stopped between the two) spends it, bound to the release it was
-    given on, and says so to the person approving and to the device that asked, whose read names it beside its job."""
+    given on, and says so to the person approving and to the device that asked, whose read names it beside its job.
+    One that computer's typed names gave is spent and said alike, each with its row of the trail."""
     async with _service(tmp_path) as service:
         soft = Soft()
         await _enrolled(service, soft)
@@ -1234,6 +1252,15 @@ async def test_an_approval_given_while_the_job_socket_is_stopped_stays_pending_a
             if isinstance(read["result"], dict) and read["result"]["job_state"] == "lost":
                 break
             await asyncio.sleep(0.01)
+        cli = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 0)"
+        await service.write(cli, approvals.CLI, '"typed:laptop1"')
+        typed = await service.ask("vm.destroy", LAPTOP, request_id="t1", names=["beta"], confirm="beta")
+        [given] = await service.rows("SELECT id, approval FROM jobs WHERE request_id = 't1'")
+        trail = await service.rows(
+            "SELECT operation, job, approval FROM audit WHERE outcome = ? ORDER BY seq", approvals.SPENT
+        )
+    assert _code(typed) == approvals.SPENT
+    assert trail == [(approvals.APPROVE, job, approval), ("vm.destroy", *given)]
     assert (_code(busy), made) == (api.BUSY, [])
     assert isinstance(pending["result"], dict) and pending["result"]["state"] == approvals.PENDING
     assert _code(spent) == approvals.SPENT and spent["error"]["message"] == approvals.REFUSALS[approvals.SPENT].message
@@ -1594,7 +1621,10 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
         again = await service.ask(signins.START, every, request_id="r3", machine="in-agent2", host="lab")
         repeated = await service.ask(signins.START, plain, request_id="r3", machine="in-agent1")
         kept = await service.rows("SELECT name, value FROM settings ORDER BY name")
-    required = approvals.REQUIRED
+        query = f"SELECT outcome, {WHO} FROM audit WHERE approval = ? ORDER BY seq"
+        trail = await service.rows(query, start)
+    required, by_agent = approvals.REQUIRED, ("agent2", ROLE_ACCOUNTS[Role.BRIDGE])
+    assert trail == [(required, *by_agent), (approvals.APPROVED, *BY_PAGE), ("admitted", *by_agent)]
     assert said["agent1"] == [None, None, None, None, required, required, None, None, None, None]
     assert said["agent2"] == [required, required, None, required, required, required, "lock.held", *[required] * 3]
     assert why == [*[("change",)] * 3, ("fleet",), ("destroy",), *[("change",)] * 3]
@@ -1700,13 +1730,16 @@ async def test_under_typed_the_named_computer_s_typed_names_admit_its_destroy_an
         [(approval, state, passkey)] = await service.rows(
             "SELECT id, state, passkey FROM approvals WHERE request_id = 't1'"
         )
-        trail = await service.rows("SELECT job, outcome, subject, detail FROM audit WHERE approval = ?", approval)
+        query = f"SELECT job, outcome, subject, detail, {WHO} FROM audit WHERE approval = ?"
+        trail = await service.rows(query, approval)
+    assert re.fullmatch("[0-9a-f]{16}", job), "an ID aw logs and aw cancel take"
     assert _code(under_page) == approvals.REQUIRED and typed["result"] == {"id": job, "state": "running"}
     assert again["result"]["id"] == job and service.unit.started == [job, repeat["result"]["id"]]
     assert [_code(reply) for reply in others] == [approvals.REQUIRED] * 4 and _code(differs) == "vm.destroy:destroy.2"
     assert (_code(busy), left) == (api.BUSY, [(0,)])
     assert (state, passkey) == (approvals.CONSUMED, None)
-    assert trail == [(job, "admitted", None, None), (job, approvals.APPROVED, approvals.BY_TYPED, "destroy")]
+    said = (job, approvals.APPROVED, approvals.BY_TYPED, "destroy", *BY_LAPTOP)
+    assert trail == [(job, "admitted", None, None, *BY_LAPTOP), said]
     machines = [{"name": "alpha", "identity": FLEET["alpha"].identity, "vmid": 4010}]
     assert inputs == {
         "method": "vm.destroy",
@@ -1744,7 +1777,8 @@ async def test_a_replace_of_the_github_app_waits_for_a_secret_s_approval_starts_
             MAKE_GITHUB_APP, LAPTOP, request_id="r1", **{**REPLACING, github_manifest.PORT: 43211}
         )
         [(operation, state)] = await service.rows("SELECT operation, state FROM approvals")
-        trail = await service.rows("SELECT outcome, detail FROM audit WHERE approval = ? ORDER BY seq", approval)
+        query = f"SELECT outcome, detail, {WHO} FROM audit WHERE approval = ? ORDER BY seq"
+        trail = await service.rows(query, approval)
         job = str(reply["result"]["id"]) if isinstance(reply["result"], dict) else ""
         inputs = json.loads((tmp_path / "replace" / "state" / "jobs" / job / jobs.INPUTS).read_text())
     kept = json.loads(str(operation))
@@ -1752,7 +1786,8 @@ async def test_a_replace_of_the_github_app_waits_for_a_secret_s_approval_starts_
     assert repeat["result"] == {"id": job, "state": "running"} and state == approvals.CONSUMED
     assert _code(moved) == "request.reused" and service.unit.started == [job]
     assert (kept["verb"], kept["machines"], kept["arguments"]) == (approvals.APP, [], REPLACING)
-    assert trail[0] == (approvals.REQUIRED, str(approvals.Reason.SECRET))
+    assert trail[0] == (approvals.REQUIRED, str(approvals.Reason.SECRET), *BY_LAPTOP)
+    assert (approvals.APPROVED, "counter 0 to 0", *BY_PAGE) in trail
     assert (inputs["arguments"], inputs["approval"]) == (REPLACING, approval)
     assert deleting.asked({"operation": kept}, "computer", NOW).title == "Replace the GitHub App?"
     assert approvals.REPLACING == github_manifest.REPLACE
