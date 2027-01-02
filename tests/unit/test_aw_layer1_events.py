@@ -34,11 +34,13 @@ import json
 import os
 import random
 import select
+import selectors
 import signal
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Coroutine
 from pathlib import Path
 
 import pytest
@@ -1409,52 +1411,86 @@ def _line(**event) -> bytes:
     return json.dumps(event).encode() + b"\n"
 
 
-def test_layer_1_s_quiet_bound_is_counted_again_from_each_line_its_play_says(made, monkeypatch) -> None:
+class _OwnClock:
+    """A clock of the test's own, for an event loop and for the modules that read time.monotonic: it stands still while
+    anything runs and goes to the loop's next timer once nothing else is left to do, so a pause of this machine is no
+    time at all, and no bound is waited for. A scenario still going after a day of it fails."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def run(self, scenario: Coroutine):
+        clock = self
+
+        class Selector(selectors.DefaultSelector):
+            def select(self, timeout: float | None = None) -> list:
+                if not (ready := super().select(0)):
+                    assert timeout is not None, "the loop waits with no timer to end its wait"
+                    clock.now += max(timeout, 0)
+                return ready
+
+        loop = asyncio.SelectorEventLoop(Selector())
+        loop.time = self.monotonic
+        with asyncio.Runner(loop_factory=lambda: loop) as runs:
+            return runs.run(asyncio.wait_for(scenario, 24 * 3600))
+
+
+@pytest.fixture
+def clock(monkeypatch) -> _OwnClock:
+    own = _OwnClock()
+    for module in (layer1, events):
+        monkeypatch.setattr(module, "time", own)
+    return own
+
+
+def test_layer_1_s_quiet_bound_is_counted_again_from_each_line_its_play_says(made, clock) -> None:
     """Review 275's finding 5: a play that speaks is never ended for silence however long it runs in all; once it falls
     silent, QUIET from its last line ends it (layer1._heeded over Heard.at)."""
-    monkeypatch.setattr(layer1, "QUIET", 0.3)
 
-    async def heeded() -> float:
+    async def heeded() -> tuple[str, float, float]:
         reader = asyncio.StreamReader(limit=events.LINE_MOST)
         heard = events.Heard(made, IDENTITY, "alpha")
         heeding = asyncio.ensure_future(heard.read(reader))
         waiting = asyncio.get_running_loop().create_future()
+        said: list[float] = []
 
-        async def speak() -> float:
+        async def speak() -> None:
             for _ in range(8):
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.9 * layer1.QUIET)
                 reader.feed_data(_line(event="play", name="a play"))
-            return time.monotonic()
+                said.append(clock.now)
 
         speaking = asyncio.ensure_future(speak())
-        assert await layer1._heeded(heard, heeding, waiting)
-        ended = time.monotonic()
-        last = await speaking
+        why, ended = await layer1._heeded(heard, heeding, waiting), clock.now
+        await speaking
         reader.feed_eof()
         await heeding
-        return ended - last
+        return why, ended, said[-1]
 
-    assert asyncio.run(heeded()) >= 0.25
+    why, ended, last = clock.run(heeded())
+    assert why == layer1.QUIET_SAID
+    assert ended - last == pytest.approx(layer1.QUIET)
 
 
 def test_a_task_that_runs_past_the_open_limit_with_a_quiet_log_is_never_ended_for_its_login(
-    made, tmp_path, monkeypatch
+    made, tmp_path, clock
 ) -> None:
     """Review 290's finding 5: only a login still waiting on the agent is ended at runner.OPEN, never a task whose ssh
     has long been let in and says nothing more."""
-    monkeypatch.setattr(layer1, "LOOK", 0.01)
-    monkeypatch.setattr(runner, "OPEN", 0.1)
     log = tmp_path / "ssh.log"
 
     async def heeded(last: str) -> str:
         log.write_text(f"debug1: Server accepts key: one\n{last}")
         loop = asyncio.get_running_loop()
         heeding, waiting = loop.create_future(), loop.create_future()
-        loop.call_later(0.5, waiting.set_result, 0)
+        loop.call_later(5 * runner.OPEN, waiting.set_result, 0)
         return await layer1._heeded(events.Heard(made, IDENTITY, "alpha"), heeding, waiting, layer1._Login(log))
 
-    assert asyncio.run(heeded("debug1: Sending command: sleep\n")) == ""
-    assert asyncio.run(heeded("")) == runner.NOT_SIGNED
+    assert clock.run(heeded("debug1: Sending command: sleep\n")) == ""
+    assert clock.run(heeded("")) == runner.NOT_SIGNED
 
 
 def test_a_line_that_is_no_event_is_said_as_one_that_could_not_be_read(made) -> None:

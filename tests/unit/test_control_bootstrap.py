@@ -1497,8 +1497,15 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     assert status == control.EXITS["failed"] and [name for name, *_ in met] == [*left, "gamma"], err
     assert all(f"{name} is handed over." in err for name in (*left, "gamma")), err
     goes_on = taken.goes_on([f"gamma ({GAMMA})"])
-    # the run's end and its NEXT STEPS each say it
-    assert "aw control take" in goes_on and " ".join((out + err).split()).count(goes_on) == 2, out + err
+    # The run's end and its NEXT STEPS each say it, once and whole: neither is cut for the terminal's width, as the
+    # log's path is. CI's macOS has lacked NEXT STEPS' line, so the failure gives that run's text log: it tells a line
+    # never said from one a later report took back, and from one the view lost.
+    told = {"the run's end": err, "NEXT STEPS": out.partition("NEXT STEPS")[2]}
+    told = {where: " ".join(text.split()).count(goes_on) for where, text in told.items()}
+    logs, before = again / "state" / "logs", {each.name for each in (first / "state" / "logs").iterdir()}
+    log = "".join(each.read_text() for each in logs.iterdir() if each.name not in before)
+    assert told == {"the run's end": 1, "NEXT STEPS": 1}, f"{told}\n{log}\n{out}{err}"
+    assert "aw control take" in goes_on
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
     assert found.controllers == (record.Controller(named, FLEET_KEY, reader=PROBE_KEY),)

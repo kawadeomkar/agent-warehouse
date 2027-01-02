@@ -852,6 +852,7 @@ def test_a_write_that_is_refused_never_says_what_it_was_given_and_one_of_a_secre
     @example(write=(f"vault_{GIVEN_NAME}", "x", "words")).via("a name of the vault's")
     @example(write=(GIVEN_NAME, f"x{GITHUB}x", "vault")).via("an unknown name")
     @example(write=("vm_default_name", f"x{TOKENS['lab2']}x", "vault")).via("a secret within")
+    @example(write=("github_token", GITHUB, "vault")).via("a secret under its own name, which the refusal says back")
     @example(write=("tailscale_advertise_tags", '["\\x67' + GITHUB[1:] + '"]', "vault")).via("YAML's escapes")
     @example(write=("vault_key_command", '["\\x41' + AGE_KEY[1:] + '"]', "age")).via("an age key, escaped")
     @example(write=("git_user_name", KEY_TAIL, "key")).via("the vault's own key, from its last hyphen")
@@ -870,7 +871,9 @@ def test_a_write_that_is_refused_never_says_what_it_was_given_and_one_of_a_secre
                     Path(path).write_bytes(held)
             return
         assert out == "" and err.startswith("error: ") and _files(where) == before, (name, value, err)
-        unsaid = {"words": [GIVEN, GIVEN_NAME], "vault": [GITHUB[1:], *TOKENS.values(), "github_token"]}
+        # Which secret a value is stays unsaid, but where the person named it: that name is the one refused.
+        which = [] if "github_token" in name else ["github_token"]
+        unsaid = {"words": [GIVEN, GIVEN_NAME], "vault": [GITHUB[1:], *TOKENS.values(), *which]}
         unsaid.update(age=[AGE_KEY[4:].lower()], key=[tail[1:].lower()])
         assert not [each for each in [*unsaid[holds], GIVEN_NAME] if each.lower() in err.lower()], (name, value, err)
         row = settings_verb.settable(name)[0]

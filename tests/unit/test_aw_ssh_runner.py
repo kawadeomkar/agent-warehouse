@@ -62,7 +62,7 @@ CANARY = "unit-test-aw-ssh-runner-secret"
 # anything; the time to end.
 BYTES = runner.Limits(line=64, most=256, seconds=30, silent=30, said=64)
 SILENCE = runner.Limits(seconds=30, silent=1)
-DEADLINE = runner.Limits(seconds=3, silent=None)
+DEADLINE = runner.Limits(seconds=30, silent=None)
 # The leader's state as the second signal goes (_state): exited and not yet reaped, but where asyncio's child watcher
 # reaps on a thread of its own (children.reaps_in_a_thread), where _caught does not look and the signal always goes
 # after the reap under the fallback's checks (§16.6). One state per system, never either: a look that found nothing
@@ -86,10 +86,20 @@ with open(os.path.join(here, "calls.jsonl"), "a") as out:
     out.write(json.dumps(call) + "\n")
 after = argv[argv.index("--") + 2:]
 command = shlex.split(after[0]) if after else ["forward"]
+lingering = []
+
+
+def bound_reached(*_):
+    # ssh ends its ProxyCommand as it exits.
+    for child in lingering:
+        child.kill()
+    os._exit(124)
+
+
 if command[0] == "timeout":
     # The far end's bound: once its seconds are up the far end's command ends, and ssh with it, passing on timeout's
     # 124, whatever this computer did meanwhile.
-    signal.signal(signal.SIGALRM, lambda *_: os._exit(124))
+    signal.signal(signal.SIGALRM, bound_reached)
     signal.alarm(int(command[1]))
     command = command[2:]
 what, rest = command[0], command[1:]
@@ -102,8 +112,13 @@ def say(*lines):
 
 
 def linger(marker):
-    # A grandchild in the stand-in's own group, as ssh's ProxyCommand is: a kill of the group ends it too.
-    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", marker])
+    # A grandchild in the stand-in's own group, as ssh's ProxyCommand is: a kill of the group ends it too. The far end
+    # of a command with one is slow to say that its bound was reached: both bounds are the same seconds, and a test
+    # process that a busy machine ran late would find the ssh ended by the far one, never by its own.
+    lingering.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", marker]))
+    left = signal.alarm(0)
+    if left:
+        signal.alarm(4 * left + 5)
 
 
 def record(data):
@@ -228,6 +243,14 @@ def _run(job, target, command, stdin=None, limits=runner.LIMITS, started=None) -
     return asyncio.run(runner.run(job, target, command, stdin, limits, dict(os.environ), started))
 
 
+def _ample(made, target) -> runner.Limits:
+    """A deadline, and no other bound, that a command starts its child and prints well within on this machine as busy as
+    it is now: ten times what a call that prints and ends takes here, a second at least, DEADLINE's at most."""
+    began = time.monotonic()
+    assert isinstance(_run(made, target, ["say", "now"]), runner.Done)
+    return dataclasses.replace(DEADLINE, seconds=min(DEADLINE.seconds, max(1, 10 * (time.monotonic() - began))))
+
+
 def _marker() -> str:
     return f"aw-ssh-runner-{uuid.uuid4().hex}"
 
@@ -297,8 +320,10 @@ def _system(platform: str, version: tuple[int, ...]):
 def _missing_the_first(monkeypatch, leaders: list[int]) -> tuple[list[int], list[tuple[int, str]]]:
     """os.killpg made to signal the leader alone the first time it is sent to the group of one of leaders, as macOS's
     can miss a child forked while it goes out; every other call as it is. The groups it missed so, and every signal
-    but 0 sent to one of those groups, in order, each with its leader's _state as it went."""
+    but 0 sent to one of those groups, in order, each with its leader's _state as it went. The look for the leader's
+    exit, which ends as it finds it, is given the time a busy machine may take to end it."""
     real, missed, sent = os.killpg, [], []
+    monkeypatch.setattr(runner, "UNREAPED_GRACE", 20)
 
     def killpg(group: int, signum: int) -> None:
         if group in leaders and signum:
@@ -1197,10 +1222,10 @@ def test_a_call_s_far_end_is_bounded_by_its_limit_and_a_held_child_s_by_its_dead
         child = await runner.hold(made, target, ["exit", "0", "two"], dict(os.environ), deadline=deadline)
         return await child.result()
 
-    assert asyncio.run(held(4.5)) == runner.Done(0, (), "two")
+    assert asyncio.run(held(28.5)) == runner.Done(0, (), "two")
     assert asyncio.run(held(None)) == runner.Done(0, (), "two")
     ran = [call["argv"][-1] for call in _calls(stand_in)]
-    assert ran == ["timeout 3 say one", "timeout 5 exit 0 two", "exit 0 two"]
+    assert ran == ["timeout 30 say one", "timeout 29 exit 0 two", "exit 0 two"]
 
 
 def test_a_call_s_far_end_ends_by_its_limit_after_its_run_was_killed(tmp_path, stand_in, home) -> None:
@@ -1367,8 +1392,9 @@ def test_a_child_that_says_nothing_is_silent_and_leaves_nothing(tmp_path, stand_
 
 
 def test_a_child_that_never_ends_times_out_and_leaves_nothing(tmp_path, stand_in, made) -> None:
-    marker = _marker()
-    assert _run(made, _machine(tmp_path), ["hang", marker], limits=DEADLINE) == runner.TimedOut(("first",), "")
+    marker, target = _marker(), _machine(tmp_path)
+    limits = _ample(made, target)
+    assert _run(made, target, ["hang", marker], limits=limits) == runner.TimedOut(("first",), "")
     _gone(marker)
 
 
@@ -1479,9 +1505,10 @@ def test_a_child_the_group_s_signal_missed_ends_once_a_call_past_its_deadline_ha
     tmp_path, stand_in, made, monkeypatch
 ) -> None:
     """As above for a breach: a call past its deadline, its SIGKILL the signal that missed."""
-    marker, leaders = _marker(), []
+    marker, leaders, target = _marker(), [], _machine(tmp_path)
+    limits = _ample(made, target)
     missed, sent = _missing_the_first(monkeypatch, leaders)
-    result = _run(made, _machine(tmp_path), ["hang", marker], limits=DEADLINE, started=lambda p: leaders.append(p.pid))
+    result = _run(made, target, ["hang", marker], limits=limits, started=lambda p: leaders.append(p.pid))
     assert result == runner.TimedOut(("first",), "")
     assert (missed, sent) == (leaders, [(signal.SIGKILL, "running"), (signal.SIGKILL, SECOND)])
     _gone(marker)
@@ -1492,14 +1519,15 @@ def test_a_child_the_group_s_signal_missed_ends_once_a_held_child_s_deadline_has
 ) -> None:
     """As above for a held child's deadline: without the second signal its result() reads until the child that
     missed ends, so it is bounded here."""
-    marker, leaders = _marker(), []
+    marker, leaders, target = _marker(), [], _machine(tmp_path)
+    seconds = _ample(made, target).seconds
     missed, sent = _missing_the_first(monkeypatch, leaders)
 
     async def held() -> runner.Result:
         child = await runner.hold(
-            made, _machine(tmp_path), ["wait", marker], dict(os.environ), lambda p: leaders.append(p.pid), deadline=3
+            made, target, ["wait", marker], dict(os.environ), lambda p: leaders.append(p.pid), deadline=seconds
         )
-        return await asyncio.wait_for(child.result(), 20)
+        return await asyncio.wait_for(child.result(), seconds + 20)
 
     result = asyncio.run(held())
     assert isinstance(result, runner.TimedOut) and result.said == "", result

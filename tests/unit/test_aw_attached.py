@@ -1105,8 +1105,8 @@ def _returned(out: Path) -> dict | None:
     return json.loads(found.group(0)) if found else None
 
 
-def _argv(folder: Path, jobs_dir: Path, way: str, grace: float, quiet: bool = False) -> list[str]:
-    given = [str(LIB), str(jobs_dir), way, str(grace), str(folder), "1" * quiet, HOLDS, str(SETTLE)]
+def _argv(folder: Path, jobs_dir: Path, way: str, grace: float, quiet: bool = False, settle: int = SETTLE) -> list[str]:
+    given = [str(LIB), str(jobs_dir), way, str(grace), str(folder), "1" * quiet, HOLDS, str(settle)]
     return [sys.executable, "-I", "-c", RUN, *given]
 
 
@@ -1166,6 +1166,7 @@ def _run(
     way: str,
     grace: float,
     preexec: Callable[[], None] = harness._default_signals,
+    settle: int = SETTLE,
 ) -> Iterator[tuple[subprocess.Popen, dict]]:
     """A run in a child process, its standard output and error in the test's folder, and what it said it started.
     Where the run has ended by the block's end, nothing it started may still run: that is read before anything of the
@@ -1173,7 +1174,7 @@ def _run(
     anything it left ended."""
     with open(folder / "out", "wb") as stdout, open(folder / "err", "wb") as stderr:
         process = subprocess.Popen(
-            _argv(folder, jobs_dir, way, grace),
+            _argv(folder, jobs_dir, way, grace, settle=settle),
             stdin=subprocess.DEVNULL,
             stdout=stdout,
             stderr=stderr,
@@ -1655,21 +1656,28 @@ THREADED = (
 )
 
 
+# The settle of the runs a call in a thread could hold, and the most their end may take past the grace: one waited out
+# is told from a run that only ends late, which on a loaded machine took 4.4 s, 2 of them its grace.
+HELD_SETTLE = 30
+
+
 @pytest.mark.parametrize("way", THREADED)
 def test_a_call_still_in_a_thread_holds_the_process_no_longer_than_the_ladder_takes(
     way, home, jobs_dir, tmp_path
 ) -> None:
-    given = WAYS[way]
-    with _run(home, tmp_path, jobs_dir, given.body, given.grace) as (process, said):
+    given, began = WAYS[way], time.monotonic()
+    with _run(home, tmp_path, jobs_dir, given.body, given.grace, settle=HELD_SETTLE) as (process, said):
+        up = time.monotonic() - began
         _until(lambda: (tmp_path / "calling").is_file(), "the body's call in a thread")
         _send(process, given.sent, tmp_path / "err")
         last = time.monotonic()
         process.wait(timeout=90)
         took = time.monotonic() - last
-    # The call sleeps for ten minutes: the process waits for the grace where a Ctrl-C once is all, and a step's own end.
-    bound = (given.grace if given.sent == (signal.SIGINT,) else 0) + SETTLE
+    # The call sleeps for ten minutes: the process waits for the grace where a Ctrl-C once is all, and for no settle or
+    # time of its own. Its end is given ten times what its start took on this machine as busy as it is, 4 s at least.
+    bound = (given.grace if given.sent == (signal.SIGINT,) else 0) + min(HELD_SETTLE, max(4, 10 * up))
     err = (tmp_path / "err").read_text()
-    assert took < bound, (took, err)
+    assert took < bound, (took, bound, err)
     assert process.returncode == given.status, err
     assert _ended_as(jobs_dir, said) == (given.outcome, given.exit, given.why), err
     # The call ran on a daemon thread of the ladder's own, which blocks no signal: a program it started would inherit
