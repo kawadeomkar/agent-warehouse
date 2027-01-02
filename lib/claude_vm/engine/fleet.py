@@ -448,6 +448,18 @@ def replaced(target: Target, template_id: int) -> Owned:
         raise NotOwned(refused.sentence) from None
 
 
+def own_values(host: Host, name: str) -> Mapping[str, overrides.Value]:
+    """host's values for its VM name: each setting the fleet keeps for that VM alone (Host.own) in the place of the
+    host's, but one the run gave (--set), which outranks it as it does every file's."""
+    own = host.own.get(f"{host.name}/{name}", {})
+    found = {
+        each: overrides.Value(each, value, overrides.FLEET)
+        for each, value in own.items()
+        if each not in host.values or host.values[each].layer != overrides.RUN
+    }
+    return {**host.values, **found} if found else host.values
+
+
 def forks(host: Host) -> int:
     """How many machines a run over several works on at once on host: the setting run_forks (runs/fleet_run.py)."""
     most = host.values["run_forks"].value

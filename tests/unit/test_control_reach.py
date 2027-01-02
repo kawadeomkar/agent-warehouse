@@ -291,7 +291,9 @@ async def test_every_producer_of_a_step_s_settings_yields_every_run_own_setting_
     required = _required()
     assert {"claude_vm.guest.layer2.github", "claude_vm.guest.signin.claude"} <= set(required), sorted(required)
     assert set(CONFIGURE_ONLY) <= set(required)
-    host = SimpleNamespace(values={}, secrets={}, host_flag="", fleet=SimpleNamespace(controller=""))
+    host = SimpleNamespace(
+        name="lab", values={}, own={}, secrets={}, host_flag="", fleet=SimpleNamespace(controller="")
+    )
     vm = fleet.Target("vm", "alpha", "id", "lab", "pve-lab", 4013, "fleet-dev")
     computer = configure.settings_of(host, vm)  # type: ignore[arg-type]
     given = {layer.FLEET: {"vm_user": "fleet-dev"}, layer.MACHINES: {}, layer.HOSTS: {"lab": {}}}
@@ -308,8 +310,13 @@ async def test_every_producer_of_a_step_s_settings_yields_every_run_own_setting_
     assert (controller["vm_name"], controller["host_flag"]) == (place.name, "")
     # And each yields what those steps read alike, name, type and value, for one fleet's settings and one VM's record.
     own = {"vm_user": "fleet-dev", "github_app": True, "vm_projects_dir": "work", "claude_code_login_timeout": 90}
-    # A VM's own row under machines is left out: a computer's run resolves none (fleet.open_for_run names no machine).
-    given = {layer.FLEET: own, layer.MACHINES: {}, layer.HOSTS: {"lab": {}}}
+    rows = {
+        "nuc/alpha": {"tailscale_hostname": "other"},
+        "lab/alpha": {"tailscale_hostname": "dev-alpha"},
+        "lab/beta": {"claude_code_remote_control_name": "beta's"},
+    }
+    given = {layer.FLEET: own, layer.MACHINES: rows, layer.HOSTS: {"lab": {}}}
+    host.own = layer.layers(given, "lab").fleet.machines
     host.values, host.fleet.controller = layer.resolved(given, "lab"), "c1"
     held = Record(
         kind="vm", uuid=str(uuid.uuid4()), stage="finished", repositories=("app",), push=True, joined=("tailscale",)
@@ -322,7 +329,10 @@ async def test_every_producer_of_a_step_s_settings_yields_every_run_own_setting_
     controller |= configure.tailscale_of(vm)
     alike = {name: [made.get(name, default) for made in (computer, controller)] for name, default in _read().items()}
     differs = {name: two for name, two in alike.items() if two[0] != two[1] or type(two[0]) is not type(two[1])}
-    assert alike["vm_repos"] == [("app",)] * 2 and not differs, differs
+    assert (alike["vm_repos"], alike["tailscale_hostname"]) == ([("app",)] * 2, ["dev-alpha"] * 2)
+    assert not differs, differs
+    host.values = layer.resolved(given, "lab", run={"tailscale_hostname": "typed"})
+    assert configure.settings_of(host, vm)["tailscale_hostname"] == "typed"  # type: ignore[arg-type]
 
 
 # ------------------------------------------------------------------ end to end ----

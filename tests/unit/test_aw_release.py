@@ -14,7 +14,7 @@ import shutil
 import tempfile
 import threading
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -32,7 +32,7 @@ from test_aw_tailscale_api import API_TOKEN, CLIENT_ID, CLIENT_SECRET, DENIED_TO
 from test_aw_tailscale_api import Fake as Api
 
 from claude_vm.engine import destroy, fleet, release
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hosts, machines, overrides, paths
 from claude_vm.guest import export
 from claude_vm.guest.layer2 import github as gh_step
 from claude_vm.hosts.model import Request
@@ -198,6 +198,18 @@ def _released(
         return asyncio.run(body())
     finally:
         shutil.rmtree(short, ignore_errors=True)
+
+
+def _own_names(own: Mapping[str, str]) -> None:
+    """Each VM's tailscale_hostname kept for it alone in the fleet's settings.yml, as a person writes it there: by its
+    name on this host, or by its whole key (nuc/zeta, machines/nas)."""
+    where = paths.home(REPO)
+    host = hosts.reach(hosts.Layout(where), Request()).host.name
+    keyed = {name if "/" in name else f"{host}/{name}": kept for name, kept in own.items()}
+    rows = "".join(f"  {key}:\n    tailscale_hostname: {kept}\n" for key, kept in keyed.items())
+    if rows:
+        with (paths.fleet_dir(where) / "settings.yml").open("a") as file:
+            file.write(f"machines:\n{rows}")
 
 
 def _fed(heard: list[jobs.Event], how: destroy.How) -> None:
@@ -443,13 +455,27 @@ def test_a_token_this_project_made_is_said_by_whose_and_never_revoked(
     [
         ("alpha-2", True, "removed from your tailnet", {}),
         ("beta", False, 'named "beta", the name another VM of yours joins as, so it may be that VM\'s; find', {}),
-        ("zeta", False, 'named "zeta", not "alpha", so it is not this VM\'s; find this VM\'s own device at', {}),
+        ("zeta", False, 'named "zeta", not "alpha"; find this VM\'s own device at', {}),
         (
             "box",
             False,
             'named "box", a name another VM of yours may join as too, so it may be that VM\'s; find',
             {"tailscale_hostname": "box"},
         ),
+        # A VM's own name, one kept for two VMs, and a name of Tailscale's -<n> that is another VM's own.
+        ("dev-box", True, "removed from your tailnet", {"own": {"alpha": "dev-box"}}),
+        ("dev-box", False, "a name another VM of yours may join as", {"own": {"alpha": "dev-box", "beta": "dev-box"}}),
+        ("alpha-2", False, 'named "alpha-2", the name another VM of yours joins as', {"own": {"beta": "alpha-2"}}),
+        # The plain name alpha joined under before it was given its own, and that name where it is another VM's own.
+        ("alpha", True, "removed from your tailnet", {"own": {"alpha": "dev-box"}}),
+        ("alpha", False, "a name another VM of yours may join as", {"own": {"alpha": "dev-box", "nuc/zeta": "alpha"}}),
+        # Names kept for a VM of another host that no alias here records, and for a listed machine.
+        ("dev-box", False, "another VM of yours may join", {"own": {"alpha": "dev-box", "nuc/zeta": "dev-box"}}),
+        ("dev-box", False, "another VM of yours may join", {"own": {"alpha": "dev-box", "machines/nas": "dev-box"}}),
+        ("alpha-2", False, "the name another VM of yours joins as", {"own": {"machines/nas": "alpha-2"}}),
+        # A listed machine's name that is alpha's own, and one made from it as alpha's own is (--set gave it there).
+        ("nas", False, "another VM of yours may join", {"own": {"alpha": "nas"}, "listed": "nas"}),
+        ("dev-alpha-2", False, "another VM of yours joins", {"own": {"alpha": "dev-alpha"}, "listed": "alpha-2"}),
     ],
 )
 def test_a_device_is_deleted_only_under_the_vm_s_name_or_tailscale_s_n_of_it(
@@ -457,7 +483,13 @@ def test_a_device_is_deleted_only_under_the_vm_s_name_or_tailscale_s_n_of_it(
 ):
     """The device under the node's ID named alpha-2 is alpha's; one named beta, the pool's other VM, or zeta, is
     left, said, and never deleted; so is box where tailscale_hostname makes every VM join as box (test_release.py's
-    two VMs under one name)."""
+    two VMs under one name). A VM the fleet keeps a tailscale_hostname for alone (own) goes by it, as its join does,
+    and the device of another is left whoever reports its node: a VM of any host, or a machine listed."""
+    values = dict(values)
+    _own_names(values.pop("own", {}))
+    if listed := values.pop("listed", ""):
+        kept = paths.fleet_dir(paths.home(REPO)) / machines.FILE
+        kept.write_text(f"{listed}:\n  address: 192.0.2.77\n  user: me\n")
     _certifi(monkeypatch, tmp_path, pki["ca"])
     server, port = _start(FAKE_API, "--tls", str(pki["cert"]), str(pki["key"]), f"{NODE}={named}")
     try:

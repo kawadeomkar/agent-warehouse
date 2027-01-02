@@ -1207,11 +1207,12 @@ async def _release(
     service = release.service_of(host)
     vault = host.secrets.get("github_token")
     elsewhere, unseen = _elsewhere(host)
-    listed = list(dict.fromkeys(each for each in (*others, *elsewhere) if each and each != name))
+    every = (*others, *elsewhere, *fleet.listed_names(host.home, ()))
+    siblings = release.siblings_of(host, name, [each for each in every if each and each != name])
     steps = (
         (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, service, release.method_of(host))),
         (GITHUB_STEP, release.GITHUB, lambda: release.github(machine, vault)),
-        (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, listed, unseen=unseen)),
+        (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, siblings, unseen=unseen)),
     )
     done = []
     for each, part, work in steps:

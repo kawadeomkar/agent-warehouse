@@ -423,7 +423,8 @@ def test_a_machine_given_push_is_minted_contents_write_from_its_own_settings_ove
     where = _home(tmp_path / "fleet")
     given = json.loads(layer.text(layer.of(where, {"github_projects": ["a"]}, ENV)))
     ctx = job_main.Context(cast("Any", SimpleNamespace(layer=given, controller={})))
-    host = SimpleNamespace(secrets={}, host_flag="", values=ctx.values("lab"), fleet=SimpleNamespace(controller="c"))
+    lab = {"name": "lab", "values": ctx.values("lab"), "own": ctx.layers("lab").fleet.machines}
+    host = SimpleNamespace(**lab, secrets={}, host_flag="", fleet=SimpleNamespace(controller="c"))
     for pushed in (True, False):
         held = engine_record.Record(kind="vm", uuid=UUID, stage="finished", push=pushed)
         vm = fleet.Target("vm", "alpha", "id", "lab", "pve", 4013, "dev", "192.0.2.51", record=held)

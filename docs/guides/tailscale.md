@@ -134,8 +134,16 @@ a VM the policy above isolates cannot reach.
 default, is Tailscale's own. The web login then opens a page only when it is under that server.
 `tailscale_accept_routes: true` has the VMs use the subnet routes other devices on the tailnet
 advertise; it is off by default. `tailscale_hostname` is the machine name each VM asks for, by default
-the VM's name made one DNS label (`alpha.lab` and `my_vm` become `alpha-lab` and `my-vm`). Every
-Tailscale setting, with its default, is in [Settings](../reference/settings.md#tailscale).
+the VM's name made one DNS label (`alpha.lab` and `my_vm` become `alpha-lab` and `my-vm`). It is one VM's
+own, kept in the fleet's `settings.yml` under `machines`, by `<host>/<vm>`, or given with `--set` for one run:
+
+```yaml
+machines:
+  pve/alpha:
+    tailscale_hostname: dev-alpha
+```
+
+Every Tailscale setting, with its default, is in [Settings](../reference/settings.md#tailscale).
 
 ## What a configure touches
 
@@ -219,11 +227,19 @@ A deletion Tailscale refuses is said, with the device to delete by hand, and the
 Which device is deleted is decided here, not by the VM: the VM reports its node's ID, and the device under
 it is deleted only when it is named as this project asked the VM to join - `alpha`, or `alpha-1` where
 Tailscale renamed a name taken - and never when that name is the one another VM joins as, of this host or
-of another host of the fleet: `web` deleted is never `web-2`'s device, whatever ID `web` reports. With a
-`tailscale_hostname` of your own, the other VMs' names are made as it makes this VM's (`dev-web-2` beside
-`dev-web`); one that names every VM alike, or two VMs whose names make one machine name (`alpha.lab` and
-`alpha-lab`), leaves the device to delete by hand. Anything else is said, with where to find the VM's own
-device.
+of another host of the fleet, or a listed machine: `web` deleted is never `web-2`'s device, whatever ID `web`
+reports. A VM with a `tailscale_hostname` of its own goes by that name, or by its plain one where it joined
+before it was given another, and a name another machine has of its own is never matched. Where it holds the
+VM's name, the other VMs' names are made as it makes this VM's too (`dev-web-2` beside `dev-web`); a name given
+to two VMs alike, or two VMs whose names make one machine name (`alpha.lab` and `alpha-lab`), leaves the
+device to delete by hand. So does a name still kept for a VM that is gone: take its lines out of
+`settings.yml` with it. Do not give a VM another VM's name with a number after it (`web-1` beside `web`),
+which reads as the name Tailscale gives the other when its own is taken. Anything else is said, with where to
+find the VM's own device.
+
+A `tailscale_hostname` of a VM's own given, or changed, after the VM joined is applied by its next configure,
+which renames it in the tailnet: a bookmark or an `ssh` line of yours by the old name stops working. That holds
+for a VM whose own name an older release, which ignored it at a computer, left unused.
 
 ## Rebuilding a VM
 

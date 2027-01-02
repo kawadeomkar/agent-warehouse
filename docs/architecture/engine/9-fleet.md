@@ -726,6 +726,9 @@ and not in `engine/` so that every workflow (`engine/fleet.py`, 16.4) and `statu
 open a host the one way; `tests/unit/test_aw_ownership.py` holds that it imports nothing of the engine, pydantic,
 Ansible, Jinja2 or the MCP SDK, and `tests/unit/test_aw_fleet.py` the refusal on each road, the repr and what the route
 is settled from.
+`Host.own` is the fleet's `settings.yml`'s map `machines` as it was at the opening: the run's values are resolved for no
+machine, so what reads one VM's settings at a computer or in a controller's job reads `engine/fleet.py`'s `own_values`,
+that VM's rows in the place of the host's but for a `--set` of the run's (`tests/unit/test_control_reach.py`).
 `machines_alone(home, values, environ=, vault=, vault_key=)` opens a fleet for a run whose every target is a listed
 machine (card J14): `fleet.json`'s record, the settings resolved for `machines`, the vault's map and key as its caller
 opened them, and no Proxmox host: its client `NoHost` sends nothing, every request the client's `ProxmoxError`, and its

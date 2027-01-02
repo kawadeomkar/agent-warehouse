@@ -95,7 +95,9 @@ class Host:
     expanded from HOME, and vm_ssh_options is what a person wrote) and the secrets are kept out of its repr. unvaulted
     is why a write that needs the vault's key keeps nothing where none is opened: a controller's job's (§16.11), ""
     at a computer; keys the public lines a VM made on it takes in its first boot's keys besides vm_ssh_public_keys, the
-    fleet key's at a controller (§16.11), none at a computer. A context manager that closes the client."""
+    fleet key's at a controller (§16.11), none at a computer; own the settings the fleet's settings.yml sets for one
+    machine alone, its map machines as it was read at the opening, by <host>/<machine>, which values, resolved for no
+    machine, hold none of (engine/fleet.py's own_values). A context manager that closes the client."""
 
     name: str
     client: Proxmox
@@ -133,6 +135,9 @@ class Host:
     keys: tuple[str, ...] = ()
     # §16.11
     reader: str = ""
+    own: Mapping[str, Mapping[str, object]] = dataclasses.field(
+        default_factory=lambda: MappingProxyType[str, Mapping[str, object]]({}), repr=False
+    )
 
     def __enter__(self) -> Host:
         return self
@@ -279,6 +284,7 @@ def connect(
     try:
         if values is None:
             values = overrides.resolve(home, name, environ=env)
+        own = overrides.read(home, None, environ=env).fleet.machines
         fleet = fleet_record.read(home)
         if fleet is None:
             raise Refused(
@@ -330,6 +336,7 @@ def connect(
         password=password if isinstance(password, Secret) else None,
         secrets=MappingProxyType(kept),
         vault_key=vault_key,
+        own=MappingProxyType(dict(own)),
     )
 
 

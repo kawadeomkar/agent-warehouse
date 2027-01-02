@@ -297,7 +297,7 @@ def test_configure_lifts_the_automation_account_s_sudo_refusal_for_a_vm_the_cont
     object.__setattr__(made, "target", vm)
     for taken, refused in ((frozenset({identity}), False), (frozenset({other}), True), (frozenset(), True)):
         host = SimpleNamespace(
-            home=where, environ=os.environ, values=values, name="pve", tokens={}, password=None, taken=taken
+            home=where, environ=os.environ, values=values, own={}, name="pve", tokens={}, password=None, taken=taken
         )
         object.__setattr__(made, "host", host)
         if refused:
