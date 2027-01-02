@@ -60,6 +60,8 @@ from aw_kit import in_sessions, searched_for
 from aw_machine import (
     CONTROL,
     Machine,
+    _made_up_key,
+    also_takes,
     filed,
     hop,
     hop_modes,
@@ -728,6 +730,38 @@ def test_a_key_s_forced_command_runs_whatever_the_login_gives_that_command_in_ss
     got = _run(made, target(alpha), ["echo", "mine"])
     assert isinstance(got, runner.Done) and got.status == 0, got
     assert len(got.lines) == 1 and got.lines[0].startswith("forced: ") and got.lines[0].endswith(" echo mine"), got
+
+
+def test_a_key_opens_only_the_account_whose_own_file_holds_it_and_only_a_master_opened_at_its_socket_is_ridden(
+    two,
+) -> None:
+    """As a real sshd and ssh: a fleet key on the automation account alone is refused as the person (L43's faults 18
+    and 24), whether the login names a socket or not; the key taken off, a login rides the master one opened at that
+    socket before, and is refused at another socket, on a connection of its own and once the master is stopped."""
+    alpha, beta, folder = two
+    key = _made_up_key()
+    also_takes(alpha.directory.parent, alpha, "aw-auto", line=f"{key} fleet")
+    offered(alpha, key)
+
+    def ended(at: Machine, account: str, path: str, *more: str) -> int:
+        words = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", f"HostKeyAlias={at.identity}"]
+        words += ["-o", f"UserKnownHostsFile={known_hosts(at)}", "-o", f"ControlPath={path}", "-l", account]
+        ran = _stand_in(folder, [*words, *more, at.address, *([] if "-O" in more else ["echo", "in"])])
+        assert "-O" in more or ("Permission denied (publickey)" in ran.stderr) is (ran.returncode != 0), ran
+        return ran.returncode
+
+    master = ("-o", "ControlMaster=yes")
+    for path in ("none", "one"):
+        assert [ended(alpha, who, path) for who in ("dev", "aw-auto", "dev")] == [255, 0, 255], path
+    assert ended(alpha, "aw-auto", "one", "-O", "check") == 255
+    assert ended(alpha, "aw-auto", "one", *master) == 0
+    assert [ended(alpha, "aw-auto", path, "-O", "check") for path in ("one", "two")] == [0, 255]
+    (alpha.directory / "keys" / "aw-auto").write_text("")
+    assert [ended(alpha, "aw-auto", path) for path in ("one", "two", "none")] == [0, 255, 255]
+    assert [ended(alpha, "aw-auto", "one", *more) for more in (("-O", "stop"), ())] == [0, 255]
+    assert ended(beta, beta.account, "one", *master) == 0
+    offered(beta, key)
+    assert [ended(beta, beta.account, path) for path in ("one", "none")] == [0, 255]
 
 
 def test_a_machine_s_command_has_its_own_environment_and_meets_the_stand_ins_first(two, made, engine_guard) -> None:

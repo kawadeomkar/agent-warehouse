@@ -19,7 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import also_takes, filed, machine, planted, ssh_stand_in
+from aw_machine import also_takes, filed, machine, offered, planted, ssh_stand_in
 from fleet_fixture import Template
 from harness import REPO, _pve
 from pki import proxmox_pki
@@ -118,7 +118,9 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             filed(made[name], Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
             (made[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
             (made[name].home / ".ssh" / "authorized_keys").write_text(f"{PERSON}\n")
-        also_takes(root, made["alpha"], "aw")
+        also_takes(root, made["alpha"], "aw", line=PERSON)
+        for each in made.values():
+            offered(each, PERSON)
         engine_guard.first_on_path(ssh_stand_in(root, list(made.values())))
         keys_of = {ALPHA: made["alpha"], BETA: made["beta"]}
         first: list[bool] = []

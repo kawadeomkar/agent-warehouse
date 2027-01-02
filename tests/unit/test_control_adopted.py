@@ -43,7 +43,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import Machine, also_takes, filed, machine, ssh_stand_in, target
+from aw_machine import Machine, also_takes, filed, machine, offered, ssh_stand_in, target
 from test_aw_marker import OWNER
 from test_aw_marker import job as job
 from test_aw_run_lock import FreeLease, stood_lock
@@ -960,7 +960,8 @@ def test_a_hand_over_undone_as_aw_auto_takes_the_read_job_s_line_off_the_person_
     file as it was; where that listing is refused, the line stays and is said (NOT_UNREAD), the fleet key's taken."""
     made = _reached(tmp_path, engine_guard, "shut")
     one = made["shut"]
-    also_takes(tmp_path / "machines", one, "aw-auto")
+    also_takes(tmp_path / "machines", one, "aw-auto", line=PERSON)
+    offered(one, PERSON)
     path = _keys(one, f"{PERSON}\n")
     _slashed(one, _marked("shut"))
     _on_stand_ins(monkeypatch, made)
