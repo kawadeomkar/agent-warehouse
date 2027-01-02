@@ -30,7 +30,7 @@ import pytest
 from aw_kit import AW, SWAPPED, _run, environment, nested_aw, run_aw
 from aw_machine import SSH_FOLDER, Machine, layer1_host, machine, ssh_stand_in
 from live_kit import ESCAPES
-from test_aw_adopt import OWNER, _four, _play, made, worker_fleet  # noqa: F401
+from test_aw_adopt import KILLED, OWNER, _four, _play, made, worker_fleet  # noqa: F401
 from test_aw_adopt import _given as _adopt_given
 from test_aw_adopt import _listed as _adopt_listed
 from test_aw_adopt import _no_terminal as _adopt_deploy
@@ -356,12 +356,8 @@ def test_a_fleet_with_a_host_refuses_machines_and_a_machine_s_runs_send_proxmox_
     assert len(harness._pve_requests(made.directory)) == sent
 
 
-# A run of aw init from the shell, and the shell's `kill %1` of a stopped one: up to five seconds for it to be gone.
+# A run of aw init from the shell, which KILLED kills once it is stopped.
 RUN = b'"$PY" -I "$AW_PROGRAM" init\n'
-KILLED = (
-    b"P=$(jobs -p %1); kill %1; for i in $(seq 100); do kill -0 $P 2>/dev/null || break; sleep 0.05; done; "
-    b'if kill -0 $P 2>/dev/null; then echo "stuck=$((1))"; kill -9 %1; else echo "gone=$((1))"; fi\n'
-)
 ENDED = re.compile(rb"\bended=(\d+)")
 KIND_ASKED = b"What the fleet runs on"
 

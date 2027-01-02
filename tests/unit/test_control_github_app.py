@@ -644,7 +644,7 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
             with pytest.raises(github.Failed, match=expected):
                 github_app.listed("m", settings)
     assert [github_app.pushes(given) for given in PUSHES] == [True, False, False, False]
-    host = SimpleNamespace(secrets={}, host_flag="", values={})
+    host = SimpleNamespace(name="pve", secrets={}, host_flag="", values={}, own={})
     for pushed in (True, False):
         held = record.Record(kind="vm", uuid="5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3", stage="finished", push=pushed)
         vm = fleet.Target("vm", "alpha", "id", "pve", "pve", 4013, "dev", "192.0.2.51", record=held)

@@ -1500,14 +1500,17 @@ line that answers it, exit 1. In the run, the live view made first:
   key, ended too); then, on this computer and never through the machine, the device deleted through Tailscale's API by
   the `Self.ID` the node reported, held to `vendors/tailscale.py`'s `NODE_ID` before anything is sent, by the
   credential `tailscale_api_auth_method` chooses (auto: the token, else the OAuth client, exchanged for an hour's
-  token), and only where its name is the VM's machine name (`tailscale_hostname`) or Tailscale's `-<n>` of it that no
-  other VM joins as (`vpn/tailscale.py`'s `tailscale_sibling_labels` of the pool's other names and those the aliases
-  record on the checkout's other hosts). A device deleted whose answer was lost, or a 5xx, is read again: gone is
-  deleted. What is left to do by hand - a device, a token, a login - is the VM's NEXT STEPS line. A VM deleted unreached
-  is deleted unreleased, said with what stays; one whose sudo step fails (its sudo asking for a password with none held,
-  or not taking it) is saved where the save is on, then deleted so; and so is one deleted with `destroy_release: false`.
-  A Ctrl-C ends a release step as it ends the save's, and Remote Control is started again as above; each step's work is
-  made only when the step runs, so a Ctrl-C leaves none unawaited.
+  token), and only where its name is the VM's machine name (`release.hostname_of`: `tailscale_hostname` by `--set`, else
+  the VM's own, else the default), the one made from its name alone, which it joined under before it was given another,
+  or Tailscale's `-<n>` of either, none of them a name another machine joins as (`release.siblings_of`: the names of the
+  pool's other VMs, of those the aliases record on the checkout's other hosts and of the listed machines; the same made
+  as this VM's is, by `vpn/tailscale.py`'s `tailscale_sibling_labels`, where its name holds the VM's or `--set` gave it;
+  and every name the fleet keeps for another machine alone, known to the run or not). A device deleted whose answer was
+  lost, or a 5xx, is read again: gone is deleted. What is left to do by hand - a device, a token, a login - is the VM's
+  NEXT STEPS line. A VM deleted unreached is deleted unreleased, said with what stays; one whose sudo step fails (its
+  sudo asking for a password with none held, or not taking it) is saved where the save is on, then deleted so; and so is
+  one deleted with `destroy_release: false`. A Ctrl-C ends a release step as it ends the save's, and Remote Control is
+  started again as above; each step's work is made only when the step runs, so a Ctrl-C leaves none unawaited.
 - **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
   followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
   Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
@@ -1572,7 +1575,8 @@ another's agent reports, kept; and the folder and size refused before anything i
 `tests/unit/test_aw_release.py` holds the release on those stand-ins and the fake Tailscale API over TLS: a VM signed in
 to all three released and deleted, the credential never in a command line; each release failing alone, the deletion
 going on; each step's read lost, timed out or exiting 1, said could not be read and left; a device named as another
-VM's, as every VM joins (one `tailscale_hostname`), or not the VM's, left; one already gone said so, and one whose
+VM's, as every VM joins (one `tailscale_hostname`, `--set`), or not the VM's, left; one named by the VM's own
+`tailscale_hostname`, or its plain name, deleted; one already gone said so, and one whose
 `DELETE` met a 503 or no answer read again, deleted where it is then gone; a node ID Tailscale does not give, the API
 never asked; the OAuth client exchanged, and half of one; a sudo that asks with no password held, saved and deleted
 unreleased, said with what is missing; on a stand-in whose sudo asks, the sudo step, the pause and the release's root

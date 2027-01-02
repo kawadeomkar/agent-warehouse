@@ -590,11 +590,11 @@ def beneath(host: fleet.Host, names: Sequence[str]) -> fleet.Host:
 
 
 def own_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
-    """A machine's settings for a run: a listed machine's (listed_settings); a VM's, the host's with what its record
-    keeps switched off (vm_settings)."""
+    """A machine's settings for a run: a listed machine's (listed_settings); a VM's, the host's under its own
+    (fleet.own_values), with what its record keeps switched off (vm_settings)."""
     if target.kind == fleet.MACHINE:
         return listed_settings(host, target)
-    return vm_settings(host.values, kept_off(target.record))
+    return vm_settings(fleet.own_values(host, target.name), kept_off(target.record))
 
 
 def listed_profile(host: fleet.Host, target: fleet.Target) -> dict[str, object]:
@@ -678,7 +678,7 @@ def settings_of(
     product's marker records it, and the GitHub App's opt-in only where the record names a controller (§16.10)."""
     import inspect
 
-    values = vm_settings(host.values, kept_off(target.record)) if values is None else values
+    values = own_settings(host, target) if values is None else values
     found = {name: value.value for name, value in values.items()}
     for row in registry.rows():
         value = values.get(row.name)
@@ -1193,9 +1193,9 @@ class Configuring:
         return listed_profile(self.host, self.target)
 
     def _settings(self) -> Mapping[str, overrides.Value]:
-        """The settings the machine's variables are made from, its profile laid over them: the host's for a VM, with
-        what its record keeps switched off; a listed machine's resolved for it, the run's values and its own
-        under machines/<its name> among them (§16.10)."""
+        """The settings the machine's variables are made from, its profile laid over them (own_settings): a VM's, or a
+        listed machine's resolved for it, the run's values and its own under machines/<its name> among them
+        (§16.10)."""
         return own_settings(self.host, self.target)
 
     def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:

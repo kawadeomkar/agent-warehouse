@@ -17,7 +17,8 @@ printed at a terminal, takes the VM over and walks the template, the provision, 
 for one task, aw_kit.Layer1), the sign-in, which Enter skips, and the editor's stand-in, its stages drawn in today's
 order and its NEXT STEPS line the sign-in's (exit 0); a configure that fails after its clone exits 2, nothing asked
 and no window; a template to build with no terminal and no way to build it refuses before anything is made, naming
-`aw deploy --only template` (exit 1). A whole deploy's Ctrl-C and its run with no terminal are the runner's tests'.
+`aw deploy --only template` (exit 1); and a deploy killed in each stage past the clone, run again after each kill, ends
+as a clean one does. A whole deploy's Ctrl-C and its run with no terminal are the runner's tests'.
 """
 
 from __future__ import annotations
@@ -37,14 +38,14 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, Machine, layer1_host
+from aw_machine import SSH_FOLDER, Machine, layer1_host, left
 from fleet_fixture import Template, refusing_ssh
 from harness import ENGINE_POOL, REPO, _pve
 from pki import proxmox_pki
 from test_aw_claims import _named, _printed, _said, _theirs
 from test_aw_code import OFF as CODE_OFF
 from test_aw_code import Editors, no_editor_but_the_test_s  # noqa: F401
-from test_aw_create import FIRST, Made, _ends, _making, _ok
+from test_aw_create import FIRST, TEMPLATE, Made, _clones, _ends, _making, _ok
 from test_aw_destroy import CSI
 from test_aw_login import OFF as LOGIN_OFF
 from test_aw_login import _native
@@ -128,7 +129,7 @@ class Run:
 def _host(host_flag: str = "", controller: str | None = None, **settings: object) -> SimpleNamespace:
     values = {name: SimpleNamespace(value=value, layer="") for name, value in {**SETTINGS, **settings}.items()}
     home = SimpleNamespace(handed=None if controller is None else SimpleNamespace(controller=controller))
-    return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={}, keys=(), home=home)
+    return SimpleNamespace(name="pve", host_flag=host_flag, values=values, own={}, secrets={}, keys=(), home=home)
 
 
 def _ended(name: str, outcome: str = "succeeded", late: str = "") -> configure.Configured:
@@ -1225,6 +1226,71 @@ def test_a_configure_that_fails_after_its_clone_exits_2_with_nothing_asked_and_n
     assert rc == EXITS["failed"] and skipped["count"] == 0 and editors.started() == [], shown
     assert "g10-configure-failed" in " ".join(shown.split()), shown
     assert _ends() == [("failed", "configure")], _ends()
+
+
+def test_a_deploy_killed_in_each_stage_past_the_clone_and_run_again_ends_as_a_clean_one_does(made, tmp_path) -> None:
+    """The audit of 2026-12-24: one VM's whole deploy killed (SIGKILL) in its system play, then between the SSH alias's
+    file and the Include that reads it, then at the Claude sign-in's prompt, and the same command typed again after
+    each. The last walks to its end: the one clone ever sent, its record finished with no run's line on it, one alias
+    and one Include, Claude signed in, nothing of any run still on the VM; and once more changes nothing and asks
+    nothing. The stages before have their own: a build cut short (test_aw_engine_template.py), the clone, the steps
+    between it and the play (test_aw_create.py). All while Proxmox's listing still gives the new VM stopped and with no
+    name, as it does for a while after a create: each stage, the sign-in among them, reads the VM itself."""
+    machine, ssh, gate = _delta(made), made.home / ".ssh", tmp_path / "gate"
+    gate.mkdir()
+    _pve(made.base, "PUT", "fake/listing-lag", listings=10**6)
+    _pve(made.base, "PUT", "fake/unnamed", vmid=FIRST)
+    # A line of the person's own, so that ssh is asked, slowly here, whether their config reads the alias's file yet.
+    (ssh / "config").write_text("Host other\n")
+    slow = made.root / SSH_FOLDER / "slow-G"
+    alias, login = ssh / "agent-warehouse.conf", machine.home / ".claude" / ".credentials.json"
+    held = f"cd '{gate}' && [ ! -e reached ] || exit 0; touch reached; while [ ! -e go ]; do sleep 0.1; done"
+    task = {"name": "Converge common", "ansible.builtin.shell": held, "changed_when": False}
+    soon = {"claude_vm.guest.signin.claude": {"FULL_SECONDS": 0.2}}
+    layer1 = Layer1(_play(tmp_path, task), {machine.identity: layer1_host(machine)}, patched=soon)
+
+    def deployed(cut=lambda shown: False, code: bytes = b"") -> tuple[int, str]:
+        typed = []
+
+        def act(chunk: bytes, output: bytes, master: int, process) -> None:
+            if cut(output):
+                process.kill()
+            elif code and not typed and b"Code:" in output:
+                typed.append(os.write(master, code))
+
+        rc, output = aw_at_a_terminal(
+            "deploy", "delta", *OFF, "--set", "deploy_code=false", home=made.home,
+            first_on_path=(made.root / SSH_FOLDER,), layer1=layer1, act=act, size=SIZE, timeout=240, poll=0.05,
+        )  # fmt: skip
+        return rc, CSI.sub("", output.decode(errors="replace"))
+
+    def standing() -> tuple[object, ...]:
+        return made.config(FIRST), made.status(FIRST), (ssh / "config").read_text(), alias.read_text()
+
+    cuts = {
+        "configure": lambda shown: (gate / "reached").exists(),
+        "ssh-config": lambda shown: alias.exists(),
+        "sign in": lambda shown: b"Code:" in shown,
+    }
+    for stage, cut in cuts.items():
+        if stage == "ssh-config":
+            slow.write_text("1")
+        rc, shown = deployed(cut)
+        assert rc == -signal.SIGKILL and not login.exists(), f"{stage}: {shown}"
+        assert stage != "ssh-config" or "Include" not in (ssh / "config").read_text(), shown
+        slow.unlink(missing_ok=True)
+        (gate / "go").touch()
+    rc, shown = deployed(code=b"l16-code#state\n")
+    assert rc == EXITS["done"] and login.exists(), shown
+    record = made.record(FIRST)
+    assert (record.uuid, record.stage, record.job) == (machine.uuid, "finished", ""), record
+    assert made.members() == {TEMPLATE, FIRST} and len(_clones(made)) == 1, made.listed()
+    assert made.listed()[FIRST]["status"] == "stopped" and "name" not in made.listed()[FIRST], made.listed()
+    assert (ssh / "config").read_text().count("Include ") == 1 and alias.read_text().count("Host delta\n") == 1
+    assert left(machine) == [], left(machine)
+    before = standing()
+    rc, shown = deployed()
+    assert rc == EXITS["done"] and "Code:" not in shown and standing() == before, shown
 
 
 def test_a_template_to_build_with_no_way_to_build_it_and_no_terminal_refuses_before_anything_is_made(made) -> None:

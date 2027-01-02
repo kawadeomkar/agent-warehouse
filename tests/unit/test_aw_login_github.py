@@ -526,7 +526,7 @@ def test_under_the_github_app_s_opt_in_deploy_and_login_start_no_device_flow_and
             given = clone_settings("http://127.0.0.1:9", vm_name=each.name, login_desktop=False, github_app=app)
             values = {name: SimpleNamespace(value=value, layer="fleet") for name, value in given.items()}
             record = SimpleNamespace(controller=controller)
-            host = SimpleNamespace(values=values, secrets={}, host_flag="", fleet=record)
+            host = SimpleNamespace(name="pve", values=values, own={}, secrets={}, host_flag="", fleet=record)
             vm = fleet.Target("vm", each.name, "id", "pve", "pve", 4013, "dev")
             settings = {**configure.settings_of(host, vm), "host_flag": ""}  # type: ignore[arg-type]
             assert settings["github_app"] is (app and controller != "none"), settings["github_app"]

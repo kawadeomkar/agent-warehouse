@@ -38,7 +38,7 @@ from harness import REPO, _pve, _pve_vm
 from pki import proxmox_pki
 from test_aw_destroy import ALPHA, BETA, GAMMA, Fake, _fleet, _join, _record, _uuid
 from test_aw_destroy_save import Stand
-from test_aw_release import stand  # noqa: F401
+from test_aw_release import _own_names, stand  # noqa: F401
 from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
 from test_control_keys import AUDIT, HOST_UUID, SERVICE, _call, _code, _group, _kept, _ok, _redeemed, _unit, _unsealed
@@ -761,7 +761,8 @@ def test_a_destroy_holds_its_host_s_vms_shared_and_each_vm_it_names_and_is_grant
 def test_a_release_s_tailscale_siblings_at_the_controller_are_the_vms_the_service_read_and_a_host_unread_keeps_it(
     fake: Fake, tmp_path: Path
 ) -> None:
-    """Card L46r (review 707's H1, probe P2): destroy's _elsewhere at a controller, whose service user keeps no SSH
+    """A VM with a tailscale_hostname of its own in the fleet's settings.yml is matched by it at a controller too.
+    Card L46r (review 707's H1, probe P2): destroy's _elsewhere at a controller, whose service user keeps no SSH
     config at all, takes the other hosts' VMs from the service's reads it handed (layer.VMS), never an alias; a host it
     read none of, or whose files it could not hand (Handed.unread), is unseen, and an alias names none of them."""
     from test_control_opening import Keys, _alias, _ctx, _handed_at, _vault
@@ -777,6 +778,7 @@ def test_a_release_s_tailscale_siblings_at_the_controller_are_the_vms_the_servic
     (layout.hosts_dir / "bad" / hosts.HOST_FILE).write_text("address: [\n")
     person, keys = tmp_path / "person", Keys(names.DESTROY, host, _vault())
     person.mkdir()
+    _own_names({"alpha": "dev-box", "delta": "dev-box-2"})
     unread = _handed_at(person)
     files = cast("dict[str, object]", unread[layer.FILES])
     assert files[layer.VMS] == {} and not (person / ".ssh").exists(), files
@@ -788,6 +790,8 @@ def test_a_release_s_tailscale_siblings_at_the_controller_are_the_vms_the_servic
         opened = await opening.Fleet().opened(ctx, host, ())
         with opened.host as found:
             assert found.layout.home.handed is not None and found.layout.home.handed.unread == ("bad",)
+            assert release.hostname_of(found, "alpha") == "dev-box"
+            assert release.siblings_of(found, "alpha", ["delta"]) == ["delta", "dev-box-2"]
             return destroy._elsewhere(found)
 
     assert asyncio.run(elsewhere(unread, "unread")) == ([], ["nuc", "bad"])

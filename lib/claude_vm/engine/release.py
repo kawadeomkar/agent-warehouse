@@ -31,7 +31,7 @@ from ..ssh import runner
 from ..vendors import proxy, trust
 from ..vendors.tailscale import NODE_ID, Denied, NotANodeId, Refused, Tailscale, TailscaleError
 from ..vendors.transport import TransportError, Unknown
-from ..vpn.tailscale import tailscale_sibling_labels
+from ..vpn.tailscale import tailscale_label, tailscale_sibling_labels
 from . import adoption, aliases, confirm, fleet, fleet_keys, report, routes, runlocks
 
 if TYPE_CHECKING:
@@ -288,17 +288,17 @@ async def _settled(machine: Machine):
 async def tailscale(
     machine: Machine,
     api: Api,
-    others: Sequence[str],
+    siblings: Sequence[str],
     marked: str | None = None,
     daemon: str = "",
     logout: Sequence[str] = LOGOUT,
     unseen: Sequence[str] = (),
 ) -> Released:
-    """The node logged out on the machine, a sign-in under way ended with it, then its device deleted here (device);
-    marked, a listed machine's (card J13): its joined marker's first line, a login it does not record left and said,
-    one it records failed where tailscale does not answer; daemon, tailscaled's unit as its release found it, never
-    started; logout, its command as root (LOGOUT, or detached: LATER); unseen, the hosts whose VMs (others) were not
-    read, its device then kept and said (UNSEEN, card L46r)."""
+    """The node logged out on the machine, a sign-in under way ended, then its device deleted here (device) unless one
+    of siblings, the names other VMs join as (siblings_of); marked, a listed machine's joined marker's first line (card
+    J13), a login it does not record left, one it records failed where tailscale does not answer; daemon, tailscaled's
+    unit as its release found it, never started; logout, its command as root (LOGOUT, or detached: LATER); unseen, the
+    hosts whose VMs were not read, its device then kept and said (UNSEEN, card L46r)."""
     import asyncio
 
     if not daemon:
@@ -341,8 +341,8 @@ async def tailscale(
     if unseen:
         clause = UNSEEN.format(hosts=", ".join(unseen), where=api.where)
         return Released(TAILSCALE, _later(clause) if later else clause, True)
-    siblings = tailscale_sibling_labels(list(others), machine.hostname, machine.name)
-    clause, kept = await asyncio.to_thread(device, api, node, machine.hostname, siblings, machine.kind)
+    plain = tailscale_label(machine.name)
+    clause, kept = await asyncio.to_thread(device, api, node, machine.hostname, list(siblings), machine.kind, plain)
     return Released(TAILSCALE, _later(clause) if later else clause, kept)
 
 
@@ -359,18 +359,19 @@ def _made(marked: str, joined: bool, pending: bool, key: str) -> bool:
     return joined and bool(key) and marked == key
 
 
-def _named(found: str, hostname: str, siblings: Sequence[str], kind: str = "VM") -> str:
-    """Why a device named found is not this VM's (or machine's, kind) to delete, "" where it is: its machine name or
-    Tailscale's -<n> of it, a name no other VM joins as."""
-    own = hostname.lower()
-    named = re.fullmatch(re.escape(own) + r"(-[0-9]+)?", found) is not None
+def _named(found: str, hostname: str, siblings: Sequence[str], kind: str = "VM", plain: str = "") -> str:
+    """Why a device named found is not this VM's (or machine's, kind) to delete, "" where it is: its machine name, the
+    one made from its name alone (plain, which it joined under before it was given another), or Tailscale's -<n> of
+    either, a name no other VM joins as."""
+    mine = {hostname.lower(), plain} - {""}
+    named = [each for each in mine if re.fullmatch(re.escape(each) + r"(-[0-9]+)?", found)]
     shown = f"the device under the ID the {kind} reported is named {json.dumps(found)}"
-    if found != own and found in siblings:
+    if found not in mine and found in siblings:
         return f"{shown}, the name another VM of yours joins as, so it may be that VM's"
-    if named and own in siblings:
+    if any(each in siblings for each in named):
         return f"{shown}, a name another VM of yours may join as too, so it may be that VM's"
     if not named:
-        return f"{shown}, not {json.dumps(hostname)}, so it is not this {kind}'s"
+        return f"{shown}, not {json.dumps(hostname)}"
     return ""
 
 
@@ -400,7 +401,9 @@ def _bearer(api: Api, client: Tailscale) -> tuple[Secret | None, str]:
         return None, f"Tailscale refused the OAuth client (HTTP {getattr(error, 'status', '?')})"
 
 
-def device(api: Api, node: object, hostname: str, siblings: Sequence[str], kind: str = "VM") -> tuple[str, bool]:
+def device(
+    api: Api, node: object, hostname: str, siblings: Sequence[str], kind: str = "VM", plain: str = ""
+) -> tuple[str, bool]:
     """The node's device deleted through Tailscale's API on this computer, where it is the VM's (or machine's, kind:
     _named): the clause said, and whether the device is left to delete by hand. Blocking."""
     by_hand = f": delete it {api.where}"
@@ -424,7 +427,7 @@ def device(api: Api, node: object, hostname: str, siblings: Sequence[str], kind:
         if found is None:
             return GONE, False
         label = (found.name or found.hostname).lower().split(".")[0]
-        why = _named(label, hostname, siblings, kind)
+        why = _named(label, hostname, siblings, kind, plain)
         if why:
             return (
                 f"logged out, but its device was not deleted - {why}; find this {kind}'s own device {api.where} and"
@@ -471,11 +474,25 @@ def api_of(host: fleet.Host) -> Api:
 
 
 def hostname_of(host: fleet.Host, name: str) -> str:
-    """name's Tailscale machine name: its tailscale_hostname, or the default computed from its name."""
-    found = host.values.get("tailscale_hostname")
+    """name's Tailscale machine name: its tailscale_hostname (fleet.own_values), or the default computed from its
+    name."""
+    found = fleet.own_values(host, name).get(HOSTNAME)
     if found is None or (found.layer == overrides.DEFAULT and found.value is None):
         return registry.tailnet_label(machine=name)
     return str(found.value or "") or registry.tailnet_label(machine=name)
+
+
+def siblings_of(host: fleet.Host, name: str, others: Sequence[str]) -> list[str]:
+    """The machine names the fleet's other VMs and listed machines join as: others' by their names alone; each row the
+    fleet keeps for any but name (Host.own), one of no machine others names among them; and others' made as name's is
+    from its name (vpn/tailscale.py's tailscale_sibling_labels), where that holds its name or the run gave it (--set),
+    which may be every VM's."""
+    hostname, given = hostname_of(host, name), host.values.get(HOSTNAME)
+    typed = given is not None and given.layer == overrides.RUN
+    patterned = typed or tailscale_label(name) in hostname.lower()
+    made = tailscale_sibling_labels(list(others), hostname, name) if patterned else []
+    kept = [str(rows[HOSTNAME]) for key, rows in host.own.items() if HOSTNAME in rows and key != f"{host.name}/{name}"]
+    return sorted({*made, *map(tailscale_label, (*others, *kept))} - {""})
 
 
 def service_of(host: fleet.Host) -> str:
@@ -486,6 +503,7 @@ def service_of(host: fleet.Host) -> str:
     return remote_control.unit({} if found is None else {remote_control.SERVICE: found.value})
 
 
+HOSTNAME = "tailscale_hostname"
 MATTER = "release"
 STAGE = "release"
 FIND, MARKER_READ, UNITS_STEP, ALIAS_STEP, UNMARK = "find", "marker", "remote-control", "alias", "unmark"

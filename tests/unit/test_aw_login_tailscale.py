@@ -29,6 +29,7 @@ from harness import REPO
 from pki import proxmox_pki
 from test_aw_configure import _provisioned
 from test_aw_create import Made, _making, _open
+from test_aw_release import _own_names
 from test_aw_signin_tailscale import LATE, _calls, _joined, _settings, _ups
 from test_aw_tailscale import NODE
 
@@ -399,10 +400,13 @@ def made(home, tmp_path) -> Iterator[Made]:
     yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True, None)
 
 
+@pytest.mark.parametrize(("own", "asked_for"), [({}, "delta"), ({"delta": "dev-delta"}, "dev-delta")])
 def test_aw_login_only_tailscale_joins_a_stand_in_vm_by_the_fake_s_page_and_records_the_join(
-    made, job, engine_guard, quick, monkeypatch
+    made, job, engine_guard, quick, monkeypatch, own, asked_for
 ) -> None:
-    """The card's done line, under the name the fake leaves free (its alpha is a VM outside the pool)."""
+    """The card's done line, under the name the fake leaves free (its alpha is a VM outside the pool); under the
+    tailscale_hostname the fleet keeps for that VM alone, where it keeps one."""
+    _own_names(own)
     [(vmid, each)] = _provisioned(made, "delta").values()
     for name, content in LATE.items():
         (each.home / ".tailscale-fake" / name).write_text(content)
@@ -428,6 +432,7 @@ def test_aw_login_only_tailscale_joins_a_stand_in_vm_by_the_fake_s_page_and_reco
             return await login.signed_in(run, host, asked)
 
     assert asyncio.run(body()) == 0
-    assert len(_ups(each)) == 1 and _joined(each) not in (None, "pending\n")
+    assert len(_ups(each)) == 1 and f"--hostname={asked_for} " in _ups(each)[0], _ups(each)
+    assert _joined(each) not in (None, "pending\n")
     assert made.record(vmid).joined == ("tailscale",)
     assert not any("auth-key" in call for call in _calls(each))

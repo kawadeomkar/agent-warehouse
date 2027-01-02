@@ -11,7 +11,8 @@ is refused, as is --adopt, a listed machine as a computer refuses it and then an
 write no machine's marker; the job's events are numbered one writer at a time. Under the GitHub App's opt-in, a first
 list's --repos for a VM the fleet holds by the time the job runs is refused, unless the approval named it. The service
 names the host at the ask; the locks are the base's; the grant is the host's token and the vault's values but the
-Tailscale API's. A lock on a base template is said with its holder's kind.
+Tailscale API's. A lock on a base template is said with its holder's kind. Any line the table of verbs takes, typed,
+sent and decoded, is the one the verb's handler reads at a computer (a property).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import contextlib
 import dataclasses
 import functools
 import io
+import itertools
 import json
 import os
 import re
@@ -33,7 +35,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import hypothesis
 import pytest
+from hypothesis import strategies as st
 from test_aw_deploy import SETTINGS, Links, _ended
 from test_aw_deploy import Run as LinksRun
 from test_control_client import JOB, Fake, _asked
@@ -54,18 +58,19 @@ from test_control_keys import (
     _unsealed,
 )
 
+from claude_vm.cli import before, habits, parse
 from claude_vm.control import names
 from claude_vm.control.client import remote, transport
 from claude_vm.control.job import drawn, github, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
-from claude_vm.control.service import api, attention, jobs
+from claude_vm.control.service import api, approvals, attention, jobs
 from claude_vm.engine import configure, create, deploy, fleet, golden, template
 from claude_vm.fleet import overrides, paths, secrets
 from claude_vm.runs import job as runs
 from claude_vm.runs import live, view
-from claude_vm.schema import printer, switches
-from claude_vm.schema.words import EXITS
+from claude_vm.schema import check, patterns, printer, switches
+from claude_vm.schema.words import EXITS, VERBS, Option
 
 HOST = "pve"
 ID = "2026121612000001"
@@ -181,6 +186,10 @@ async def _on(ctx: object) -> bool:
     return True
 
 
+async def _off(ctx: object) -> bool:
+    return False
+
+
 @contextlib.contextmanager
 def _short() -> Iterator[Path]:
     with tempfile.TemporaryDirectory(prefix="l21a-", dir="/tmp") as folder:
@@ -269,17 +278,18 @@ def _at_a_computer(
     stop: threading.Event | None = None,
     opens: deploy.Opening | None = None,
     layers: Any = None,
+    words: Sequence[str] = (),
 ) -> tuple[int, str, str]:
-    """values run by engine/deploy.py's deploy at a computer with no terminal (an agents' server's run where agent), on
-    host, given a first Ctrl-C once stop is set where one is given, the run ended as runs/attached.py ends it: the
-    exit, standard output and error; by its repaired, the host opened by opens, where one is given, the settings read
-    from layers alone (card L82)."""
+    """values run by engine/deploy.py's deploy at a computer with no terminal (an agents' server's run where agent), its
+    --set words, on host, given a first Ctrl-C once stop is set where one is given, the run ended as
+    runs/attached.py ends it: the exit, standard output and error; by its repaired, the host opened by opens, where
+    one is given, the settings read from layers alone (card L82)."""
     from claude_vm import runs as base
     from claude_vm.fleet import hosts
     from claude_vm.runs import ask, attached, detached, locks, textlog
 
     run = Run(f"/{case}-computer")
-    run.detached_run = agent  # type: ignore[attr-defined]
+    run.detached_run, run.set = agent, tuple(words)  # type: ignore[attr-defined]
     rows = {"run_lock": "wait", "run_detached_limit": 0}
     settings = {**host.values, **{name: SimpleNamespace(value=value) for name, value in rows.items()}}
     home = paths.Home(folder, folder / "state", folder / "key", "variable")
@@ -433,6 +443,109 @@ def test_a_deploy_job_drawn_at_its_client_says_and_exits_what_deploy_says_at_a_c
     assert links.agents == [how.get("agent", False)] * len(links.agents)
     assert links.agents or status != 0
     assert (f" · {HOST}" in here[1]) == bool(how.get("many")), here[1]
+
+
+# ------------------------------------------------- what a person types ----
+
+# test: a --set of a setting a controller's job takes, and of one it refuses by verbs.DEPLOY_REFUSED.
+ASSIGNED = ("vm_cores=8", "deploy_sign_in=false", "vm_user=someone")
+# Each line's run has an ID of its own, as a run is drawn by one view.
+TYPED = itertools.count()
+
+
+def _option(option: Option) -> st.SearchStrategy[str]:
+    """option typed, with any value its pattern holds; --host the one host the fleet has."""
+    if option.kind == "counted":
+        return st.integers(1, 3).map(lambda count: "-" + "v" * count)
+    if option.kind == "flag":
+        return st.just(f"--{option.long}")
+    if option.field in ("set", "host"):
+        return st.sampled_from(ASSIGNED if option.field == "set" else (HOST,)).map(f"--{option.long}={{}}".format)
+    held = patterns.PATTERNS[str(option.pattern)]
+    given = st.sampled_from(held.examples) | st.from_regex(held.text, fullmatch=True)
+    return given.map(lambda value: f"--{option.long}={value}")
+
+
+def _line(verb: str) -> st.SearchStrategy[list[str]]:
+    names_ = st.lists(st.from_regex(patterns.PATTERNS["vm_name"].text, fullmatch=True), max_size=2)
+    options = st.lists(st.sampled_from(check.options_of(VERBS[verb])), max_size=3, unique_by=lambda each: each.field)
+    typed = options.flatmap(lambda chosen: st.tuples(*map(_option, chosen)))
+    return st.tuples(names_, typed).map(lambda parts: [verb, *parts[0], *parts[1]])
+
+
+async def _asked_of_the_service(verb: str, sent: Mapping[str, object]) -> dict[str, object]:
+    """The arguments the service starts verb's job with, asked with sent over the wire: decoded, its host named."""
+
+    async def echo(given: Mapping[str, object], caller: api.Caller) -> object:
+        return dict(given)
+
+    class Starts:
+        def operation(self, method: str, name: str, plan: object, own: Mapping[str, api.Own]) -> api.Operation:
+            return api.Operation(method, name, echo, own=own)
+
+    async def hosts() -> list[str]:
+        return [HOST]
+
+    operation = verbs.operation(cast("Any", Starts()), hosts, verb)
+    decoded = api._decode(operation, json.loads(json.dumps(sent)))
+    return cast("dict[str, object]", await operation.handler(decoded, cast("Any", None)))
+
+
+@hypothesis.settings(max_examples=150, suppress_health_check=[hypothesis.HealthCheck.function_scoped_fixture])
+@hypothesis.given(typed=st.sampled_from(sorted(remote.JOBS)).flatmap(_line))
+@hypothesis.example(typed=["deploy"])
+@hypothesis.example(typed=["deploy", "--only=configure"])
+@hypothesis.example(
+    typed=["deploy", "a_b,c", "--cores=8", "--memory=16g", "--disk=1T", "--repos=app,lib", "--push=off", "-vv"]
+)
+@hypothesis.example(typed=["deploy", "alpha", "--start", "--take-over", "--set=vm_cores=8"])
+@hypothesis.example(typed=["deploy", "alpha", "--tags=common,claude_code", "--check"])
+@hypothesis.example(typed=["destroy", "alpha", "--confirm=alpha", "--take-over", "--set=destroy_release=false"])
+def test_a_line_typed_at_a_client_runs_in_the_controller_s_job_as_it_would_at_a_computer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, typed: list[str]
+) -> None:
+    """The audit of 2026-12-24: each side of the command line and the controller was tested with values of its own. Any
+    line the table of verbs takes (schema/words.py), typed through the real parser, sent as the client sends it and
+    decoded as the service decodes it, gives the job what the verb's handler is called with at a computer; and a
+    deploy's two readings of it ask one walk, or both refuse it, but for what the tables refuse a controller's job."""
+    try:
+        reading = parse.read(typed)
+        row = VERBS[reading.verb]
+        values, _ = habits.names(row, reading.values)
+    except parse.Refused:
+        return
+    run, values = before.run_words(reading.before, values, {})
+    own = {name: value for name, value in (("set", list(run.set)), ("verbosity", run.verbosity)) if value}
+    called = {**{name: value for name, value in values.items() if name not in printer.HABITS_OWN}, **own}
+    arguments = asyncio.run(_asked_of_the_service(row.name, remote.sent(row, run, values)))
+    assert arguments == {**called, verbs.HOSTED: HOST}
+    if row.name != names.DEPLOY:
+        return
+    asked: list[deploy.Asked] = []
+    host = functools.partial(_host, vm_ssh_public_keys=[])
+
+    async def walk(ctx: object, host: object, each: deploy.Asked) -> int:
+        asks = {
+            name: value for name, value in (each.plan.asked or {}).items() if name in called and name != "verbosity"
+        }
+        plan, configuring = (dataclasses.replace(one, asked=asks) for one in (each.plan, each.configuring))
+        asked.append(dataclasses.replace(each, plan=plan, configuring=configuring, marking=False))
+        return 0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(deploy, "walk", walk)
+        patch.setattr(fleet, "marked", lambda host: None)
+        _listing(patch)
+        status, _, said = _at_a_computer(patch, tmp_path, values, host(), f"typed-{next(TYPED)}", words=run.set)
+        here = asked.copy()
+        asked.clear()
+        job = Ctx(arguments, inputs={approvals.APPROVAL: ID})
+        ended = asyncio.run(_deploy(host(), Run("/typed-job"), opted=_off)(cast("Any", job)))
+    given = [word.partition("=")[0] for word in run.set]
+    if values.get("adopt") or values.get("only") == "ssh-config" or set(given) & set(verbs.DEPLOY_REFUSED):
+        assert asked == [] and ended == "failed"
+    else:
+        assert asked == here and (ended == "succeeded") == (status == EXITS["done"]), (said, job.events)
 
 
 def _stopped_walk(
