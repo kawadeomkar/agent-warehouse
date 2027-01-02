@@ -287,7 +287,9 @@ class Keyholder:
 
 class Units:
     """The jobs' units, stood in: each job job/main.py's own Job, given the table work, in a task of this process,
-    handed its folder as the starter hands it, then the grant grants names, which the key holder stand-in redeems."""
+    handed its folder as the starter hands it, then the grant grants names, which the key holder stand-in redeems; a
+    start of the kind cut names waits before its grant, cutting set, until a stop cuts it, its connection then closed as
+    the starter closes it; while lingering, a unit whose job has ended runs on, as its ExecStopPost= does."""
 
     def __init__(self, short: Path, held: Keyholder, work: Mapping[str, job.Work]) -> None:
         self.short = short
@@ -297,6 +299,9 @@ class Units:
         self.opened: list[tuple[str, tuple[str, str] | None]] = []
         self.hosts: dict[str, tuple[str, ...]] = {}
         self.units: dict[str, tuple[asyncio.Task[int], asyncio.StreamWriter]] = {}
+        self.cut = ""
+        self.cutting = asyncio.Event()
+        self.lingering = False
 
     def made(self, grants: Grants) -> Units:
         self.grants = grants
@@ -326,18 +331,25 @@ class Units:
         _, handed = await asyncio.to_thread(job.received, service, job.HANDED)
         job.close_all(handed)
         reader, writer = await asyncio.open_unix_connection(sock=service)
-        grant = secrets.token_hex(8)
-        self.held.grants[grant] = (ident, *asked)
-        writer.write(job.framed({"grant": grant}))
-        await writer.drain()
-        assert json.loads(await reader.readline()) == {"redeemed": True}
         self.units[ident] = (running, writer)
+        try:
+            if method == self.cut:
+                self.cutting.set()
+                await asyncio.Event().wait()
+            grant = secrets.token_hex(8)
+            self.held.grants[grant] = (ident, *asked)
+            writer.write(job.framed({"grant": grant}))
+            await writer.drain()
+            assert json.loads(await reader.readline()) == {"redeemed": True}
+        except BaseException:
+            writer.close()
+            raise
 
     def busy(self) -> bool:
         return False
 
     async def alive(self, ident: str) -> bool:
-        return ident in self.units and not self.units[ident][0].done()
+        return ident in self.units and (self.lingering or not self.units[ident][0].done())
 
     async def aclose(self) -> None:
         for running, writer in self.units.values():
@@ -911,6 +923,56 @@ async def test_each_start_makes_the_status_read_due_at_once_its_operation_and_pe
         await main.started(made)
         due = await made.store.read(functools.partial(_due, status_read.ROW))
     assert (kept, due) == ((later, status_read.PERIOD), (5000, status_read.PERIOD))
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("lingering", [False, True])
+async def test_a_read_s_start_the_service_s_stop_cut_short_is_made_again_at_the_next_start_and_not_a_period_later(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch, lingering: bool
+) -> None:
+    """Found in CI's controller scenario: a service stopped while the pool read after an import was starting, its job
+    admitted and given no grant yet, was answered at its next start with that job, failed as it never began, and read
+    the pool a whole period later, so status had no host for up to three minutes. It is read again at that start, and
+    the status read after it with no wait for the next minute's tick; or, the cut job's unit still at its end, once that
+    job has closed, in the same second by the clock as the start that was cut too."""
+
+    async def pools(ctx: job.Context) -> str:
+        return "succeeded"
+
+    async def begun(made: main.Parts) -> list[tuple[str, str]]:
+        kinds = (names.READ_POOLS, names.READ_STATUS)
+        query = "SELECT kind, state FROM jobs WHERE kind IN (?, ?) ORDER BY rowid"
+        return await made.store.read(lambda connection: connection.execute(query, kinds).fetchall())
+
+    held = Keyholder()
+    units = Units(short, held, {**job.WORK, names.READ_POOLS: pools})
+    units.cut = names.READ_POOLS
+    async with _serving(short / "keys.sock", held.connected):
+        async with _service(tmp_path, short, units, Fleet(), monkeypatch) as first:
+            first.scheduler.clock = lambda: 5000
+            await main.started(first)
+            await asyncio.wait_for(units.cutting.wait(), WAITS)
+        await asyncio.wait([running for running, _ in units.units.values()], timeout=WAITS)
+        units.cut, units.lingering = "", lingering
+        async with _service(tmp_path, short, units, Fleet(), monkeypatch) as second:
+            second.scheduler.clock = lambda: 5000 if lingering else 5002
+            second.scheduler.step = STEP if lingering else schedule.STEP
+            await main.started(second)
+            for _ in range(int(WAITS / STEP)):
+                if second.scheduler.ticked_at is not None:
+                    break
+                await asyncio.sleep(STEP)
+            during = [kind for kind, _ in await begun(second)] if lingering else [names.READ_POOLS]
+            units.lingering = False
+            for _ in range(int(WAITS / STEP)):
+                if names.READ_STATUS in dict(await begun(second)):
+                    break
+                await asyncio.sleep(STEP)
+            read = await begun(second)
+        await units.aclose()
+    assert during == [names.READ_POOLS], "a second pool read was started beside the one whose unit still ran"
+    assert read[:2] == [(names.READ_POOLS, "failed"), (names.READ_POOLS, "succeeded")], read
+    assert [kind for kind, _ in read[2:]] == [names.READ_STATUS], read
 
 
 @pytest.mark.anyio

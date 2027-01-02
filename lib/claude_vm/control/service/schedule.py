@@ -46,6 +46,11 @@ _DUE: Final = (
     "ORDER BY s.due_at, s.name"
 )
 _MADE: Final = "SELECT id FROM jobs WHERE coalesce(device, 0) = 0 AND request_id = ?"
+_CUT: Final = (
+    "SELECT s.name, j.id, j.created_at FROM schedules AS s "
+    "JOIN jobs AS j ON coalesce(j.device, 0) = 0 AND j.request_id = ? || s.name || ':' || s.due_at "
+    "WHERE j.state = 'admitted'"
+)
 
 Sealed = Callable[[], Awaitable[bool]]
 
@@ -158,12 +163,16 @@ class Scheduler:
         due_at: int,
         period: int | None = None,
     ) -> bool:
-        """The row put as put puts it where the schedules hold none of its name, or one of another operation, arguments
-        or period; else left as it is, its due time kept, since a put makes it due again: whether it was put. ValueError
-        as put's. Never called from an operation a tick starts: it waits for the lock that tick holds (§16.11)."""
+        """The row put as put puts it, and the loop woken, where the schedules hold none of its name, or one of another
+        operation, arguments or period; else left as it is, its due time kept, since a put makes it due again: whether
+        it was put. ValueError as put's. Never called from an operation a tick starts: it waits for the lock that tick
+        holds (§16.11)."""
         said = _checked(name, operation, arguments, due_at, period)
         async with self._lock:
-            return await self.store.write(functools.partial(_kept, name, operation, said, due_at, period))
+            put = await self.store.write(functools.partial(_kept, name, operation, said, due_at, period))
+        if put:
+            self._woken.set()
+        return put
 
     async def due(self, name: str, at: int, *, idle: bool = False) -> bool:
         """The row name, where the schedules hold it due after at, and where idle also its last start's job is not
@@ -176,6 +185,13 @@ class Scheduler:
         if moved:
             self._woken.set()
         return moved
+
+    async def remake(self) -> list[str]:
+        """Each row whose due start the service's last run left part way, its job admitted and never said to run, given
+        that job as its last start's and made due anew by the clock, so that a tick starts it again once that job has
+        closed and is not answered with it: the names. Called before the jobs' recover, which says each to run."""
+        async with self._lock:
+            return await self.store.write(functools.partial(_remade, self.clock()))
 
     async def drop(self, prefix: str, kept: Collection[str]) -> list[str]:
         """Each row whose name starts with prefix and is none of kept deleted: the names deleted, in order. ValueError
@@ -314,6 +330,19 @@ def _hastened(name: str, at: int, idle: bool, connection: sqlite3.Connection) ->
         return connection.execute(query, (at, name, at)).rowcount == 1
     query += f" AND (job IS NULL OR job NOT IN (SELECT id FROM jobs WHERE state IN {_IN_OPEN}))"
     return connection.execute(query, (at, name, at, *jobs.OPEN)).rowcount == 1
+
+
+def _remade(now: int, connection: sqlite3.Connection) -> list[str]:
+    cut = connection.execute(_CUT, (REQUEST,)).fetchall()
+    for name, job, began in cut:
+        at = now
+        while connection.execute(_MADE, (request_id(name, at),)).fetchone() is not None:
+            at -= 1
+        connection.execute(
+            "UPDATE schedules SET job = ?, started_at = ?, ended_at = NULL, outcome = NULL, due_at = ? WHERE name = ?",
+            (job, began, at, name),
+        )
+    return [name for name, _, _ in cut]
 
 
 def _dropped(prefix: str, kept: frozenset[str], connection: sqlite3.Connection) -> list[str]:
