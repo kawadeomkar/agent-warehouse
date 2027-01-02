@@ -87,6 +87,9 @@ def test_a_member_the_fleet_made_is_owned_with_what_the_decision_was_made_on() -
     made = owned(_read(_notes()))
     assert (made.name, made.node, made.vmid, made.uuid, made.digest) == ("alpha", "pve", 9010, UUID, DIGEST)
     assert made.identity == f"agent-warehouse-{UUID}" and made.said == "alpha (VMID 9010)"
+    unnamed = {"digest": DIGEST, "smbios1": f"uuid={UUID}", "description": _notes()}
+    nameless = Member.read(answers.config(unnamed, "pve", 9010, "net0"), twins=())
+    assert nameless.said == owned(nameless).said == "the VM with no name (VMID 9010)"
     # Its record's UUID in another case is the same UUID, as pve/record.py's copied reads one.
     assert refusal(_alpha(record_uuid=UUID.upper())) == ""
 
@@ -154,6 +157,7 @@ def test_a_record_is_judged_alike_whichever_reader_read_it_those_one_reader_refu
     engine = refusal(Member.read(config, unread=typed, twins=()), ANOTHER_JOB, CLONE)
     status = refusal(Member.read(config, twins=()), ANOTHER_JOB, CLONE)
     assert (engine == "", status == "") == (ours, ours), (engine, status)
+    assert ours or "9010" in status, status
 
 
 def test_the_first_form_of_a_clone_is_owned_only_by_the_run_that_cloned_it() -> None:
@@ -224,6 +228,14 @@ def test_a_member_no_reader_made_is_never_owned_nor_made_a_building() -> None:
         with pytest.raises(TypeError) as refused:
             owned(member)
         assert str(refused.value) == ownership.NOT_READ
+    base = dataclasses.replace(_read(_notes(kind="template", stage=None, build="1"), template=True))
+    for making in (
+        lambda: ownership.built(dataclasses.replace(_read(ownership.build_notes(JOB))), job=JOB, clone=CLONE),
+        lambda: ownership.aged(dataclasses.replace(_read(_notes(kind="build", stage=None)))),
+        lambda: ownership.replaced(base, 9010),
+    ):
+        with pytest.raises(TypeError, match="made it from what it read"):
+            making()
     built = _read(_notes(kind="build", stage=None, job=JOB))
     by_hand = Member(**{field.name: getattr(built, field.name) for field in dataclasses.fields(Member) if field.init})
     for member in (dataclasses.replace(built), by_hand):
@@ -344,8 +356,8 @@ def test_the_base_template_the_api_route_created_and_recorded_is_its_run_s_and_a
         (_read(template), JOB, answers.task(UPID, "pve", "create", 9011), "not the VM the asking run's own clone"),
         (_read(template), JOB, answers.task(UPID, "pve", "start", 9010), "not the VM the asking run's own clone"),
     ):
-        assert says in build_refusal(member, job, clone), (says, build_refusal(member, job, clone))
-        assert says in built_refusal(member, job, clone), (says, built_refusal(member, job, clone))
+        for why in (build_refusal(member, job, clone), built_refusal(member, job, clone)):
+            assert why.startswith("alpha (VMID 9010)") and says in why, (says, why)
         with pytest.raises(NotOwned):
             building(member, job=job, clone=clone)
     with pytest.raises(NotOwned, match="holds a template's record and is no template"):
@@ -363,11 +375,29 @@ def test_the_seed_route_s_rebuild_deletes_this_engine_s_base_template_at_its_id_
         (_read(base), "is no template with a record of this engine's base template"),
         (_read(_notes(kind="golden", stage=None, job=JOB, build="1"), template=True), "is no template with a record"),
         (_read(base, template=True, uuid=OTHER), "template record does not name its own UUID"),
+        (_read(_block("kind: template", "build: 1"), template=True), "template record does not name its own UUID"),
     ):
         template_id = 9011 if "9011" in says else 9010
-        assert says in ownership.replaced_refusal(member, template_id), ownership.replaced_refusal(member, template_id)
-        with pytest.raises(NotOwned):
+        why = ownership.replaced_refusal(member, template_id)
+        assert why.startswith("alpha (VMID 9010)") and says in why, why
+        with pytest.raises(NotOwned) as refused:
             ownership.replaced(member, template_id)
+        assert refused.value.sentence == why
+
+
+@pytest.mark.parametrize(
+    ("notes", "template", "says"),
+    [
+        (_notes(kind="golden", stage=None, uuid=OTHER, build="1"), True, "golden record does not name its own UUID"),
+        (_notes(kind="build", stage=None, uuid=OTHER), False, "build record does not name its own UUID"),
+        (_block("kind: golden", "build: 1"), True, "golden record does not name its own UUID"),
+        (_notes(kind="build", stage=None), True, "has no record of a golden's or a build's"),
+    ],
+)
+def test_an_image_s_age_deletes_none_that_carries_a_copied_record_or_was_left_half_made(notes, template, says) -> None:
+    """A VM cloned by hand from a golden image, or from a build's VM, carries its record: no age makes it an image."""
+    why = ownership.aged_refusal(_read(notes, template=template))
+    assert why.startswith("alpha (VMID 9010)") and says in why, why
 
 
 # ------------------------------------------------------------------------------------- the rules by scans ----
