@@ -131,3 +131,9 @@ common_masked_units:
   - snapd.service
   - snapd.socket
   - snapd.seeded.service
+
+# Power the VM off once nobody has used it for this many minutes: no login, no
+# Remote Control, the CPU quiet. 0 installs nothing, and takes it away.
+common_idle_shutdown_minutes: 0
+# The systemd unit Claude's Remote Control runs as.
+common_idle_shutdown_remote_control: claude-remote-control

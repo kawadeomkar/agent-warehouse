@@ -851,6 +851,7 @@ def test_a_write_that_is_refused_never_says_what_it_was_given_and_one_of_a_secre
     @example(write=("github_token", TYPED, "words")).via("a secret's row")
     @example(write=(f"vault_{GIVEN_NAME}", "x", "words")).via("a name of the vault's")
     @example(write=(GIVEN_NAME, f"x{GITHUB}x", "vault")).via("an unknown name")
+    @example(write=("github_token", GITHUB, "vault")).via("a secret given to its own row")
     @example(write=("vm_default_name", f"x{TOKENS['lab2']}x", "vault")).via("a secret within")
     @example(write=("tailscale_advertise_tags", '["\\x67' + GITHUB[1:] + '"]', "vault")).via("YAML's escapes")
     @example(write=("vault_key_command", '["\\x41' + AGE_KEY[1:] + '"]', "age")).via("an age key, escaped")
@@ -870,7 +871,9 @@ def test_a_write_that_is_refused_never_says_what_it_was_given_and_one_of_a_secre
                     Path(path).write_bytes(held)
             return
         assert out == "" and err.startswith("error: ") and _files(where) == before, (name, value, err)
-        unsaid = {"words": [GIVEN, GIVEN_NAME], "vault": [GITHUB[1:], *TOKENS.values(), "github_token"]}
+        # The secret's own name is said where it is the name given: that refusal says how to put it in the vault.
+        which = [] if "github_token" in name else ["github_token"]
+        unsaid = {"words": [GIVEN, GIVEN_NAME], "vault": [GITHUB[1:], *TOKENS.values(), *which]}
         unsaid.update(age=[AGE_KEY[4:].lower()], key=[tail[1:].lower()])
         assert not [each for each in [*unsaid[holds], GIVEN_NAME] if each.lower() in err.lower()], (name, value, err)
         row = settings_verb.settable(name)[0]

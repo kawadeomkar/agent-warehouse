@@ -151,6 +151,7 @@ QUICK = runner.Limits(seconds=30.0, silent=None)
 CLOUD_INIT_TASK = "Fail with what cloud-init reported"
 # The play's own variable that turns the wait for cloud-init off, which a repaired VM's configure is given.
 CLOUD_INIT_WAIT = "configure_wait_for_cloud_init"
+IDLE_SHUTDOWN = "common_idle_shutdown_minutes"
 PACKAGE_STEP = "package_update_upgrade_install"
 _FAILED_MODULE = re.compile(r"\('([A-Za-z0-9_]+)',.*\Z", re.S)
 
@@ -1201,11 +1202,14 @@ class Configuring:
     def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
         """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile, taken where
         a controller's take job left it with the fleet key alone, Host.taken); with wait false, the play's wait for
-        cloud-init left out."""
+        cloud-init left out. The idle shutdown is off on every machine but a VM an agent's run made."""
         values = self._settings()
         if not wait:
             values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
-        return wiring.role_variables(values, self.name, parts, self._profile(), self._taken())
+        made = wiring.role_variables(values, self.name, parts, self._profile(), self._taken())
+        if IDLE_SHUTDOWN in made and not (self.target.record and self.target.record.made_by_agent):
+            made[IDLE_SHUTDOWN] = 0
+        return made
 
     def _taken(self) -> bool:
         """Whether a controller's take job left the machine with the fleet key alone (Host.taken)."""

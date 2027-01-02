@@ -253,6 +253,7 @@ WIDENS: Final = frozenset(
 LISTED: Final = frozenset(
     {
         "agents_vm_cap",
+        "agents_vm_idle_shutdown_minutes",
         "approvals_cli",
         "claude_code_global_instructions",
         "claude_code_login_args",

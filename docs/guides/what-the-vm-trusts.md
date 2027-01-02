@@ -41,7 +41,9 @@ and the [security model](../architecture/security-model.md) is how each is enfor
   keys; there too, find out which before you replace it.
 - Each program the product runs on a VM, the helper that reads what the VM holds and writes what a run carries, is
   sent over SSH on the program's standard input at each run and never installed: nothing of the product's stays on
-  the VM to be changed between runs, and what the VM answers is read with bounds, as the VM's word.
+  the VM to be changed between runs, and what the VM answers is read with bounds, as the VM's word. Two small programs
+  are the exception: the one a control VM's read account starts, and, on a VM an agent made, the check that turns an
+  [idle VM](agents.md#idle-vms) off, which sends nothing anywhere.
 - A window on a VM - `aw code`, and the end of `aw deploy` - trusts that VM with this machine: VS Code's
   and Zed's servers run on the VM, where its root can replace them, and Microsoft says a compromised remote
   can run code on your machine through Remote - SSH. Open a window only on a VM you would let do that, and

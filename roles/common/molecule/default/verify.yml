@@ -237,3 +237,15 @@
           set -s extended-keys on
           set -as terminal-features 'xterm*:extkeys'
           # END agent-warehouse: common_tmux_settings
+
+    # side_effect.yml's run as a machine's profile turned the idle shutdown off.
+    - name: Look for what the idle shutdown installed
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /run/agent-warehouse-idle
+        - /usr/local/sbin/agent-warehouse-idle
+        - /etc/systemd/system/agent-warehouse-idle.service
+        - /etc/systemd/system/agent-warehouse-idle.timer
+      register: common_verify_idle
+      failed_when: common_verify_idle.stat.exists

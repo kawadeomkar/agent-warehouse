@@ -41,6 +41,8 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 | `common_extra_packages` | list of `str` | `[]` | More packages to install on top of common_packages. Set through the setting `vm_extra_packages`. |
 | `common_enabled_services` | list of `str` | `[qemu-guest-agent]` | Services enabled at boot and started, where systemd runs. qemu-guest-agent is started only where the VM has its port, /dev/virtio-ports/org.qemu.guest_agent.0, which Proxmox adds while the VM's agent is enabled. |
 | `common_masked_units` | list of `str` | `[fwupd.service, fwupd-refresh.timer, multipathd.service, multipathd.socket, ModemManager.service, udisks2.service, snapd.service, snapd.socket, snapd.seeded.service]` | Units masked and stopped where systemd runs, of those the VM has; snapd's only while no snap is installed. [] masks none, and a unit taken off the list stays masked. |
+| `common_idle_shutdown_minutes` | int | `0` | Where systemd runs, power the VM off once nobody has used it for this many minutes - no login, no Remote Control, and the CPU quiet - as a timer checks every five minutes. 0 installs nothing, and takes away what a run with it on installed. Set through the setting `agents_vm_idle_shutdown_minutes`. |
+| `common_idle_shutdown_remote_control` | str | `claude-remote-control` | Name of the systemd unit Claude's Remote Control runs as, which keeps the VM on. Set through the setting `claude_code_remote_control_service`. |
 
 ## Entry point `image`
 
@@ -110,6 +112,7 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Put the per-user directories on PATH for ssh commands | `ansible.builtin.include_tasks` |  |
 | Write the tmux settings | `ansible.builtin.include_tasks` |  |
 | Enable and start services | `ansible.builtin.include_tasks` | <code>ansible_facts['service_mgr'] == 'systemd'</code> |
+| Power the VM off once nobody has used it for a while | `ansible.builtin.include_tasks` | <code>ansible_facts['service_mgr'] == 'systemd'</code> |
 | Mask the services a headless VM has no use for | `ansible.builtin.include_tasks` | <code>ansible_facts['service_mgr'] == 'systemd' and common_masked_units &#124; length > 0</code> |
 
 ```mermaid
@@ -142,8 +145,9 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Put____local_bin_on_PATH_for_all_users_profile_yml_10-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_11[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks
   Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_11-->|Include task| Write_the_tmux_settings_tmux_yml_12[write the tmux settings<br>include_task: tmux yml]:::includeTasks
   Write_the_tmux_settings_tmux_yml_12-->|Include task| Enable_and_start_services_services_yml_13[enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
-  Enable_and_start_services_services_yml_13-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_14[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
-  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_14-->End
+  Enable_and_start_services_services_yml_13-->|Include task| Power_the_VM_off_once_nobody_has_used_it_for_a_while_idle_yml_14[power the vm off once nobody has used it for a<br>while<br>When: **ansible facts  service mgr       systemd**<br>include_task: idle yml]:::includeTasks
+  Power_the_VM_off_once_nobody_has_used_it_for_a_while_idle_yml_14-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_15[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
+  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_15-->End
 ```
 
 ### `apt.yml`
@@ -178,6 +182,48 @@ classDef rescue stroke:#665352,stroke-width:2px;
   apt___Install_baseline_packages4-->|Task| apt___Look_for_packages_left_in_apt_s_download_cache5[apt   look for packages left in apt s download<br>cache]:::task
   apt___Look_for_packages_left_in_apt_s_download_cache5-->|Task| apt___Empty_apt_s_download_cache6[apt   empty apt s download cache<br>When: **not common apt keep downloads and common apt<br>downloads matched   0**]:::task
   apt___Empty_apt_s_download_cache6-->End
+```
+
+### `idle.yml`
+
+| Task | Module | When |
+|---|---|---|
+| Look for the timer | `ansible.builtin.stat` |  |
+| Install it | block | <code>common_idle_shutdown_minutes > 0</code> |
+| &emsp;Install the check | `ansible.builtin.copy` |  |
+| &emsp;Write its unit | `ansible.builtin.template` |  |
+| &emsp;Write its timer | `ansible.builtin.template` |  |
+| &emsp;Start the timer | `ansible.builtin.systemd_service` | <code>not ansible_check_mode or common_idle_timer.stat.exists</code> |
+| Take it away | block | <code>common_idle_shutdown_minutes == 0 and common_idle_timer.stat.exists</code> |
+| &emsp;Stop the timer | `ansible.builtin.systemd_service` |  |
+| &emsp;Remove its files | `ansible.builtin.file` |  |
+| &emsp;Reload systemd | `ansible.builtin.systemd_service` |  |
+
+```mermaid
+flowchart TD
+Start
+classDef block stroke:#3498db,stroke-width:2px;
+classDef task stroke:#4b76bb,stroke-width:2px;
+classDef includeTasks stroke:#16a085,stroke-width:2px;
+classDef importTasks stroke:#34495e,stroke-width:2px;
+classDef includeRole stroke:#2980b9,stroke-width:2px;
+classDef importRole stroke:#699ba7,stroke-width:2px;
+classDef includeVars stroke:#8e44ad,stroke-width:2px;
+classDef rescue stroke:#665352,stroke-width:2px;
+
+  Start-->|Task| idle___Look_for_the_timer0[idle   look for the timer]:::task
+  idle___Look_for_the_timer0-->|Block Start| idle___Install_it1_block_start_0[[idle   install it<br>When: **common idle shutdown minutes   0**]]:::block
+  idle___Install_it1_block_start_0-->|Task| idle___Install_the_check0[idle   install the check]:::task
+  idle___Install_the_check0-->|Task| idle___Write_its_unit1[idle   write its unit]:::task
+  idle___Write_its_unit1-->|Task| idle___Write_its_timer2[idle   write its timer]:::task
+  idle___Write_its_timer2-->|Task| idle___Start_the_timer3[idle   start the timer<br>When: **not ansible check mode or common idle timer stat<br>exists**]:::task
+  idle___Start_the_timer3-.->|End of Block| idle___Install_it1_block_start_0
+  idle___Start_the_timer3-->|Block Start| idle___Take_it_away2_block_start_0[[idle   take it away<br>When: **common idle shutdown minutes    0 and common idle<br>timer stat exists**]]:::block
+  idle___Take_it_away2_block_start_0-->|Task| idle___Stop_the_timer0[idle   stop the timer]:::task
+  idle___Stop_the_timer0-->|Task| idle___Remove_its_files1[idle   remove its files]:::task
+  idle___Remove_its_files1-->|Task| idle___Reload_systemd2[idle   reload systemd]:::task
+  idle___Reload_systemd2-.->|End of Block| idle___Take_it_away2_block_start_0
+  idle___Reload_systemd2-->End
 ```
 
 ### `image.yml` - entry point `image`

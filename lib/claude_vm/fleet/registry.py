@@ -1312,6 +1312,16 @@ ADDED: tuple[Row, ...] = (
         least=0,
     ),
     _fleet(
+        "agents_vm_idle_shutdown_minutes",
+        "int",
+        45,
+        "common",
+        "A VM an agent made turns itself off after this many minutes with nobody logged in, no Remote Control running "
+        "and the CPU quiet (docs/guides/agents.md). It is stopped, never deleted. Applied by the VM's next configure. "
+        "0: off.",
+        least=0,
+    ),
+    _fleet(
         "claude_signin_code_seconds",
         "int",
         120,

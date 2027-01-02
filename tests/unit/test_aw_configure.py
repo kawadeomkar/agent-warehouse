@@ -79,8 +79,8 @@ from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.guest import desired, keylines, layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
+from claude_vm.runs import detached, locks, model, rundir
 from claude_vm.runs import job as jobs
-from claude_vm.runs import locks, model, rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import MARK, Secret
@@ -491,6 +491,28 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert ("delta" in fed.name(machine.identity)) and _ends(heard) == [
         (machine.identity, "configured, finished", "succeeded")
     ]
+
+
+@pytest.mark.parametrize(("starter", "minutes"), [({}, 0), ({detached.SERVER: "0123456789abcdef"}, 30)])
+def test_a_vm_an_agent_s_run_made_turns_itself_off_after_the_setting_s_minutes_and_a_person_s_never(
+    made, job, swapped, starter, minutes
+) -> None:
+    """Who made the VM as its create recorded it, in what the configure hands layer 1."""
+    machine = made.stand_in("one", FIRST)
+    words = ("deploy", "delta", "--only", "provision", "--detach")
+    ran = run_aw(*words, home=made.home, env=starter, first_on_path=(made.root / SSH_FOLDER,), timeout=180)
+    _ok(ran)
+    making = jobs.find(paths.jobs_dir(paths.home(REPO)), ran.stdout.splitlines()[0])
+    end = time.monotonic() + 180
+    while jobs.lock_held(making) and time.monotonic() < end:
+        time.sleep(0.1)
+    where = paths.home(REPO)
+    overrides.set(where, "agents_vm_idle_shutdown_minutes", 30, None, overrides.read(where, None).fleet.digest)
+    swapped.machines[machine.identity] = machine
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    assert done.outcome == "succeeded"
+    [call] = swapped.calls
+    assert json.loads(call["variables"].read_text())["common_idle_shutdown_minutes"] == minutes
 
 
 def test_a_configure_at_a_controller_makes_the_vm_s_read_job_account_once_its_home_is_read(

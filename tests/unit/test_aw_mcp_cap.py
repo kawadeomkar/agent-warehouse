@@ -299,11 +299,18 @@ def test_a_host_not_read_refuses_a_create_there_and_says_it(report) -> None:
 
 
 def test_a_status_row_says_whether_an_agent_s_run_made_it(capped, home) -> None:
-    """aw status --json's VM rows carry the record's mark: true for the five, false for the person's."""
-    ran = run_aw("status", "--json", "--only", "vms", home=home, first_on_path=(refusing_ssh(home),))
+    """aw status --json's VM rows carry the record's mark: true for the five, false for the person's. The stopped ones
+    of the five are one thing to do, its command the line that deletes them, as the person starts aw; the person's,
+    stopped too, is not."""
+    typed = {"AGENT_WAREHOUSE_STARTED_AS": "./aw"}
+    ran = run_aw("status", "--json", "--only", "vms", home=home, env=typed, first_on_path=(refusing_ssh(home),))
     assert ran.returncode in (0, 1, 2), ran
-    rows = {row["name"]: row.get("made_by_agent") for row in json.loads(ran.stdout)["vms"]}
+    report = json.loads(ran.stdout)
+    rows = {row["name"]: row.get("made_by_agent") for row in report["vms"]}
     assert rows == {"alpha": True, "beta": True, "gamma": True, "delta": True, "epsilon": True, "zeta": False}, rows
+    assert [row["state"] for row in report["vms"] if row["name"] == "zeta"] == ["stopped"]
+    [item] = [item for item in report["attention"] if item["vm"] == "agents' VMs"]
+    assert (item["level"], item["command"]) == ("todo", "./aw destroy delta,epsilon,gamma"), item
 
 
 def _six(home, value: int = 6) -> None:

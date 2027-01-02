@@ -93,6 +93,10 @@
   ansible.builtin.include_tasks: services.yml
   when: ansible_facts['service_mgr'] == 'systemd'
 
+- name: Power the VM off once nobody has used it for a while
+  ansible.builtin.include_tasks: idle.yml
+  when: ansible_facts['service_mgr'] == 'systemd'
+
 - name: Mask the services a headless VM has no use for
   ansible.builtin.include_tasks: masked_units.yml
   when:

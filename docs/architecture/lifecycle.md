@@ -224,7 +224,9 @@ directly, and `lib/claude_vm/cli/status.py` hands it the fleet's settings and it
 With more than one host, and neither `--host` nor a VM named, each host is read by a child of its own
 (`aw --emit status --host <host>`), the vault's key opened once and handed to each, and the screen merges what they
 send. The record gives what a VM's stage, its own repositories, its size and the agents' mark are; a run another
-computer recorded on a VM is shown as that computer's. `--json` prints the report as JSON alone, with the same exit
+computer recorded on a VM is shown as that computer's. The stopped VMs agents' runs made, which turn themselves off when
+idle ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), are one thing to do, with
+the one `aw destroy` line that deletes them. `--json` prints the report as JSON alone, with the same exit
 status: 0 nothing wrong, 1 a problem, 2 something not read, 3 the read itself failed, and 130 where a person stopped
 it. Detail: [§16.3](engine/3-cli.md) (`aw status` on the reused engine) and [§16.6](engine/6-ssh.md) (the probe's
 connection).

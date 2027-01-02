@@ -848,6 +848,21 @@ wrapped `{{ 7 * 7 }}` reaches a task as that text, an unwrapped one is templated
 every file written finds no bare string leaf. They are among the tests that must pass before the ansible-core pin moves
 ([§13](../toolchain.md)).
 
+**The idle shutdown.** A VM an agent's run made turns itself off after `agents_vm_idle_shutdown_minutes` (45; 0: off)
+with nobody logged in, no Remote Control running and the CPU quiet, with or without a control VM. The `common` role's
+`idle.yml` installs the check, `/usr/local/sbin/agent-warehouse-idle` (`roles/common/files/idle_shutdown.py`), and a
+timer that runs it as root every five minutes; at 0 it takes every file of it away. The check asks logind for a login
+session, whose files there outlive a login for as long as work it left runs, the journal for a login since it last found
+the VM in use, systemd for Remote Control's unit, and the kernel for the five-minute load average, over 0.2. Where any
+says yes or cannot be read it writes the time down in `/run`, the one thing it keeps, which a boot empties; once that time
+is old enough it runs `systemctl poweroff`. The sessions of `aw-reader`, a control VM's status read, are nobody's.
+
+Who made the VM is its record's `made_by_agent`: configure hands the play 0 for any other machine. The converged digest
+leaves that out and holds the setting alone, as `aw status` works it out by the settings, so a change of the setting says
+every VM has a change to apply, which on a person's VM changes nothing. No agent may set it, and through a controller a
+person's change waits for an approval. `tests/unit/test_aw_idle_shutdown.py` holds the check, and the `common` scenario
+runs it over real logins and holds that a configure over SSH leaves no session behind.
+
 **The play's variables from the settings.** Layer 1 hands the system play one variables file and an inventory of one
 host, and nothing else: no `group_vars` or `host_vars`, and none of 2.x's wiring (its inventory defaults, which K27
 deleted), is read. `lib/claude_vm/guest/wiring.py`'s

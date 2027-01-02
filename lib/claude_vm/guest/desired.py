@@ -92,7 +92,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="730ac72c190e2142d53f771e0c3b4b3aeafd0e706ef8030843a1afe88d2c9215",
+            sha256="1a8db3def70db59e73f0f26a879c7db40d14bf832128d945e2980a99ab6a8969",
             paths=("/etc/hostname",),
             account=True,
         ),
@@ -150,6 +150,15 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07133ddecbe8a0da0d67135fa18978324093ca30315537b8e30db9ecc3159335",
             paths=("/var/lib/snapd/snaps/*.snap",),
             units=("{common_masked_units}",),
+        ),
+        "roles/common/tasks/idle.yml": Read(
+            sha256="8bc237ca3b5f32a7b36ee6681267d5a301081b9257515c6843999f0da90375b7",
+            paths=(
+                "/usr/local/sbin/agent-warehouse-idle",
+                "/etc/systemd/system/agent-warehouse-idle.service",
+                "/etc/systemd/system/agent-warehouse-idle.timer",
+            ),
+            units=("agent-warehouse-idle.timer",),
         ),
         "roles/vscode_server/tasks/main.yml": Read(
             sha256="41234277011ef92deefe198fdbb3d96f47bf88f49f8a482ed715d9dae5c610a8",

@@ -139,6 +139,8 @@ TABLE: Mapping[str, Mapping[str, Source]] = MappingProxyType(
                 "common_extra_packages": _row("vm_extra_packages"),
                 "common_enabled_services": OWN,
                 "common_masked_units": OWN,
+                "common_idle_shutdown_minutes": _row("agents_vm_idle_shutdown_minutes"),
+                "common_idle_shutdown_remote_control": _row("claude_code_remote_control_service"),
             }
         ),
         "vscode_server": MappingProxyType(

@@ -1,0 +1,68 @@
+---
+# The idle shutdown: a timer runs files/idle_shutdown.py every five minutes,
+# which powers the VM off once nobody has used it for
+# common_idle_shutdown_minutes. 0 takes every file of it away.
+- name: idle | Look for the timer
+  ansible.builtin.stat:
+    path: /etc/systemd/system/agent-warehouse-idle.timer
+  register: common_idle_timer
+
+- name: idle | Install it
+  when: common_idle_shutdown_minutes > 0
+  block:
+    - name: idle | Install the check
+      ansible.builtin.copy:
+        src: idle_shutdown.py
+        dest: /usr/local/sbin/agent-warehouse-idle
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: idle | Write its unit
+      ansible.builtin.template:
+        src: agent-warehouse-idle.service.j2
+        dest: /etc/systemd/system/agent-warehouse-idle.service
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: idle | Write its timer
+      ansible.builtin.template:
+        src: agent-warehouse-idle.timer.j2
+        dest: /etc/systemd/system/agent-warehouse-idle.timer
+        owner: root
+        group: root
+        mode: "0644"
+
+    # A check-mode run wrote no timer to start.
+    - name: idle | Start the timer
+      ansible.builtin.systemd_service:
+        name: agent-warehouse-idle.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+      when: not ansible_check_mode or common_idle_timer.stat.exists
+
+- name: idle | Take it away
+  when: common_idle_shutdown_minutes == 0 and common_idle_timer.stat.exists
+  block:
+    - name: idle | Stop the timer
+      ansible.builtin.systemd_service:
+        name: agent-warehouse-idle.timer
+        enabled: false
+        state: stopped
+
+    # The timer last: with it there, a run that stopped here begins again.
+    - name: idle | Remove its files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /run/agent-warehouse-idle
+        - /usr/local/sbin/agent-warehouse-idle
+        - /etc/systemd/system/agent-warehouse-idle.service
+        - /etc/systemd/system/agent-warehouse-idle.timer
+
+    - name: idle | Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
